@@ -42,6 +42,7 @@ from betting_analyst.ncaab_data import (
     _damp_blowout_pair,
     _reweight_by_season,
     build_team_matcher,
+    fetch_and_cache_ncaab,
     fetch_espn_ncaab_bpi_cached,
     fetch_raw_ncaab_season,
     load_optional_kenpom_csv,
@@ -1042,6 +1043,16 @@ def run_paper_snapshot(
     max_exp = float(pt.get("max_slate_exposure", 0.15))
 
     cache_file = DEFAULT_CACHE_DIR / SPORT_CACHE_FILES[s]
+    if not cache_file.exists():
+        print(f"[Polymarket US {s}] Historical cache missing ({cache_file.name}); auto-fetching now...", flush=True)
+        if s == "NFL":
+            fetch_and_cache_nfl(force_refresh=False)
+        elif s == "NBA":
+            fetch_and_cache_nba(force_refresh=False)
+        elif s == "NHL":
+            fetch_and_cache_nhl(force_refresh=False)
+        elif s == "NCAAB":
+            fetch_and_cache_ncaab(force_refresh=False)
     if not cache_file.exists():
         raise FileNotFoundError(f"Historical dataset cache missing: {cache_file}. Refresh data first.")
     df_hist = pd.read_csv(cache_file)

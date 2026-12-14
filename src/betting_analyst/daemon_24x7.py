@@ -133,11 +133,13 @@ def run_public_snapshots() -> dict[str, Any]:
             summary["logged"][sp] = len(res)
             time.sleep(2.0)
         except Exception as exc:
+            print(f"[Snapshot WARN] {sp} failed: {exc}", flush=True)
             summary["errors"].append(f"snap_{sp}: {exc}")
     try:
         res_p = run_nfl_props_snapshot(max_events=4, top_n=12)
         summary["logged"]["NFL_PROPS"] = len(res_p)
     except Exception as exc:
+        print(f"[Snapshot WARN] NFL_PROPS failed: {exc}", flush=True)
         summary["errors"].append(f"snap_NFL_PROPS: {exc}")
     return summary
 

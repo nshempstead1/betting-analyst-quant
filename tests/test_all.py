@@ -1668,6 +1668,7 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertIn("Best Value Bets", DASHBOARD_HTML)
 
     def test_dashboard_readonly_account_with_fake_client(self) -> None:
+        from datetime import datetime, timezone
         from betting_analyst.dashboard import build_dashboard_payload, export_static_dashboard
 
         class _FakeAccount:
@@ -1681,6 +1682,31 @@ class TestBettingAnalyst(unittest.TestCase):
                         "asc-nba-ny-hou-2026-12-14-pos-4pt5": {"netPositionDecimal": "-25", "cost": {"value": "11.25"}},
                         "zero-closed-market": {"netPositionDecimal": "0"},
                     },
+                    "eof": True,
+                }
+
+            def activities(self, params=None):
+                return {
+                    "activities": [
+                        {
+                            "type": "ACTIVITY_TYPE_TRADE",
+                            "trade": {
+                                "createTime": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                "price": {"value": "0.50"},
+                                "qtyDecimal": "100",
+                                "isAggressor": True,
+                            },
+                        },
+                        {
+                            "type": "ACTIVITY_TYPE_TRADE",
+                            "trade": {
+                                "createTime": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                "price": {"value": "0.40"},
+                                "qtyDecimal": "50",
+                                "isAggressor": False,
+                            },
+                        },
+                    ],
                     "eof": True,
                 }
 
@@ -1709,10 +1735,14 @@ class TestBettingAnalyst(unittest.TestCase):
         acct = payload["account"]
         self.assertTrue(acct["connected"])
         self.assertEqual(acct["buying_power"], 980.25)
+        self.assertEqual(acct["taker_vol_30d"], 50.0)
+        self.assertEqual(acct["maker_vol_30d"], 20.0)
+        self.assertEqual(acct["est_app_tier"], "Tier 1 (0.11)")
         self.assertEqual(len(acct["positions"]), 1)
         self.assertEqual(acct["positions"][0]["side"], "NO")
         self.assertEqual(acct["positions"][0]["contracts"], 25.0)
         self.assertEqual(len(acct["open_orders"]), 1)
+        self.assertIn("NFL + Props", DASHBOARD_HTML)
 
         matched = [b for b in payload["best_value_bets"] if b.get("market_slug") == "asc-nba-ny-hou-2026-12-14-pos-4pt5"]
         if matched:
@@ -1723,6 +1753,86 @@ class TestBettingAnalyst(unittest.TestCase):
             out = export_static_dashboard(Path(td) / "static.html")
             html = out.read_text(encoding="utf-8")
             self.assertIn('"account": null', html)
+
+    def test_nfl_props_v2_and_sharp_prop_consensus(self) -> None:
+        import pandas as pd
+        from betting_analyst.best_value import _load_all_pending_records
+        from betting_analyst.pm_us_props import DEFAULT_PROPS_CONFIG, project_player_prop_prob
+        from betting_analyst.sharp_consensus import lookup_sharp_player_prop_prob, parse_sharp_nfl_player_props
+
+        # 1. Verify promoted v2 configs load cleanly
+        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v2.json")
+        self.assertTrue((Path("configs/models/nfl_v2.json")).exists())
+
+        # 2. Verify sportsbook player-prop devigging & Polymarket US line alignment
+        mock_events = [
+            {
+                "id": "ev1",
+                "bookmakers": [
+                    {
+                        "key": "pinnacle",
+                        "markets": [
+                            {
+                                "key": "player_reception_yds",
+                                "outcomes": [
+                                    {"name": "Over", "description": "DK Metcalf", "point": 59.5, "price": -115},
+                                    {"name": "Under", "description": "DK Metcalf", "point": 59.5, "price": -105},
+                                ],
+                            },
+                            {
+                                "key": "player_anytime_td",
+                                "outcomes": [
+                                    {"name": "Yes", "description": "Jaylen Warren", "price": 120},
+                                    {"name": "No", "description": "Jaylen Warren", "price": -150},
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            }
+        ]
+        prop_map = parse_sharp_nfl_player_props(mock_events)
+        yes_lu = lookup_sharp_player_prop_prob(prop_map, "DK Metcalf", "REC_YDS", 60.0, "YES")
+        no_lu = lookup_sharp_player_prop_prob(prop_map, "DK Metcalf", "REC_YDS", 60.0, "NO")
+        self.assertIsNotNone(yes_lu)
+        self.assertTrue(yes_lu["has_tier1"])
+        self.assertAlmostEqual(yes_lu["sharp_prob"] + no_lu["sharp_prob"], 1.0, places=4)
+        self.assertGreater(yes_lu["sharp_prob"], 0.50)
+
+        td_lu = lookup_sharp_player_prop_prob(prop_map, "Jaylen Warren", "ANYTIME_TD", 1.0, "YES")
+        self.assertIsNotNone(td_lu)
+        self.assertTrue(0.35 < td_lu["sharp_prob"] < 0.50)
+
+        # 3. Verify nfl_props_v2 tail damping, usage filter & game-environment scaling
+        df_star = pd.DataFrame(
+            {
+                "season": [2026] * 5,
+                "week": [1, 2, 3, 4, 5],
+                "targets": [8, 9, 7, 10, 8],
+                "carries": [0, 0, 0, 0, 0],
+                "receiving_yards": [85.0, 92.0, 74.0, 110.0, 88.0],
+            }
+        )
+        p_raw = project_player_prop_prob(df_star, "receiving_yards", "yardage", 50.0, proj_cfg={"tail_shrinkage_toward_half": 0.0})
+        p_damped = project_player_prop_prob(df_star, "receiving_yards", "yardage", 50.0, proj_cfg={"tail_shrinkage_toward_half": 0.18})
+        self.assertLess(p_damped["prob_yes"], p_raw["prob_yes"])
+
+        df_backup = pd.DataFrame(
+            {
+                "season": [2026] * 5,
+                "week": [1, 2, 3, 4, 5],
+                "targets": [1, 0, 1, 1, 0],
+                "carries": [0, 0, 0, 0, 0],
+                "receiving_yards": [8.0, 0.0, 5.0, 6.0, 0.0],
+            }
+        )
+        self.assertIsNone(project_player_prop_prob(df_backup, "receiving_yards", "yardage", 20.0, proj_cfg={"min_recent_usage": 2.5}))
+
+        # 4. Verify --sports NFL automatically loads NFL_PROPS too
+        nfl_recs = _load_all_pending_records(sports=["NFL"])
+        sports_found = {r.get("sport") for r in nfl_recs}
+        if nfl_recs:
+            self.assertTrue(sports_found.issubset({"NFL", "NFL_PROPS"}))
 
 
 if __name__ == "__main__":

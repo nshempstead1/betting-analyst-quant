@@ -41,10 +41,14 @@ from betting_analyst.pm_us_paper import (
     polymarket_us_kelly,
     resolve_pm_us_team,
 )
+from betting_analyst.sharp_consensus import (
+    load_live_sharp_nfl_props,
+    lookup_sharp_player_prop_prob,
+)
 from betting_analyst.stage3_ingest import DEFAULT_CACHE_DIR
 from betting_analyst.stage6_calibrate import blend_with_market
 
-DEFAULT_PROPS_CONFIG = DEFAULT_CONFIGS_DIR / "nfl_props_v1.json"
+DEFAULT_PROPS_CONFIG = DEFAULT_CONFIGS_DIR / "nfl_props_v2.json"
 DEFAULT_PROPS_LEDGER = DEFAULT_LEDGER_DIR / "nfl_props_paper_ledger.jsonl"
 DEFAULT_PLAYER_CACHE = DEFAULT_CACHE_DIR / "nfl_player_weeks.csv"
 
@@ -276,11 +280,15 @@ def project_player_prop_prob(
     line: float,
     opp_multiplier: float = 1.0,
     proj_cfg: dict[str, Any] | None = None,
+    game_env_multiplier: float = 1.0,
 ) -> dict[str, Any] | None:
     """Fit recency-weighted parametric distribution for a player's stat and return P(stat >= line)."""
     cfg = proj_cfg or {}
     min_games = int(cfg.get("min_games_required", 3))
     decay = float(cfg.get("recent_decay", 0.68))
+    emp_w = float(cfg.get("empirical_anchor_weight", 0.15))
+    tail_damp = float(cfg.get("tail_shrinkage_toward_half", 0.0))
+    min_avg_usage = float(cfg.get("min_recent_usage", 0.0))
 
     if player_df.empty:
         return None
@@ -292,6 +300,11 @@ def project_player_prop_prob(
         if len(starter_rows) >= 2:
             work = starter_rows
         min_games = min(min_games, 2)
+    elif min_avg_usage > 0.0 and {"targets", "carries"}.issubset(work.columns):
+        # Skip ultra-low-usage backup players whose noisy 0/1-touch games cause extreme overconfidence
+        recent_u = (work["targets"].tail(4) + work["carries"].tail(4)).mean()
+        if float(recent_u) < min_avg_usage:
+            return None
 
     if len(work) < min_games:
         return None
@@ -307,8 +320,9 @@ def project_player_prop_prob(
     w_var = float(np.sum(w * (vals - w_mean) ** 2))
     # Effective sample bias correction
     w_std = math.sqrt(max(0.0, w_var))
-    adj_mean = max(0.01, w_mean * opp_multiplier)
-    adj_std = w_std * opp_multiplier
+    eff_mult = float(np.clip(opp_multiplier * game_env_multiplier, 0.78, 1.28))
+    adj_mean = max(0.01, w_mean * eff_mult)
+    adj_std = w_std * eff_mult
 
     emp_hit = float(np.sum(w * (vals >= line)))
     recent_last4 = [round(float(v), 1) for v in vals[-4:]]
@@ -327,9 +341,9 @@ def project_player_prop_prob(
         p_zero = min(0.65, p_zero)
         if np.any(pos_mask):
             w_pos = w[pos_mask] / np.sum(w[pos_mask])
-            pos_mean = max(1.0, float(np.sum(w_pos * vals[pos_mask])) * opp_multiplier)
+            pos_mean = max(1.0, float(np.sum(w_pos * vals[pos_mask])) * eff_mult)
             pos_var = float(np.sum(w_pos * (vals[pos_mask] - float(np.sum(w_pos * vals[pos_mask]))) ** 2))
-            pos_std = math.sqrt(max(0.0, pos_var)) * opp_multiplier
+            pos_std = math.sqrt(max(0.0, pos_var)) * eff_mult
         else:
             pos_mean, pos_std = max(1.0, adj_mean), max(1.0, adj_std)
         cv_lo = float(cfg.get("yardage_cv_floor", 0.42))
@@ -350,18 +364,48 @@ def project_player_prop_prob(
         else:
             p_param = float(scipy_poisson.sf(k_thresh - 1, adj_mean))
 
-    # Mildly anchor extreme small-sample parametric tails with recency-weighted empirical hit rate (85/15)
-    raw_prob = float(np.clip(0.85 * p_param + 0.15 * emp_hit, 0.015, 0.985))
+    # Mildly anchor small-sample parametric tails with recency-weighted empirical hit rate
+    raw_prob = float(np.clip((1.0 - emp_w) * p_param + emp_w * emp_hit, 0.015, 0.985))
+    # Optional logit temperature damping (curbs small-sample tail overconfidence in v2)
+    if tail_damp > 0.0:
+        logit_p = math.log(raw_prob / (1.0 - raw_prob))
+        damped_logit = logit_p * (1.0 - min(0.5, tail_damp))
+        raw_prob = float(np.clip(1.0 / (1.0 + math.exp(-damped_logit)), 0.02, 0.98))
 
     return {
         "prob_yes": round(raw_prob, 5),
         "proj_mean": round(adj_mean, 2),
         "w_mean_raw": round(w_mean, 2),
         "opp_mult": round(opp_multiplier, 3),
+        "game_env_mult": round(game_env_multiplier, 3),
         "n_games": int(n),
         "emp_hit_rate": round(emp_hit, 4),
         "recent_last4": recent_last4,
     }
+
+
+def _extract_event_game_total(event: dict[str, Any]) -> float | None:
+    """Estimate implied game total from the closest-to-50c Polymarket US TOTAL market on this event."""
+    best_line: float | None = None
+    best_dist = 999.0
+    for m in event.get("markets") or []:
+        smt = str(m.get("sportsMarketType") or "").lower()
+        if "total" not in smt or "player" in smt:
+            continue
+        ln = m.get("line")
+        bid_q = m.get("bestBidQuote")
+        ask_q = m.get("bestAskQuote")
+        if ln is None or bid_q is None or ask_q is None:
+            continue
+        try:
+            mid = 0.5 * (float(bid_q) + float(ask_q))
+            dist = abs(mid - 0.5)
+            if dist < best_dist:
+                best_dist = dist
+                best_line = float(ln)
+        except Exception:
+            continue
+    return best_line
 
 
 def run_nfl_props_snapshot(
@@ -380,6 +424,8 @@ def run_nfl_props_snapshot(
     model_ver = str(cfg["model_version"])
     theta = float(pt.get("taker_fee_theta", DEFAULT_TAKER_FEE_THETA))
     blend_w = float(pt.get("market_blend_weight", 0.28))
+    sharp_blend_w = float(pt.get("sharp_model_blend_weight", 0.30))
+    sharp_gap_pct = float(pt.get("sharp_injury_gap_pct", 12.0))
     min_ev = float(pt.get("min_fee_adj_ev_pct", 2.5))
     min_edge_c = float(pt.get("min_edge_cents", 2.0))
     max_spread_c = float(pt.get("max_spread_cents", 4.0))
@@ -394,6 +440,7 @@ def run_nfl_props_snapshot(
     max_exp = float(pt.get("max_slate_exposure", 0.12))
     max_per_player = int(pt.get("max_props_per_player", 2))
     pause_s = float(pt.get("bbo_pause_seconds", 0.25))
+    env_scale_strength = float(proj_cfg.get("game_total_scale_strength", 0.0))
 
     df_players = fetch_and_cache_nfl_player_weeks()
     opp_mults = compute_opponent_defense_multipliers(
@@ -403,6 +450,7 @@ def run_nfl_props_snapshot(
         clip_max=float(proj_cfg.get("opp_defense_clip_max", 1.25)),
     )
     known_nfl = set(df_players["team"].dropna().astype(str).unique())
+    sharp_props, sharp_src = load_live_sharp_nfl_props()
 
     client = PolymarketUS()  # Keyless public client ONLY
     events: list[dict[str, Any]] = []
@@ -415,7 +463,7 @@ def run_nfl_props_snapshot(
         events = fetch_live_pm_us_events("NFL", dates_filter=dates_filter, max_events=max_events)
 
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(f"\n[Polymarket US NFL Props] Model={model_ver} | Loaded {len(events)} NFL events @ {now_utc}")
+    print(f"\n[Polymarket US NFL Props] Model={model_ver} | Loaded {len(events)} NFL events | SharpProps={sharp_src} @ {now_utc}")
 
     candidates: list[dict[str, Any]] = []
     all_inversions: list[dict[str, Any]] = []
@@ -428,6 +476,12 @@ def run_nfl_props_snapshot(
         home_c = resolve_pm_us_team("NFL", teams[1], known_nfl)
         if not away_c or not home_c:
             continue
+
+        ev_total = _extract_event_game_total(ev)
+        game_env_m = 1.0
+        if ev_total is not None and env_scale_strength > 0.0:
+            # Scale offensive volume mildly by game total relative to ~44.5 NFL baseline
+            game_env_m = float(np.clip(1.0 + env_scale_strength * ((ev_total - 44.5) / 44.5), 0.88, 1.12))
 
         props = parse_pm_us_nfl_player_props(ev, away_c, home_c)
         if not props:
@@ -455,6 +509,8 @@ def run_nfl_props_snapshot(
 
             opp_team = home_c if player_team == away_c else away_c
             opp_m = opp_mults.get((opp_team, p["stat_col"]), 1.0)
+            # Don't scale INTs upward with high game total (keep INTs at 1.0 game_env)
+            prop_env = 1.0 if p["prop_type"] == "INT" else game_env_m
             proj = project_player_prop_prob(
                 p_sub,
                 stat_col=p["stat_col"],
@@ -462,6 +518,7 @@ def run_nfl_props_snapshot(
                 line=p["line"],
                 opp_multiplier=opp_m,
                 proj_cfg=proj_cfg,
+                game_env_multiplier=prop_env,
             )
             if proj is None:
                 continue
@@ -481,7 +538,17 @@ def run_nfl_props_snapshot(
             ):
                 if not (min_px <= price_paid <= max_px):
                     continue
-                blended_p = blend_with_market(raw_p, mid_side, model_weight=blend_w)
+                sharp_info = lookup_sharp_player_prop_prob(sharp_props, p["player_norm"], p["prop_type"], p["line"], side) if sharp_props else None
+                sharp_p = float(sharp_info["sharp_prob"]) if sharp_info else None
+                sharp_books = list(sharp_info.get("books", [])) if sharp_info else []
+                sharp_tier1 = bool(sharp_info.get("has_tier1", False)) if sharp_info else False
+
+                if sharp_p is not None:
+                    anchor = sharp_p if sharp_tier1 else (0.70 * sharp_p + 0.30 * mid_side)
+                    blended_p = blend_with_market(raw_p, anchor, model_weight=sharp_blend_w)
+                else:
+                    blended_p = blend_with_market(raw_p, mid_side, model_weight=blend_w)
+
                 ev_pct, fee_c = polymarket_us_fee_adj_ev_pct(blended_p, price_paid, theta=theta)
                 edge_c = (blended_p - (price_paid + fee_c)) * 100.0
                 if ev_pct < min_ev or edge_c < min_edge_c:
@@ -490,9 +557,10 @@ def run_nfl_props_snapshot(
                 maker_bid = _compute_maker_bid(s_bid, price_paid, tick=p["tick"])
                 maker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(blended_p, maker_bid, theta=0.0)
                 raw_gap = abs(raw_p - mid_side) * 100.0
+                raw_sharp_gap = abs(raw_p - sharp_p) * 100.0 if sharp_p is not None else 0.0
                 tier = (
                     "CHECK INJURY"
-                    if raw_gap > max_gap_pct
+                    if (raw_gap > max_gap_pct or (sharp_p is not None and raw_sharp_gap > sharp_gap_pct))
                     else ("A+ (Strong)" if ev_pct >= 6.0 else ("A (Solid)" if ev_pct >= 3.5 else "B (Lean)"))
                 )
 
@@ -527,11 +595,15 @@ def run_nfl_props_snapshot(
                     "maker_ev_pct": round(maker_ev_pct, 2),
                     "market_mid_prob": round(mid_side, 4),
                     "raw_model_prob": round(raw_p, 4),
+                    "sharp_prob": round(sharp_p, 4) if sharp_p is not None else None,
+                    "sharp_books": sharp_books,
+                    "sharp_has_tier1": sharp_tier1,
                     "blended_prob": round(blended_p, 4),
                     "edge_cents": round(edge_c, 2),
                     "fee_adj_ev_pct": round(ev_pct, 2),
                     "proj_mean": proj["proj_mean"],
                     "opp_mult": proj["opp_mult"],
+                    "game_env_mult": proj["game_env_mult"],
                     "n_games": proj["n_games"],
                     "recent_last4": proj["recent_last4"],
                     "confidence_tier": tier,

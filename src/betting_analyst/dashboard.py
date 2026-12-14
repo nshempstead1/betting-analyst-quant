@@ -17,7 +17,7 @@ import math
 import os
 import statistics
 import webbrowser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -119,6 +119,47 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
                 }
             )
 
+        taker_vol_30d: float | None = None
+        maker_vol_30d: float | None = None
+        est_app_tier: str | None = None
+        if hasattr(client.portfolio, "activities"):
+            try:
+                cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+                tv, mv = 0.0, 0.0
+                act_cursor: str | None = None
+                for _ in range(15):
+                    act_resp = client.portfolio.activities({"limit": 100, **({"cursor": act_cursor} if act_cursor else {})}) or {}
+                    for a in act_resp.get("activities") or []:
+                        if a.get("type") != "ACTIVITY_TYPE_TRADE":
+                            continue
+                        t = a.get("trade") or {}
+                        ts_raw = str(t.get("createTime") or "").replace("Z", "+00:00")
+                        if ts_raw:
+                            try:
+                                if datetime.fromisoformat(ts_raw) < cutoff:
+                                    continue
+                            except ValueError:
+                                pass
+                        px_v = float(((t.get("price") or {}).get("value")) or 0.0)
+                        qty_v = float(t.get("qtyDecimal") or t.get("qty") or 0.0)
+                        notional = px_v * qty_v
+                        if t.get("isAggressor"):
+                            tv += notional
+                        else:
+                            mv += notional
+                    if act_resp.get("eof", True) or not act_resp.get("nextCursor"):
+                        break
+                    act_cursor = str(act_resp["nextCursor"])
+                taker_vol_30d = round(tv, 2)
+                maker_vol_30d = round(mv, 2)
+                est_app_tier = (
+                    "Tier 4 (0.0695)"
+                    if tv >= 250_000
+                    else ("Tier 3 (0.09)" if tv >= 50_000 else ("Tier 2 (0.10)" if tv >= 10_000 else "Tier 1 (0.11)"))
+                )
+            except Exception:
+                pass
+
         return {
             "connected": True,
             "checked_utc": checked_utc,
@@ -126,6 +167,9 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
             "buying_power": buying_power,
             "open_orders_usd": open_orders_usd,
             "unsettled_funds_usd": unsettled_usd,
+            "taker_vol_30d": taker_vol_30d,
+            "maker_vol_30d": maker_vol_30d,
+            "est_app_tier": est_app_tier,
             "positions": active_positions,
             "open_orders": open_orders,
         }
@@ -488,7 +532,7 @@ def build_dashboard_payload(
         unit_pct=2.0,
         min_ev_pct=1.5,
         include_quarantined=False,
-        top_n=30,
+        top_n=45,
     )
     if account_snap and account_snap.get("connected"):
         pos_by_slug = {p["market_slug"]: p for p in account_snap.get("positions", [])}
@@ -872,6 +916,9 @@ function renderAccount(acct) {
     ['Open Orders', `$${Number(acct.open_orders_usd||0).toFixed(2)}`, `${(acct.open_orders||[]).length} resting order(s)`],
     ['Unsettled Funds', `$${Number(acct.unsettled_funds_usd||0).toFixed(2)}`, `${(acct.positions||[]).length} open position(s)`],
   ];
+  if (acct.est_app_tier) {
+    cards.push(['Est. App Fee Tier', `<span class="blue" style="font-size:17px;">${acct.est_app_tier}</span>`, `30d Taker $${Number(acct.taker_vol_30d||0).toLocaleString()} • Maker $${Number(acct.maker_vol_30d||0).toLocaleString()}`]);
+  }
   document.getElementById('acct-kpis').innerHTML = cards.map(([l,v,s]) =>
     `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`
   ).join('');
@@ -898,9 +945,11 @@ function setBvFilter(f) {
   const qCnt = (DATA.quarantined_plays || []).length;
   const sharpCnt = all.filter(p => p.signal_rank >= 2).length;
   const goldCnt = all.filter(p => p.signal_rank === 3).length;
+  const nflAllCnt = all.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length;
   const btns = [
     ['SHARP', `Sharp Confirmed (${sharpCnt})`],
     ['GOLD', `★ Gold Only (${goldCnt})`],
+    ['NFL_ALL', `NFL + Props (${nflAllCnt})`],
     ['ALL', `All Clean (${all.length})`],
     ['QUAR', `Quarantined (${qCnt})`],
   ];
@@ -910,7 +959,8 @@ function setBvFilter(f) {
   const spSel = document.getElementById('bv-sport');
   const curSp = spSel.value || 'ALL';
   const sports = ['ALL', ...new Set([...all, ...(DATA.quarantined_plays||[])].map(p => p.sport).filter(Boolean))];
-  spSel.innerHTML = sports.map(s => `<option value="${s}" ${s===curSp?'selected':''}>${s==='ALL'?'All Sports':s}</option>`).join('');
+  const spLabel = s => s === 'ALL' ? 'All Sports' : (s === 'NFL' ? 'NFL (Games + Props)' : (s === 'NFL_PROPS' ? 'NFL Player Props Only' : s));
+  spSel.innerHTML = sports.map(s => `<option value="${s}" ${s===curSp?'selected':''}>${spLabel(s)}</option>`).join('');
   renderBestValue();
 }
 
@@ -929,9 +979,12 @@ function renderBestValue() {
   let list = CUR_BV_FILTER === 'QUAR' ? [...quarList] : allClean.filter(p => {
     if (CUR_BV_FILTER === 'GOLD') return p.signal_rank === 3;
     if (CUR_BV_FILTER === 'SHARP') return p.signal_rank >= 2;
+    if (CUR_BV_FILTER === 'NFL_ALL') return p.sport === 'NFL' || p.sport === 'NFL_PROPS';
     return true;
   });
-  if (sportF !== 'ALL') list = list.filter(p => p.sport === sportF);
+  if (sportF !== 'ALL') {
+    list = list.filter(p => sportF === 'NFL' ? (p.sport === 'NFL' || p.sport === 'NFL_PROPS') : p.sport === sportF);
+  }
   list.sort((a,b) => {
     if (sortF === 'ev') return (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
     if (sortF === 'maker') return (b.maker_ev_pct||0) - (a.maker_ev_pct||0);

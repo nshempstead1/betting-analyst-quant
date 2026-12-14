@@ -88,7 +88,7 @@ SPORT_SERIES_MAP: dict[str, str] = {
 }
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
-    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v1.json",
+    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v2.json",
     "NBA": DEFAULT_CONFIGS_DIR / "nba_v1.json",
     "NHL": DEFAULT_CONFIGS_DIR / "nhl_v1.json",
     "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v5.json",

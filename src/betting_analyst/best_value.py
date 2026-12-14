@@ -25,7 +25,7 @@ from betting_analyst.pm_us_paper import (
     polymarket_us_kelly,
     run_paper_snapshot,
 )
-from betting_analyst.pm_us_props import DEFAULT_PROPS_LEDGER
+from betting_analyst.pm_us_props import DEFAULT_PROPS_LEDGER, run_nfl_props_snapshot
 from betting_analyst.stage6_calibrate import blend_with_market
 
 # Default weight placed on our independent prediction model when Pinnacle/Sharp is present
@@ -35,7 +35,7 @@ DEFAULT_MODEL_WEIGHT_WITH_SHARP: dict[str, float] = {
     "NFL": 0.35,    # nfl_v1
     "NBA": 0.35,    # nba_v1
     "NHL": 0.35,    # nhl_v1
-    "NFL_PROPS": 0.35,
+    "NFL_PROPS": 0.28,  # nfl_props_v2
 }
 
 
@@ -54,6 +54,8 @@ def _load_all_pending_records(
 ) -> list[dict[str, Any]]:
     """Load all PENDING paper-ledger records across sports and deduplicate by (market_slug, side)."""
     allowed = {s.strip().upper() for s in sports} if sports else None
+    if allowed and "NFL" in allowed:
+        allowed.add("NFL_PROPS")
     files = sorted(ledger_dir.glob("*_paper_ledger.jsonl")) if ledger_dir.exists() else []
     by_key: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -388,6 +390,9 @@ def main(argv: list[str] | None = None) -> None:
         scan_sports = [s.upper() for s in args.sports if s.upper() in SUPPORTED_SPORTS] if args.sports else list(SUPPORTED_SPORTS)
         for sp in scan_sports:
             run_paper_snapshot(sp, ledger_path=default_ledger_path(sp), top_n=10)
+        want_props = (not args.sports) or any(s.upper() in {"NFL", "NFL_PROPS"} for s in args.sports)
+        if want_props:
+            run_nfl_props_snapshot(ledger_path=DEFAULT_PROPS_LEDGER, top_n=12)
 
     records = _load_all_pending_records(sports=args.sports)
     plays = rank_best_value_bets(

@@ -1930,6 +1930,196 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertEqual(scored["anchor_source"], "ESPN_BPI")
         self.assertEqual(scored["pregame_notes"], "Weather: 18mph wind")
 
+    def test_dashboard_order_preview_slate_and_dry_run_gate(self) -> None:
+        """Verify full-balance slate preview, one-time preview token, dry-run enforcement & cancel gate using a fake client only."""
+        import json
+        import os
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+
+        from betting_analyst.dashboard import make_handler
+        from betting_analyst.pm_us_trade import cancel_single_order_gateway, prepare_and_preview_slate_orders
+
+        class _FakeAccount:
+            def balances(self):
+                return {"balances": [{"currentBalance": 800.0, "buyingPower": 500.0, "openOrders": 0.0, "unsettledFunds": 300.0}]}
+
+        class _FakePortfolio:
+            def positions(self, params=None):
+                return {"positions": {"already-held-slug": {"netPositionDecimal": "10"}}, "eof": True}
+
+        class _FakeMarkets:
+            def retrieve_by_slug(self, slug):
+                return {"market": {"slug": slug, "title": slug, "status": "MARKET_STATUS_OPEN", "orderPriceMinTickSize": "0.01", "minimumTradeQty": 1}}
+
+            def bbo(self, slug):
+                if slug == "stale-moved-slug":
+                    return {"marketData": {"bestBid": {"value": "0.60"}, "bestAsk": {"value": "0.62"}}}
+                return {"marketData": {"bestBid": {"value": "0.43"}, "bestAsk": {"value": "0.45"}}}
+
+        class _FakeOrders:
+            def __init__(self):
+                self.previews = []
+                self.created = []
+                self.canceled = []
+
+            def list(self, params=None):
+                return {"orders": []}
+
+            def preview(self, body):
+                self.previews.append(body)
+                return {"order": {"state": "ORDER_STATE_PREVIEW_OK"}}
+
+            def create(self, payload):
+                self.created.append(payload)
+                return {"id": "ord_live_fake_1"}
+
+            def cancel(self, oid, body):
+                self.canceled.append((oid, body))
+                return {}
+
+            def retrieve(self, oid):
+                return {"order": {"id": oid, "state": "ORDER_STATE_CANCELED", "cumQuantity": 0, "leavesQuantity": 0}}
+
+        class _FakeClient:
+            def __init__(self):
+                self.account = _FakeAccount()
+                self.portfolio = _FakePortfolio()
+                self.markets = _FakeMarkets()
+                self.orders = _FakeOrders()
+
+        # Ensure POLYMARKET_LIVE_TRADING is NOT set
+        prev_env = os.environ.pop("POLYMARKET_LIVE_TRADING", None)
+        try:
+            fake = _FakeClient()
+            plays = [
+                {
+                    "sport": "NBA",
+                    "event_slug": "nba-nyk-hou-2026-12-14",
+                    "market_slug": "nba-nyk-hou-spread",
+                    "side": "YES",
+                    "selection": "NYK +4.5 (YES)",
+                    "price_paid": 0.45,
+                    "combined_prob": 0.55,
+                    "fee_adj_ev_pct": 14.0,
+                    "confidence_tier": "A+ (Strong)",
+                    "signal_rank": 3,
+                    "tick": 0.01,
+                    "min_qty": 1,
+                },
+                {
+                    "sport": "NBA",
+                    "event_slug": "nba-lal-bos-2026-12-14",
+                    "market_slug": "already-held-slug",
+                    "side": "YES",
+                    "selection": "LAL ML (YES)",
+                    "price_paid": 0.45,
+                    "combined_prob": 0.55,
+                    "fee_adj_ev_pct": 12.0,
+                    "confidence_tier": "A+ (Strong)",
+                    "signal_rank": 3,
+                    "tick": 0.01,
+                    "min_qty": 1,
+                },
+                {
+                    "sport": "NHL",
+                    "event_slug": "nhl-car-nyr-2026-12-14",
+                    "market_slug": "stale-moved-slug",
+                    "side": "YES",
+                    "selection": "CAR ML (YES)",
+                    "price_paid": 0.45,
+                    "combined_prob": 0.55,
+                    "fee_adj_ev_pct": 12.0,
+                    "confidence_tier": "A+ (Strong)",
+                    "signal_rank": 3,
+                    "tick": 0.01,
+                    "min_qty": 1,
+                },
+            ]
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                audit_p = Path(tmpdir) / "audit.jsonl"
+                slate = prepare_and_preview_slate_orders(
+                    fake,
+                    plays,
+                    budget_usd=None,  # defaults to 100% of buyingPower ($500)
+                    order_style="maker",
+                    audit_path=audit_p,
+                )
+                self.assertEqual(slate["buying_power"], 500.0)
+                self.assertEqual(len(slate["orders"]), 1)
+                self.assertEqual(slate["orders"][0]["market_slug"], "nba-nyk-hou-spread")
+                self.assertTrue(slate["orders"][0]["post_only"])
+                self.assertEqual(slate["orders"][0]["price_paid_str"], "0.44")  # 1 tick below 0.45 bestAsk
+                self.assertEqual(slate["orders"][0]["max_gross_fee"], 0.0)
+                self.assertEqual(len(slate["skipped"]), 2)  # already-held + stale-moved
+                self.assertEqual(len(fake.orders.created), 0)
+
+                # Cancel gateway must stay DRY_RUN when POLYMARKET_LIVE_TRADING is unset
+                c_res = cancel_single_order_gateway(fake, "ord_123", "nba-nyk-hou-spread", confirm_live=True, audit_path=audit_p)
+                self.assertEqual(c_res["mode"], "DRY_RUN")
+                self.assertFalse(c_res["canceled"])
+                self.assertEqual(len(fake.orders.canceled), 0)
+
+                # Test HTTP preview -> one-time token submit (DRY_RUN) -> token reuse rejected (409)
+                handler_cls = make_handler(
+                    ledger_dir=Path(tmpdir),
+                    reports_dir=Path(tmpdir),
+                    bot_state_dir=Path(tmpdir),
+                    include_account=True,
+                    client_factory=lambda: fake,
+                )
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+                port = srv.server_address[1]
+                t = threading.Thread(target=srv.serve_forever, daemon=True)
+                t.start()
+                try:
+                    req1 = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/order/preview",
+                        data=json.dumps({"market_slug": "nba-nyk-hou-spread", "side": "YES", "price_paid": "0.44", "quantity": 10, "order_style": "maker"}).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req1, timeout=5) as resp:
+                        prev_json = json.loads(resp.read().decode())
+                    self.assertTrue(prev_json["ok"])
+                    self.assertFalse(prev_json["trading_armed"])
+                    token = prev_json["preview_token"]
+                    self.assertTrue(token)
+
+                    # Submit once -> DRY_RUN, zero real orders created
+                    req2 = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/order/submit",
+                        data=json.dumps({"preview_token": token, "confirm_live": True}).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req2, timeout=5) as resp:
+                        sub_json = json.loads(resp.read().decode())
+                    self.assertTrue(sub_json["ok"])
+                    self.assertEqual(sub_json["results"][0]["mode"], "DRY_RUN")
+                    self.assertFalse(sub_json["results"][0]["submitted"])
+                    self.assertEqual(len(fake.orders.created), 0)
+
+                    # Reusing the same preview_token must fail with HTTP 409 (prevents double-click duplicates)
+                    req3 = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/order/submit",
+                        data=json.dumps({"preview_token": token, "confirm_live": True}).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(req3, timeout=5)
+                    self.assertEqual(ctx.exception.code, 409)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+        finally:
+            if prev_env is not None:
+                os.environ["POLYMARKET_LIVE_TRADING"] = prev_env
+
 
 if __name__ == "__main__":
     unittest.main()

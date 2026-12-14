@@ -1,6 +1,9 @@
-"""Live Read-Only 24/7 Betting Model Accuracy, EV, Unit Sizing & Self-Learning Dashboard.
+"""Live 24/7 Betting Model Accuracy, EV, Unit Sizing & Human-Gated Order Hub.
 
-Strictly READ-ONLY: imports NO order code, uses NO API keys, and places ZERO orders.
+Defaults to STRICTLY READ-ONLY / DRY-RUN mode (zero live orders unless the human explicitly
+starts the server with `--with-account` AND exports `POLYMARKET_LIVE_TRADING=1` on their own server).
+Every order-writing action routes through `pm_us_trade.execute_single_order_gateway` /
+`cancel_single_order_gateway` and requires a live `POST /v1/order/preview` confirmation table first.
 Serves an interactive dark-theme quantitative dashboard on http://127.0.0.1:8787 powered by:
   - All paper-trading ledgers (`data/paper_trades/*_paper_ledger.jsonl`)
   - Editable model configs (`configs/models/*.json`)
@@ -16,11 +19,14 @@ import json
 import math
 import os
 import statistics
+import threading
+import time
+import uuid
 import webbrowser
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 import numpy as np
@@ -33,6 +39,11 @@ LEDGER_DIR = PROJECT_ROOT / "data" / "paper_trades"
 REPORTS_DIR = PROJECT_ROOT / "data" / "reports"
 BOT_STATE_DIR = PROJECT_ROOT / "data" / "bot_state"
 CONFIGS_DIR = PROJECT_ROOT / "configs" / "models"
+
+
+def is_live_trading_armed(include_account: bool) -> bool:
+    """True ONLY when server runs with --with-account AND human explicitly set POLYMARKET_LIVE_TRADING=1."""
+    return bool(include_account and os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1")
 
 
 def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
@@ -560,6 +571,7 @@ def build_dashboard_payload(
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "account": account_snap,
+        "trading_armed": is_live_trading_armed(include_account),
         "overall": overall,
         "clean_tiers": clean_summary,
         "quarantined": quarantine_summary,
@@ -671,9 +683,20 @@ DASHBOARD_HTML = """<!doctype html>
   .slider-row { display:grid; gap:5px; margin-bottom:13px; }
   .slider-row input[type=range] { width:100%; accent-color:var(--blue); }
   .modal-bg { position:fixed; inset:0; background:rgba(2,6,23,0.72); z-index:50; display:flex; align-items:center; justify-content:center; padding:16px; }
-  .modal { background:var(--card); border:1px solid var(--border); border-radius:16px; max-width:580px; width:100%; max-height:90vh; overflow-y:auto; padding:18px 20px; display:grid; gap:14px; }
+  .modal { background:var(--card); border:1px solid var(--border); border-radius:16px; max-width:620px; width:100%; max-height:90vh; overflow-y:auto; padding:18px 20px; display:grid; gap:14px; }
+  .modal-wide { max-width:860px; }
   .m-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .m-box { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:10px 12px; font-size:12px; }
+  .btn-primary { background:var(--accent); color:#fff; border:none; border-radius:9px; padding:8px 14px; font-weight:700; font-size:12.5px; cursor:pointer; }
+  .btn-primary:hover { filter:brightness(1.1); }
+  .btn-primary:disabled { opacity:0.45; cursor:not-allowed; }
+  .btn-live { background:#16a34a; color:#fff; border:none; border-radius:9px; padding:9px 16px; font-weight:700; font-size:13px; cursor:pointer; }
+  .btn-live:hover { background:#15803d; }
+  .btn-live:disabled { opacity:0.45; cursor:not-allowed; }
+  .btn-dry { background:#b45309; color:#fff; border:none; border-radius:9px; padding:9px 16px; font-weight:700; font-size:13px; cursor:pointer; }
+  .btn-danger { background:rgba(239,68,68,0.14); color:#fca5a5; border:1px solid rgba(239,68,68,0.35); border-radius:7px; padding:3px 8px; font-size:11px; font-weight:600; cursor:pointer; }
+  .slate-bar { background:linear-gradient(135deg, rgba(37,99,235,0.14), rgba(17,26,46,0.96)); border:1px solid rgba(56,189,248,0.35); border-radius:12px; padding:12px 14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:12.5px; }
+  .slate-bar input, .slate-bar select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:6px 8px; border-radius:8px; font-size:12.5px; }
 </style>
 </head>
 <body>
@@ -682,9 +705,10 @@ DASHBOARD_HTML = """<!doctype html>
     <div class="hdr-top">
       <div>
         <h1>Polymarket US Edge &amp; Account Hub</h1>
-        <div class="sub">Best Value Bets (Model + Pinnacle Sharp) &bull; Quotes from Polymarket US BBO (<code>bestAsk</code> for YES, <code>1 &minus; bestBid</code> for NO) &bull; Zero order-placing code</div>
+        <div class="sub">Best Value Bets (Model + Sharp Books + Live Pre-Game Intel) &bull; Quotes from Polymarket US BBO (<code>bestAsk</code> for YES, <code>1 &minus; bestBid</code> for NO)</div>
       </div>
       <div class="pills">
+        <span id="trade-mode-pill" class="pill hidden">DRY-RUN (Preview Only)</span>
         <span id="acct-status-pill" class="pill">Public Mode (No Account Keys)</span>
         <span id="daemon-pill" class="pill">24/7 Loop: checking...</span>
         <span id="updated-pill" class="pill">Updated ...</span>
@@ -696,8 +720,8 @@ DASHBOARD_HTML = """<!doctype html>
       <label>Buying Power ($) <input id="inp-bal" type="number" value="500" step="25" oninput="renderBestValue();renderPending()"/></label>
       <label>Sizing Mode
         <select id="inp-mode" onchange="renderBestValue();renderPending()">
+          <option value="full_slate" selected>Full-Balance Slate (EV-Weighted)</option>
           <option value="units">Unit Ladder (0.5u &ndash; 2.0u)</option>
-          <option value="full_slate">Full-Balance Slate (EV-Weighted)</option>
           <option value="full_game">Full-Balance Single Game</option>
         </select>
       </label>
@@ -714,7 +738,7 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- Live Polymarket US Account Panel (Shown automatically when running with --with-account on your server) -->
   <section id="account-section" class="acct-card hidden">
-    <h2 style="color:#4ade80;">My Polymarket US Account (Live Read-Only &bull; Zero Orders) <span id="acct-pill" class="pill live"></span></h2>
+    <h2 style="color:#4ade80;">My Polymarket US Account <span id="acct-pill" class="pill live"></span></h2>
     <div id="acct-kpis" class="kpi-grid" style="margin-bottom:12px;"></div>
     <div class="two-col">
       <div><h2 style="font-size:12.5px;color:var(--muted);margin-bottom:6px;">OPEN POSITIONS</h2><div class="scroll"><table id="acct-pos-tbl"></table></div></div>
@@ -733,6 +757,28 @@ DASHBOARD_HTML = """<!doctype html>
   <!-- TAB 1: TODAY'S BEST VALUE -->
   <section id="tab-board" style="display:grid;gap:14px;">
     <div class="kpi-grid" id="board-kpis"></div>
+
+    <!-- Deploy Available Balance on Slate (Human-Gated Preview -> Confirm) -->
+    <div id="slate-order-bar" class="slate-bar hidden">
+      <strong style="color:#fff;">Deploy Balance on Slate:</strong>
+      <label style="display:flex;align-items:center;gap:5px;">Budget $
+        <input id="slate-budget" type="number" min="5" step="10" style="width:92px;" placeholder="Available"/>
+      </label>
+      <label style="display:flex;align-items:center;gap:5px;">Order Type
+        <select id="slate-style">
+          <option value="maker" selected>Resting Maker Limit (GTC &bull; $0 Fee)</option>
+          <option value="ioc">Instant Fill Limit (IOC)</option>
+        </select>
+      </label>
+      <label style="display:flex;align-items:center;gap:5px;">Max/Bet %
+        <input id="slate-max-single" type="number" value="20" min="5" max="50" step="5" style="width:62px;"/>
+      </label>
+      <label style="display:flex;align-items:center;gap:5px;color:var(--muted);cursor:pointer;">
+        <input id="slate-skip-held" type="checkbox" checked/> Skip held/open
+      </label>
+      <button id="btn-preview-slate" class="btn-primary" style="margin-left:auto;" onclick="previewFullSlate()">Preview Full-Balance Slate Orders &rarr;</button>
+    </div>
+
     <div class="fbar">
       <div id="bv-filters" class="tabs"></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -746,7 +792,7 @@ DASHBOARD_HTML = """<!doctype html>
       </div>
     </div>
     <div id="plays-grid" class="plays-grid"></div>
-    <div class="sub">Click any play card to inspect the exact probability blend, Polymarket US taker fee, Maker vs. Taker EV%, and API YES limit price. Informational analytics only &mdash; not investment advice.</div>
+    <div class="sub">Click any play card to inspect math &amp; preview a single order, or use <b>Preview Full-Balance Slate Orders</b> above to allocate your available buying power across the slate. Every order is live-previewed first and requires your explicit confirmation. Informational analytics only &mdash; not investment advice.</div>
   </section>
 
   <!-- TAB 2: HOW EDGE IS CALCULATED -->
@@ -840,6 +886,20 @@ DASHBOARD_HTML = """<!doctype html>
   </div>
 </div>
 
+<!-- Order Preview & Explicit Confirmation Modal -->
+<div id="order-modal-bg" class="modal-bg hidden" onclick="if(event.target===this) closeOrderModal()">
+  <div class="modal modal-wide">
+    <div class="hdr-top">
+      <div>
+        <div id="om-title" style="font-size:17px;font-weight:700;">Order Preview &amp; Confirmation</div>
+        <div id="om-sub" class="sub">Live Polymarket US preview (no order has been placed yet)</div>
+      </div>
+      <button class="qbtn" onclick="closeOrderModal()">Close</button>
+    </div>
+    <div id="om-body" style="display:grid;gap:12px;"></div>
+  </div>
+</div>
+
 <script>
 let DATA = null;
 let CUR_TAB = 'board';
@@ -847,6 +907,8 @@ let CUR_BREAK = 'by_tier';
 let CUR_SPORT = 'ALL';
 let CUR_BV_FILTER = 'SHARP';
 let ACCT_BAL_SYNCED = false;
+let CUR_PREVIEW = null;
+const cleanSelection = s => String(s || '').replace(/\s*\((YES|NO)\)\s*$/i, '').replace(/\bANYTIME_TD\s*<1\b/i, 'No Anytime TD').replace(/\bANYTIME_TD\s*>=1\b/i, 'Anytime TD');
 
 const fmt$ = v => (v == null ? 'n/a' : (v >= 0 ? '+$' : '-$') + Math.abs(v).toFixed(2));
 const fmtU = v => (v == null ? 'n/a' : (v >= 0 ? '+' : '') + Number(v).toFixed(2) + 'u');
@@ -877,6 +939,8 @@ function showTab(t) {
 
 function setBal(v) {
   document.getElementById('inp-bal').value = v;
+  const sb = document.getElementById('slate-budget');
+  if (sb) sb.value = Number(v).toFixed(2);
   renderBestValue();
   renderPending();
 }
@@ -884,15 +948,29 @@ function setBal(v) {
 function renderAccount(acct) {
   const sec = document.getElementById('account-section');
   const hdrPill = document.getElementById('acct-status-pill');
+  const tradePill = document.getElementById('trade-mode-pill');
+  const slateBar = document.getElementById('slate-order-bar');
+  const armed = Boolean(DATA && DATA.trading_armed);
   if (!acct) {
     sec.classList.add('hidden');
+    tradePill.classList.add('hidden');
+    slateBar.classList.add('hidden');
     hdrPill.textContent = 'Public Market Data (No Account Linked)';
     hdrPill.className = 'pill';
     return;
   }
   sec.classList.remove('hidden');
+  tradePill.classList.remove('hidden');
+  if (armed) {
+    tradePill.textContent = 'LIVE ORDERS ARMED';
+    tradePill.className = 'pill live';
+  } else {
+    tradePill.textContent = 'DRY-RUN (Preview Only)';
+    tradePill.className = 'pill warn';
+  }
   const pill = document.getElementById('acct-pill');
   if (!acct.connected) {
+    slateBar.classList.add('hidden');
     pill.textContent = acct.error || 'Disconnected';
     pill.className = 'pill warn';
     hdrPill.textContent = 'Account Disconnected';
@@ -902,12 +980,16 @@ function renderAccount(acct) {
     document.getElementById('acct-ord-tbl').innerHTML = '';
     return;
   }
+  slateBar.classList.remove('hidden');
   pill.textContent = 'Connected • Checked ' + (acct.checked_utc || '');
   pill.className = 'pill live';
   hdrPill.textContent = `Account Connected • $${Number(acct.buying_power||0).toFixed(2)} Buying Power`;
   hdrPill.className = 'pill live';
   if (!ACCT_BAL_SYNCED && acct.buying_power != null) {
-    document.getElementById('inp-bal').value = Number(acct.buying_power).toFixed(2);
+    const bpStr = Number(acct.buying_power).toFixed(2);
+    document.getElementById('inp-bal').value = bpStr;
+    const sb = document.getElementById('slate-budget');
+    if (sb && !sb.value) sb.value = bpStr;
     ACCT_BAL_SYNCED = true;
   }
   const cards = [
@@ -931,12 +1013,13 @@ function renderAccount(acct) {
       <td class="num">${p.cost_usd!=null?'$'+Number(p.cost_usd).toFixed(2):'-'}</td>
     </tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted);">No open positions.</td></tr>'}</tbody>`;
   document.getElementById('acct-ord-tbl').innerHTML = `
-    <thead><tr><th>Market Slug</th><th>Intent</th><th class="num">YES Px</th><th class="num">Leaves</th><th>State</th></tr></thead>
+    <thead><tr><th>Market Slug</th><th>Intent</th><th class="num">YES Px</th><th class="num">Leaves</th><th>State</th><th></th></tr></thead>
     <tbody>${(acct.open_orders||[]).map(o => `<tr>
       <td>${o.market_slug||''}</td><td>${(o.intent||'').replace('ORDER_INTENT_','')}</td>
       <td class="num">${o.price_yes ?? '-'}</td><td class="num">${o.leaves_quantity ?? o.quantity ?? '-'}</td>
       <td>${(o.state||'').replace('ORDER_STATE_','')}</td>
-    </tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted);">No open orders.</td></tr>'}</tbody>`;
+      <td>${o.id && o.market_slug ? `<button class="btn-danger" onclick="cancelOpenOrder('${o.id}','${o.market_slug}')">Cancel</button>` : ''}</td>
+    </tr>`).join('') || '<tr><td colspan="6" style="color:var(--muted);">No open orders.</td></tr>'}</tbody>`;
 }
 
 function setBvFilter(f) {
@@ -1067,14 +1150,29 @@ function openPlayModal(slug) {
   const upct = Math.max(0.1, parseFloat(document.getElementById('inp-upct').value) || 2.0);
   const stake = Number(p.rec_units||0) * (bal * upct / 100.0);
   const eff = Number(p.effective_cost || p.price_paid || 0.5);
-  const qty = stake > 0 ? Math.floor(stake / eff) : 0;
+  const mkrPx = Number(p.maker_bid_price || p.price_paid || 0.5);
+  const qty = stake > 0 ? Math.max(1, Math.floor(stake / mkrPx)) : 10;
   const feeC = (eff - Number(p.price_paid||0)) * 100;
   const yesLimit = p.side === 'YES' ? p.price_paid : (1 - p.price_paid);
-  const cleanSel = String(p.selection || '').replace(/\s*\((YES|NO)\)\s*$/i, '').replace(/\bANYTIME_TD\s*<1\b/i, 'No Anytime TD').replace(/\bANYTIME_TD\s*>=1\b/i, 'Anytime TD');
+  const cleanSel = cleanSelection(p.selection);
+  const acctConnected = Boolean(DATA && DATA.account && DATA.account.connected);
   document.getElementById('m-badges').innerHTML = `${sigBadge(p.signal)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>` + (p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '');
   document.getElementById('m-title').textContent = `BET: ${cleanSel} — ${p.matchup}`;
   document.getElementById('m-sub').textContent = `Internal contract side: ${p.side} • slug: ${p.market_slug} • snapshot: ${p.snapshot_utc || ''}`;
   const mIntel = p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Inputs Applied:</b><div style="color:#e2e8f0;margin-top:4px;">${p.pregame_notes}</div></div>` : '';
+  const orderBox = acctConnected ? `
+    <div class="m-box" style="border-color:rgba(34,197,94,0.35);display:grid;gap:8px;">
+      <div class="bar-row"><b style="color:#4ade80;">Preview Polymarket US Order</b><span style="color:var(--muted);font-size:11px;">${DATA.trading_armed ? 'Live Orders Armed' : 'Safe Dry-Run Mode'}</span></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <label style="font-size:11.5px;">Price ($) <input id="so-px" type="number" step="${p.tick||0.01}" min="0.01" max="0.99" value="${mkrPx.toFixed(2)}" style="width:74px;background:var(--bg);border:1px solid var(--border);color:var(--txt);padding:4px 6px;border-radius:6px;"/></label>
+        <label style="font-size:11.5px;">Contracts <input id="so-qty" type="number" step="1" min="1" value="${qty}" style="width:74px;background:var(--bg);border:1px solid var(--border);color:var(--txt);padding:4px 6px;border-radius:6px;"/></label>
+        <select id="so-style" style="background:var(--bg);border:1px solid var(--border);color:var(--txt);padding:5px 7px;border-radius:6px;font-size:11.5px;">
+          <option value="maker" selected>Maker Limit (GTC &bull; $0 fee)</option>
+          <option value="ioc">Instant Limit (IOC)</option>
+        </select>
+        <button class="btn-primary" style="margin-left:auto;" onclick="previewSingleOrder('${p.market_slug}','${p.side}')">Preview Order &rarr;</button>
+      </div>
+    </div>` : '';
   document.getElementById('m-body').innerHTML = `
     <div class="m-box"><b>Why this shows up:</b><div style="color:var(--muted);margin-top:4px;">${p.reason || ''}${p.proj_score ? ' Monte Carlo projection: ' + p.proj_score + '.' : ''}</div></div>
     ${mIntel}
@@ -1088,11 +1186,180 @@ function openPlayModal(slug) {
       <div class="bar-row"><span>Taker Net EV%</span><b class="pos">${fmtPct(p.fee_adj_ev_pct)}</b></div>
       <div class="bar-row"><span>0%-Fee Maker Bid / EV%</span><b class="blue">${(p.maker_bid_price*100).toFixed(1)}c (${fmtPct(p.maker_ev_pct)})</b></div>
       <div class="bar-row"><span>Spread / Top-3 Book Depth</span><b>${Number(p.spread_cents||0).toFixed(1)}c / $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</b></div>
-      <div class="bar-row" style="border-top:1px solid var(--border-soft);padding-top:6px;"><span>Sized for $${bal.toFixed(0)} Balance</span><b>${Number(p.rec_units||0).toFixed(1)}u = $${stake.toFixed(2)} (${qty} contracts)</b></div>
-    </div>`;
+      <div class="bar-row" style="border-top:1px solid var(--border-soft);padding-top:6px;"><span>Sized for $${bal.toFixed(0)} Balance</span><b>${Number(p.rec_units||0).toFixed(1)}u = $${stake.toFixed(2)} (${qty} contracts @ Maker)</b></div>
+    </div>
+    ${orderBox}`;
   document.getElementById('modal-bg').classList.remove('hidden');
 }
 function closeModal() { document.getElementById('modal-bg').classList.add('hidden'); }
+function closeOrderModal() { document.getElementById('order-modal-bg').classList.add('hidden'); }
+
+async function previewFullSlate() {
+  const btn = document.getElementById('btn-preview-slate');
+  const budgetVal = parseFloat(document.getElementById('slate-budget').value);
+  const style = document.getElementById('slate-style').value || 'maker';
+  const maxSingle = parseFloat(document.getElementById('slate-max-single').value) || 20;
+  const skipHeld = document.getElementById('slate-skip-held').checked;
+  const sportF = document.getElementById('bv-sport').value || 'ALL';
+  btn.disabled = true;
+  btn.textContent = 'Running live previews...';
+  try {
+    const r = await fetch('/api/order/preview-slate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        budget_usd: isNaN(budgetVal) ? null : budgetVal,
+        order_style: style,
+        signal_filter: CUR_BV_FILTER === 'QUAR' ? 'SHARP' : CUR_BV_FILTER,
+        sport_filter: sportF,
+        max_single_pct: maxSingle,
+        max_per_game_pct: Math.min(100, maxSingle * 1.5),
+        skip_existing: skipHeld,
+      }),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) {
+      alert('Preview error: ' + (data.error || r.statusText));
+      return;
+    }
+    CUR_PREVIEW = data;
+    renderOrderPreviewModal(data, 'Full-Balance Slate Order Preview');
+  } catch (err) {
+    alert('Preview request failed: ' + err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Preview Full-Balance Slate Orders →';
+  }
+}
+
+async function previewSingleOrder(slug, side) {
+  const all = [...(DATA.best_value_bets||[]), ...(DATA.quarantined_plays||[])];
+  const p = all.find(x => x.market_slug === slug) || {};
+  const px = document.getElementById('so-px').value;
+  const qty = parseFloat(document.getElementById('so-qty').value);
+  const style = document.getElementById('so-style').value || 'maker';
+  try {
+    const r = await fetch('/api/order/preview', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        market_slug: slug,
+        side,
+        price_paid: String(px),
+        quantity: qty,
+        order_style: style,
+        selection: p.selection || slug,
+        sport: p.sport || '',
+        matchup: p.matchup || '',
+      }),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) {
+      alert('Order preview rejected: ' + (data.error || r.statusText));
+      return;
+    }
+    closeModal();
+    CUR_PREVIEW = data;
+    renderOrderPreviewModal(data, 'Single Order Preview');
+  } catch (err) {
+    alert('Order preview failed: ' + err);
+  }
+}
+
+function renderOrderPreviewModal(data, heading) {
+  const orders = data.orders || [];
+  const skipped = data.skipped || [];
+  const armed = Boolean(data.trading_armed);
+  document.getElementById('om-title').textContent = heading;
+  document.getElementById('om-sub').textContent = `${orders.length} previewed order(s) • Buying Power: $${Number(data.buying_power||0).toFixed(2)} • Valid for ${data.expires_in_sec||120}s • Fees: https://docs.polymarket.us/fees.md`;
+
+  const rowsHtml = orders.map(o => `<tr>
+    <td><b>BET: ${cleanSelection(o.selection || o.market_slug)}</b><div style="font-size:11px;color:var(--muted);">${o.market_slug} (tick ${o.tick}, min ${o.min_qty})</div></td>
+    <td>${o.side} <div style="font-size:11px;color:var(--muted);">${(o.order_payload?.intent||'').replace('ORDER_INTENT_','')}</div></td>
+    <td class="num"><b>$${o.price_paid_str}</b><div style="font-size:11px;color:var(--muted);">YES $${o.yes_price_sent}</div></td>
+    <td class="num"><b>${o.quantity}</b></td>
+    <td>${o.post_only ? '<span class="badge b-ap">MAKER GTC ($0 fee)</span>' : '<span class="badge b-a">LIMIT IOC</span>'}<div style="font-size:11px;color:var(--muted);">${o.manual_order_indicator}</div></td>
+    <td class="num"><b>$${Number(o.max_cost_before_fees||0).toFixed(2)}</b><div style="font-size:11px;color:var(--muted);">Fee $${Number(o.max_gross_fee||0).toFixed(2)}</div></td>
+    <td style="font-size:11px;color:var(--muted);">Bid $${o.bbo_yes_bid} / Ask $${o.bbo_yes_ask}<br/>${o.bbo_checked_utc||''}</td>
+  </tr>`).join('');
+
+  const skippedHtml = skipped.length ? `<div class="m-box"><b class="warn">Skipped (${skipped.length}):</b><div style="color:var(--muted);margin-top:4px;font-size:11.5px;">${skipped.map(s => `&bull; ${cleanSelection(s.selection||s.market_slug)}: ${s.reason}`).join('<br/>')}</div></div>` : '';
+
+  const actionHtml = !orders.length
+    ? `<div class="m-box"><b class="warn">No eligible orders passed live BBO &amp; buying-power checks.</b></div>`
+    : `<div class="m-box" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-color:${armed?'rgba(34,197,94,0.45)':'rgba(245,158,11,0.45)'};">
+        <div>
+          <div><b>Total Max Cost: $${Number(data.total_max_cost||0).toFixed(2)}</b> <span style="color:var(--muted);">(Before fees $${Number(data.total_max_cost_before_fees||0).toFixed(2)} + Max fee $${Number(data.total_max_gross_fee||0).toFixed(2)})</span></div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">${armed ? 'LIVE TRADING IS ARMED. Clicking confirm submits real-money Polymarket US orders ONCE (no auto-retry).' : 'SAFE DRY-RUN MODE: POLYMARKET_LIVE_TRADING=1 is NOT set on the server. Submitting will simulate & log only (zero real orders).'}</div>
+        </div>
+        <button id="btn-confirm-submit" class="${armed ? 'btn-live' : 'btn-dry'}" onclick="submitPreviewedOrders()">${armed ? `Confirm &amp; Place ${orders.length} Live Order(s) ($${Number(data.total_max_cost||0).toFixed(2)})` : `Simulate Submit (${orders.length} Dry-Run)`}</button>
+      </div>`;
+
+  document.getElementById('om-body').innerHTML = `
+    ${orders.length ? `<div class="scroll"><table><thead><tr><th>Bet / Market</th><th>Side</th><th class="num">Pay / YES</th><th class="num">Qty</th><th>Type / Indicator</th><th class="num">Max Cost</th><th>Live YES BBO</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>` : ''}
+    ${skippedHtml}
+    ${actionHtml}
+    <div id="om-results"></div>`;
+  document.getElementById('order-modal-bg').classList.remove('hidden');
+}
+
+async function submitPreviewedOrders() {
+  if (!CUR_PREVIEW || !CUR_PREVIEW.preview_token) return;
+  const armed = Boolean(CUR_PREVIEW.trading_armed);
+  if (armed) {
+    const ok = window.confirm(`Submit ${CUR_PREVIEW.orders.length} LIVE real-money Polymarket US order(s) totaling up to $${Number(CUR_PREVIEW.total_max_cost||0).toFixed(2)}?`);
+    if (!ok) return;
+  }
+  const btn = document.getElementById('btn-confirm-submit');
+  if (btn) { btn.disabled = true; btn.textContent = armed ? 'Submitting live order(s)...' : 'Running dry-run...'; }
+  const token = CUR_PREVIEW.preview_token;
+  CUR_PREVIEW.preview_token = null;
+  try {
+    const r = await fetch('/api/order/submit', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({preview_token: token, confirm_live: true}),
+    });
+    const res = await r.json();
+    if (!r.ok || !res.ok) {
+      document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Error:</b> ${res.error || r.statusText}</div>`;
+      return;
+    }
+    const items = (res.results || []).map(x => {
+      const st = x.status || {};
+      const detail = x.submitted
+        ? `ID: <code>${x.order_id}</code> &bull; State: <b>${st.state||'SUBMITTED'}</b> &bull; Filled: ${st.cumQuantity ?? 0} &bull; Leaves: ${st.leavesQuantity ?? '-'} &bull; AvgPx: ${st.avgPx ?? '-'}`
+        : `${x.mode}: ${x.reason || ''} ${x.action_required ? '<br/><b class="warn">'+x.action_required+'</b>' : ''}`;
+      return `<tr><td><b>${cleanSelection(x.selection||x.market_slug)}</b></td><td>${x.quantity} @ $${x.price_paid_str}</td><td><span class="badge ${x.submitted?'b-ap':'b-inj'}">${x.mode}</span></td><td style="font-size:11.5px;">${detail}</td></tr>`;
+    }).join('');
+    document.getElementById('om-results').innerHTML = `<div class="m-box"><b>Execution Results:</b><div class="scroll" style="margin-top:8px;"><table><thead><tr><th>Bet</th><th>Order</th><th>Mode</th><th>Exchange Status</th></tr></thead><tbody>${items}</tbody></table></div></div>`;
+    refresh();
+  } catch (err) {
+    document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Network / Ambiguous Error:</b> ${err}. DO NOT resubmit blindly — refresh Account / Open Orders first.</div>`;
+  }
+}
+
+async function cancelOpenOrder(orderId, marketSlug) {
+  const armed = Boolean(DATA && DATA.trading_armed);
+  const ok = window.confirm(`${armed ? 'CANCEL LIVE' : 'Simulate cancel (DRY-RUN) of'} open order ${orderId} on ${marketSlug}?`);
+  if (!ok) return;
+  try {
+    const r = await fetch('/api/order/cancel', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({order_id: orderId, market_slug: marketSlug, confirm_live: true}),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) {
+      alert('Cancel failed: ' + (data.error || r.statusText));
+      return;
+    }
+    alert(data.canceled ? `Order ${orderId} canceled (state: ${(data.status||{}).state || 'CANCELED'}).` : `DRY-RUN: ${data.reason}`);
+    refresh();
+  } catch (err) {
+    alert('Cancel request error: ' + err);
+  }
+}
 
 function logit(p) { const c = Math.min(1-1e-6, Math.max(1e-6, p)); return Math.log(c/(1-c)); }
 function sigmoid(x) { return 1/(1+Math.exp(-x)); }
@@ -1289,10 +1556,44 @@ def make_handler(
     configs_dir: Path = CONFIGS_DIR,
     *,
     include_account: bool = False,
+    client_factory: Callable[[], Any] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    preview_lock = threading.Lock()
+    preview_store: dict[str, dict[str, Any]] = {}
+    PREVIEW_TTL_SECONDS = 120.0
+
+    def _get_client() -> Any:
+        if client_factory is not None:
+            return client_factory()
+        from betting_analyst.pm_us_trade import build_authenticated_client
+
+        return build_authenticated_client()
+
+    def _prune_previews(now_ts: float) -> None:
+        expired = [k for k, v in preview_store.items() if (now_ts - float(v.get("created_ts", 0.0))) > PREVIEW_TTL_SECONDS]
+        for k in expired:
+            preview_store.pop(k, None)
+
     class _Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             return
+
+        def _send_json(self, code: int, obj: dict[str, Any]) -> None:
+            body = json.dumps(obj).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json_body(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+            if length <= 0 or length > 262_144:
+                return {}
+            raw = self.rfile.read(length)
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
@@ -1311,16 +1612,228 @@ def make_handler(
                     configs_dir,
                     include_account=include_account,
                 )
-                body = json.dumps(payload).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send_json(200, payload)
             else:
                 self.send_response(404)
                 self.end_headers()
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            if not include_account:
+                self._send_json(403, {"ok": False, "error": "Order preview/submit endpoints require --with-account mode."})
+                return
+
+            try:
+                req = self._read_json_body()
+            except Exception:
+                self._send_json(400, {"ok": False, "error": "Invalid JSON request body."})
+                return
+
+            from betting_analyst.pm_us_trade import (
+                cancel_single_order_gateway,
+                execute_single_order_gateway,
+                prepare_and_preview_order,
+                prepare_and_preview_slate_orders,
+                retrieve_order_status,
+            )
+
+            audit_path = ledger_dir / "pm_us_order_audit.jsonl"
+
+            if parsed.path == "/api/order/preview":
+                try:
+                    slug = str(req.get("market_slug") or "").strip()
+                    side = str(req.get("side") or "YES").strip().upper()
+                    price_paid_str = str(req.get("price_paid") or "").strip()
+                    qty_val = req.get("quantity")
+                    style = str(req.get("order_style") or "maker").strip().lower()
+                    post_only = style == "maker"
+                    tif_code = "GTC" if post_only else "IOC"
+                    if not slug or not price_paid_str or qty_val is None:
+                        self._send_json(400, {"ok": False, "error": "market_slug, side, price_paid, and quantity are required."})
+                        return
+                    client = _get_client()
+                    prev = prepare_and_preview_order(
+                        client=client,
+                        market_slug=slug,
+                        side=side,
+                        action="BUY",
+                        price_paid_str=price_paid_str,
+                        quantity=float(qty_val),
+                        tif_code=tif_code,
+                        post_only=post_only,
+                        manual_indicator="MANUAL",
+                        audit_path=audit_path,
+                    )
+                    prev["selection"] = str(req.get("selection") or slug)
+                    prev["sport"] = str(req.get("sport") or "")
+                    prev["matchup"] = str(req.get("matchup") or "")
+                    token = uuid.uuid4().hex
+                    now_ts = time.time()
+                    with preview_lock:
+                        _prune_previews(now_ts)
+                        preview_store[token] = {"created_ts": now_ts, "orders": [prev]}
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "preview_token": token,
+                            "expires_in_sec": int(PREVIEW_TTL_SECONDS),
+                            "trading_armed": is_live_trading_armed(include_account),
+                            "order_style": style,
+                            "buying_power": prev["buying_power"],
+                            "total_max_cost_before_fees": prev["max_cost_before_fees"],
+                            "total_max_gross_fee": prev["max_gross_fee"],
+                            "total_max_cost": prev["max_total_cost"],
+                            "orders": [prev],
+                            "skipped": [],
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/order/preview-slate":
+                try:
+                    budget_raw = req.get("budget_usd")
+                    budget_usd = float(budget_raw) if budget_raw not in (None, "") else None
+                    style = str(req.get("order_style") or "maker").strip().lower()
+                    sig_filter = str(req.get("signal_filter") or "SHARP").strip().upper()
+                    sport_filter = str(req.get("sport_filter") or "ALL").strip().upper()
+                    max_single_pct = float(req.get("max_single_pct") or 20.0)
+                    max_per_game_pct = float(req.get("max_per_game_pct") or 30.0)
+                    top_n = int(req.get("top_n") or 12)
+                    skip_existing = bool(req.get("skip_existing", True))
+
+                    overview = build_dashboard_payload(
+                        ledger_dir,
+                        reports_dir,
+                        bot_state_dir,
+                        configs_dir,
+                        include_account=False,
+                    )
+                    plays = list(overview.get("best_value_bets") or [])
+                    if sig_filter == "GOLD":
+                        plays = [p for p in plays if int(p.get("signal_rank") or 0) == 3]
+                    elif sig_filter == "SHARP":
+                        plays = [p for p in plays if int(p.get("signal_rank") or 0) >= 2]
+                    elif sig_filter == "NFL_ALL":
+                        plays = [p for p in plays if p.get("sport") in {"NFL", "NFL_PROPS"}]
+                    if sport_filter != "ALL":
+                        plays = [
+                            p
+                            for p in plays
+                            if (p.get("sport") in {"NFL", "NFL_PROPS"} if sport_filter == "NFL" else p.get("sport") == sport_filter)
+                        ]
+
+                    client = _get_client()
+                    slate = prepare_and_preview_slate_orders(
+                        client=client,
+                        plays=plays,
+                        budget_usd=budget_usd,
+                        order_style=style,
+                        manual_indicator="MANUAL",
+                        max_single_pct=max_single_pct,
+                        max_per_game_pct=max_per_game_pct,
+                        top_n=top_n,
+                        skip_existing=skip_existing,
+                        audit_path=audit_path,
+                    )
+                    token = uuid.uuid4().hex if slate.get("orders") else None
+                    if token:
+                        now_ts = time.time()
+                        with preview_lock:
+                            _prune_previews(now_ts)
+                            preview_store[token] = {"created_ts": now_ts, "orders": slate["orders"]}
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "preview_token": token,
+                            "expires_in_sec": int(PREVIEW_TTL_SECONDS),
+                            "trading_armed": is_live_trading_armed(include_account),
+                            **slate,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/order/submit":
+                token = str(req.get("preview_token") or "").strip()
+                confirm_live = bool(req.get("confirm_live", False))
+                if not token:
+                    self._send_json(400, {"ok": False, "error": "preview_token is required. Preview orders first."})
+                    return
+                now_ts = time.time()
+                with preview_lock:
+                    _prune_previews(now_ts)
+                    batch = preview_store.pop(token, None)
+                if not batch:
+                    self._send_json(409, {"ok": False, "error": "Preview expired or already submitted. Run a fresh preview before submitting."})
+                    return
+
+                try:
+                    client = _get_client()
+                    results: list[dict[str, Any]] = []
+                    for prev in batch.get("orders") or []:
+                        sub = execute_single_order_gateway(
+                            client=client,
+                            preview_result=prev,
+                            confirm_live=confirm_live,
+                            audit_path=audit_path,
+                        )
+                        status_obj = None
+                        if sub.get("submitted") and sub.get("order_id"):
+                            try:
+                                status_obj = retrieve_order_status(client, str(sub["order_id"]), audit_path=audit_path)
+                            except Exception as st_exc:
+                                status_obj = {"error": str(st_exc)}
+                        results.append(
+                            {
+                                "market_slug": prev.get("market_slug"),
+                                "selection": prev.get("selection") or prev.get("market_slug"),
+                                "side": prev.get("side"),
+                                "price_paid_str": prev.get("price_paid_str"),
+                                "quantity": prev.get("quantity"),
+                                "mode": sub.get("mode"),
+                                "submitted": bool(sub.get("submitted", False)),
+                                "order_id": sub.get("order_id"),
+                                "reason": sub.get("reason") or sub.get("error"),
+                                "action_required": sub.get("action_required"),
+                                "status": status_obj,
+                            }
+                        )
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "trading_armed": is_live_trading_armed(include_account),
+                            "results": results,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/order/cancel":
+                try:
+                    oid = str(req.get("order_id") or "").strip()
+                    slug = str(req.get("market_slug") or "").strip()
+                    confirm_live = bool(req.get("confirm_live", False))
+                    client = _get_client()
+                    res = cancel_single_order_gateway(
+                        client=client,
+                        order_id=oid,
+                        market_slug=slug,
+                        confirm_live=confirm_live,
+                        audit_path=audit_path,
+                    )
+                    self._send_json(200, {"ok": True, "trading_armed": is_live_trading_armed(include_account), **res})
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            self._send_json(404, {"ok": False, "error": "Unknown endpoint."})
 
     return _Handler
 
@@ -1340,6 +1853,7 @@ def export_static_dashboard(
     payload = build_dashboard_payload(ledger_dir, reports_dir, bot_state_dir, configs_dir, include_account=False)
     # Never leak local live account or bot audit history into a cloud-hosted static page
     payload["account"] = None
+    payload["trading_armed"] = False
     payload["bot_audit_tail"] = []
     payload["bot_spend"] = {}
     safe_json = json.dumps(payload).replace("</", "<\\/")

@@ -526,6 +526,253 @@ def reconcile_market_orders(client: Any, market_slug: str) -> dict[str, Any]:
     }
 
 
+def cancel_single_order_gateway(
+    client: Any,
+    order_id: str,
+    market_slug: str,
+    confirm_live: bool = False,
+    audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+) -> dict[str, Any]:
+    """Single gated cancel function by explicit order_id + marketSlug (NEVER bare cancel_all).
+
+    Dry-run by default unless BOTH `POLYMARKET_LIVE_TRADING=1` AND `confirm_live=True`.
+    """
+    oid = str(order_id or "").strip()
+    slug = str(market_slug or "").strip()
+    if not oid or not slug:
+        raise ValueError("Both non-empty order_id and market_slug are required to cancel an order.")
+
+    live_env = os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1"
+    if not (live_env and confirm_live):
+        dry_res = {
+            "mode": "DRY_RUN",
+            "canceled": False,
+            "order_id": oid,
+            "market_slug": slug,
+            "reason": "Set POLYMARKET_LIVE_TRADING=1 in your server env AND confirm to cancel a live order.",
+        }
+        _append_audit({"event": "dry_run_cancel", **dry_res}, audit_path)
+        return dry_res
+
+    try:
+        client.orders.cancel(oid, {"marketSlug": slug})
+        status = retrieve_order_status(client, oid, audit_path=audit_path)
+        out = {
+            "mode": "LIVE",
+            "canceled": True,
+            "order_id": oid,
+            "market_slug": slug,
+            "status": status,
+        }
+        _append_audit({"event": "live_order_canceled", "order_id": oid, "market_slug": slug, "state": status.get("state")}, audit_path)
+        return out
+    except Exception as exc:
+        err_out = {
+            "mode": "LIVE_ERROR_AMBIGUOUS",
+            "canceled": False,
+            "order_id": oid,
+            "market_slug": slug,
+            "error": str(exc),
+        }
+        _append_audit({"event": "live_cancel_error", **err_out}, audit_path)
+        return err_out
+
+
+def prepare_and_preview_slate_orders(
+    client: Any,
+    plays: list[dict[str, Any]],
+    budget_usd: float | None = None,
+    order_style: str = "maker",
+    manual_indicator: str = "MANUAL",
+    max_single_pct: float = 20.0,
+    max_per_game_pct: float = 30.0,
+    top_n: int = 12,
+    skip_existing: bool = True,
+    audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+) -> dict[str, Any]:
+    """Allocate available Polymarket US buyingPower across top EV plays and preview every order live (places NO orders)."""
+    from betting_analyst.pm_us_allocator import allocate_budget_across_plays
+
+    style = str(order_style or "maker").strip().lower()
+    if style not in {"maker", "ioc"}:
+        raise ValueError("order_style must be 'maker' (GTC post-only, $0 fee) or 'ioc' (instant limit).")
+    post_only = style == "maker"
+    tif_code = "GTC" if post_only else "IOC"
+
+    acct = read_account_snapshot(client)
+    buying_power = float(acct.get("buying_power", 0.0) or 0.0)
+    req_budget = buying_power if (budget_usd is None or float(budget_usd) <= 0.0) else float(budget_usd)
+    eff_budget = round(min(req_budget, buying_power), 2)
+
+    held_slugs: set[str] = set()
+    for sl, info in (acct.get("positions") or {}).items():
+        try:
+            if abs(float(info.get("netPositionDecimal", info.get("netPosition", 0)) or 0)) > 1e-9:
+                held_slugs.add(str(sl))
+        except (TypeError, ValueError):
+            pass
+    open_slugs = {str(o.get("marketSlug") or "") for o in (acct.get("open_orders") or []) if o.get("marketSlug")}
+
+    eligible: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    for p in plays:
+        slug = str(p.get("market_slug") or "")
+        if not slug:
+            continue
+        if p.get("confidence_tier") == "CHECK INJURY" or p.get("signal_rank") == 0:
+            skipped.append({"market_slug": slug, "selection": str(p.get("selection") or slug), "reason": "CHECK INJURY guardrail"})
+            continue
+        if skip_existing and (slug in held_slugs or slug in open_slugs):
+            skipped.append({"market_slug": slug, "selection": str(p.get("selection") or slug), "reason": "Already held or open order"})
+            continue
+        eligible.append(p)
+
+    if eff_budget < 5.0 or not eligible:
+        return {
+            "checked_utc": _utc_now(),
+            "buying_power": buying_power,
+            "budget_requested": round(req_budget, 2),
+            "effective_budget": eff_budget,
+            "order_style": style,
+            "tif": VALID_TIFS[tif_code],
+            "post_only": post_only,
+            "total_max_cost_before_fees": 0.0,
+            "total_max_gross_fee": 0.0,
+            "total_max_cost": 0.0,
+            "orders": [],
+            "skipped": skipped,
+        }
+
+    allocated = allocate_budget_across_plays(
+        eligible,
+        total_budget_usd=eff_budget,
+        mode="slate",
+        top_n=top_n,
+        max_single_pct=max_single_pct,
+        max_per_game_pct=max_per_game_pct,
+        theta=0.0 if post_only else DEFAULT_TAKER_FEE_THETA,
+    )
+    play_by_slug = {str(p.get("market_slug") or ""): p for p in eligible}
+
+    previewed: list[dict[str, Any]] = []
+    remaining_bp = eff_budget
+    total_before_fees = Decimal("0.00")
+    total_fees = Decimal("0.00")
+
+    for row in allocated:
+        slug = str(row.get("slug") or row.get("market_slug") or "")
+        side = str(row.get("side") or "YES").upper()
+        src = play_by_slug.get(slug) or {}
+        sel_lbl = str(src.get("selection") or row.get("label") or row.get("selection") or slug)
+        comb_prob = float(src.get("combined_prob") or src.get("blended_prob") or row.get("blended_prob") or 0.0)
+        target_usd = min(float(row.get("max_usd_per_order") or row.get("allocated_usd") or 0.0), remaining_bp)
+        if not slug or target_usd < 1.0:
+            continue
+
+        try:
+            mkt_resp = client.markets.retrieve_by_slug(slug)
+            mkt = mkt_resp.get("market") or mkt_resp
+            if mkt.get("status") != "MARKET_STATUS_OPEN":
+                skipped.append({"market_slug": slug, "selection": str(row.get("selection") or slug), "reason": f"Market not open ({mkt.get('status')})"})
+                continue
+            tick = Decimal(str(mkt.get("orderPriceMinTickSize") or "0.01"))
+            min_qty = float(mkt.get("minimumTradeQty") or 1.0)
+            bbo = (client.markets.bbo(slug) or {}).get("marketData") or {}
+            bb_raw = (bbo.get("bestBid") or {}).get("value")
+            ba_raw = (bbo.get("bestAsk") or {}).get("value")
+            bb = Decimal(str(bb_raw)) if bb_raw is not None else None
+            ba = Decimal(str(ba_raw)) if ba_raw is not None else None
+
+            if side == "YES":
+                if ba is None:
+                    skipped.append({"market_slug": slug, "selection": str(row.get("selection") or slug), "reason": "Live bestAsk is null"})
+                    continue
+                if post_only:
+                    # Rest 1 tick below bestAsk (or at bestBid if spread is already 1 tick) so post-only won't cross
+                    cand_px = ba - tick
+                    if bb is not None and cand_px < bb:
+                        cand_px = bb
+                    live_px = max(Decimal("0.01"), min(Decimal("0.99"), cand_px))
+                else:
+                    live_px = ba
+            else:
+                if bb is None:
+                    skipped.append({"market_slug": slug, "selection": str(row.get("selection") or slug), "reason": "Live bestBid is null"})
+                    continue
+                no_ask = Decimal("1") - bb
+                if post_only:
+                    # Rest 1 tick below NO ask (i.e. YES price = bestBid + tick)
+                    cand_yes = bb + tick
+                    if ba is not None and cand_yes > ba:
+                        cand_yes = ba
+                    live_px = max(Decimal("0.01"), min(Decimal("0.99"), Decimal("1") - cand_yes))
+                else:
+                    live_px = no_ask
+
+            # Re-verify positive edge against live BBO so stale snapshot prices are never submitted
+            fee_1 = Decimal("0") if post_only else (Decimal(str(DEFAULT_TAKER_FEE_THETA)) * live_px * (Decimal("1") - live_px))
+            live_eff = float(live_px + fee_1)
+            if comb_prob > 0 and live_eff >= comb_prob - 0.005:
+                skipped.append(
+                    {
+                        "market_slug": slug,
+                        "selection": str(row.get("selection") or slug),
+                        "reason": f"Live price {live_px*100:.1f}c moved past fair value ({comb_prob*100:.1f}%)",
+                    }
+                )
+                continue
+
+            qty = int(math.floor(target_usd / max(live_eff, 0.01)))
+            while qty >= int(math.ceil(min_qty)):
+                c_base = (Decimal(str(qty)) * live_px).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+                c_fee = compute_gross_fee_usd(qty, live_px, post_only=post_only)
+                if float(c_base + c_fee) <= remaining_bp + 1e-9:
+                    break
+                qty -= 1
+            if qty < int(math.ceil(min_qty)):
+                skipped.append({"market_slug": slug, "selection": str(row.get("selection") or slug), "reason": "Below minimumTradeQty for remaining budget"})
+                continue
+
+            prev = prepare_and_preview_order(
+                client=client,
+                market_slug=slug,
+                side=side,
+                action="BUY",
+                price_paid_str=format_yes_price_str(live_px, tick),
+                quantity=float(qty),
+                tif_code=tif_code,
+                post_only=post_only,
+                manual_indicator=manual_indicator,
+                audit_path=audit_path,
+            )
+            prev["selection"] = str(src.get("selection") or row.get("selection") or slug)
+            prev["sport"] = str(src.get("sport") or row.get("sport") or "")
+            prev["matchup"] = str(src.get("matchup") or row.get("matchup") or "")
+            prev["combined_prob"] = round(comb_prob, 4)
+            prev["live_ev_pct"] = round(((comb_prob / live_eff) - 1.0) * 100.0, 2) if comb_prob > 0 and live_eff > 0 else None
+            previewed.append(prev)
+            total_before_fees += Decimal(str(prev["max_cost_before_fees"]))
+            total_fees += Decimal(str(prev["max_gross_fee"]))
+            remaining_bp = max(0.0, remaining_bp - float(prev["max_total_cost"]))
+        except Exception as exc:
+            skipped.append({"market_slug": slug, "selection": str(row.get("selection") or slug), "reason": str(exc)})
+
+    return {
+        "checked_utc": _utc_now(),
+        "buying_power": buying_power,
+        "budget_requested": round(req_budget, 2),
+        "effective_budget": eff_budget,
+        "order_style": style,
+        "tif": VALID_TIFS[tif_code],
+        "post_only": post_only,
+        "total_max_cost_before_fees": float(total_before_fees.quantize(Decimal("0.01"))),
+        "total_max_gross_fee": float(total_fees.quantize(Decimal("0.01"))),
+        "total_max_cost": float((total_before_fees + total_fees).quantize(Decimal("0.01"))),
+        "orders": previewed,
+        "skipped": skipped,
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Human-Run Polymarket US Account, Unit Sizer & Order Preview/Submit Helper")
     sub = parser.add_subparsers(dest="cmd", required=True)

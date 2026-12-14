@@ -48,7 +48,7 @@ from betting_analyst.sharp_consensus import (
 from betting_analyst.stage3_ingest import DEFAULT_CACHE_DIR
 from betting_analyst.stage6_calibrate import blend_with_market
 
-DEFAULT_PROPS_CONFIG = DEFAULT_CONFIGS_DIR / "nfl_props_v2.json"
+DEFAULT_PROPS_CONFIG = DEFAULT_CONFIGS_DIR / "nfl_props_v3.json"
 DEFAULT_PROPS_LEDGER = DEFAULT_LEDGER_DIR / "nfl_props_paper_ledger.jsonl"
 DEFAULT_PLAYER_CACHE = DEFAULT_CACHE_DIR / "nfl_player_weeks.csv"
 
@@ -182,6 +182,39 @@ def compute_opponent_defense_multipliers(
     return mults
 
 
+_POPULATION_STAT_FILTERS: dict[str, tuple[str, float]] = {
+    "passing_yards": ("attempts", 15.0),
+    "passing_tds": ("attempts", 15.0),
+    "interceptions": ("attempts", 15.0),
+    "receptions": ("targets", 3.5),
+    "receiving_yards": ("targets", 3.5),
+    "rushing_yards": ("carries", 6.0),
+    "anytime_tds": ("_touches", 5.0),
+    "scrimmage_yards": ("_touches", 5.0),
+}
+
+
+def compute_population_prop_means(df_players: pd.DataFrame, lookback_seasons: int = 2) -> dict[tuple[str, str], float]:
+    """Average of each prop stat among player-games with real usage, keyed by (position, stat_col).
+
+    Serves as the empirical-Bayes prior that individual count-prop rates are shrunk toward.
+    """
+    if df_players.empty:
+        return {}
+    cur_season = int(df_players["season"].max())
+    sub = df_players[df_players["season"] > cur_season - lookback_seasons].copy()
+    sub["_touches"] = sub["targets"] + sub["carries"]
+    out: dict[tuple[str, str], float] = {}
+    for stat_col, (usage_col, min_usage) in _POPULATION_STAT_FILTERS.items():
+        used = sub[sub[usage_col] >= min_usage]
+        if used.empty:
+            continue
+        for pos, grp in used.groupby(used["position"].astype(str)):
+            if len(grp) >= 40:
+                out[(pos, stat_col)] = round(float(grp[stat_col].mean()), 5)
+    return out
+
+
 def parse_pm_us_nfl_player_props(
     event: dict[str, Any],
     away_team: str,
@@ -281,8 +314,14 @@ def project_player_prop_prob(
     opp_multiplier: float = 1.0,
     proj_cfg: dict[str, Any] | None = None,
     game_env_multiplier: float = 1.0,
+    population_mean: float | None = None,
 ) -> dict[str, Any] | None:
-    """Fit recency-weighted parametric distribution for a player's stat and return P(stat >= line)."""
+    """Fit recency-weighted parametric distribution for a player's stat and return P(stat >= line).
+
+    `population_mean` (see `compute_population_prop_means`) is the average of this stat across
+    comparable players. With `count_prior_games` > 0 a count prop's mean is shrunk toward it by an
+    empirical-Bayes weight, because a handful of games cannot pin down a TD or INT rate.
+    """
     cfg = proj_cfg or {}
     min_games = int(cfg.get("min_games_required", 3))
     decay = float(cfg.get("recent_decay", 0.68))
@@ -315,12 +354,28 @@ def project_player_prop_prob(
     ages = np.arange(n - 1, -1, -1, dtype=np.float64)
     w = np.power(decay, ages)
     w /= w.sum()
+    # Optional mixture with a slow-decay "true talent" baseline. Fast decay alone has an effective
+    # sample of only ~4-5 games, so it chases hot/cold streaks that regress the following week.
+    long_w = float(np.clip(cfg.get("long_run_weight", 0.0), 0.0, 1.0))
+    if long_w > 0.0:
+        w_long = np.power(float(cfg.get("long_run_decay", 0.96)), ages)
+        w = (1.0 - long_w) * w + long_w * (w_long / w_long.sum())
 
     w_mean = float(np.sum(w * vals))
     w_var = float(np.sum(w * (vals - w_mean) ** 2))
+    prior_games = float(cfg.get("count_prior_games", 0.0))
+    prior_stats = set(cfg.get("count_prior_stats", ("anytime_tds", "interceptions", "passing_tds")))
+    if dist_family == "count" and stat_col in prior_stats and prior_games > 0.0 and population_mean is not None and population_mean > 0.0:
+        n_eff = 1.0 / float(np.sum(w ** 2))
+        shrunk = (n_eff * w_mean + prior_games * float(population_mean)) / (n_eff + prior_games)
+        if w_mean > 1e-9:
+            w_var *= (shrunk / w_mean) ** 2
+        w_mean = shrunk
     # Effective sample bias correction
     w_std = math.sqrt(max(0.0, w_var))
-    eff_mult = float(np.clip(opp_multiplier * game_env_multiplier, 0.78, 1.28))
+    # mean_deflator (<1) accounts for outcomes a healthy-game average cannot see: in-game injuries,
+    # blowout benchings and role loss all cut realised volume below the recent mean.
+    eff_mult = float(np.clip(opp_multiplier * game_env_multiplier, 0.78, 1.28)) * float(cfg.get("mean_deflator", 1.0))
     adj_mean = max(0.01, w_mean * eff_mult)
     adj_std = w_std * eff_mult
 
@@ -449,6 +504,7 @@ def run_nfl_props_snapshot(
         clip_min=float(proj_cfg.get("opp_defense_clip_min", 0.80)),
         clip_max=float(proj_cfg.get("opp_defense_clip_max", 1.25)),
     )
+    pop_means = compute_population_prop_means(df_players)
     known_nfl = set(df_players["team"].dropna().astype(str).unique())
     sharp_props, sharp_src = load_live_sharp_nfl_props()
 
@@ -519,6 +575,7 @@ def run_nfl_props_snapshot(
                 opp_multiplier=opp_m,
                 proj_cfg=proj_cfg,
                 game_env_multiplier=prop_env,
+                population_mean=pop_means.get((str(p_sub.iloc[-1]["position"]), p["stat_col"])),
             )
             if proj is None:
                 continue

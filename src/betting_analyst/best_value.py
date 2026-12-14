@@ -17,6 +17,7 @@ from typing import Any, Sequence
 
 from betting_analyst.pm_us_allocator import allocate_budget_across_plays
 from betting_analyst.pm_us_paper import (
+    DEFAULT_SPORT_CONFIGS,
     DEFAULT_LEDGER_DIR,
     DEFAULT_TAKER_FEE_THETA,
     SUPPORTED_SPORTS,
@@ -32,11 +33,23 @@ from betting_analyst.stage6_calibrate import blend_with_market
 # (remainder goes to Pinnacle/Sharp; automatically tuned over time via Brier/Log-Loss feedback)
 DEFAULT_MODEL_WEIGHT_WITH_SHARP: dict[str, float] = {
     "NCAAB": 0.40,      # ncaab_v5 + KenPom 365
-    "NFL": 0.35,        # nfl_v2
+    "NFL": 0.10,        # nfl_v3 (per-market weights below come from its walk-forward market benchmark)
     "NBA": 0.35,        # nba_v2
     "NHL": 0.35,        # nhl_v2
-    "NFL_PROPS": 0.28,  # nfl_props_v2
+    "NFL_PROPS": 0.28,  # nfl_props_v3
 }
+
+
+def _config_model_weight(sport: str, market_type: str) -> float | None:
+    """Per-market model weight from the active sport config's `market_blend_weights`, if it defines one."""
+    cfg_path = DEFAULT_SPORT_CONFIGS.get(sport)
+    if cfg_path is None or not Path(cfg_path).exists():
+        return None
+    try:
+        per_type = json.loads(Path(cfg_path).read_text(encoding="utf-8")).get("paper_trading", {}).get("market_blend_weights") or {}
+    except Exception:
+        return None
+    return float(per_type[market_type]) if market_type in per_type else None
 
 
 def _safe_float(val: Any, default: float | None = None) -> float | None:
@@ -110,10 +123,11 @@ def score_best_value_play(
 
     # 1. Combined True Fair Probability (Log-Odds Bayes blend)
     if has_sharp:
+        cfg_w = _config_model_weight(sport, str(rec.get("market_type") or "").upper()) if model_weight_with_sharp is None else None
         w_m = (
             float(model_weight_with_sharp)
             if model_weight_with_sharp is not None
-            else DEFAULT_MODEL_WEIGHT_WITH_SHARP.get(sport, 0.35)
+            else (cfg_w if cfg_w is not None else DEFAULT_MODEL_WEIGHT_WITH_SHARP.get(sport, 0.35))
         )
         # Boost model weight slightly when KenPom is blended into NCAAB
         if sport == "NCAAB" and kenpom_used and model_weight_with_sharp is None:

@@ -23,8 +23,8 @@ export ODDS_API_CACHE_TTL_SECONDS=3600
 - **NCAAB (`ncaab_v5.json`)**: Season-boundary decayed & current-season-only Ridge, Huber blowout damping, opponent-adjusted Four Factors Ridge (`eFG%`, `TOV%`, `ORB%`, `FTr`), venue-specific HCA + altitude, 3-pillar stacked ensemble (Elo/Ridge + Linear + XGBoost) + 25k Monte Carlo. Walk-forward OOS (`7,346` games): `0.52974` Log-Loss, `0.18025` Brier, `71.64%` Acc. Auto-blends `data/kenpom_ratings.csv` (`365/365` D1 teams) when present.
 - **NBA (`nba_v1.json`)**: Opponent-adjusted ORtg/DRtg Ridge, Four Factors EWMA, schedule fatigue (`B2B`, `3-in-4`, `4-in-6`), altitude, 25k MC.
 - **NHL (`nhl_v1.json`)**: Shots/goals Ridge, PDO luck regression, special teams, fatigue, bivariate Poisson + OT/SO 25k MC.
-- **NFL (`nfl_v1.json`)**: EPA/play & trench sack rate EWMA, QB value pre-game, dome/wind/temp weather, key-number score 25k MC + optional `--overrides configs/overrides/*.json`.
-- **NFL Player Props (`nfl_props_v1.json`)**: Zero-Inflated Gamma / NegBin / Poisson across 8 prop types (`INT`, `REC`, `REC_YDS`, `RUSH_YDS`, `PASS_YDS`, `PASS_TD`, `ANYTIME_TD`, `SCRIM_YDS`), opponent defense multipliers, and inverted-rung ladder detection.
+- **NFL (`nfl_v3.json`)**: EPA/play & trench sack rate EWMA, QB value pre-game, dome/wind/temp weather, **market-power ratings learned from prior weeks' closing lines**, win/margin/total learners trained on **closing-line-denoised targets**, key-number score 25k MC + optional `--overrides configs/overrides/*.json`. Walk-forward OOS (`1,045` games): `0.6164` Log-Loss / `0.2139` Brier vs closing market `0.6062`; mean gap to the closing spread `1.71` pts (v2: `2.23`). Per-market model weights (`paper_trading.market_blend_weights`: ML `0.10`, SPREAD `0.08`, TOTAL `0.0`) come straight from the lab's `VS CLOSING MARKET` table — the model adds a little on sides and nothing on totals, so NFL total edges come only from price gaps versus the sharp anchor.
+- **NFL Player Props (`nfl_props_v3.json`)**: Zero-Inflated Gamma / NegBin / Poisson across 8 prop types (`INT`, `REC`, `REC_YDS`, `RUSH_YDS`, `PASS_YDS`, `PASS_TD`, `ANYTIME_TD`, `SCRIM_YDS`), fast-decay form mixed with a slow-decay true-talent baseline, mean deflator, empirical-Bayes positional prior for rare counts, opponent defense multipliers, and inverted-rung ladder detection. Calibration verified with `props_lab`.
 
 ## Core Read-Only Commands
 ```bash
@@ -44,7 +44,11 @@ python -m betting_analyst.pm_us_props snapshot --event-slug nfl-pit-jax-2026-12-
 # 4. Walk-Forward A/B Model Lab (ALWAYS prove new config beats current OOS before promoting!)
 python -m betting_analyst.model_lab --config configs/models/ncaab_v5.json --compare configs/models/ncaab_v6.json --mc-sims 1500
 
-# 5. Export static mobile dashboard (docs/index.html) & run full unit test suite (19 tests)
+# 4b. NFL props walk-forward calibration A/B (no historical prop prices exist, so this scores honesty of the
+#     probabilities, not edge vs market; a config must win here before promotion)
+python -m betting_analyst.props_lab --config configs/models/nfl_props_v2.json --compare configs/models/nfl_props_v3.json
+
+# 5. Export static mobile dashboard (docs/index.html) & run full unit test suite
 python -m betting_analyst.dashboard --export-static docs/index.html
 python -m unittest discover -s tests -v
 ```
@@ -52,5 +56,5 @@ python -m unittest discover -s tests -v
 ## Self-Learning Improvement Workflow
 1. Inspect `data/reports/daily_health_*.json` and `pm_us_paper diagnose --sport ALL` to check Brier, Log-Loss, CLV, calibration gap, and `optimal_blend_weight` by sport/market/tier.
 2. Create a new versioned config in `configs/models/<sport>_vN.json` (never overwrite proven versions without A/B testing).
-3. Run `model_lab --config <old> --compare <new>` on chronological OOS games; promote in `DEFAULT_SPORT_CONFIGS` (`pm_us_paper.py`) only when OOS Log-Loss and Brier improve.
+3. Run `model_lab --config <old> --compare <new>` on chronological OOS games; promote in `DEFAULT_SPORT_CONFIGS` (`pm_us_paper.py`) only when OOS Log-Loss and Brier improve. Read the paired-bootstrap lines: a headline `WINNER` whose intervals all straddle zero is noise, not proof. For NFL also read the `VS CLOSING MARKET` table and copy its `BEST W` values into `paper_trading.market_blend_weights` — never set a model weight above what that table supports, because every point of excess weight shows up as phantom edge.
 4. Run full `unittest discover -s tests -v` before committing.

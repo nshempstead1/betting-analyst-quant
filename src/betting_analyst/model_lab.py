@@ -102,6 +102,8 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["qb_delta_edge_home"] = work["home_qb_injury_delta"] - work["away_qb_injury_delta"]
         if {"home_pts_diff_ewma", "away_pts_diff_ewma"}.issubset(work.columns):
             work["pts_diff_edge_home"] = work["home_pts_diff_ewma"] - work["away_pts_diff_ewma"]
+        if {"mkt_power_margin_home", "elo_margin_home"}.issubset(work.columns):
+            work["mkt_power_vs_elo_home"] = work["mkt_power_margin_home"] - work["elo_margin_home"]
     elif s == "NHL":
         if {"home_shot_share_ewma", "away_shot_share_ewma"}.issubset(work.columns):
             work["shot_share_diff_home"] = work["home_shot_share_ewma"] - work["away_shot_share_ewma"]
@@ -134,6 +136,13 @@ class ConfigurableEnsemble:
         ens_cfg = config.get("ensemble", {})
         self.feature_cols: list[str] = []
         self.mc_blend_weight: float = float(ens_cfg.get("mc_blend_weight", 0.35))
+        # 0 = train margin/total regressors on final scores only (legacy). >0 = blend each training
+        # game's target toward its own closing line (a far lower-noise label of true team strength).
+        self.market_label_weight: float = float(np.clip(ens_cfg.get("market_label_weight", 0.0), 0.0, 1.0))
+        sb = [float(v) for v in ens_cfg.get("score_blend", (0.20, 0.55, 0.25))]
+        if len(sb) != 3 or sum(sb) <= 0:
+            raise ValueError("ensemble.score_blend must be 3 non-negative weights (structural, ridge, xgb).")
+        self.score_blend: tuple[float, float, float] = (sb[0] / sum(sb), sb[1] / sum(sb), sb[2] / sum(sb))
 
         cs = list(ens_cfg.get("logistic_cs", [0.005, 0.015, 0.04, 0.1, 0.25]))
         alphas = list(ens_cfg.get("ridge_alphas", [30.0, 100.0, 300.0, 750.0]))
@@ -236,9 +245,28 @@ class ConfigurableEnsemble:
         work = derive_sport_features(df, self.sport)
         requested = list(self.config.get("features", []))
         cols = [c for c in requested if c in work.columns]
+        missing = [c for c in requested if c not in work.columns]
+        if missing and not getattr(self, "_warned_missing", False):
+            print(f"[{self.model_version}] WARNING: {len(missing)} configured features missing from dataset (stale cache?): {missing[:6]}")
+            self._warned_missing = True
         if not cols:
             raise ValueError(f"None of the configured features for {self.model_version} exist in dataset.")
         return work, cols
+
+    @staticmethod
+    def _fit_win_model(model: Pipeline, x: np.ndarray, y: np.ndarray, soft: np.ndarray | None) -> None:
+        """Fit a win classifier on hard outcomes, or on soft targets via weighted row duplication.
+
+        Row i is emitted as (x_i, 1, weight=q_i) and (x_i, 0, weight=1-q_i), kept in chronological
+        order so the inner TimeSeriesSplit stays leak-free. This is exact soft-label cross-entropy.
+        """
+        if soft is None:
+            model.fit(x, y)
+            return
+        x2 = np.repeat(x, 2, axis=0)
+        y2 = np.tile(np.array([1, 0], dtype=np.int64), len(x))
+        w2 = np.column_stack([soft, 1.0 - soft]).reshape(-1)
+        model.fit(x2, y2, clf__sample_weight=w2)
 
     def fit(self, df_train: pd.DataFrame) -> "ConfigurableEnsemble":
         work, cols = self._select_features(df_train)
@@ -247,6 +275,19 @@ class ConfigurableEnsemble:
         y_win = work["home_win"].to_numpy(dtype=np.int64)
         y_margin = work["margin_home"].to_numpy(dtype=np.float64)
         y_total = work["total_points"].to_numpy(dtype=np.float64)
+        y_margin_fit, y_total_fit = y_margin, y_total
+        lam = self.market_label_weight
+        if lam > 0.0:
+            if "market_spread_home" in work.columns:
+                mk_margin = -pd.to_numeric(work["market_spread_home"], errors="coerce").to_numpy(dtype=np.float64)
+                y_margin_fit = np.where(np.isfinite(mk_margin), (1.0 - lam) * y_margin + lam * mk_margin, y_margin)
+            if "market_total" in work.columns:
+                mk_total = pd.to_numeric(work["market_total"], errors="coerce").to_numpy(dtype=np.float64)
+                y_total_fit = np.where(np.isfinite(mk_total), (1.0 - lam) * y_total + lam * mk_total, y_total)
+        soft_win: np.ndarray | None = None
+        if lam > 0.0 and "market_fair_prob_home" in work.columns:
+            mk_prob = pd.to_numeric(work["market_fair_prob_home"], errors="coerce").to_numpy(dtype=np.float64)
+            soft_win = np.clip(np.where(np.isfinite(mk_prob), (1.0 - lam) * y_win + lam * mk_prob, y_win.astype(np.float64)), 0.0, 1.0)
 
         if len(work) >= 160:
             tscv = TimeSeriesSplit(n_splits=3)
@@ -254,8 +295,9 @@ class ConfigurableEnsemble:
             for tr_idx, va_idx in tscv.split(x):
                 if len(tr_idx) < 60 or len(np.unique(y_win[tr_idx])) < 2:
                     continue
-                self.win_linear.fit(x[tr_idx], y_win[tr_idx])
-                self.win_xgb.fit(x[tr_idx], y_win[tr_idx])
+                soft_tr = soft_win[tr_idx] if soft_win is not None else None
+                self._fit_win_model(self.win_linear, x[tr_idx], y_win[tr_idx], soft_tr)
+                self._fit_win_model(self.win_xgb, x[tr_idx], y_win[tr_idx], soft_tr)
                 oof_s.append(np.clip(work["elo_prob_home"].to_numpy(dtype=np.float64)[va_idx], 0.02, 0.98))
                 oof_l.append(np.clip(self.win_linear.predict_proba(x[va_idx])[:, 1], 0.02, 0.98))
                 oof_x.append(np.clip(self.win_xgb.predict_proba(x[va_idx])[:, 1], 0.02, 0.98))
@@ -277,14 +319,18 @@ class ConfigurableEnsemble:
                 self.prob_weights = (round(float(w_opt[0]), 4), round(float(w_opt[1]), 4), round(float(w_opt[2]), 4))
                 self.calibrator.fit(_sigmoid(w_opt[0] * ls + w_opt[1] * ll + w_opt[2] * lx), yv.astype(int))
 
-        self.win_linear.fit(x, y_win)
-        self.win_xgb.fit(x, y_win)
-        self.margin_ridge.fit(x, y_margin)
-        self.margin_xgb.fit(x, y_margin)
-        self.total_ridge.fit(x, y_total)
-        self.total_xgb.fit(x, y_total)
+        self._fit_win_model(self.win_linear, x, y_win, soft_win)
+        self._fit_win_model(self.win_xgb, x, y_win, soft_win)
+        self.margin_ridge.fit(x, y_margin_fit)
+        self.margin_xgb.fit(x, y_margin_fit)
+        self.total_ridge.fit(x, y_total_fit)
+        self.total_xgb.fit(x, y_total_fit)
 
-        pred_m = 0.60 * self.margin_ridge.predict(x) + 0.40 * self.margin_xgb.predict(x)
+        _, w_r, w_x = self.score_blend
+        w_rx = max(1e-9, w_r + w_x)
+        pred_m = (w_r / w_rx) * self.margin_ridge.predict(x) + (w_x / w_rx) * self.margin_xgb.predict(x)
+        if self.score_blend == (0.20, 0.55, 0.25):
+            pred_m = 0.60 * self.margin_ridge.predict(x) + 0.40 * self.margin_xgb.predict(x)
         resid_std = float(np.std(y_margin - pred_m))
         if math.isfinite(resid_std) and resid_std > 1.0:
             self.margin_std = resid_std
@@ -302,8 +348,9 @@ class ConfigurableEnsemble:
         raw_prob = np.clip(_sigmoid(ws * _logit(p_struct) + wl * _logit(p_lin) + wx * _logit(p_xgb)), 0.01, 0.99)
         cal_prob = self.calibrator.transform(raw_prob)
 
-        pred_margin = 0.20 * work["ridge_margin_home"].to_numpy(dtype=np.float64) + 0.55 * self.margin_ridge.predict(x) + 0.25 * self.margin_xgb.predict(x)
-        pred_total = 0.20 * work["ridge_total_exp"].to_numpy(dtype=np.float64) + 0.55 * self.total_ridge.predict(x) + 0.25 * self.total_xgb.predict(x)
+        w_s, w_r, w_x = self.score_blend
+        pred_margin = w_s * work["ridge_margin_home"].to_numpy(dtype=np.float64) + w_r * self.margin_ridge.predict(x) + w_x * self.margin_xgb.predict(x)
+        pred_total = w_s * work["ridge_total_exp"].to_numpy(dtype=np.float64) + w_r * self.total_ridge.predict(x) + w_x * self.total_xgb.predict(x)
         exp_home = 0.5 * (pred_total + pred_margin)
         exp_away = 0.5 * (pred_total - pred_margin)
 
@@ -414,6 +461,8 @@ def evaluate_config_walk_forward(
 
         # Sport-specific Monte Carlo fusion
         mc_probs: list[float] = []
+        mc_home_cover: list[float] = []
+        mc_over: list[float] = []
         for idx_r, pr in preds.iterrows():
             eh = max(min_score_floor, float(pr["exp_home_score"]))
             ea = max(min_score_floor, float(pr["exp_away_score"]))
@@ -440,12 +489,31 @@ def evaluate_config_walk_forward(
             elif sport == "NBA":
                 sim = simulate_nba_game(eh, ea, projected_pace=pace, spread_lines_home=(), total_lines=(), n_sims=mc_sims_per_game, seed=int(idx_r) + 11)
             elif sport == "NFL":
-                sim = simulate_nfl_game(eh, ea, spread_lines_home=(), total_lines=(), n_sims=mc_sims_per_game, seed=int(idx_r) + 11)
+                mk_sp = float(te.loc[idx_r, "market_spread_home"]) if "market_spread_home" in te.columns else float("nan")
+                mk_tt = float(te.loc[idx_r, "market_total"]) if "market_total" in te.columns else float("nan")
+                sim = simulate_nfl_game(
+                    eh,
+                    ea,
+                    std_home=float(sim_cfg.get("team_std", 9.9)),
+                    std_away=float(sim_cfg.get("team_std", 9.9)),
+                    corr=float(sim_cfg.get("score_corr", 0.12)),
+                    spread_lines_home=(mk_sp,) if math.isfinite(mk_sp) else (),
+                    total_lines=(mk_tt,) if math.isfinite(mk_tt) else (),
+                    n_sims=mc_sims_per_game,
+                    seed=int(idx_r) + 11,
+                )
+                sp_info = next(iter(sim["spreads"].values()), None)
+                tt_info = next(iter(sim["totals"].values()), None)
+                mc_home_cover.append(float(sp_info["home_cover_no_push"]) if sp_info else float("nan"))
+                mc_over.append(float(tt_info["over_no_push"]) if tt_info else float("nan"))
             else:
                 sim = simulate_nhl_game(max(1.3, eh - 0.13), max(1.3, ea - 0.13), total_lines=(), puck_lines_home=(), n_sims=mc_sims_per_game, seed=int(idx_r) + 11)
             mc_probs.append(float(sim["home_win_prob"]))
 
         preds["prob_mc_sim"] = mc_probs
+        if len(mc_home_cover) == len(preds):
+            preds["prob_home_cover_close"] = mc_home_cover
+            preds["prob_over_close"] = mc_over
         hyb_logit = (1.0 - mc_w) * _logit(preds["prob_ensemble"].to_numpy()) + mc_w * _logit(preds["prob_mc_sim"].to_numpy())
         preds["prob_final_hybrid"] = np.round(_sigmoid(hyb_logit), 6)
         chunks.append(pd.concat([te, preds], axis=1))
@@ -473,9 +541,25 @@ def evaluate_config_walk_forward(
             sport,
         )
 
+    market_benchmark = _market_benchmark(oos, config)
+    per_game = pd.DataFrame(
+        {
+            "game_id": oos["game_id"].astype(str).to_numpy(),
+            "log_loss": -(y * np.log(np.clip(oos["prob_final_hybrid"].to_numpy(), 1e-6, 1 - 1e-6)) + (1 - y) * np.log(np.clip(1.0 - oos["prob_final_hybrid"].to_numpy(), 1e-6, 1 - 1e-6))),
+            "brier": (oos["prob_final_hybrid"].to_numpy() - y) ** 2,
+            "abs_margin_err": np.abs(oos["margin_home"].to_numpy() - oos["pred_margin_home"].to_numpy()),
+            "abs_total_err": np.abs(oos["total_points"].to_numpy() - oos["pred_total"].to_numpy()),
+        }
+    )
+    if {"market_spread_home", "market_total"}.issubset(oos.columns):
+        per_game["abs_margin_gap_to_close"] = np.abs(oos["pred_margin_home"].to_numpy() + oos["market_spread_home"].to_numpy())
+        per_game["abs_total_gap_to_close"] = np.abs(oos["pred_total"].to_numpy() - oos["market_total"].to_numpy())
+
     return {
         "model_version": config["model_version"],
         "sport": sport,
+        "market_benchmark": market_benchmark,
+        "per_game": per_game,
         "oos_eval_games": int(len(oos)),
         "oos_date_range": f"{oos['game_date'].min()} -> {oos['game_date'].max()}",
         "n_features": len(last_ens.feature_cols) if last_ens else 0,
@@ -488,6 +572,113 @@ def evaluate_config_walk_forward(
             "public_avg_total_mae": round(float(np.mean(np.abs(oos["total_points"] - oos["pred_total_public_avg"]))), 3),
             "ensemble_total_mae": round(float(np.mean(np.abs(oos["total_points"] - oos["pred_total"]))), 3),
         },
+    }
+
+
+def _binary_log_loss(p: np.ndarray, y: np.ndarray) -> float:
+    pc = np.clip(np.asarray(p, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+    yv = np.asarray(y, dtype=np.float64)
+    return float(-np.mean(yv * np.log(pc) + (1.0 - yv) * np.log(1.0 - pc)))
+
+
+def _best_model_weight(model_p: np.ndarray, market_p: np.ndarray, y: np.ndarray) -> tuple[float, float]:
+    """Grid-search the log-odds model weight (0 = pure market) that minimises OOS log-loss."""
+    lm, lk = _logit(np.asarray(model_p, dtype=np.float64)), _logit(np.asarray(market_p, dtype=np.float64))
+    best_w, best_ll = 0.0, float("inf")
+    for w in np.linspace(0.0, 1.0, 41):
+        cur = _binary_log_loss(_sigmoid(w * lm + (1.0 - w) * lk), y)
+        if cur < best_ll - 1e-9:
+            best_w, best_ll = float(w), cur
+    return round(best_w, 3), round(best_ll, 5)
+
+
+def _market_benchmark(oos: pd.DataFrame, config: dict[str, Any]) -> dict[str, Any]:
+    """Score the model against the closing market on the same OOS games.
+
+    Beating naive baselines says nothing about betting edge; the closing line is the bar. For each
+    market type this reports the market's own accuracy, the model's, and the model weight that
+    would have minimised log-loss when shrunk toward the market (0 = the model adds nothing).
+    """
+    out: dict[str, Any] = {}
+    cfg_w = config.get("paper_trading", {}).get("market_blend_weights", {})
+    default_w = float(config.get("paper_trading", {}).get("market_blend_weight", 0.0))
+
+    if "market_fair_prob_home" in oos.columns and oos["market_fair_prob_home"].notna().sum() >= 100:
+        sub = oos[oos["market_fair_prob_home"].notna()]
+        y = sub["home_win"].to_numpy(dtype=np.float64)
+        mp_, kp_ = sub["prob_final_hybrid"].to_numpy(), sub["market_fair_prob_home"].to_numpy()
+        w, ll_w = _best_model_weight(mp_, kp_, y)
+        used = float(cfg_w.get("ML", default_w))
+        out["ML"] = {
+            "n": int(len(sub)),
+            "market_log_loss": round(_binary_log_loss(kp_, y), 5),
+            "model_log_loss": round(_binary_log_loss(mp_, y), 5),
+            "best_model_weight": w,
+            "log_loss_at_best_weight": ll_w,
+            "configured_model_weight": used,
+            "log_loss_at_configured_weight": round(_binary_log_loss(_sigmoid(used * _logit(mp_) + (1 - used) * _logit(kp_)), y), 5),
+        }
+
+    for key, prob_col, line_col, result in (
+        ("SPREAD", "prob_home_cover_close", "market_spread_home", lambda d: d["margin_home"] + d["market_spread_home"]),
+        ("TOTAL", "prob_over_close", "market_total", lambda d: d["total_points"] - d["market_total"]),
+    ):
+        if prob_col not in oos.columns or line_col not in oos.columns:
+            continue
+        sub = oos[oos[prob_col].notna() & oos[line_col].notna()].copy()
+        res = result(sub)
+        sub = sub[res != 0]
+        res = res[res != 0]
+        if len(sub) < 100:
+            continue
+        y = (res > 0).to_numpy(dtype=np.float64)
+        p = sub[prob_col].to_numpy(dtype=np.float64)
+        w, ll_w = _best_model_weight(p, np.full(len(p), 0.5), y)
+        used = float(cfg_w.get(key, default_w))
+        picks = np.abs(p - 0.5) >= 0.03
+        hit = float(np.mean((p[picks] > 0.5) == (y[picks] > 0.5))) if picks.any() else float("nan")
+        pred_col = "pred_margin_home" if key == "SPREAD" else "pred_total"
+        actual_col = "margin_home" if key == "SPREAD" else "total_points"
+        mkt_pred = -sub[line_col] if key == "SPREAD" else sub[line_col]
+        out[key] = {
+            "n": int(len(sub)),
+            "market_log_loss": round(float(np.log(2.0)), 5),
+            "model_log_loss": round(_binary_log_loss(p, y), 5),
+            "best_model_weight": w,
+            "log_loss_at_best_weight": ll_w,
+            "configured_model_weight": used,
+            "log_loss_at_configured_weight": round(_binary_log_loss(_sigmoid(used * _logit(p)), y), 5),
+            "picks_3pct_plus": int(picks.sum()),
+            "picks_hit_rate_pct": round(100.0 * hit, 2),
+            "breakeven_hit_rate_pct": 52.38,
+            "market_mae": round(float(np.mean(np.abs(sub[actual_col] - mkt_pred))), 3),
+            "model_mae": round(float(np.mean(np.abs(sub[actual_col] - sub[pred_col]))), 3),
+            "model_mean_abs_gap_to_close": round(float(np.mean(np.abs(sub[pred_col] - mkt_pred))), 3),
+        }
+    return out
+
+
+def paired_bootstrap_delta(
+    per_game_a: pd.DataFrame,
+    per_game_b: pd.DataFrame,
+    metric: str = "log_loss",
+    n_boot: int = 4000,
+    seed: int = 7,
+) -> dict[str, float]:
+    """Paired game-level bootstrap of (A - B) for a per-game loss; positive = B is better."""
+    m = per_game_a[["game_id", metric]].merge(per_game_b[["game_id", metric]], on="game_id", suffixes=("_a", "_b"))
+    d = (m[f"{metric}_a"] - m[f"{metric}_b"]).to_numpy(dtype=np.float64)
+    d = d[np.isfinite(d)]
+    if len(d) == 0:
+        return {"n": 0, "delta": float("nan"), "ci_lo": float("nan"), "ci_hi": float("nan"), "p_b_better": float("nan")}
+    rng = np.random.default_rng(seed)
+    boots = d[rng.integers(0, len(d), size=(n_boot, len(d)))].mean(axis=1)
+    return {
+        "n": int(len(d)),
+        "delta": round(float(d.mean()), 5),
+        "ci_lo": round(float(np.percentile(boots, 5)), 5),
+        "ci_hi": round(float(np.percentile(boots, 95)), 5),
+        "p_b_better": round(float(np.mean(boots > 0)), 3),
     }
 
 
@@ -506,6 +697,26 @@ def format_lab_report(res: dict[str, Any]) -> str:
     lines.append("-" * 74)
     lines.append(f"Margin MAE: Public Avg = {sc['public_avg_margin_mae']:.3f} | Ensemble = {sc['ensemble_margin_mae']:.3f}")
     lines.append(f"Total  MAE: Public Avg = {sc['public_avg_total_mae']:.3f} | Ensemble = {sc['ensemble_total_mae']:.3f}")
+    mb = res.get("market_benchmark") or {}
+    if mb:
+        lines.append("-" * 74)
+        lines.append("VS CLOSING MARKET (the real bar; model weight 0 = model adds nothing to the market)")
+        lines.append(f"{'MARKET':<8} {'N':>5} {'MKT LL':>9} {'MODEL LL':>9} {'BEST W':>7} {'LL@BEST':>9} {'CFG W':>6} {'LL@CFG':>9}")
+        for key in ("ML", "SPREAD", "TOTAL"):
+            if key not in mb:
+                continue
+            b = mb[key]
+            lines.append(
+                f"{key:<8} {b['n']:>5} {b['market_log_loss']:>9.5f} {b['model_log_loss']:>9.5f} {b['best_model_weight']:>7.3f} "
+                f"{b['log_loss_at_best_weight']:>9.5f} {b['configured_model_weight']:>6.2f} {b['log_loss_at_configured_weight']:>9.5f}"
+            )
+        for key in ("SPREAD", "TOTAL"):
+            if key in mb:
+                b = mb[key]
+                lines.append(
+                    f"{key}: MAE market={b['market_mae']:.3f} model={b['model_mae']:.3f} | mean |model - close|={b['model_mean_abs_gap_to_close']:.3f} | "
+                    f"picks(|p-0.5|>=3%)={b['picks_3pct_plus']} hit={b['picks_hit_rate_pct']:.1f}% (breakeven {b['breakeven_hit_rate_pct']:.1f}% at -110)"
+                )
     if res["top_features"]:
         lines.append("Top Standardized Linear Feature Drivers:")
         lines.append("  " + ", ".join(f"{k}={v:+.3f}" for k, v in res["top_features"]))
@@ -538,3 +749,17 @@ if __name__ == "__main__":
             f"\nA/B COMPARISON ({cfg_a['model_version']} vs {cfg_b['model_version']}): "
             f"LogLoss delta = {ll_a - ll_b:+.5f} | Brier delta = {br_a - br_b:+.5f} | WINNER = {winner}"
         )
+        print("Paired game-level bootstrap (positive delta = second config better; 90% CI):")
+        n_sig = 0
+        for metric in ("log_loss", "brier", "abs_margin_err", "abs_total_err", "abs_margin_gap_to_close", "abs_total_gap_to_close"):
+            if metric not in res_a["per_game"].columns or metric not in res_b["per_game"].columns:
+                continue
+            bs = paired_bootstrap_delta(res_a["per_game"], res_b["per_game"], metric=metric)
+            sig = bs["ci_lo"] > 0 or bs["ci_hi"] < 0
+            n_sig += int(bs["ci_lo"] > 0)
+            print(
+                f"  {metric:<24} delta={bs['delta']:+.5f}  CI=[{bs['ci_lo']:+.5f}, {bs['ci_hi']:+.5f}]  "
+                f"P(second better)={bs['p_b_better']:.3f}  {'SIGNIFICANT' if sig else 'within noise'}"
+            )
+        if n_sig == 0:
+            print("  NOTE: no metric clears its 90% interval; treat the headline WINNER as unproven.")

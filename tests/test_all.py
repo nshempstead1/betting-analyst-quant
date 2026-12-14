@@ -1761,7 +1761,8 @@ class TestBettingAnalyst(unittest.TestCase):
         from betting_analyst.sharp_consensus import lookup_sharp_player_prop_prob, parse_sharp_nfl_player_props
 
         # 1. Verify promoted v2 configs load cleanly
-        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v2.json")
+        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v3.json")
+        self.assertTrue((Path("configs/models/nfl_props_v2.json")).exists())
         self.assertTrue((Path("configs/models/nfl_v2.json")).exists())
 
         # 2. Verify sportsbook player-prop devigging & Polymarket US line alignment

@@ -542,7 +542,119 @@ def _attach_nfl_qb_value_features(
     work["home_qb_injury_delta"] = home_qb_delta
     work["away_qb_injury_delta"] = away_qb_delta
     work["qb_elo_adj_home"] = qb_elo_adj_home
+    # Post-game QB state for live scoring: each team's most recent starter, rated AFTER his last game
+    latest_qb: dict[str, dict[str, Any]] = {}
+    for h_team, a_team, h_qb, a_qb in zip(
+        work["home_team"].astype(str),
+        work["away_team"].astype(str),
+        work["home_qb_id"] if has_qb_ids else [None] * len(work),
+        work["away_qb_id"] if has_qb_ids else [None] * len(work),
+    ):
+        for tm, qid in ((h_team, h_qb), (a_team, a_qb)):
+            qid_s = str(qid) if qid is not None and pd.notna(qid) else f"UNK_{tm}"
+            rating = (qb_cum_epa.get(qid_s, 0.0) + prior_epa_per_play * prior_plays) / (qb_cum_plays.get(qid_s, 0.0) + prior_plays)
+            latest_qb[tm] = {"qb_id": qid_s, "qb_value_pre": round(rating, 5), "team_qb_baseline": round(team_qb_ewma.get(tm, rating), 5)}
+    work.attrs["latest_qb_state"] = latest_qb
     return work
+
+
+NFL_MARKET_POWER_DEFAULTS: dict[str, float] = {
+    "k_margin": 0.6,
+    "k_total": 0.6,
+    "season_revert": 0.3,
+    "hfa_init": 1.8,
+    "hfa_lr": 0.01,
+    "total_init": 45.0,
+    "total_lr": 0.02,
+}
+
+
+def compute_nfl_market_power(
+    games: pd.DataFrame,
+    params: dict[str, float] | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Market-implied team power ratings learned ONLY from closing lines of *earlier* games.
+
+    A closing spread is a ~13x lower-noise estimate of team strength than the final score, so an
+    online rating fitted to prior weeks' closes is a far better prior than score-based Elo. Each
+    game's pre-kickoff prediction uses strictly earlier games; its own line is never an input, so
+    the features are leak-free and remain meaningful when later blended against today's market.
+
+    Returns (per-game frame with `mkt_power_margin_home` / `mkt_power_total`, final rating state).
+    """
+    cfg = {**NFL_MARKET_POWER_DEFAULTS, **(params or {})}
+    work = games.sort_values(["game_date", "game_id"]).reset_index(drop=True)
+    margin_r: dict[str, float] = {}
+    total_r: dict[str, float] = {}
+    hfa = float(cfg["hfa_init"])
+    total_avg = float(cfg["total_init"])
+    last_season: int | None = None
+    pred_margin: list[float] = []
+    pred_total: list[float] = []
+
+    for season, h, a, neutral, spread, total in zip(
+        work["season"].astype(int),
+        work["home_team"].astype(str),
+        work["away_team"].astype(str),
+        work["neutral_site"].astype(int),
+        pd.to_numeric(work.get("market_spread_home"), errors="coerce"),
+        pd.to_numeric(work.get("market_total"), errors="coerce"),
+    ):
+        if last_season is not None and season != last_season:
+            keep = 1.0 - float(cfg["season_revert"])
+            margin_r = {k: v * keep for k, v in margin_r.items()}
+            total_r = {k: v * keep for k, v in total_r.items()}
+        last_season = season
+
+        pm = margin_r.get(h, 0.0) - margin_r.get(a, 0.0) + (0.0 if neutral else hfa)
+        pt = total_avg + total_r.get(h, 0.0) + total_r.get(a, 0.0)
+        pred_margin.append(round(pm, 4))
+        pred_total.append(round(pt, 4))
+
+        if pd.notna(spread):
+            err = -float(spread) - pm
+            margin_r[h] = margin_r.get(h, 0.0) + 0.5 * float(cfg["k_margin"]) * err
+            margin_r[a] = margin_r.get(a, 0.0) - 0.5 * float(cfg["k_margin"]) * err
+            if not neutral:
+                hfa += float(cfg["hfa_lr"]) * err
+        if pd.notna(total):
+            err_t = float(total) - pt
+            total_r[h] = total_r.get(h, 0.0) + 0.5 * float(cfg["k_total"]) * err_t
+            total_r[a] = total_r.get(a, 0.0) + 0.5 * float(cfg["k_total"]) * err_t
+            total_avg += float(cfg["total_lr"]) * err_t
+
+    out = work[["game_id"]].copy()
+    out["mkt_power_margin_home"] = pred_margin
+    out["mkt_power_total"] = pred_total
+    state = {
+        "margin_ratings": margin_r,
+        "total_ratings": total_r,
+        "hfa": hfa,
+        "total_avg": total_avg,
+        "last_season": last_season,
+        "season_revert": float(cfg["season_revert"]),
+    }
+    return out, state
+
+
+def project_nfl_market_power(
+    state: dict[str, Any],
+    home: str,
+    away: str,
+    neutral_site: bool = False,
+    season: int | None = None,
+) -> tuple[float, float]:
+    """Pre-game (margin_home, total) implied by the market-power state for an upcoming matchup."""
+    keep = 1.0
+    if season is not None and state.get("last_season") is not None and int(season) != int(state["last_season"]):
+        keep = 1.0 - float(state.get("season_revert", 0.0))
+    mr, tr = state["margin_ratings"], state["total_ratings"]
+    pm = keep * (mr.get(home, 0.0) - mr.get(away, 0.0)) + (0.0 if neutral_site else float(state["hfa"]))
+    pt = float(state["total_avg"]) + keep * (tr.get(home, 0.0) + tr.get(away, 0.0))
+    return round(pm, 4), round(pt, 4)
+
+
+NFL_TEAM_STATE_FILE = "nfl_team_state.csv"
 
 
 def fetch_and_cache_nfl(
@@ -738,7 +850,26 @@ def fetch_and_cache_nfl(
             ]
         )
 
-    team_feats = _compute_team_ewma_features(team_logs, stat_cols=stat_cols, ewma_span=10, short_span=4)
+    # One synthetic "next game" row per team so the shift(1) EWMAs on that row INCLUDE the team's most
+    # recent completed game. Those rows become the live scoring state (never part of the training set).
+    latest_qb_state = dict(sched.attrs.get("latest_qb_state", {}))
+    last_rows = team_logs.sort_values(["game_date", "game_id"]).groupby("team", sort=False).tail(1)
+    next_rows = pd.DataFrame(
+        {
+            "game_id": [f"__NEXT__{t}" for t in last_rows["team"]],
+            "season": last_rows["season"].to_numpy(),
+            "week": last_rows["week"].to_numpy() + 1,
+            "game_date": (pd.to_datetime(last_rows["game_date"]) + pd.Timedelta(days=7)).dt.strftime("%Y-%m-%d").to_numpy(),
+            "team": last_rows["team"].to_numpy(),
+            "opp_team": "__TBD__",
+        }
+    )
+    team_feats_all = _compute_team_ewma_features(
+        pd.concat([team_logs, next_rows], ignore_index=True), stat_cols=stat_cols, ewma_span=10, short_span=4
+    )
+    is_next = team_feats_all["game_id"].astype(str).str.startswith("__NEXT__")
+    team_state = team_feats_all[is_next].copy()
+    team_feats = team_feats_all[~is_next].copy()
     feat_names = (
         [f"{c}_ewma" for c in stat_cols]
         + [f"{c}_short" for c in ("off_epa_play", "pass_epa_play", "def_epa_allowed", "pts_diff") if f"{c}_short" in team_feats.columns]
@@ -803,8 +934,20 @@ def fetch_and_cache_nfl(
         extra_home_elo_col="qb_elo_adj_home",
         metric_ridge_cols=("_home_game_epa", "_away_game_epa", "epa"),
     )
-    games = games.drop(columns=["_home_game_epa", "_away_game_epa"], errors="ignore")
+    # Keep single-game EPA (post-game actuals, never model features) so the live state builder can
+    # refit the opponent-adjusted EPA Ridge through the most recent game.
+    games = games.rename(columns={"_home_game_epa": "post_home_game_epa", "_away_game_epa": "post_away_game_epa"})
+    mkt_power, _ = compute_nfl_market_power(games)
+    games = games.merge(mkt_power, on="game_id", how="left")
     games.to_csv(cache_path, index=False)
+
+    state_cols = ["team", "prior_games", "prior_win_pct"] + [c for c in feat_names if c in team_state.columns]
+    team_state = team_state[state_cols].copy()
+    team_state["last_game_date"] = team_state["team"].map(last_rows.set_index("team")["game_date"])
+    team_state["qb_id"] = team_state["team"].map(lambda t: latest_qb_state.get(t, {}).get("qb_id"))
+    team_state["qb_value_pre"] = team_state["team"].map(lambda t: latest_qb_state.get(t, {}).get("qb_value_pre"))
+    team_state["team_qb_baseline"] = team_state["team"].map(lambda t: latest_qb_state.get(t, {}).get("team_qb_baseline"))
+    team_state.to_csv(Path(cache_dir) / NFL_TEAM_STATE_FILE, index=False)
     return games
 
 

@@ -58,6 +58,9 @@ from betting_analyst.sharp_consensus import (
     lookup_sharp_market_prob,
 )
 from betting_analyst.stage3_ingest import (
+    NFL_TEAM_STATE_FILE,
+    compute_nfl_market_power,
+    project_nfl_market_power,
     DEFAULT_CACHE_DIR,
     fetch_and_cache_nba,
     fetch_and_cache_nfl,
@@ -94,7 +97,7 @@ SPORT_SERIES_MAP: dict[str, str] = {
 }
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
-    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v2.json",
+    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v3.json",
     "NBA": DEFAULT_CONFIGS_DIR / "nba_v2.json",
     "NHL": DEFAULT_CONFIGS_DIR / "nhl_v2.json",
     "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v5.json",
@@ -142,6 +145,31 @@ PM_US_PREFIX_ALIASES: dict[str, dict[str, str]] = {
         "UTAH": "UTA",
     },
 }
+
+NFL_DIVISIONS: dict[str, str] = {
+    **{t: "AFC_E" for t in ("BUF", "MIA", "NE", "NYJ")},
+    **{t: "AFC_N" for t in ("BAL", "CIN", "CLE", "PIT")},
+    **{t: "AFC_S" for t in ("HOU", "IND", "JAX", "TEN")},
+    **{t: "AFC_W" for t in ("DEN", "KC", "LAC", "LV")},
+    **{t: "NFC_E" for t in ("DAL", "NYG", "PHI", "WAS")},
+    **{t: "NFC_N" for t in ("CHI", "DET", "GB", "MIN")},
+    **{t: "NFC_S" for t in ("ATL", "CAR", "NO", "TB")},
+    **{t: "NFC_W" for t in ("ARI", "LA", "SEA", "SF")},
+}
+
+
+def resolve_model_weight(paper_cfg: dict[str, Any], market_type: str, default: float = 0.30) -> float:
+    """Model weight for the log-odds blend against the market anchor, per market type.
+
+    `market_blend_weights` (e.g. {"ML": 0.10, "SPREAD": 0.08, "TOTAL": 0.0}) overrides the single
+    legacy `market_blend_weight`. Each value should come from model_lab's walk-forward
+    "VS CLOSING MARKET" table, which measures how much information the model adds per market.
+    """
+    per_type = paper_cfg.get("market_blend_weights") or {}
+    if market_type in per_type:
+        return float(np.clip(float(per_type[market_type]), 0.0, 1.0))
+    return float(paper_cfg.get("market_blend_weight", default))
+
 
 _DATE_SUFFIX_RE = re.compile(r"-(\d{4}-\d{2}-\d{2})$")
 
@@ -585,8 +613,47 @@ def _build_latest_sport_state(
             if kenpom_ratings:
                 kenpom_source = "ESPN_BPI"
 
+    nfl_mkt_power: dict[str, Any] | None = None
+    nfl_epa_ridge = None
+    if s == "NFL":
+        # 1. Team EWMAs / QB values through the MOST RECENT completed game. The per-row columns above
+        #    are pre-game values of each team's last game, i.e. one game stale for an upcoming matchup.
+        state_path = DEFAULT_CACHE_DIR / NFL_TEAM_STATE_FILE
+        if state_path.exists():
+            try:
+                ts_df = pd.read_csv(state_path)
+                for _, tr_ in ts_df.iterrows():
+                    tm = str(tr_["team"])
+                    if tm not in latest:
+                        continue
+                    if str(tr_.get("last_game_date")) != str(latest[tm].get("last_game_date")):
+                        continue  # state file is out of sync with the games cache; keep row-based snapshot
+                    for k, v in tr_.items():
+                        if k in {"team", "qb_id", "team_qb_baseline", "last_game_date"} or pd.isna(v):
+                            continue
+                        latest[tm][k] = v
+                    latest[tm]["state_fresh"] = 1
+            except Exception:
+                pass
+        # 2. Market-implied power ratings from every completed game's closing line
+        if {"market_spread_home", "market_total"}.issubset(work.columns):
+            _, nfl_mkt_power = compute_nfl_market_power(work)
+        # 3. Opponent-adjusted EPA Ridge refit through the latest game (training uses the same definition)
+        if {"post_home_game_epa", "post_away_game_epa"}.issubset(work.columns):
+            epa_obs = [
+                GameScoreObs(str(h), str(a), float(he), float(ae), neutral_site=bool(nt))
+                for h, a, he, ae, nt in zip(
+                    work["home_team"], work["away_team"], work["post_home_game_epa"], work["post_away_game_epa"], work["neutral_site"]
+                )
+                if pd.notna(he) and pd.notna(ae)
+            ]
+            if len(epa_obs) >= 24:
+                nfl_epa_ridge = fit_ridge_efficiency(epa_obs[-win:], alpha=alpha, decay_half_life=hl)
+
     return {
         "sport": s,
+        "nfl_mkt_power": nfl_mkt_power,
+        "nfl_epa_ridge": nfl_epa_ridge,
         "snaps": {t: pd.Series(v) for t, v in latest.items()},
         "recent_dates": recent_dates,
         "elo": elo,
@@ -812,7 +879,18 @@ def _project_sport_matchup(
             dome_teams = {"ARI", "ATL", "DAL", "DET", "HOU", "IND", "LA", "LAC", "LV", "MIN", "NO"}
             ov = game_override or {}
             row["is_dome"] = int(ov["is_dome"]) if "is_dome" in ov else int(home in dome_teams)
-            row["is_divisional"] = int(ov.get("is_divisional", 0))
+            same_div = NFL_DIVISIONS.get(home) is not None and NFL_DIVISIONS.get(home) == NFL_DIVISIONS.get(away)
+            row["is_divisional"] = int(ov.get("is_divisional", int(same_div)))
+            epa_r = state.get("nfl_epa_ridge")
+            if epa_r is not None:
+                row["epa_ridge_home"] = epa_r.league_avg_score + epa_r.offense.get(home, 0.0) + epa_r.defense.get(away, 0.0)
+                row["epa_ridge_away"] = epa_r.league_avg_score + epa_r.offense.get(away, 0.0) + epa_r.defense.get(home, 0.0)
+                row["epa_ridge_net_diff"] = epa_r.net_rating(home) - epa_r.net_rating(away)
+            mp_state = state.get("nfl_mkt_power")
+            if mp_state is not None:
+                mp_m, mp_t = project_nfl_market_power(mp_state, home, away, neutral_site=neutral_site, season=int(row["season"]))
+                row["mkt_power_margin_home"] = mp_m
+                row["mkt_power_total"] = mp_t
             row["wind_mph"] = float(ov.get("wind_mph", 0.0 if row["is_dome"] else 6.0))
             row["temp_f"] = float(ov.get("temp_f", 70.0 if row["is_dome"] else 48.0))
             if "qb_value_pre" in h_snap and "qb_value_pre" in a_snap:
@@ -882,6 +960,9 @@ def _project_sport_matchup(
         sim = simulate_nfl_game(
             exp_h,
             exp_a,
+            std_home=float(sim_cfg.get("team_std", 9.9)),
+            std_away=float(sim_cfg.get("team_std", 9.9)),
+            corr=float(sim_cfg.get("score_corr", 0.12)),
             spread_lines_home=spread_lines_home,
             total_lines=total_lines,
             n_sims=n_sims,
@@ -923,7 +1004,14 @@ def _project_sport_matchup(
             if state.get("kenpom_source") == "ESPN_BPI":
                 kp_w = min(kp_w, 0.35)
             base_ens_p = (1.0 - kp_w) * base_ens_p + kp_w * float(kp_proj["kp_prob_home"])
-        hybrid_home = round((1.0 - mc_w) * base_ens_p + mc_w * float(sim["home_win_prob"]), 5)
+        if s == "NFL":
+            # Log-odds blend, identical to the walk-forward lab that the config was validated with
+            p_e = float(np.clip(base_ens_p, 1e-4, 1.0 - 1e-4))
+            p_s = float(np.clip(float(sim["home_win_prob"]), 1e-4, 1.0 - 1e-4))
+            z = (1.0 - mc_w) * math.log(p_e / (1.0 - p_e)) + mc_w * math.log(p_s / (1.0 - p_s))
+            hybrid_home = round(1.0 / (1.0 + math.exp(-z)), 5)
+        else:
+            hybrid_home = round((1.0 - mc_w) * base_ens_p + mc_w * float(sim["home_win_prob"]), 5)
 
     return {
         "hybrid_home_prob": hybrid_home,
@@ -1056,6 +1144,10 @@ def run_paper_snapshot(
     if not cache_file.exists():
         raise FileNotFoundError(f"Historical dataset cache missing: {cache_file}. Refresh data first.")
     df_hist = pd.read_csv(cache_file)
+    if s == "NFL" and not {"mkt_power_margin_home", "post_home_game_epa"}.issubset(df_hist.columns):
+        # Cache predates the market-power / post-game-state columns that nfl_v3 needs: rebuild once
+        print("[Polymarket US NFL] Historical cache is from an older schema; rebuilding...", flush=True)
+        df_hist = fetch_and_cache_nfl(force_refresh=True)
     ens = ConfigurableEnsemble(cfg).fit(df_hist)
     state = _build_latest_sport_state(df_hist, s, cfg)
     known_teams = set(state["snaps"].keys())
@@ -1212,7 +1304,8 @@ def run_paper_snapshot(
                 else:
                     market_anchor = mid_side
 
-                blended_p = blend_with_market(raw_p, market_anchor, model_weight=blend_w)
+                mt_w = resolve_model_weight(pt, mt, default=blend_w)
+                blended_p = blend_with_market(raw_p, market_anchor, model_weight=mt_w)
                 ev_pct, fee_c = polymarket_us_fee_adj_ev_pct(blended_p, price_paid, theta=theta)
                 edge_c = (blended_p - (price_paid + fee_c)) * 100.0
                 if ev_pct < min_ev or edge_c < min_edge_c:
@@ -1256,6 +1349,7 @@ def run_paper_snapshot(
                     "market_mid_prob": round(mid_side, 4),
                     "raw_model_prob": round(raw_p, 4),
                     "blended_prob": round(blended_p, 4),
+                    "model_weight": round(mt_w, 4),
                     "sharp_prob": round(sharp_prob, 4) if sharp_prob is not None else None,
                     "sharp_books": sharp_info["books"] if sharp_info else [],
                     "sharp_has_tier1": sharp_has_t1,
@@ -1318,7 +1412,9 @@ def run_paper_snapshot(
                     live_anchor = float(sp_p) if c.get("sharp_has_tier1") else (0.65 * float(sp_p) + 0.35 * live_mid)
                 else:
                     live_anchor = live_mid
-                blended_p = blend_with_market(c["raw_model_prob"], live_anchor, model_weight=blend_w)
+                blended_p = blend_with_market(
+                    c["raw_model_prob"], live_anchor, model_weight=resolve_model_weight(pt, str(c["market_type"]), default=blend_w)
+                )
                 ev_pct, fee_c = polymarket_us_fee_adj_ev_pct(blended_p, live_px, theta=theta)
                 edge_c = (blended_p - (live_px + fee_c)) * 100.0
                 if ev_pct < min_ev or edge_c < min_edge_c:

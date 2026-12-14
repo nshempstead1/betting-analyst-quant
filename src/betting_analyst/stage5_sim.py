@@ -129,13 +129,22 @@ def simulate_nfl_game(
     n_sims: int = 25_000,
     seed: int = 42,
 ) -> dict[str, object]:
-    """Vectorized key-number-aware NFL Monte Carlo simulator with OT resolution."""
+    """Vectorized key-number-aware NFL Monte Carlo simulator with OT resolution.
+
+    Clipping at zero and discrete TD/FG snapping inflate each team's simulated mean by ~0.2-1.2 pts
+    (worst for low projections), which would bias every total/over probability upward. A pilot pass
+    measures that inflation and the main pass is re-centred so simulated means match the inputs.
+    """
     rng = np.random.default_rng(seed)
     z1 = rng.standard_normal(n_sims)
     z2 = corr * z1 + ((1.0 - corr ** 2) ** 0.5) * rng.standard_normal(n_sims)
 
-    raw_h = mean_home + std_home * z1
-    raw_a = mean_away + std_away * z2
+    pilot_rng = np.random.default_rng(seed + 7_919)
+    shift_h = float(np.mean(_snap_to_nfl_scores(mean_home + std_home * z1, pilot_rng))) - mean_home
+    shift_a = float(np.mean(_snap_to_nfl_scores(mean_away + std_away * z2, pilot_rng))) - mean_away
+
+    raw_h = (mean_home - shift_h) + std_home * z1
+    raw_a = (mean_away - shift_a) + std_away * z2
     h_scores = _snap_to_nfl_scores(raw_h, rng)
     a_scores = _snap_to_nfl_scores(raw_a, rng)
 

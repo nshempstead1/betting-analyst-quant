@@ -46,6 +46,14 @@ def is_live_trading_armed(include_account: bool) -> bool:
     return bool(include_account and os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1")
 
 
+_ACTIVITY_TIER_CACHE: dict[str, Any] = {
+    "fetched_epoch": 0.0,
+    "taker_vol_30d": None,
+    "maker_vol_30d": None,
+    "est_app_tier": None,
+}
+
+
 def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
     """Authenticated READ-ONLY Polymarket US account snapshot (Workflow c only, zero order code).
 
@@ -54,6 +62,7 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
     calls any order-writing endpoint.
     """
     checked_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    use_tier_cache = client is None
     if client is None:
         key_id = os.environ.get("POLYMARKET_KEY_ID", "").strip()
         secret = os.environ.get("POLYMARKET_SECRET_KEY", "").strip()
@@ -133,7 +142,12 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
         taker_vol_30d: float | None = None
         maker_vol_30d: float | None = None
         est_app_tier: str | None = None
-        if hasattr(client.portfolio, "activities"):
+        now_ep = time.time()
+        if use_tier_cache and _ACTIVITY_TIER_CACHE["fetched_epoch"] and (now_ep - float(_ACTIVITY_TIER_CACHE["fetched_epoch"])) < 600.0:
+            taker_vol_30d = _ACTIVITY_TIER_CACHE["taker_vol_30d"]
+            maker_vol_30d = _ACTIVITY_TIER_CACHE["maker_vol_30d"]
+            est_app_tier = _ACTIVITY_TIER_CACHE["est_app_tier"]
+        elif hasattr(client.portfolio, "activities"):
             try:
                 cutoff = datetime.now(timezone.utc) - timedelta(days=30)
                 tv, mv = 0.0, 0.0
@@ -168,6 +182,15 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
                     if tv >= 250_000
                     else ("Tier 3 (0.09)" if tv >= 50_000 else ("Tier 2 (0.10)" if tv >= 10_000 else "Tier 1 (0.11)"))
                 )
+                if use_tier_cache:
+                    _ACTIVITY_TIER_CACHE.update(
+                        {
+                            "fetched_epoch": now_ep,
+                            "taker_vol_30d": taker_vol_30d,
+                            "maker_vol_30d": maker_vol_30d,
+                            "est_app_tier": est_app_tier,
+                        }
+                    )
             except Exception:
                 pass
 
@@ -1541,7 +1564,7 @@ async function refresh() {
 }
 refresh();
 if (!window.__STATIC_OVERVIEW__) {
-  setInterval(refresh, 30000);
+  setInterval(refresh, 60000);
 }
 </script>
 </body>
@@ -1803,6 +1826,8 @@ def make_handler(
                                 "status": status_obj,
                             }
                         )
+                        if sub.get("submitted"):
+                            time.sleep(0.30)
                     self._send_json(
                         200,
                         {

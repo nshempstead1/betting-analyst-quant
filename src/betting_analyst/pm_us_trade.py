@@ -18,6 +18,7 @@ import argparse
 import json
 import math
 import os
+import time
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from pathlib import Path
@@ -259,6 +260,10 @@ def prepare_and_preview_order(
     manual_indicator: str = "MANUAL",
     good_till_time: str | None = None,
     audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+    *,
+    account_snap: dict[str, Any] | None = None,
+    market_meta: dict[str, Any] | None = None,
+    bbo_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate every Polymarket US safety rule and run `POST /v1/order/preview` (places NO order)."""
     s = side.strip().upper()
@@ -282,8 +287,11 @@ def prepare_and_preview_order(
     manual_ind_val = f"MANUAL_ORDER_INDICATOR_{mi_key}"
 
     # 1. Fetch market metadata (status, tick, minimumTradeQty)
-    mkt_resp = client.markets.retrieve_by_slug(market_slug)
-    market = mkt_resp.get("market") or mkt_resp
+    if market_meta is not None:
+        market = market_meta
+    else:
+        mkt_resp = client.markets.retrieve_by_slug(market_slug)
+        market = mkt_resp.get("market") or mkt_resp
     if market.get("status") != "MARKET_STATUS_OPEN":
         raise ValueError(f"Market {market_slug} is NOT open (status={market.get('status')}).")
 
@@ -295,7 +303,7 @@ def prepare_and_preview_order(
 
     # 2. Check fresh BBO in YES terms
     bbo_checked_utc = _utc_now()
-    bbo = (client.markets.bbo(market_slug) or {}).get("marketData") or {}
+    bbo = bbo_data if bbo_data is not None else ((client.markets.bbo(market_slug) or {}).get("marketData") or {})
     best_bid_val = (bbo.get("bestBid") or {}).get("value")
     best_ask_val = (bbo.get("bestAsk") or {}).get("value")
     best_bid = Decimal(str(best_bid_val)) if best_bid_val is not None else None
@@ -331,7 +339,7 @@ def prepare_and_preview_order(
             )
 
     # 3. Read account buyingPower (and positions if SELL)
-    acct = read_account_snapshot(client, unit_pct=unit_pct)
+    acct = account_snap if account_snap is not None else read_account_snapshot(client, unit_pct=unit_pct)
     buying_power = acct["buying_power"]
 
     if quantity is None and units is not None:
@@ -744,8 +752,11 @@ def prepare_and_preview_slate_orders(
                 post_only=post_only,
                 manual_indicator=manual_indicator,
                 audit_path=audit_path,
+                account_snap=acct,
+                market_meta=mkt,
+                bbo_data=bbo,
             )
-            prev["selection"] = str(src.get("selection") or row.get("selection") or slug)
+            prev["selection"] = sel_lbl
             prev["sport"] = str(src.get("sport") or row.get("sport") or "")
             prev["matchup"] = str(src.get("matchup") or row.get("matchup") or "")
             prev["combined_prob"] = round(comb_prob, 4)
@@ -754,8 +765,15 @@ def prepare_and_preview_slate_orders(
             total_before_fees += Decimal(str(prev["max_cost_before_fees"]))
             total_fees += Decimal(str(prev["max_gross_fee"]))
             remaining_bp = max(0.0, remaining_bp - float(prev["max_total_cost"]))
+            time.sleep(0.25)
         except Exception as exc:
-            skipped.append({"market_slug": slug, "selection": str(row.get("selection") or slug), "reason": str(exc)})
+            err_txt = str(exc)
+            if "1015" in err_txt or "rate limit" in err_txt.lower() or "429" in err_txt:
+                err_txt = "Rate limited by Polymarket US (HTTP 429/1015) — wait 15s and preview again"
+                time.sleep(1.5)
+            elif "<html" in err_txt.lower():
+                err_txt = "Upstream gateway error — retry preview shortly"
+            skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": err_txt})
 
     return {
         "checked_utc": _utc_now(),

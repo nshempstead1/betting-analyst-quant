@@ -2163,6 +2163,206 @@ class TestBettingAnalyst(unittest.TestCase):
             if prev_env is not None:
                 os.environ["POLYMARKET_LIVE_TRADING"] = prev_env
 
+    def test_custom_basket_ladder_and_combo_rfq_dry_run(self) -> None:
+        """Verify custom per-bet preview, $0-fee Maker Price Ladder, and Combo/Round-Robin RFQ endpoints stay dry-run."""
+        import json
+        import os
+        import tempfile
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from pathlib import Path
+        from betting_analyst.dashboard import DASHBOARD_HTML, make_handler
+
+        # Ensure key UI anchors exist in DASHBOARD_HTML
+        for anchor in ("NFL (Games + Props)", "Parlay / Combo Builder", "Round Robin", "Ladder Tool", "Show Top 8"):
+            self.assertIn(anchor, DASHBOARD_HTML)
+
+        class _FakeAccount:
+            def balances(self) -> dict:
+                return {"balances": [{"currentBalance": 600.0, "buyingPower": 600.0, "openOrders": 0.0}]}
+
+        class _FakePortfolio:
+            def positions(self, params: dict | None = None) -> dict:
+                return {"positions": {}, "eof": True}
+
+            def activities(self, params: dict | None = None) -> dict:
+                return {"activities": [], "eof": True}
+
+        class _FakeMarkets:
+            def retrieve_by_slug(self, slug: str) -> dict:
+                return {"market": {"slug": slug, "status": "MARKET_STATUS_OPEN", "orderPriceMinTickSize": "0.01", "minimumTradeQty": "1"}}
+
+            def bbo(self, slug: str) -> dict:
+                return {"marketData": {"bestBid": {"value": "0.43"}, "bestAsk": {"value": "0.45"}}}
+
+        class _FakeOrders:
+            def __init__(self) -> None:
+                self.created: list[dict] = []
+
+            def list(self) -> dict:
+                return {"orders": []}
+
+            def preview(self, payload: dict) -> dict:
+                return {"order": payload}
+
+            def create(self, payload: dict) -> dict:
+                self.created.append(payload)
+                return {"id": "should_never_happen"}
+
+        class _FakeClient:
+            def __init__(self) -> None:
+                self.account = _FakeAccount()
+                self.portfolio = _FakePortfolio()
+                self.markets = _FakeMarkets()
+                self.orders = _FakeOrders()
+                self.combo_calls: list[tuple[str, str]] = []
+                self.accept_calls: list[str] = []
+
+            def _request(self, method: str, path: str, *, query: dict | None = None, body: dict | None = None, authenticated: bool = False) -> dict:
+                self.combo_calls.append((method, path))
+                if method == "POST" and path == "/v1/combos":
+                    legs = (body or {}).get("legs") or []
+                    return {"combo": {"id": f"crossd-test-{len(legs)}legs"}}
+                if method == "POST" and path == "/v1/rfqs":
+                    sym = (body or {}).get("symbol", "crossd-test")
+                    return {"rfqId": f"rfq-{sym}"}
+                if method == "GET" and path == "/v1/rfqs/quotes":
+                    rid = (query or {}).get("rfqId", "rfq-1")
+                    return {
+                        "quotes": [
+                            {
+                                "id": f"q-{rid}",
+                                "rfqId": rid,
+                                "symbol": "crossd-test-2legs",
+                                "status": "QUOTE_STATUS_ACTIVE",
+                                "buyPrice": "0.2400",
+                                "buyQtyDecimal": "102.50",
+                            }
+                        ]
+                    }
+                if method == "PUT" and "/accept" in path:
+                    self.accept_calls.append(path)
+                    return {"ok": True}
+                raise AssertionError(f"Unexpected _request({method}, {path})")
+
+        prev_env = os.environ.pop("POLYMARKET_LIVE_TRADING", None)
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                fake = _FakeClient()
+                handler_cls = make_handler(
+                    ledger_dir=Path(tmpdir),
+                    reports_dir=Path(tmpdir),
+                    bot_state_dir=Path(tmpdir),
+                    include_account=True,
+                    client_factory=lambda: fake,
+                    combo_pace_seconds=0.0,
+                    combo_poll_seconds=0.2,
+                )
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+                port = srv.server_address[1]
+                t = threading.Thread(target=srv.serve_forever, daemon=True)
+                t.start()
+                try:
+                    def _post(path: str, payload: dict) -> dict:
+                        req = urllib.request.Request(
+                            f"http://127.0.0.1:{port}{path}",
+                            data=json.dumps(payload).encode(),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req, timeout=5) as resp:
+                            return json.loads(resp.read().decode())
+
+                    # 1. Custom 4-bet straight basket preview
+                    cust = _post(
+                        "/api/order/preview-custom",
+                        {
+                            "order_style": "maker",
+                            "items": [
+                                {"market_slug": "nfl-g1", "side": "YES", "stake_usd": 25.0, "selection": "Over 44.5"},
+                                {"market_slug": "nfl-g2", "side": "NO", "stake_usd": 50.0, "selection": "PIT +3.5"},
+                                {"market_slug": "nba-g3", "side": "YES", "stake_usd": 30.0, "selection": "HOU -4.5"},
+                                {"market_slug": "nhl-g4", "side": "YES", "stake_usd": 40.0, "selection": "Under 5.5"},
+                            ],
+                        },
+                    )
+                    self.assertTrue(cust["ok"])
+                    self.assertEqual(len(cust["orders"]), 4)
+                    self.assertEqual(cust["total_max_gross_fee"], 0.0)
+                    self.assertTrue(cust["preview_token"])
+                    self.assertEqual(len(fake.orders.created), 0)
+
+                    # 2. Staggered 4-rung $0-fee Maker Price Entry Ladder
+                    lad = _post(
+                        "/api/order/preview-ladder",
+                        {
+                            "market_slug": "nfl-g1",
+                            "side": "YES",
+                            "budget_usd": 100.0,
+                            "rungs": 4,
+                            "step_ticks": 1,
+                            "weight_curve": "front",
+                            "selection": "Over 44.5",
+                        },
+                    )
+                    self.assertTrue(lad["ok"])
+                    self.assertEqual(len(lad["orders"]), 4)
+                    self.assertEqual([o["price_paid_str"] for o in lad["orders"]], ["0.44", "0.43", "0.42", "0.41"])
+                    self.assertLess(lad["avg_entry_price"], 0.44)
+                    self.assertEqual(lad["total_max_gross_fee"], 0.0)
+                    self.assertEqual(len(fake.orders.created), 0)
+
+                    # 3. Round Robin / Parlay Combo RFQ Quote -> Dry-Run Accept -> Reuse Rejected (409)
+                    cq = _post(
+                        "/api/combo/quote",
+                        {
+                            "tickets": [
+                                {
+                                    "label": "RR #1: Leg A + Leg B",
+                                    "legs": [
+                                        {"market_slug": "nfl-g1", "side": "YES", "selection": "Over 44.5"},
+                                        {"market_slug": "nfl-g2", "side": "NO", "selection": "PIT +3.5"},
+                                    ],
+                                    "stake_usd": 25.0,
+                                },
+                                {
+                                    "label": "RR #2: Leg A + Leg C",
+                                    "legs": [
+                                        {"market_slug": "nfl-g1", "side": "YES", "selection": "Over 44.5"},
+                                        {"market_slug": "nba-g3", "side": "YES", "selection": "HOU -4.5"},
+                                    ],
+                                    "stake_usd": 25.0,
+                                },
+                            ]
+                        },
+                    )
+                    self.assertTrue(cq["ok"])
+                    self.assertEqual(len(cq["quoted"]), 2)
+                    self.assertEqual(cq["total_stake_usd"], 50.0)
+                    self.assertGreater(cq["total_est_payout_usd"], 200.0)
+                    ctok = cq["combo_token"]
+                    self.assertTrue(ctok)
+
+                    # Accept must stay DRY_RUN when POLYMARKET_LIVE_TRADING is unset
+                    ca = _post("/api/combo/accept", {"combo_token": ctok, "confirm_live": True})
+                    self.assertTrue(ca["ok"])
+                    self.assertEqual(len(ca["results"]), 2)
+                    self.assertTrue(all(r["mode"] == "DRY_RUN" and not r["submitted"] for r in ca["results"]))
+                    self.assertEqual(len(fake.accept_calls), 0)
+
+                    # Reusing combo_token must return HTTP 409
+                    with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                        _post("/api/combo/accept", {"combo_token": ctok, "confirm_live": True})
+                    self.assertEqual(ctx2.exception.code, 409)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+        finally:
+            if prev_env is not None:
+                os.environ["POLYMARKET_LIVE_TRADING"] = prev_env
+
 
 if __name__ == "__main__":
     unittest.main()

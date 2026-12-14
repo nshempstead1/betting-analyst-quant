@@ -814,6 +814,449 @@ def prepare_and_preview_slate_orders(
     }
 
 
+def _clean_api_err(exc: Exception) -> str:
+    txt = str(exc)
+    if "1015" in txt or "rate limit" in txt.lower() or "429" in txt:
+        return "Rate limited by Polymarket US (HTTP 429/1015) — wait 15s and retry"
+    if "<html" in txt.lower():
+        return "Upstream gateway error — retry shortly"
+    return txt
+
+
+def _live_side_price_from_bbo(
+    side: str,
+    bbo: dict[str, Any],
+    tick: Decimal,
+    post_only: bool,
+) -> Decimal | None:
+    bb_raw = (bbo.get("bestBid") or {}).get("value")
+    ba_raw = (bbo.get("bestAsk") or {}).get("value")
+    bb = Decimal(str(bb_raw)) if bb_raw is not None else None
+    ba = Decimal(str(ba_raw)) if ba_raw is not None else None
+    if side == "YES":
+        if ba is None:
+            return None
+        if post_only:
+            cand = ba - tick
+            if bb is not None and cand < bb:
+                cand = bb
+            return max(Decimal("0.01"), min(Decimal("0.99"), cand))
+        return ba
+    if bb is None:
+        return None
+    if post_only:
+        cand_yes = bb + tick
+        if ba is not None and cand_yes > ba:
+            cand_yes = ba
+        return max(Decimal("0.01"), min(Decimal("0.99"), Decimal("1") - cand_yes))
+    return Decimal("1") - bb
+
+
+def prepare_and_preview_custom_orders(
+    client: Any,
+    items: list[dict[str, Any]],
+    order_style: str = "maker",
+    manual_indicator: str = "MANUAL",
+    audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+) -> dict[str, Any]:
+    """Preview an exact user-selected list of bets with explicit per-bet USD stakes (places NO orders)."""
+    style = str(order_style or "maker").strip().lower()
+    if style not in {"maker", "ioc"}:
+        raise ValueError("order_style must be 'maker' or 'ioc'.")
+    post_only = style == "maker"
+    tif_code = "GTC" if post_only else "IOC"
+
+    acct = read_account_snapshot(client)
+    buying_power = float(acct.get("buying_power", 0.0) or 0.0)
+    remaining_bp = buying_power
+
+    previewed: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    total_before_fees = Decimal("0.00")
+    total_fees = Decimal("0.00")
+
+    for item in items:
+        slug = str(item.get("market_slug") or "").strip()
+        side = str(item.get("side") or "YES").strip().upper()
+        sel_lbl = str(item.get("selection") or slug)
+        stake_usd = float(item.get("stake_usd") or 0.0)
+        custom_px = item.get("price_paid")
+        if not slug or stake_usd < 0.50:
+            skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": "Stake must be >= $0.50"})
+            continue
+
+        try:
+            mkt_resp = client.markets.retrieve_by_slug(slug)
+            mkt = mkt_resp.get("market") or mkt_resp
+            if mkt.get("status") != "MARKET_STATUS_OPEN":
+                skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": f"Market not open ({mkt.get('status')})"})
+                continue
+            tick = Decimal(str(mkt.get("orderPriceMinTickSize") or "0.01"))
+            min_qty = float(mkt.get("minimumTradeQty") or 1.0)
+            bbo = (client.markets.bbo(slug) or {}).get("marketData") or {}
+
+            if custom_px not in (None, ""):
+                live_px = Decimal(str(custom_px))
+            else:
+                live_px = _live_side_price_from_bbo(side, bbo, tick, post_only=post_only)
+                if live_px is None:
+                    skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": "Live BBO unavailable"})
+                    continue
+
+            fee_1 = Decimal("0") if post_only else (Decimal(str(DEFAULT_TAKER_FEE_THETA)) * live_px * (Decimal("1") - live_px))
+            eff_1 = float(live_px + fee_1)
+            target_usd = min(stake_usd, remaining_bp)
+            qty = int(math.floor(target_usd / max(eff_1, 0.01)))
+            while qty >= int(math.ceil(min_qty)):
+                c_base = (Decimal(str(qty)) * live_px).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+                c_fee = compute_gross_fee_usd(qty, live_px, post_only=post_only)
+                if float(c_base + c_fee) <= remaining_bp + 1e-9:
+                    break
+                qty -= 1
+            if qty < int(math.ceil(min_qty)):
+                skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": f"Stake ${target_usd:.2f} below min qty at ${live_px}"})
+                continue
+
+            prev = prepare_and_preview_order(
+                client=client,
+                market_slug=slug,
+                side=side,
+                action="BUY",
+                price_paid_str=format_yes_price_str(live_px, tick),
+                quantity=float(qty),
+                tif_code=tif_code,
+                post_only=post_only,
+                manual_indicator=manual_indicator,
+                audit_path=audit_path,
+                account_snap=acct,
+                market_meta=mkt,
+                bbo_data=bbo,
+            )
+            prev["selection"] = sel_lbl
+            prev["sport"] = str(item.get("sport") or "")
+            prev["matchup"] = str(item.get("matchup") or "")
+            previewed.append(prev)
+            total_before_fees += Decimal(str(prev["max_cost_before_fees"]))
+            total_fees += Decimal(str(prev["max_gross_fee"]))
+            remaining_bp = max(0.0, remaining_bp - float(prev["max_total_cost"]))
+            if len(items) > 1:
+                time.sleep(0.20)
+        except Exception as exc:
+            skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": _clean_api_err(exc)})
+
+    return {
+        "checked_utc": _utc_now(),
+        "buying_power": buying_power,
+        "order_style": style,
+        "tif": VALID_TIFS[tif_code],
+        "post_only": post_only,
+        "total_max_cost_before_fees": float(total_before_fees.quantize(Decimal("0.01"))),
+        "total_max_gross_fee": float(total_fees.quantize(Decimal("0.01"))),
+        "total_max_cost": float((total_before_fees + total_fees).quantize(Decimal("0.01"))),
+        "orders": previewed,
+        "skipped": skipped,
+    }
+
+
+def prepare_and_preview_price_ladder(
+    client: Any,
+    market_slug: str,
+    side: str,
+    budget_usd: float,
+    rungs: int = 4,
+    step_ticks: int = 1,
+    weight_curve: str = "front",
+    selection: str = "",
+    sport: str = "",
+    matchup: str = "",
+    manual_indicator: str = "MANUAL",
+    audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+) -> dict[str, Any]:
+    """Build & preview a staggered $0-fee Maker Limit Entry Ladder (2-6 rungs) on one market (places NO orders)."""
+    n_rungs = max(2, min(6, int(rungs)))
+    step_t = max(1, min(5, int(step_ticks)))
+    s = str(side or "YES").strip().upper()
+    sel_lbl = selection or market_slug
+
+    acct = read_account_snapshot(client)
+    buying_power = float(acct.get("buying_power", 0.0) or 0.0)
+    eff_budget = round(min(float(budget_usd), buying_power), 2)
+    if eff_budget < 2.0:
+        raise ValueError(f"Insufficient buying power (${buying_power:.2f}) for ladder budget ${budget_usd:.2f}.")
+
+    mkt_resp = client.markets.retrieve_by_slug(market_slug)
+    mkt = mkt_resp.get("market") or mkt_resp
+    if mkt.get("status") != "MARKET_STATUS_OPEN":
+        raise ValueError(f"Market {market_slug} is NOT open (status={mkt.get('status')}).")
+    tick = Decimal(str(mkt.get("orderPriceMinTickSize") or "0.01"))
+    min_qty = float(mkt.get("minimumTradeQty") or 1.0)
+    bbo = (client.markets.bbo(market_slug) or {}).get("marketData") or {}
+
+    top_maker_px = _live_side_price_from_bbo(s, bbo, tick, post_only=True)
+    if top_maker_px is None:
+        raise ValueError(f"Live BBO unavailable for {market_slug}.")
+
+    curve = str(weight_curve or "front").strip().lower()
+    if curve == "equal":
+        raw_w = [1.0] * n_rungs
+    elif curve == "back":
+        raw_w = [float(i + 1) for i in range(n_rungs)]
+    else:  # front-loaded (heaviest near top of book)
+        raw_w = [float(n_rungs - i) for i in range(n_rungs)]
+    w_sum = sum(raw_w)
+
+    previewed: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
+    remaining_bp = eff_budget
+    total_before_fees = Decimal("0.00")
+    total_qty = 0
+
+    for i in range(n_rungs):
+        rung_px = top_maker_px - (tick * Decimal(str(i * step_t)))
+        if rung_px < Decimal("0.01") or rung_px > Decimal("0.99"):
+            skipped.append({"market_slug": market_slug, "selection": f"Rung {i + 1}", "reason": f"Price ${rung_px} out of range"})
+            continue
+        rung_budget = min(eff_budget * (raw_w[i] / w_sum), remaining_bp)
+        qty = int(math.floor(rung_budget / max(float(rung_px), 0.01)))
+        while qty >= int(math.ceil(min_qty)):
+            c_base = (Decimal(str(qty)) * rung_px).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+            if float(c_base) <= remaining_bp + 1e-9:
+                break
+            qty -= 1
+        if qty < int(math.ceil(min_qty)):
+            skipped.append({"market_slug": market_slug, "selection": f"Rung {i + 1} @ ${rung_px}", "reason": "Below minimumTradeQty"})
+            continue
+
+        try:
+            prev = prepare_and_preview_order(
+                client=client,
+                market_slug=market_slug,
+                side=s,
+                action="BUY",
+                price_paid_str=format_yes_price_str(rung_px, tick),
+                quantity=float(qty),
+                tif_code="GTC",
+                post_only=True,
+                manual_indicator=manual_indicator,
+                audit_path=audit_path,
+                account_snap=acct,
+                market_meta=mkt,
+                bbo_data=bbo,
+            )
+            prev["selection"] = f"{sel_lbl} [Rung {i + 1}/{n_rungs} @ {float(rung_px)*100:.1f}c]"
+            prev["sport"] = sport
+            prev["matchup"] = matchup
+            previewed.append(prev)
+            total_before_fees += Decimal(str(prev["max_cost_before_fees"]))
+            total_qty += qty
+            remaining_bp = max(0.0, remaining_bp - float(prev["max_total_cost"]))
+            if i < n_rungs - 1:
+                time.sleep(0.15)
+        except Exception as exc:
+            skipped.append({"market_slug": market_slug, "selection": f"Rung {i + 1}", "reason": _clean_api_err(exc)})
+
+    avg_px = round(float(total_before_fees) / total_qty, 4) if total_qty > 0 else 0.0
+    return {
+        "checked_utc": _utc_now(),
+        "buying_power": buying_power,
+        "order_style": "maker",
+        "tif": VALID_TIFS["GTC"],
+        "post_only": True,
+        "ladder_mode": "price",
+        "avg_entry_price": avg_px,
+        "total_contracts": total_qty,
+        "total_max_cost_before_fees": float(total_before_fees.quantize(Decimal("0.01"))),
+        "total_max_gross_fee": 0.0,
+        "total_max_cost": float(total_before_fees.quantize(Decimal("0.01"))),
+        "orders": previewed,
+        "skipped": skipped,
+    }
+
+
+def _pm_signed_request(client: Any, method: str, path: str, *, query: dict[str, Any] | None = None, body: dict[str, Any] | None = None) -> Any:
+    """Invoke authenticated Retail API endpoint on PolymarketUS client (or fake test client)."""
+    if hasattr(client, "_request"):
+        return client._request(method, path, query=query, body=body, authenticated=True)
+    m = method.upper()
+    if m == "POST" and hasattr(client, "post"):
+        return client.post(path, query=query, body=body, authenticated=True)
+    if m == "GET" and hasattr(client, "get"):
+        return client.get(path, query=query, authenticated=True)
+    if m == "DELETE" and hasattr(client, "delete"):
+        return client.delete(path, query=query, authenticated=True)
+    raise RuntimeError(f"Client does not support authenticated {method} {path}.")
+
+
+def request_combo_rfq_quote(
+    client: Any,
+    legs: list[dict[str, Any]],
+    stake_usd: float,
+    poll_seconds: float = 3.5,
+    pace_seconds: float = 1.05,
+    audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+) -> dict[str, Any]:
+    """Create canonical Polymarket US Combo & request a live Market-Maker RFQ quote (does NOT accept/trade)."""
+    if len(legs) < 2 or len(legs) > 20:
+        raise ValueError("A Polymarket US Combo / Parlay requires between 2 and 20 legs.")
+    stake = round(float(stake_usd), 2)
+    if stake < 1.0:
+        raise ValueError("Parlay / Combo stake must be at least $1.00.")
+
+    api_legs = [
+        {
+            "symbol": str(lg["market_slug"]).strip(),
+            "side": "SIDE_BUY" if str(lg.get("side") or "YES").strip().upper() == "YES" else "SIDE_SELL",
+        }
+        for lg in legs
+    ]
+
+    # 1. Create or retrieve canonical combo instrument (POST /v1/combos)
+    combo_resp = _pm_signed_request(client, "POST", "/v1/combos", body={"legs": api_legs}) or {}
+    combo = combo_resp.get("combo") or combo_resp
+    combo_id = str(combo.get("id") or "").strip()
+    if not combo_id:
+        raise RuntimeError(f"Failed to resolve Polymarket US combo instrument: {combo_resp}")
+
+    # Strictly respect 1 req/sec shared rate limit on POST /v1/combos & POST /v1/rfqs
+    if pace_seconds > 0:
+        time.sleep(pace_seconds)
+
+    # 2. Request live cash RFQ quote (POST /v1/rfqs)
+    rfq_resp = _pm_signed_request(
+        client,
+        "POST",
+        "/v1/rfqs",
+        body={"symbol": combo_id, "cashOrderQty": f"{stake:.2f}", "restRemainder": False},
+    ) or {}
+    rfq_id = str(rfq_resp.get("rfqId") or "").strip()
+    if not rfq_id:
+        raise RuntimeError(f"Failed to create Polymarket US RFQ for combo {combo_id}: {rfq_resp}")
+
+    # 3. Poll active market-maker quotes for this RFQ
+    deadline = time.time() + max(0.1, float(poll_seconds))
+    best_quote: dict[str, Any] | None = None
+    while True:
+        q_resp = _pm_signed_request(
+            client,
+            "GET",
+            "/v1/rfqs/quotes",
+            query={"rfqId": rfq_id, "status": "QUOTE_STATUS_ACTIVE", "limit": 20},
+        ) or {}
+        quotes = q_resp.get("quotes") or []
+        valid_q = [q for q in quotes if q.get("buyPrice") not in (None, "") and float(q.get("buyPrice") or 0) > 0]
+        if valid_q:
+            valid_q.sort(key=lambda q: float(q["buyPrice"]))
+            best_quote = valid_q[0]
+            break
+        if time.time() >= deadline:
+            break
+        time.sleep(0.6)
+
+    checked_utc = _utc_now()
+    if not best_quote:
+        out = {
+            "checked_utc": checked_utc,
+            "quoted": False,
+            "combo_id": combo_id,
+            "rfq_id": rfq_id,
+            "quote_id": None,
+            "stake_usd": stake,
+            "legs": legs,
+            "reason": "No active market-maker quote returned within timeout (market makers may not quote this leg combination right now).",
+        }
+        _append_audit({"event": "combo_rfq_no_quote", **out}, audit_path)
+        return out
+
+    buy_px = float(best_quote["buyPrice"])
+    contracts = float(best_quote.get("buyQtyDecimal") or 0.0)
+    est_payout = round(contracts, 2)
+    mult = round(est_payout / stake, 2) if stake > 0 else 0.0
+    out = {
+        "checked_utc": checked_utc,
+        "quoted": True,
+        "combo_id": combo_id,
+        "rfq_id": rfq_id,
+        "quote_id": str(best_quote["id"]),
+        "buy_price": buy_px,
+        "buy_price_str": str(best_quote["buyPrice"]),
+        "contracts": round(contracts, 4),
+        "stake_usd": stake,
+        "payout_usd": est_payout,
+        "multiplier": mult,
+        "quote_status": best_quote.get("status"),
+        "legs": legs,
+    }
+    _append_audit({"event": "combo_rfq_quoted", **out}, audit_path)
+    return out
+
+
+def accept_combo_rfq_quote_gateway(
+    client: Any,
+    rfq_id: str,
+    quote_id: str,
+    combo_id: str,
+    stake_usd: float,
+    confirm_live: bool = False,
+    audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+) -> dict[str, Any]:
+    """Single gated Combo/Parlay RFQ accept function. Dry-run unless POLYMARKET_LIVE_TRADING=1 AND confirm_live=True."""
+    rid = str(rfq_id or "").strip()
+    qid = str(quote_id or "").strip()
+    if not rid or not qid:
+        raise ValueError("Both rfq_id and quote_id are required to accept a Combo RFQ quote.")
+
+    live_env = os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1"
+    if not (live_env and confirm_live):
+        dry_res = {
+            "mode": "DRY_RUN",
+            "submitted": False,
+            "rfq_id": rid,
+            "quote_id": qid,
+            "combo_id": combo_id,
+            "stake_usd": round(float(stake_usd), 2),
+            "reason": "Set POLYMARKET_LIVE_TRADING=1 on your server AND confirm to accept a live Polymarket US Combo quote.",
+        }
+        _append_audit({"event": "dry_run_combo_accept", **dry_res}, audit_path)
+        return dry_res
+
+    # Single-shot accept (NEVER retries!)
+    try:
+        _pm_signed_request(
+            client,
+            "PUT",
+            f"/v1/rfqs/{rid}/quotes/{qid}/accept",
+            body={"acceptedSide": "SIDE_BUY"},
+        )
+        # Read back quote status & requester order ID
+        q_resp = _pm_signed_request(client, "GET", "/v1/rfqs/quotes", query={"quoteId": qid}) or {}
+        q_list = q_resp.get("quotes") or []
+        q_state = q_list[0] if q_list else {}
+        out = {
+            "mode": "LIVE",
+            "submitted": True,
+            "rfq_id": rid,
+            "quote_id": qid,
+            "combo_id": combo_id,
+            "stake_usd": round(float(stake_usd), 2),
+            "quote_status": q_state.get("status") or "QUOTE_STATUS_ACCEPTED",
+            "order_id": q_state.get("rfqCreatorOrderId"),
+        }
+        _append_audit({"event": "live_combo_accepted", **out}, audit_path)
+        return out
+    except Exception as exc:
+        err_out = {
+            "mode": "LIVE_ERROR_AMBIGUOUS",
+            "submitted": False,
+            "rfq_id": rid,
+            "quote_id": qid,
+            "combo_id": combo_id,
+            "error": _clean_api_err(exc),
+            "action_required": "DO NOT RESUBMIT BLINDLY. Refresh Account Open Positions / Open Orders to verify if this combo filled.",
+        }
+        _append_audit({"event": "live_combo_accept_error", **err_out}, audit_path)
+        return err_out
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Human-Run Polymarket US Account, Unit Sizer & Order Preview/Submit Helper")
     sub = parser.add_subparsers(dest="cmd", required=True)

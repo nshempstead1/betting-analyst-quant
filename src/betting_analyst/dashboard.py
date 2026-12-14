@@ -631,7 +631,7 @@ DASHBOARD_HTML = """<!doctype html>
   }
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); line-height:1.45; font-size:14px; }
-  .wrap { max-width:1360px; margin:0 auto; padding:16px 18px 64px; display:grid; gap:16px; }
+  .wrap { max-width:1460px; margin:0 auto; padding:16px 18px 64px; display:grid; gap:16px; }
   header { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px 18px; display:grid; gap:14px; }
   .hdr-top { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
   .hdr-top h1 { margin:0; font-size:19px; letter-spacing:-0.2px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
@@ -645,41 +645,57 @@ DASHBOARD_HTML = """<!doctype html>
   .toolbar input, .toolbar select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:6px 9px; border-radius:8px; font-size:12.5px; }
   .toolbar input { width:92px; font-variant-numeric:tabular-nums; }
   .qbtns { display:flex; gap:6px; flex-wrap:wrap; }
-  .qbtn { cursor:pointer; background:var(--bg); border:1px solid var(--border); color:var(--muted); padding:5px 9px; border-radius:7px; font-size:12px; }
+  .qbtn { cursor:pointer; background:var(--bg); border:1px solid var(--border); color:var(--muted); padding:5px 9px; border-radius:7px; font-size:12px; font-weight:600; }
   .qbtn:hover { color:var(--txt); border-color:var(--blue); }
+  .qbtn.active { background:var(--accent); color:#fff; border-color:var(--accent); }
   nav.main-tabs { display:flex; gap:8px; overflow-x:auto; padding-bottom:2px; }
   .ntab { cursor:pointer; background:var(--card); border:1px solid var(--border); color:var(--muted); padding:9px 15px; border-radius:10px; font-size:13px; font-weight:600; white-space:nowrap; }
   .ntab.active { background:var(--accent); border-color:var(--accent); color:#fff; }
   .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px 18px; }
   .acct-card { background:linear-gradient(180deg,#0f221d 0%,var(--card) 100%); border:1px solid #15803d; border-radius:14px; padding:16px 18px; }
-  .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; }
-  .kpi { background:var(--surface); border:1px solid var(--border-soft); border-radius:11px; padding:12px 14px; }
-  .kpi-l { font-size:11.5px; color:var(--muted); text-transform:uppercase; letter-spacing:0.6px; }
-  .kpi-v { font-size:22px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
-  .kpi-s { font-size:12px; color:var(--muted); margin-top:3px; }
+  .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
+  .kpi { background:var(--surface); border:1px solid var(--border-soft); border-radius:11px; padding:10px 13px; }
+  .kpi-l { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.6px; }
+  .kpi-v { font-size:20px; font-weight:700; margin-top:3px; font-variant-numeric:tabular-nums; }
+  .kpi-s { font-size:11.5px; color:var(--muted); margin-top:2px; }
   .pos { color:var(--green); } .neg { color:var(--red); } .warn { color:var(--amber); } .blue { color:var(--blue); } .purp { color:var(--purple); }
   .two-col { display:grid; grid-template-columns:1.2fr 1fr; gap:16px; }
   @media (max-width:960px) { .two-col { grid-template-columns:1fr; } }
+  .desk-grid { display:grid; grid-template-columns:minmax(0,1fr) 410px; gap:16px; align-items:start; }
+  @media (max-width:1120px) { .desk-grid { grid-template-columns:1fr; } }
+  .desk-left { display:grid; gap:12px; min-width:0; }
+  .slip-panel { position:sticky; top:14px; background:linear-gradient(180deg, rgba(22,32,54,0.98), rgba(15,23,42,0.99)); border:1px solid rgba(56,189,248,0.42); border-radius:14px; padding:14px; display:grid; gap:11px; max-height:calc(100vh - 28px); overflow-y:auto; }
+  @media (max-width:1120px) { .slip-panel { position:static; max-height:none; } }
+  .slip-panel input[type=number], .slip-panel select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:6px 8px; border-radius:8px; font-size:12.5px; font-variant-numeric:tabular-nums; }
+  .slip-tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; }
+  .slip-tab { cursor:pointer; background:var(--surface); border:1px solid var(--border); color:var(--muted); padding:7px 6px; border-radius:8px; font-size:11.5px; font-weight:700; text-align:center; white-space:nowrap; }
+  .slip-tab:hover { border-color:var(--blue); color:var(--txt); }
+  .slip-tab.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .slip-item { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:9px 10px; display:grid; gap:6px; }
+  .slip-item-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .slip-item-bot { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:11.5px; color:var(--muted); }
+  .slip-rm { background:none; border:none; color:#94a3b8; cursor:pointer; font-size:16px; line-height:1; padding:0 2px; }
+  .slip-rm:hover { color:#fca5a5; }
   h2 { margin:0 0 12px; font-size:14px; font-weight:700; letter-spacing:0.2px; color:var(--txt); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
   .fbar { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
   .tabs { display:flex; gap:6px; flex-wrap:wrap; }
-  .tab { cursor:pointer; background:var(--surface); border:1px solid var(--border); color:var(--muted); padding:6px 11px; border-radius:8px; font-size:12px; font-weight:600; }
+  .tab { cursor:pointer; background:var(--surface); border:1px solid var(--border); color:var(--muted); padding:6px 10px; border-radius:8px; font-size:12px; font-weight:600; }
   .tab.active { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .plays-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:13px; }
-  .play-card { background:var(--card); border:1px solid var(--border); border-radius:13px; padding:14px 16px; display:grid; gap:11px; cursor:pointer; transition:border-color 0.15s; }
+  .plays-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; }
+  .play-card { background:var(--card); border:1px solid var(--border); border-radius:13px; padding:13px 14px; display:grid; gap:10px; cursor:pointer; transition:border-color 0.15s; }
   .play-card:hover { border-color:var(--blue); }
   .pc-top { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
-  .pc-title { font-size:16px; font-weight:700; margin-top:5px; }
+  .pc-title { font-size:15.5px; font-weight:700; margin-top:4px; }
   .pc-sub { font-size:12px; color:var(--muted); margin-top:2px; }
   .score-box { text-align:right; flex-shrink:0; }
-  .score-num { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; }
-  .bar-box { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:10px 12px; display:grid; gap:7px; font-size:12px; font-variant-numeric:tabular-nums; }
-  .bar-row { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-  .meter { position:relative; height:9px; border-radius:999px; background:#24324f; overflow:hidden; }
+  .score-num { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .bar-box { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:9px 11px; display:grid; gap:6px; font-size:12px; font-variant-numeric:tabular-nums; }
+  .bar-row { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center; }
+  .meter { position:relative; height:8px; border-radius:999px; background:#24324f; overflow:hidden; }
   .meter-ask { position:absolute; top:0; left:0; height:100%; background:#64748b; opacity:0.55; }
   .meter-edge { position:absolute; top:0; height:100%; background:var(--green); }
-  .pc-foot { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); border-top:1px solid var(--border-soft); padding-top:8px; }
-  .badge { font-size:11px; padding:2px 8px; border-radius:6px; font-weight:600; display:inline-block; }
+  .pc-foot { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:11.5px; color:var(--muted); border-top:1px solid var(--border-soft); padding-top:7px; }
+  .badge { font-size:11px; padding:2px 7px; border-radius:6px; font-weight:600; display:inline-block; }
   .b-gold { background:#422006; color:#facc15; border:1px solid #eab308; }
   .b-sharp { background:#064e3b; color:#34d399; border:1px solid #10b981; }
   .b-mod { background:#1e1b4b; color:#c4b5fd; border:1px solid #6366f1; }
@@ -689,7 +705,7 @@ DASHBOARD_HTML = """<!doctype html>
   .b-b { background:#1e1b4b; color:#a5b4fc; border:1px solid #4f46e5; }
   .b-spt { background:var(--surface); color:var(--muted); border:1px solid var(--border); }
   table { width:100%; border-collapse:collapse; font-size:12.5px; }
-  th, td { text-align:left; padding:8px 7px; border-bottom:1px solid var(--border-soft); }
+  th, td { text-align:left; padding:7px 7px; border-bottom:1px solid var(--border-soft); }
   th { color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:600; }
   .num { text-align:right; font-variant-numeric:tabular-nums; }
   .scroll { max-height:380px; overflow:auto; }
@@ -707,34 +723,36 @@ DASHBOARD_HTML = """<!doctype html>
   .slider-row input[type=range] { width:100%; accent-color:var(--blue); }
   .modal-bg { position:fixed; inset:0; background:rgba(2,6,23,0.72); z-index:50; display:flex; align-items:center; justify-content:center; padding:16px; }
   .modal { background:var(--card); border:1px solid var(--border); border-radius:16px; max-width:620px; width:100%; max-height:90vh; overflow-y:auto; padding:18px 20px; display:grid; gap:14px; }
-  .modal-wide { max-width:860px; }
-  .m-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .m-box { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:10px 12px; font-size:12px; }
-  .btn-primary { background:var(--accent); color:#fff; border:none; border-radius:9px; padding:8px 14px; font-weight:700; font-size:12.5px; cursor:pointer; }
+  .modal-wide { max-width:900px; }
+  .m-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .m-box { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:9px 11px; font-size:12px; }
+  .btn-primary { background:var(--accent); color:#fff; border:none; border-radius:9px; padding:8px 13px; font-weight:700; font-size:12.5px; cursor:pointer; }
   .btn-primary:hover { filter:brightness(1.1); }
   .btn-primary:disabled { opacity:0.45; cursor:not-allowed; }
+  .btn-secondary { background:var(--surface); color:var(--txt); border:1px solid var(--border); border-radius:9px; padding:7px 12px; font-weight:600; font-size:12px; cursor:pointer; }
+  .btn-secondary:hover { border-color:var(--blue); }
+  .btn-secondary:disabled { opacity:0.45; cursor:not-allowed; }
   .btn-live { background:#16a34a; color:#fff; border:none; border-radius:9px; padding:9px 16px; font-weight:700; font-size:13px; cursor:pointer; }
   .btn-live:hover { background:#15803d; }
   .btn-live:disabled { opacity:0.45; cursor:not-allowed; }
   .btn-dry { background:#b45309; color:#fff; border:none; border-radius:9px; padding:9px 16px; font-weight:700; font-size:13px; cursor:pointer; }
   .btn-danger { background:rgba(239,68,68,0.14); color:#fca5a5; border:1px solid rgba(239,68,68,0.35); border-radius:7px; padding:3px 8px; font-size:11px; font-weight:600; cursor:pointer; }
-  .slate-bar { background:linear-gradient(135deg, rgba(37,99,235,0.14), rgba(17,26,46,0.96)); border:1px solid rgba(56,189,248,0.35); border-radius:12px; padding:12px 14px; display:grid; gap:10px; font-size:12.5px; }
-  .slate-bar input, .slate-bar select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:6px 8px; border-radius:8px; font-size:12.5px; }
-  .sport-hub { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .stab { background:var(--surface); border:1px solid var(--border); color:var(--muted); padding:8px 14px; border-radius:10px; font-weight:700; font-size:13px; cursor:pointer; transition:all .15s; }
+  .sport-hub { display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
+  .stab { background:var(--surface); border:1px solid var(--border); color:var(--muted); padding:7px 13px; border-radius:10px; font-weight:700; font-size:12.5px; cursor:pointer; transition:all .15s; }
   .stab:hover { border-color:var(--blue); color:var(--txt); }
   .stab.active { background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 0 0 1px rgba(56,189,248,0.35); }
   .play-card.selected { border-color:var(--blue); box-shadow:0 0 0 1px rgba(56,189,248,0.55), 0 8px 24px rgba(56,189,248,0.12); background:linear-gradient(180deg, rgba(37,99,235,0.12), var(--card)); }
-  .slip-toggle { background:var(--surface); border:1px solid var(--border); color:var(--muted); border-radius:7px; padding:3px 9px; font-size:11px; font-weight:700; cursor:pointer; }
+  .compact-row { cursor:pointer; transition:background .12s; }
+  .compact-row:hover { background:rgba(56,189,248,0.08); }
+  .compact-row.selected { background:rgba(37,99,235,0.18); }
+  .slip-toggle { background:var(--surface); border:1px solid var(--border); color:var(--muted); border-radius:7px; padding:4px 9px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; }
   .slip-toggle:hover { border-color:var(--blue); color:#fff; }
-  .slip-toggle.in-slip { background:rgba(56,189,248,0.2); border-color:var(--blue); color:#7dd3fc; }
-  .chip-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-  .slip-chip { background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.35); color:#e2e8f0; padding:4px 9px; border-radius:999px; font-size:11.5px; display:inline-flex; align-items:center; gap:6px; }
-  .slip-chip button { background:none; border:none; color:#94a3b8; cursor:pointer; font-weight:700; padding:0; font-size:13px; line-height:1; }
-  .slip-chip button:hover { color:#fca5a5; }
-  .filter-strip { background:var(--surface); border:1px solid var(--border-soft); border-radius:12px; padding:10px 12px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
-  .filter-strip input[type=text], .filter-strip select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:6px 9px; border-radius:8px; font-size:12px; }
-  .parlay-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; }
+  .slip-toggle.in-slip { background:rgba(56,189,248,0.22); border-color:var(--blue); color:#7dd3fc; }
+  .filter-strip { background:var(--surface); border:1px solid var(--border-soft); border-radius:12px; padding:10px 12px; display:grid; gap:9px; }
+  .filter-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
+  .filter-strip input[type=text], .filter-strip select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:5px 8px; border-radius:8px; font-size:12px; }
+  .show-more-bar { background:var(--surface); border:1px dashed var(--border); border-radius:11px; padding:10px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; font-size:12.5px; color:var(--muted); }
+  .rung-bar { height:6px; border-radius:999px; background:var(--blue); opacity:0.8; margin-top:4px; }
 </style>
 </head>
 <body>
@@ -792,94 +810,227 @@ DASHBOARD_HTML = """<!doctype html>
     <button id="nt-lab" class="ntab" onclick="showTab('lab')">4. Full Slate &amp; Audit Lab</button>
   </nav>
 
-  <!-- TAB 1: INTERACTIVE SPORT HUB, BET SLIP & PARLAY BUILDER -->
+  <!-- TAB 1: 2-COLUMN INTERACTIVE TRADING DESK -->
   <section id="tab-board" style="display:grid;gap:14px;">
     <!-- One-Click Sport Focus Tabs -->
     <div id="sport-hub-tabs" class="sport-hub"></div>
 
-    <div class="kpi-grid" id="board-kpis"></div>
+    <div class="desk-grid">
+      <!-- LEFT COLUMN: FOCUSED PLAY BOARD -->
+      <div class="desk-left">
+        <div class="kpi-grid" id="board-kpis"></div>
 
-    <!-- Interactive Bet Slip & Parlay/Combo Builder -->
-    <div id="slate-order-bar" class="slate-bar">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <div class="tabs" style="margin:0;">
-          <button id="st-basket" class="tab active" onclick="switchSlipTab('basket')">Straight Maker Basket ($0 Fee) &bull; <span id="slip-cnt">0</span> selected</button>
-          <button id="st-parlay" class="tab" onclick="switchSlipTab('parlay')">Parlay / Combo Builder</button>
+        <!-- Signal, Search, Date, Min-EV, Sort, Top-N Density & View Toggle -->
+        <div class="filter-strip">
+          <div class="filter-row">
+            <div id="bv-filters" class="tabs" style="margin:0;"></div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <button class="qbtn" onclick="quickPickTop(4)">Pick Top 4</button>
+              <button class="qbtn" onclick="quickPickTop(5)">Pick Top 5</button>
+              <button class="qbtn" onclick="clearSlip()">Clear</button>
+            </div>
+          </div>
+          <div class="filter-row">
+            <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+              <input id="bv-search" type="text" placeholder="Search team, player, prop..." oninput="renderBestValue()" style="width:170px;"/>
+              <select id="bv-date" onchange="renderBestValue()"></select>
+              <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted);">
+                Min Maker EV <b id="bv-minev-lbl" class="blue">0%</b>
+                <input id="bv-minev" type="range" min="0" max="20" step="1" value="0" oninput="document.getElementById('bv-minev-lbl').textContent=this.value+'%';renderBestValue()" style="width:74px;accent-color:var(--blue);"/>
+              </label>
+            </div>
+            <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+              <select id="bv-sort" onchange="renderBestValue()">
+                <option value="score">Sort: Value Score</option>
+                <option value="maker">Sort: 0%-Fee Maker EV%</option>
+                <option value="ev">Sort: Taker EV%</option>
+                <option value="edge">Sort: Combined Edge (c)</option>
+                <option value="prob">Sort: Fair Win %</option>
+                <option value="depth">Sort: Book Depth ($)</option>
+                <option value="date">Sort: Game Date</option>
+              </select>
+              <select id="bv-limit" onchange="setBoardLimit(this.value)">
+                <option value="5">Show Top 5</option>
+                <option value="8" selected>Show Top 8</option>
+                <option value="12">Show Top 12</option>
+                <option value="999">Show All</option>
+              </select>
+              <div class="qbtns">
+                <button id="vw-cards" class="qbtn active" onclick="setViewMode('cards')">Cards</button>
+                <button id="vw-compact" class="qbtn" onclick="setViewMode('compact')">Compact</button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <button class="qbtn" onclick="selectVisibleToSlip()">+ Select All Visible</button>
-          <button class="qbtn" onclick="clearSlip()">Clear Slip</button>
-        </div>
-      </div>
-      <div id="slip-chips" class="chip-row"></div>
 
-      <!-- Sub-tab A: Straight Maker Basket -->
-      <div id="slip-basket-body" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-        <label style="display:flex;align-items:center;gap:5px;">Budget $
-          <input id="slate-budget" type="number" min="5" step="10" style="width:92px;" placeholder="Available"/>
-        </label>
-        <label style="display:flex;align-items:center;gap:5px;">Split
-          <select id="slate-split">
-            <option value="ev_weighted" selected>EV-Weighted</option>
-            <option value="equal">Equal Per Play</option>
-          </select>
-        </label>
-        <label style="display:flex;align-items:center;gap:5px;">Order Type
-          <select id="slate-style">
-            <option value="maker" selected>Resting Maker Limit (GTC &bull; $0 Fee)</option>
-            <option value="ioc">Instant Fill Limit (IOC)</option>
-          </select>
-        </label>
-        <label style="display:flex;align-items:center;gap:5px;">Max/Bet %
-          <input id="slate-max-single" type="number" value="25" min="5" max="100" step="5" style="width:62px;"/>
-        </label>
-        <label style="display:flex;align-items:center;gap:5px;color:var(--muted);cursor:pointer;">
-          <input id="slate-skip-held" type="checkbox" checked/> Skip held/open
-        </label>
-        <button id="btn-preview-slate" class="btn-primary" style="margin-left:auto;" onclick="previewFullSlate()">Preview &amp; Place Plays &rarr;</button>
+        <div id="plays-grid" class="plays-grid"></div>
+        <div id="plays-compact" class="card hidden" style="padding:8px 10px;"><div class="scroll" style="max-height:none;"><table id="plays-compact-tbl"></table></div></div>
+        <div id="show-more-bar" class="show-more-bar hidden"></div>
+        <div class="sub">Click <b>+ Add</b> on any 2&ndash;6 plays to place Straight bets, get live Polymarket US <b>Parlay / Round Robin</b> Combo quotes, or build a staggered <b>$0-Fee Maker Ladder</b>. Every live order/quote requires your explicit confirmation. Informational analytics only &mdash; not investment advice.</div>
       </div>
 
-      <!-- Sub-tab B: Parlay / Combo Builder -->
-      <div id="slip-parlay-body" class="hidden" style="display:grid;gap:10px;">
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <label style="display:flex;align-items:center;gap:5px;">Parlay Stake $
-            <input id="parlay-stake" type="number" value="50" min="1" step="10" style="width:85px;" oninput="renderBetSlip()"/>
-          </label>
-          <span id="parlay-leg-note" style="color:var(--muted);font-size:12px;">Select 2&ndash;6 plays with "+ Slip" to build a custom parlay (or uses top 3 visible plays).</span>
+      <!-- RIGHT COLUMN: ALWAYS-VISIBLE STICKY INTERACTIVE BET SLIP -->
+      <aside id="bet-slip-panel" class="slip-panel">
+        <div class="bar-row">
+          <div>
+            <div style="font-size:15px;font-weight:800;letter-spacing:-0.2px;">Interactive Bet Slip</div>
+            <div id="slip-bp-note" style="font-size:11.5px;color:var(--muted);">Click + Add on plays to build tickets</div>
+          </div>
+          <button class="qbtn" onclick="clearSlip()">Clear (<span id="slip-cnt">0</span>)</button>
         </div>
-        <div id="parlay-metrics" class="parlay-grid"></div>
-        <div id="parlay-corr-warn" class="m-box hidden" style="border-color:rgba(245,158,11,0.45);color:#fcd34d;"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);">
-          <span>Polymarket US multi-leg Combos execute via the in-app Combo/RFQ engine (taker fees apply). Or place these exact legs right now as $0-fee Maker straight orders:</span>
-          <button id="btn-parlay-straight" class="btn-primary" onclick="previewParlayAsStraight()">Preview &amp; Place These Legs as $0-Fee Straight Orders &rarr;</button>
+
+        <div class="slip-tabs">
+          <button id="st-straight" class="slip-tab active" onclick="switchSlipTab('straight')">Straight (<span id="st-straight-cnt">0</span>)</button>
+          <button id="st-parlay" class="slip-tab" onclick="switchSlipTab('parlay')">Parlay</button>
+          <button id="st-rr" class="slip-tab" onclick="switchSlipTab('rr')">Round Robin</button>
+          <button id="st-ladder" class="slip-tab" onclick="switchSlipTab('ladder')">Ladder</button>
         </div>
-      </div>
+
+        <!-- TOOL 1: STRAIGHT BETS (EXACT PER-BET $ STAKES OR BUDGET SPLIT) -->
+        <div id="slip-straight-body" style="display:grid;gap:9px;">
+          <div class="m-box" style="display:grid;gap:7px;">
+            <div class="bar-row" style="font-size:11.5px;">
+              <label style="display:flex;align-items:center;gap:5px;color:var(--muted);">Budget $
+                <input id="slate-budget" type="number" min="5" step="10" style="width:82px;" placeholder="Avail" oninput="renderBetSlip()"/>
+              </label>
+              <div class="qbtns">
+                <button class="qbtn" onclick="autoSplitCustomStakes('ev')">EV Split</button>
+                <button class="qbtn" onclick="autoSplitCustomStakes('equal')">Equal</button>
+              </div>
+            </div>
+            <div class="bar-row" style="font-size:11.5px;">
+              <select id="slate-style" style="width:100%;" onchange="renderBetSlip()">
+                <option value="maker" selected>Resting Maker Limit (GTC &bull; $0 Fee)</option>
+                <option value="ioc">Instant Fill Limit (IOC)</option>
+              </select>
+            </div>
+          </div>
+          <div id="straight-items" style="display:grid;gap:7px;"></div>
+          <div id="straight-summary" class="m-box" style="font-size:12px;"></div>
+          <button id="btn-preview-straight" class="btn-primary" style="width:100%;padding:10px 14px;" onclick="previewStraightSlip()">Preview &amp; Place Bets &rarr;</button>
+        </div>
+
+        <!-- TOOL 2: PARLAY / COMBO BUILDER (LIVE POLYMARKET US COMBO RFQ) -->
+        <div id="slip-parlay-body" class="hidden" style="display:grid;gap:9px;">
+          <div class="bar-row">
+            <b style="font-size:12.5px;">Parlay / Combo Builder</b>
+            <div class="qbtns">
+              <button class="qbtn" onclick="quickPickTop(2)">Top 2</button>
+              <button class="qbtn" onclick="quickPickTop(3)">Top 3</button>
+              <button class="qbtn" onclick="quickPickTop(4)">Top 4</button>
+            </div>
+          </div>
+          <div id="parlay-legs-list" style="display:grid;gap:5px;"></div>
+          <div class="bar-row" style="font-size:12px;">
+            <label style="display:flex;align-items:center;gap:6px;color:var(--muted);">Parlay Stake $
+              <input id="parlay-stake" type="number" value="25" min="1" step="5" style="width:84px;" oninput="renderBetSlip()"/>
+            </label>
+            <span id="parlay-leg-badge" class="badge b-a">0 Legs</span>
+          </div>
+          <div id="parlay-metrics" class="m-grid"></div>
+          <div id="parlay-corr-warn" class="m-box hidden" style="border-color:rgba(245,158,11,0.45);color:#fcd34d;font-size:11.5px;"></div>
+          <button id="btn-parlay-rfq" class="btn-primary" style="width:100%;padding:10px 14px;" onclick="requestParlayQuote()">Get Live Polymarket Combo Quote &rarr;</button>
+          <button id="btn-parlay-straight" class="btn-secondary" style="width:100%;" onclick="previewParlayAsStraight()">Or Place Legs as $0-Fee Straight Makers &rarr;</button>
+          <div style="font-size:11px;color:var(--muted);">Live Combos route through Polymarket US Retail <code>/v1/combos</code> + Market-Maker RFQ (taker fees apply; cash RFQ enforces total cost &le; stake).</div>
+        </div>
+
+        <!-- TOOL 3: ROUND ROBIN BUILDER -->
+        <div id="slip-rr-body" class="hidden" style="display:grid;gap:9px;">
+          <div class="bar-row">
+            <b style="font-size:12.5px;">Round Robin Builder</b>
+            <div class="qbtns">
+              <button class="qbtn" onclick="quickPickTop(3)">Top 3</button>
+              <button class="qbtn" onclick="quickPickTop(4)">Top 4</button>
+              <button class="qbtn" onclick="quickPickTop(5)">Top 5</button>
+            </div>
+          </div>
+          <div class="bar-row" style="font-size:12px;">
+            <div class="qbtns">
+              <button id="rr-m-2" class="qbtn active" onclick="setRRMode('2')">By 2s</button>
+              <button id="rr-m-3" class="qbtn" onclick="setRRMode('3')">By 3s</button>
+              <button id="rr-m-23" class="qbtn" onclick="setRRMode('23')">By 2s &amp; 3s</button>
+            </div>
+            <label style="display:flex;align-items:center;gap:5px;color:var(--muted);">$/Combo
+              <input id="rr-stake" type="number" value="10" min="1" step="5" style="width:68px;" oninput="renderBetSlip()"/>
+            </label>
+          </div>
+          <div id="rr-summary" class="m-grid"></div>
+          <div id="rr-scenarios" class="m-box" style="font-size:11.5px;"></div>
+          <div id="rr-combos-list" class="m-box" style="max-height:175px;overflow-y:auto;font-size:11.5px;"></div>
+          <button id="btn-rr-rfq" class="btn-primary" style="width:100%;padding:10px 14px;" onclick="requestRoundRobinQuotes()">Get Live Polymarket Quotes for Combos &rarr;</button>
+          <button id="btn-rr-straight" class="btn-secondary" style="width:100%;" onclick="previewRRAsStraight()">Or Place Legs as $0-Fee Straight Makers &rarr;</button>
+        </div>
+
+        <!-- TOOL 4: LADDER BUILDER (PRICE ENTRY LADDER + NFL PROP ALT-LINES) -->
+        <div id="slip-ladder-body" class="hidden" style="display:grid;gap:9px;">
+          <div class="bar-row">
+            <b style="font-size:12.5px;">Ladder Tool</b>
+            <div class="qbtns">
+              <button id="lad-m-price" class="qbtn active" onclick="setLadderMode('price')">Price Entry</button>
+              <button id="lad-m-prop" class="qbtn" onclick="setLadderMode('prop')">NFL Prop Alt-Lines</button>
+            </div>
+          </div>
+
+          <!-- Mode A: Price Entry Ladder -->
+          <div id="ladder-price-pane" style="display:grid;gap:8px;">
+            <label style="display:grid;gap:4px;font-size:11.5px;color:var(--muted);">Target Play
+              <select id="lad-play" onchange="renderLadderTool()"></select>
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;font-size:11.5px;">
+              <label style="display:grid;gap:3px;color:var(--muted);">Budget ($)
+                <input id="lad-budget" type="number" value="100" min="5" step="10" oninput="renderLadderTool()"/>
+              </label>
+              <label style="display:grid;gap:3px;color:var(--muted);">Rungs (2&ndash;6)
+                <select id="lad-rungs" onchange="renderLadderTool()">
+                  <option value="2">2 Rungs</option>
+                  <option value="3">3 Rungs</option>
+                  <option value="4" selected>4 Rungs</option>
+                  <option value="5">5 Rungs</option>
+                  <option value="6">6 Rungs</option>
+                </select>
+              </label>
+              <label style="display:grid;gap:3px;color:var(--muted);">Step Size
+                <select id="lad-step" onchange="renderLadderTool()">
+                  <option value="1" selected>1 tick (1c)</option>
+                  <option value="2">2 ticks (2c)</option>
+                  <option value="3">3 ticks (3c)</option>
+                </select>
+              </label>
+              <label style="display:grid;gap:3px;color:var(--muted);">Weight Curve
+                <select id="lad-curve" onchange="renderLadderTool()">
+                  <option value="front" selected>Front-Loaded</option>
+                  <option value="equal">Equal</option>
+                  <option value="back">Dip-Weighted</option>
+                </select>
+              </label>
+            </div>
+            <div id="lad-price-preview" class="m-box" style="font-size:11.5px;"></div>
+            <button id="btn-lad-price" class="btn-primary" style="width:100%;padding:10px 14px;" onclick="previewPriceLadder()">Preview &amp; Place All Maker Rungs &rarr;</button>
+          </div>
+
+          <!-- Mode B: NFL Prop Alt-Line Ladder -->
+          <div id="ladder-prop-pane" class="hidden" style="display:grid;gap:8px;">
+            <label style="display:grid;gap:4px;font-size:11.5px;color:var(--muted);">Player Prop Group
+              <select id="lad-prop-group" onchange="renderPropLadderPane()"></select>
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;font-size:11.5px;">
+              <label style="display:grid;gap:3px;color:var(--muted);">Total Budget ($)
+                <input id="lad-prop-budget" type="number" value="75" min="5" step="10" oninput="renderPropLadderPane()"/>
+              </label>
+              <label style="display:grid;gap:3px;color:var(--muted);">Curve
+                <select id="lad-prop-curve" onchange="renderPropLadderPane()">
+                  <option value="front" selected>Safe-Heavy</option>
+                  <option value="equal">Equal</option>
+                  <option value="back">Longshot-Heavy</option>
+                </select>
+              </label>
+            </div>
+            <div id="lad-prop-preview" class="m-box" style="font-size:11.5px;"></div>
+            <button id="btn-lad-prop" class="btn-primary" style="width:100%;padding:10px 14px;" onclick="previewPropLadder()">Preview &amp; Place Prop Ladder &rarr;</button>
+          </div>
+        </div>
+      </aside>
     </div>
-
-    <!-- Interactive Signal, Date, Search, Min-EV & Sort Controls -->
-    <div class="filter-strip">
-      <div id="bv-filters" class="tabs" style="margin:0;"></div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <input id="bv-search" type="text" placeholder="Search team, player, prop..." oninput="renderBestValue()" style="width:175px;"/>
-        <select id="bv-date" onchange="renderBestValue()"></select>
-        <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);">
-          Min Maker EV <b id="bv-minev-lbl" class="blue">0%</b>
-          <input id="bv-minev" type="range" min="0" max="20" step="1" value="0" oninput="document.getElementById('bv-minev-lbl').textContent=this.value+'%';renderBestValue()" style="width:82px;accent-color:var(--blue);"/>
-        </label>
-        <select id="bv-sort" onchange="renderBestValue()">
-          <option value="score">Sort: Value Score</option>
-          <option value="maker">Sort: 0%-Fee Maker EV%</option>
-          <option value="ev">Sort: Taker EV%</option>
-          <option value="edge">Sort: Combined Edge (c)</option>
-          <option value="prob">Sort: Fair Win %</option>
-          <option value="depth">Sort: Book Depth ($)</option>
-          <option value="date">Sort: Game Date (Soonest)</option>
-        </select>
-      </div>
-    </div>
-
-    <div id="plays-grid" class="plays-grid"></div>
-    <div class="sub">Click <b>+ Slip</b> on any play to build your custom Bet Slip or Parlay, or click a sport tab like <b>NFL (Games + Props)</b> and click <b>Preview &amp; Place</b> to deploy your balance across that sport. Every order is live-previewed first and requires your explicit confirmation. Informational analytics only &mdash; not investment advice.</div>
   </section>
 
   <!-- TAB 2: HOW EDGE IS CALCULATED -->
@@ -994,17 +1145,25 @@ let CUR_BREAK = 'by_tier';
 let CUR_SPORT = 'ALL';
 let CUR_BV_SPORT = 'ALL';
 let CUR_BV_FILTER = 'ALL';
-let CUR_SLIP_TAB = 'basket';
+let CUR_SLIP_TAB = 'straight';
+let BOARD_LIMIT = 8;
+let VIEW_MODE = 'cards';
+let RR_MODE = '2';
+let LADDER_MODE = 'price';
 let SELECTED_SLUGS = new Set();
+let CUSTOM_STAKES = {};
 let LAST_VISIBLE = [];
+let PROP_LADDER_GROUPS = [];
 let ACCT_BAL_SYNCED = false;
 let CUR_PREVIEW = null;
-const cleanSelection = s => String(s || '').replace(/\s*\((YES|NO)\)\s*$/i, '').replace(/\bANYTIME_TD\s*<1\b/i, 'No Anytime TD').replace(/\bANYTIME_TD\s*>=1\b/i, 'Anytime TD');
+let CUR_COMBO_QUOTE = null;
+const cleanSelection = s => String(s || '').replace(/\\s*\\((YES|NO)\\)\\s*$/i, '').replace(/\\bANYTIME_TD\\s*<1\\b/i, 'No Anytime TD').replace(/\\bANYTIME_TD\\s*>=1\\b/i, 'Anytime TD');
 
 const fmt$ = v => (v == null ? 'n/a' : (v >= 0 ? '+$' : '-$') + Math.abs(v).toFixed(2));
 const fmtU = v => (v == null ? 'n/a' : (v >= 0 ? '+' : '') + Number(v).toFixed(2) + 'u');
 const fmtPct = v => (v == null ? 'n/a' : (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%');
 const cls = v => (v == null ? '' : (v > 0 ? 'pos' : (v < 0 ? 'neg' : '')));
+const escHtml = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const sigBadge = s => {
   if (!s) return '';
   if (s.startsWith('GOLD')) return `<span class="badge b-gold">&#9733; ${s}</span>`;
@@ -1125,30 +1284,104 @@ function _sportDisplayName(sp) {
   return m[sp] || sp;
 }
 
+function _getAvailBudget() {
+  const sb = parseFloat(document.getElementById('slate-budget')?.value);
+  if (!isNaN(sb) && sb > 0) return sb;
+  if (DATA && DATA.account && DATA.account.connected && DATA.account.buying_power != null) {
+    return Number(DATA.account.buying_power);
+  }
+  return Math.max(0, parseFloat(document.getElementById('inp-bal')?.value) || 500);
+}
+
+function _getPlayBySlug(slug) {
+  const all = [...(DATA?.best_value_bets || []), ...(DATA?.quarantined_plays || [])];
+  return all.find(p => p.market_slug === slug) || null;
+}
+
+function _getSelectedPlays() {
+  const bySlug = Object.fromEntries((DATA?.best_value_bets || []).map(p => [p.market_slug, p]));
+  return [...SELECTED_SLUGS].map(s => bySlug[s]).filter(Boolean);
+}
+
 function setBvSport(sp) {
   CUR_BV_SPORT = sp;
   if (sp !== 'ALL' && CUR_BV_FILTER === 'SHARP') CUR_BV_FILTER = 'ALL';
   setBvFilter(CUR_BV_FILTER);
 }
 
+function setBoardLimit(v) {
+  BOARD_LIMIT = Math.max(1, parseInt(v, 10) || 8);
+  const sel = document.getElementById('bv-limit');
+  if (sel) {
+    if ([5, 8, 12, 999].includes(BOARD_LIMIT)) sel.value = String(BOARD_LIMIT);
+  }
+  renderBestValue();
+}
+
+function showMorePlays(extra) {
+  BOARD_LIMIT = extra >= 999 ? 999 : BOARD_LIMIT + extra;
+  const sel = document.getElementById('bv-limit');
+  if (sel && BOARD_LIMIT >= 999) sel.value = '999';
+  renderBestValue();
+}
+
+function setViewMode(m) {
+  VIEW_MODE = m;
+  document.getElementById('vw-cards').classList.toggle('active', m === 'cards');
+  document.getElementById('vw-compact').classList.toggle('active', m === 'compact');
+  renderBestValue();
+}
+
 function switchSlipTab(t) {
   CUR_SLIP_TAB = t;
-  document.getElementById('st-basket').classList.toggle('active', t === 'basket');
-  document.getElementById('st-parlay').classList.toggle('active', t === 'parlay');
-  document.getElementById('slip-basket-body').classList.toggle('hidden', t !== 'basket');
-  document.getElementById('slip-parlay-body').classList.toggle('hidden', t !== 'parlay');
+  ['straight', 'parlay', 'rr', 'ladder'].forEach(k => {
+    document.getElementById('st-' + k).classList.toggle('active', k === t);
+    document.getElementById('slip-' + k + '-body').classList.toggle('hidden', k !== t);
+  });
   renderBetSlip();
+}
+
+function setRRMode(m) {
+  RR_MODE = m;
+  ['2', '3', '23'].forEach(k => {
+    document.getElementById('rr-m-' + k).classList.toggle('active', k === m);
+  });
+  renderBetSlip();
+}
+
+function setLadderMode(m) {
+  LADDER_MODE = m;
+  document.getElementById('lad-m-price').classList.toggle('active', m === 'price');
+  document.getElementById('lad-m-prop').classList.toggle('active', m === 'prop');
+  document.getElementById('ladder-price-pane').classList.toggle('hidden', m !== 'price');
+  document.getElementById('ladder-prop-pane').classList.toggle('hidden', m !== 'prop');
+  renderLadderTool();
+}
+
+function _defaultStakeForNewPick() {
+  const avail = _getAvailBudget();
+  const n = Math.max(1, SELECTED_SLUGS.size);
+  return Math.max(5, Math.round(Math.min(100, avail / Math.max(4, n)) / 5) * 5);
 }
 
 function toggleSlip(slug, ev) {
   if (ev) ev.stopPropagation();
-  if (SELECTED_SLUGS.has(slug)) SELECTED_SLUGS.delete(slug);
-  else SELECTED_SLUGS.add(slug);
+  if (SELECTED_SLUGS.has(slug)) {
+    SELECTED_SLUGS.delete(slug);
+  } else {
+    SELECTED_SLUGS.add(slug);
+    if (!CUSTOM_STAKES[slug]) CUSTOM_STAKES[slug] = _defaultStakeForNewPick();
+  }
   renderBestValue();
 }
 
-function selectVisibleToSlip() {
-  LAST_VISIBLE.forEach(p => { if (p.signal_rank > 0) SELECTED_SLUGS.add(p.market_slug); });
+function quickPickTop(n) {
+  const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0);
+  SELECTED_SLUGS.clear();
+  cleanVis.slice(0, n).forEach(p => {
+    SELECTED_SLUGS.add(p.market_slug);
+  });
+  autoSplitCustomStakes('ev', false);
   renderBestValue();
 }
 
@@ -1157,76 +1390,419 @@ function clearSlip() {
   renderBestValue();
 }
 
+function setCustomStake(slug, val) {
+  const v = Math.max(0, parseFloat(val) || 0);
+  CUSTOM_STAKES[slug] = v;
+  renderStraightSummaryOnly();
+}
+
+function autoSplitCustomStakes(mode = 'ev', rerender = true) {
+  const selected = _getSelectedPlays();
+  if (!selected.length) return;
+  const budget = _getAvailBudget();
+  if (mode === 'equal') {
+    const each = Math.round((budget / selected.length) * 100) / 100;
+    selected.forEach(p => { CUSTOM_STAKES[p.market_slug] = each; });
+  } else {
+    const ws = selected.map(p => Math.max(0.2, Number(p.rec_units || 1.0) * Math.max(0.3, Number(p.value_score || 40) / 40.0)));
+    const sumW = ws.reduce((a, b) => a + b, 0) || 1;
+    selected.forEach((p, i) => {
+      CUSTOM_STAKES[p.market_slug] = Math.round((budget * (ws[i] / sumW)) * 100) / 100;
+    });
+  }
+  if (rerender) renderBetSlip();
+}
+
+function _combinations(arr, k) {
+  const out = [];
+  function rec(start, cur) {
+    if (cur.length === k) { out.push([...cur]); return; }
+    for (let i = start; i < arr.length; i++) {
+      cur.push(arr[i]);
+      rec(i + 1, cur);
+      cur.pop();
+    }
+  }
+  rec(0, []);
+  return out;
+}
+
+function _getRRCombos(legs) {
+  const sizes = RR_MODE === '2' ? [2] : (RR_MODE === '3' ? [3] : [2, 3]);
+  let combos = [];
+  sizes.forEach(k => {
+    if (legs.length >= k) combos = combos.concat(_combinations(legs, k));
+  });
+  return combos;
+}
+
+function renderStraightSummaryOnly() {
+  const selected = _getSelectedPlays();
+  const style = document.getElementById('slate-style')?.value || 'maker';
+  const avail = _getAvailBudget();
+  const acctOk = Boolean(DATA && DATA.account && DATA.account.connected);
+  let totalStake = 0;
+  let totalPayout = 0;
+  selected.forEach(p => {
+    const stk = Number(CUSTOM_STAKES[p.market_slug] || 0);
+    const px = style === 'maker' ? Number(p.maker_bid_price || p.price_paid || 0.5) : Number(p.effective_cost || p.price_paid || 0.5);
+    const qty = stk > 0 && px > 0 ? Math.floor(stk / px) : 0;
+    totalStake += stk;
+    totalPayout += qty;
+    const subEl = document.getElementById('st-sub-' + p.market_slug);
+    if (subEl) subEl.textContent = `${qty} qty @ ${(px*100).toFixed(1)}c → $${qty.toFixed(0)} payout`;
+  });
+  const sumEl = document.getElementById('straight-summary');
+  const btn = document.getElementById('btn-preview-straight');
+  if (selected.length) {
+    const over = totalStake > avail + 0.01;
+    if (sumEl) {
+      sumEl.innerHTML = `<div class="bar-row"><span>Total Stake (${selected.length} bet${selected.length>1?'s':''})</span><b class="${over?'neg':'pos'}">$${totalStake.toFixed(2)}</b></div>
+        <div class="bar-row" style="color:var(--muted);margin-top:3px;"><span>Max Payout if All Win</span><b>$${totalPayout.toFixed(2)}</b></div>
+        ${over ? `<div class="neg" style="font-size:11px;margin-top:4px;">Exceeds $${avail.toFixed(2)} budget — click EV Split or Equal above.</div>` : ''}`;
+    }
+    if (btn) {
+      btn.disabled = !acctOk || totalStake < 0.5;
+      btn.textContent = acctOk ? `Preview & Place ${selected.length} Bet${selected.length>1?'s':''} ($${totalStake.toFixed(2)}) →` : 'Connect Account to Preview & Place';
+    }
+  } else {
+    const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0);
+    if (sumEl) {
+      sumEl.innerHTML = `<div style="color:var(--muted);">No individual bets checked. Click <b>+ Add</b> on 4&ndash;5 plays on the left, or click below to auto-size your <b>$${avail.toFixed(0)}</b> budget across the top visible <b>${_sportDisplayName(CUR_BV_SPORT)}</b> plays.</div>`;
+    }
+    if (btn) {
+      btn.disabled = !acctOk || cleanVis.length === 0;
+      btn.textContent = acctOk ? `Preview Top ${Math.min(BOARD_LIMIT, cleanVis.length)} ${_sportDisplayName(CUR_BV_SPORT)} Plays ($${avail.toFixed(0)}) →` : 'Connect Account to Preview & Place';
+    }
+  }
+}
+
 function renderBetSlip() {
   if (!DATA) return;
-  const allClean = DATA.best_value_bets || [];
-  const bySlug = Object.fromEntries(allClean.map(p => [p.market_slug, p]));
-  const selected = [...SELECTED_SLUGS].map(s => bySlug[s]).filter(Boolean);
-  document.getElementById('slip-cnt').textContent = selected.length;
-
-  const chipsEl = document.getElementById('slip-chips');
-  if (selected.length) {
-    chipsEl.innerHTML = selected.map(p =>
-      `<span class="slip-chip"><span><b>${p.sport}</b> &bull; ${cleanSelection(p.selection)} (${(p.maker_bid_price*100).toFixed(0)}c)</span><button onclick="toggleSlip('${p.market_slug}', event)">&times;</button></span>`
-    ).join('');
-  } else {
-    const spLbl = _sportDisplayName(CUR_BV_SPORT);
-    chipsEl.innerHTML = `<span style="color:var(--muted);font-size:12px;">No individual plays checked &mdash; action will deploy across the <b>${LAST_VISIBLE.length}</b> visible <b>${spLbl}</b> play(s) below, or click <b>+ Slip</b> on specific cards.</span>`;
-  }
-
+  const selected = _getSelectedPlays();
+  const avail = _getAvailBudget();
   const acctOk = Boolean(DATA.account && DATA.account.connected);
-  const budgetVal = parseFloat(document.getElementById('slate-budget')?.value) || parseFloat(document.getElementById('inp-bal')?.value) || 0;
-  const targetCnt = selected.length || LAST_VISIBLE.filter(p => p.signal_rank > 0).length;
-  const targetLbl = selected.length ? `${selected.length} Selected Play(s)` : `${targetCnt} Visible ${_sportDisplayName(CUR_BV_SPORT)} Play(s)`;
-  const btn = document.getElementById('btn-preview-slate');
-  if (btn) {
-    btn.disabled = !acctOk || targetCnt === 0;
-    btn.textContent = acctOk ? `Preview & Place ${targetLbl} ($${budgetVal.toFixed(0)}) →` : 'Connect Account to Preview & Place';
+  document.getElementById('slip-cnt').textContent = selected.length;
+  document.getElementById('st-straight-cnt').textContent = selected.length;
+  const bpNote = document.getElementById('slip-bp-note');
+  if (bpNote) {
+    bpNote.textContent = acctOk
+      ? `$${Number(DATA.account.buying_power||0).toFixed(2)} buying power • ${DATA.trading_armed ? 'LIVE ARMED' : 'Dry-Run'}`
+      : `Simulating $${avail.toFixed(0)} bankroll`;
   }
 
-  // Parlay / Combo Builder math
-  const parlayLegs = selected.length >= 2 ? selected.slice(0, 8) : LAST_VISIBLE.filter(p => p.signal_rank > 0).slice(0, 3);
-  const pBtn = document.getElementById('btn-parlay-straight');
-  if (pBtn) pBtn.disabled = !acctOk || parlayLegs.length === 0;
+  // TOOL 1: Straight Bets
+  const style = document.getElementById('slate-style')?.value || 'maker';
+  const itemsEl = document.getElementById('straight-items');
+  if (itemsEl) {
+    if (selected.length) {
+      itemsEl.innerHTML = selected.map(p => {
+        const px = style === 'maker' ? Number(p.maker_bid_price || p.price_paid || 0.5) : Number(p.effective_cost || p.price_paid || 0.5);
+        const stk = CUSTOM_STAKES[p.market_slug] != null ? CUSTOM_STAKES[p.market_slug] : _defaultStakeForNewPick();
+        CUSTOM_STAKES[p.market_slug] = stk;
+        const qty = stk > 0 && px > 0 ? Math.floor(stk / px) : 0;
+        return `<div class="slip-item">
+          <div class="slip-item-top">
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:12.5px;">${escHtml(cleanSelection(p.selection))}</div>
+              <div style="font-size:11px;color:var(--muted);">${p.sport} &bull; ${escHtml(p.matchup)} &bull; <span class="pos">${fmtPct(style==='maker'?p.maker_ev_pct:p.fee_adj_ev_pct)}</span></div>
+            </div>
+            <button class="slip-rm" title="Remove" onclick="toggleSlip('${p.market_slug}', event)">&times;</button>
+          </div>
+          <div class="slip-item-bot">
+            <span id="st-sub-${p.market_slug}">${qty} qty @ ${(px*100).toFixed(1)}c → $${qty.toFixed(0)} payout</span>
+            <label style="display:flex;align-items:center;gap:3px;color:var(--txt);font-weight:600;">$
+              <input type="number" min="1" step="5" value="${Number(stk).toFixed(2)}" style="width:70px;padding:4px 6px;font-size:12px;" oninput="setCustomStake('${p.market_slug}', this.value)"/>
+            </label>
+          </div>
+        </div>`;
+      }).join('');
+    } else {
+      itemsEl.innerHTML = '';
+    }
+  }
+  renderStraightSummaryOnly();
 
-  if (CUR_SLIP_TAB !== 'parlay') return;
-  const pStake = Math.max(1, parseFloat(document.getElementById('parlay-stake')?.value) || 50);
-  const noteEl = document.getElementById('parlay-leg-note');
-  const metEl = document.getElementById('parlay-metrics');
-  const warnEl = document.getElementById('parlay-corr-warn');
+  // TOOL 2: Parlay / Combo Builder
+  const parlayLegs = selected.length >= 2 ? selected.slice(0, 6) : [];
+  const pLegsEl = document.getElementById('parlay-legs-list');
+  const pBadge = document.getElementById('parlay-leg-badge');
+  const pMetEl = document.getElementById('parlay-metrics');
+  const pWarnEl = document.getElementById('parlay-corr-warn');
+  const pRfqBtn = document.getElementById('btn-parlay-rfq');
+  const pStrBtn = document.getElementById('btn-parlay-straight');
+  const pStake = Math.max(1, parseFloat(document.getElementById('parlay-stake')?.value) || 25);
 
-  if (parlayLegs.length < 2) {
-    noteEl.textContent = 'Select at least 2 clean plays with "+ Slip" to build a Parlay / Combo ticket.';
-    metEl.innerHTML = '';
-    warnEl.classList.add('hidden');
+  if (pBadge) pBadge.textContent = `${parlayLegs.length} Leg${parlayLegs.length===1?'':'s'}`;
+  if (pLegsEl) {
+    if (parlayLegs.length) {
+      pLegsEl.innerHTML = parlayLegs.map((l, idx) => `<div class="slip-item" style="padding:7px 9px;">
+        <div class="slip-item-top">
+          <div style="font-size:12px;"><b>${idx+1}. ${escHtml(cleanSelection(l.selection))}</b><div style="font-size:10.5px;color:var(--muted);">${l.sport} &bull; Fair ${(l.combined_prob*100).toFixed(1)}% &bull; Ask ${(l.price_paid*100).toFixed(1)}c</div></div>
+          <button class="slip-rm" onclick="toggleSlip('${l.market_slug}', event)">&times;</button>
+        </div>
+      </div>`).join('');
+    } else {
+      pLegsEl.innerHTML = `<div class="m-box" style="color:var(--muted);">Click <b>+ Add</b> on <b>2&ndash;6 plays</b> on the left, or click <b>Top 2 / Top 3 / Top 4</b> above to build a live Polymarket US Parlay Combo.</div>`;
+    }
+  }
+
+  if (parlayLegs.length >= 2) {
+    const fairP = parlayLegs.reduce((a, l) => a * Math.max(0.02, Math.min(0.98, Number(l.combined_prob || 0.5))), 1.0);
+    const impP = parlayLegs.reduce((a, l) => a * Math.max(0.02, Math.min(0.98, Number(l.price_paid || 0.5))), 1.0);
+    const fairDec = 1.0 / Math.max(0.001, fairP);
+    const impDec = 1.0 / Math.max(0.001, impP);
+    const parlayEv = ((fairP / Math.max(0.001, impP)) - 1.0) * 100.0;
+    const estPay = pStake * impDec;
+    if (pMetEl) {
+      pMetEl.innerHTML = [
+        ['Fair Prob / Odds', `<span class="blue">${(fairP*100).toFixed(1)}%</span>`, `${probToAmerican(fairP)} (${fairDec.toFixed(2)}x)`],
+        ['Implied Odds', `${probToAmerican(impP)}`, `${impDec.toFixed(2)}x est.`],
+        ['Gross Edge', `<span class="${parlayEv>=0?'pos':'neg'}">${fmtPct(parlayEv)}</span>`, 'Before RFQ spread/fee'],
+        ['Est. Payout', `<span class="pos">$${estPay.toFixed(2)}</span>`, `+$${(estPay - pStake).toFixed(2)} profit`],
+      ].map(([l,v,s]) => `<div class="m-box"><div class="kpi-l">${l}</div><div class="kpi-v" style="font-size:15.5px;">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+    }
+    const gameCounts = {};
+    parlayLegs.forEach(l => { const g = l.event_slug || l.matchup || ''; if (g) gameCounts[g] = (gameCounts[g] || 0) + 1; });
+    const sgpGames = Object.entries(gameCounts).filter(([,c]) => c >= 2);
+    if (pWarnEl) {
+      if (sgpGames.length) {
+        pWarnEl.classList.remove('hidden');
+        pWarnEl.innerHTML = `<b>Same-Game Correlation:</b> ${sgpGames.map(([g,c]) => `${c} legs in <code>${g}</code>`).join(', ')}. Live RFQ market-maker price will reflect SGP correlation.`;
+      } else {
+        pWarnEl.classList.add('hidden');
+      }
+    }
+    if (pRfqBtn) {
+      pRfqBtn.disabled = !acctOk;
+      pRfqBtn.textContent = acctOk ? `Get Live Polymarket Combo Quote ($${pStake.toFixed(0)}) →` : 'Connect Account for Live Combo Quote';
+    }
+    if (pStrBtn) pStrBtn.disabled = !acctOk;
+  } else {
+    if (pMetEl) pMetEl.innerHTML = '';
+    if (pWarnEl) pWarnEl.classList.add('hidden');
+    if (pRfqBtn) { pRfqBtn.disabled = true; pRfqBtn.textContent = 'Select 2–6 Plays for Parlay Quote'; }
+    if (pStrBtn) pStrBtn.disabled = true;
+  }
+
+  // TOOL 3: Round Robin Builder
+  const rrLegs = selected.slice(0, 6);
+  const rrStake = Math.max(1, parseFloat(document.getElementById('rr-stake')?.value) || 10);
+  const rrSumEl = document.getElementById('rr-summary');
+  const rrScenEl = document.getElementById('rr-scenarios');
+  const rrListEl = document.getElementById('rr-combos-list');
+  const rrRfqBtn = document.getElementById('btn-rr-rfq');
+  const rrStrBtn = document.getElementById('btn-rr-straight');
+
+  if (rrLegs.length < 3) {
+    if (rrSumEl) rrSumEl.innerHTML = '';
+    if (rrScenEl) rrScenEl.innerHTML = `<div style="color:var(--muted);">Select <b>3&ndash;6 plays</b> with <b>+ Add</b> (or click <b>Top 3 / Top 4 / Top 5</b> above) to build a Round Robin ticket.</div>`;
+    if (rrListEl) rrListEl.innerHTML = '';
+    if (rrRfqBtn) { rrRfqBtn.disabled = true; rrRfqBtn.textContent = 'Select 3–6 Plays for Round Robin'; }
+    if (rrStrBtn) rrStrBtn.disabled = true;
+  } else {
+    const combos = _getRRCombos(rrLegs);
+    const totalRisk = combos.length * rrStake;
+    const comboMults = combos.map(c => 1.0 / c.reduce((a, l) => a * Math.max(0.02, Math.min(0.98, Number(l.price_paid || 0.5))), 1.0));
+    const maxPayout = comboMults.reduce((a, m) => a + rrStake * m, 0);
+    const nLegs = rrLegs.length;
+    const minHit = RR_MODE === '3' ? 3 : 2;
+    if (rrSumEl) {
+      rrSumEl.innerHTML = [
+        ['Combos', `<span class="blue">${combos.length} tickets</span>`, `${nLegs} legs (${RR_MODE==='23'?'2s & 3s':'By '+RR_MODE+'s'})`],
+        ['Total Risk', `<b>$${totalRisk.toFixed(2)}</b>`, `$${rrStake.toFixed(0)} / combo`],
+        ['Max Payout', `<span class="pos">$${maxPayout.toFixed(2)}</span>`, `If all ${nLegs}/${nLegs} hit`],
+        ['Breakeven', `<span class="blue">${minHit}+ of ${nLegs}</span>`, 'Survives 1+ missed leg'],
+      ].map(([l,v,s]) => `<div class="m-box"><div class="kpi-l">${l}</div><div class="kpi-v" style="font-size:15px;">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+    }
+    // Exact "If X of N Hit" scenario table
+    const idxArr = rrLegs.map((_, i) => i);
+    const scenRows = [];
+    for (let h = nLegs; h >= minHit; h--) {
+      const subsets = _combinations(idxArr, h);
+      let minP = Infinity, maxP = 0, sumP = 0;
+      subsets.forEach(winIdx => {
+        const winSet = new Set(winIdx);
+        let pay = 0;
+        combos.forEach((c, ci) => {
+          if (c.every(l => winSet.has(rrLegs.indexOf(l)))) pay += rrStake * comboMults[ci];
+        });
+        if (pay < minP) minP = pay;
+        if (pay > maxP) maxP = pay;
+        sumP += pay;
+      });
+      const avgP = sumP / Math.max(1, subsets.length);
+      const netAvg = avgP - totalRisk;
+      scenRows.push(`<tr><td><b>${h} of ${nLegs} hit</b></td><td class="num">$${minP.toFixed(0)}&ndash;$${maxP.toFixed(0)}</td><td class="num ${netAvg>=0?'pos':'neg'}">${fmt$(netAvg)} avg</td></tr>`);
+    }
+    if (rrScenEl) {
+      rrScenEl.innerHTML = `<div style="font-weight:700;margin-bottom:5px;">"If X of ${nLegs} Hit" Payout Matrix</div>
+        <table><thead><tr><th>Outcome</th><th class="num">Return Range</th><th class="num">Avg Net</th></tr></thead><tbody>${scenRows.join('')}</tbody></table>`;
+    }
+    if (rrListEl) {
+      rrListEl.innerHTML = `<div style="font-weight:700;margin-bottom:5px;">Generated Combos (${combos.length})${combos.length>10?' <span class="warn">(RFQ batch max 10)</span>':''}</div>`
+        + combos.map((c, i) => `<div class="bar-row" style="padding:3px 0;border-bottom:1px solid var(--border-soft);">
+          <span style="min-width:0;"><b>#${i+1}</b> ${c.map(l => escHtml(cleanSelection(l.selection))).join(' + ')}</span>
+          <span class="pos" style="white-space:nowrap;">${comboMults[i].toFixed(2)}x ($${(rrStake*comboMults[i]).toFixed(0)})</span>
+        </div>`).join('');
+    }
+    if (rrRfqBtn) {
+      const overCap = combos.length > 10;
+      rrRfqBtn.disabled = !acctOk || combos.length === 0 || overCap;
+      rrRfqBtn.textContent = !acctOk
+        ? 'Connect Account for Live Quotes'
+        : (overCap ? `Too Many Combos (${combos.length} > 10 max) — Pick ≤5 Legs` : `Get Live Quotes for All ${combos.length} Combos ($${totalRisk.toFixed(0)}) →`);
+    }
+    if (rrStrBtn) rrStrBtn.disabled = !acctOk;
+  }
+
+  // TOOL 4: Ladder Tool
+  renderLadderTool();
+}
+
+function _buildPropLadderGroups() {
+  const pool = [...(DATA?.best_value_bets || []), ...(DATA?.pending_plays || [])];
+  const seen = new Set();
+  const byKey = {};
+  const rx = /^(.*?)\\s+(REC_YDS|RUSH_YDS|PASS_YDS|REC|PASS_TD|ANYTIME_TD|SCRIM_YDS|INT)\\s*(>=|<=|>|<)?\\s*(\\d+(?:\\.\\d+)?)/i;
+  pool.forEach(p => {
+    if (p.sport !== 'NFL_PROPS' || !p.market_slug || seen.has(p.market_slug)) return;
+    seen.add(p.market_slug);
+    const rawSel = cleanSelection(p.selection);
+    const m = rawSel.match(rx);
+    if (!m) return;
+    const player = m[1].trim();
+    const stat = m[2].toUpperCase();
+    const op = m[3] || '>=';
+    const line = parseFloat(m[4]);
+    const key = `${player}__${stat}__${p.side || 'YES'}`;
+    if (!byKey[key]) byKey[key] = { key, player, stat, op, side: p.side || 'YES', matchup: p.matchup || p.event_slug || '', rungs: [] };
+    byKey[key].rungs.push({
+      ...p,
+      line,
+      maker_px: Number(p.maker_bid_price || Math.max(0.01, Number(p.price_paid || 0.5) - 0.01)),
+      fair_p: Number(p.combined_prob || p.blended_prob || 0.5),
+    });
+  });
+  return Object.values(byKey)
+    .filter(g => g.rungs.length >= 2)
+    .map(g => {
+      g.rungs.sort((a, b) => a.line - b.line);
+      g.inverted = false;
+      for (let i = 1; i < g.rungs.length; i++) {
+        if (g.rungs[i - 1].price_paid < g.rungs[i].price_paid) g.inverted = true;
+      }
+      return g;
+    });
+}
+
+function renderLadderTool() {
+  if (!DATA) return;
+  const acctOk = Boolean(DATA.account && DATA.account.connected);
+  const selected = _getSelectedPlays();
+  const pool = [...selected, ...LAST_VISIBLE.filter(p => p.signal_rank > 0 && !SELECTED_SLUGS.has(p.market_slug))];
+  const selEl = document.getElementById('lad-play');
+  if (selEl) {
+    const prevVal = selEl.value;
+    selEl.innerHTML = pool.slice(0, 30).map(p =>
+      `<option value="${p.market_slug}">${p.sport} • ${escHtml(cleanSelection(p.selection))} (${(p.maker_bid_price*100).toFixed(1)}c Maker)</option>`
+    ).join('') || '<option value="">No plays available</option>';
+    if (prevVal && pool.some(p => p.market_slug === prevVal)) selEl.value = prevVal;
+    else if (selected.length) selEl.value = selected[0].market_slug;
+  }
+
+  // Mode A: Price Entry Ladder preview
+  const slug = selEl?.value || '';
+  const p = pool.find(x => x.market_slug === slug);
+  const prevEl = document.getElementById('lad-price-preview');
+  const btnPrice = document.getElementById('btn-lad-price');
+  if (p && prevEl) {
+    const budget = Math.max(2, parseFloat(document.getElementById('lad-budget')?.value) || 100);
+    const nRungs = Math.max(2, Math.min(6, parseInt(document.getElementById('lad-rungs')?.value || '4', 10)));
+    const stepT = Math.max(1, parseInt(document.getElementById('lad-step')?.value || '1', 10));
+    const curve = document.getElementById('lad-curve')?.value || 'front';
+    const tick = Number(p.tick || 0.01);
+    const topPx = Number(p.maker_bid_price || Math.max(0.01, Number(p.price_paid || 0.5) - tick));
+    const ws = Array.from({length: nRungs}, (_, i) => curve === 'equal' ? 1 : (curve === 'back' ? i + 1 : nRungs - i));
+    const wSum = ws.reduce((a, b) => a + b, 0);
+    let totCost = 0, totQty = 0;
+    const rows = ws.map((w, i) => {
+      const rPx = Math.max(0.01, Math.round((topPx - i * stepT * tick) * 1000) / 1000);
+      const rUsd = budget * (w / wSum);
+      const qty = Math.floor(rUsd / rPx);
+      const cost = qty * rPx;
+      totCost += cost;
+      totQty += qty;
+      const pct = Math.round((w / wSum) * 100);
+      return `<tr>
+        <td><b>Rung ${i+1}</b></td>
+        <td class="num blue"><b>${(rPx*100).toFixed(1)}c</b></td>
+        <td class="num">$${cost.toFixed(2)} <span style="color:var(--muted);">(${pct}%)</span></td>
+        <td class="num">${qty}</td>
+      </tr>`;
+    }).join('');
+    const avgPx = totQty > 0 ? totCost / totQty : 0;
+    prevEl.innerHTML = `<div class="bar-row" style="margin-bottom:6px;"><b>${escHtml(cleanSelection(p.selection))}</b><span class="pos">Avg ${(avgPx*100).toFixed(2)}c vs ${(p.price_paid*100).toFixed(1)}c Ask</span></div>
+      <table><thead><tr><th>Rung</th><th class="num">Maker Bid</th><th class="num">Alloc</th><th class="num">Qty</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="bar-row" style="margin-top:6px;color:var(--muted);"><span>Total: <b>$${totCost.toFixed(2)}</b> ($0 fee)</span><span><b>${totQty} qty</b> ($${totQty} max payout)</span></div>`;
+    if (btnPrice) {
+      btnPrice.disabled = !acctOk || totQty < 1;
+      btnPrice.textContent = acctOk ? `Preview & Place All ${nRungs} Maker Rungs ($${totCost.toFixed(0)}) →` : 'Connect Account to Place Ladder';
+    }
+  } else if (prevEl) {
+    prevEl.innerHTML = '<div style="color:var(--muted);">Select a play to preview a staggered $0-fee Maker Entry Ladder.</div>';
+    if (btnPrice) btnPrice.disabled = true;
+  }
+
+  // Mode B: NFL Prop Alt-Lines
+  PROP_LADDER_GROUPS = _buildPropLadderGroups();
+  const pgSel = document.getElementById('lad-prop-group');
+  if (pgSel) {
+    const prevG = pgSel.value;
+    pgSel.innerHTML = PROP_LADDER_GROUPS.map(g =>
+      `<option value="${g.key}">${g.inverted ? '★ INVERTED • ' : ''}${escHtml(g.player)} ${g.stat} (${g.rungs.length} rungs)</option>`
+    ).join('') || '<option value="">No multi-rung NFL props active right now</option>';
+    if (prevG && PROP_LADDER_GROUPS.some(g => g.key === prevG)) pgSel.value = prevG;
+  }
+  renderPropLadderPane();
+}
+
+function renderPropLadderPane() {
+  const acctOk = Boolean(DATA && DATA.account && DATA.account.connected);
+  const key = document.getElementById('lad-prop-group')?.value || '';
+  const grp = PROP_LADDER_GROUPS.find(g => g.key === key);
+  const outEl = document.getElementById('lad-prop-preview');
+  const btn = document.getElementById('btn-lad-prop');
+  if (!grp || !outEl) {
+    if (outEl) outEl.innerHTML = '<div style="color:var(--muted);">No NFL player currently has 2+ open alt-line prop rungs in this snapshot. Use <b>Price Entry</b> mode to ladder any NFL game or single prop with staggered $0-fee Maker bids.</div>';
+    if (btn) btn.disabled = true;
     return;
   }
-  noteEl.innerHTML = (selected.length >= 2 ? `<b>Custom ${parlayLegs.length}-Leg Parlay</b> from your Bet Slip:` : `<b>Auto ${parlayLegs.length}-Leg Sample</b> (top visible ${_sportDisplayName(CUR_BV_SPORT)} plays &mdash; click "+ Slip" to customize):`)
-    + ' ' + parlayLegs.map(l => cleanSelection(l.selection)).join(' + ');
-
-  const fairP = parlayLegs.reduce((acc, l) => acc * Math.max(0.02, Math.min(0.98, Number(l.combined_prob || 0.5))), 1.0);
-  const impP = parlayLegs.reduce((acc, l) => acc * Math.max(0.02, Math.min(0.98, Number(l.price_paid || 0.5))), 1.0);
-  const fairDec = 1.0 / Math.max(0.001, fairP);
-  const impDec = 1.0 / Math.max(0.001, impP);
-  const parlayEv = ((fairP / Math.max(0.001, impP)) - 1.0) * 100.0;
-  const estPayout = pStake * impDec;
-
-  metEl.innerHTML = [
-    ['Combined Fair Prob', `<span class="blue">${(fairP*100).toFixed(2)}%</span>`, `Fair Odds ${probToAmerican(fairP)} (${fairDec.toFixed(2)}x)`],
-    ['Implied Multi-Leg Odds', `${probToAmerican(impP)}`, `${impDec.toFixed(2)}x (${(impP*100).toFixed(2)}% implied)`],
-    ['Gross Parlay Edge', `<span class="${parlayEv>=0?'pos':'neg'}">${fmtPct(parlayEv)}</span>`, 'Before Polymarket Combo/RFQ fee'],
-    ['Est. Payout on $' + pStake.toFixed(0), `<span class="pos">$${estPayout.toFixed(2)}</span>`, `+$${(estPayout - pStake).toFixed(2)} profit if all ${parlayLegs.length} hit`],
-  ].map(([l,v,s]) => `<div class="m-box"><div class="kpi-l">${l}</div><div class="kpi-v" style="font-size:17px;">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
-
-  // Same-Game Correlation check
-  const gameCounts = {};
-  parlayLegs.forEach(l => { const g = l.event_slug || l.matchup || ''; if (g) gameCounts[g] = (gameCounts[g] || 0) + 1; });
-  const sgpGames = Object.entries(gameCounts).filter(([,c]) => c >= 2);
-  if (sgpGames.length) {
-    warnEl.classList.remove('hidden');
-    warnEl.innerHTML = `<b>Same-Game Parlay (SGP) Correlation Notice:</b> ${sgpGames.map(([g,c]) => `${c} legs share <code>${g}</code>`).join(', ')}. Same-game legs are statistically correlated (e.g. QB Pass Yds + WR Rec Yds move together; Under + WR Over oppose each other), so true joint odds differ from the independent product shown above.`;
-  } else {
-    warnEl.classList.add('hidden');
+  const budget = Math.max(5, parseFloat(document.getElementById('lad-prop-budget')?.value) || 75);
+  const curve = document.getElementById('lad-prop-curve')?.value || 'front';
+  const n = grp.rungs.length;
+  const ws = grp.rungs.map((_, i) => curve === 'equal' ? 1 : (curve === 'back' ? i + 1 : n - i));
+  const wSum = ws.reduce((a, b) => a + b, 0);
+  let cumPayout = 0, totCost = 0;
+  const rows = grp.rungs.map((r, i) => {
+    const alloc = budget * (ws[i] / wSum);
+    const qty = Math.floor(alloc / Math.max(0.01, r.maker_px));
+    const cost = qty * r.maker_px;
+    totCost += cost;
+    cumPayout += qty;
+    return `<tr>
+      <td><b>${grp.op}${r.line}</b></td>
+      <td class="num blue">${(r.maker_px*100).toFixed(1)}c</td>
+      <td class="num">$${cost.toFixed(0)} (${qty})</td>
+      <td class="num pos"><b>$${cumPayout.toFixed(0)}</b></td>
+    </tr>`;
+  }).join('');
+  outEl.innerHTML = `<div class="bar-row" style="margin-bottom:5px;"><b>${escHtml(grp.player)} ${grp.stat}</b>${grp.inverted ? '<span class="badge b-gold">INVERTED RUNG</span>' : ''}</div>
+    <table><thead><tr><th>Milestone</th><th class="num">Maker</th><th class="num">Stake (Qty)</th><th class="num">If Hits</th></tr></thead><tbody>${rows}</tbody></table>
+    <div style="margin-top:5px;color:var(--muted);">Total Ladder Cost: <b>$${totCost.toFixed(2)}</b> ($0 Maker fee) &bull; Sweep Payout: <b class="pos">$${cumPayout.toFixed(2)}</b></div>`;
+  if (btn) {
+    btn.disabled = !acctOk || totCost < 1;
+    btn.textContent = acctOk ? `Preview & Place ${n}-Rung Prop Ladder ($${totCost.toFixed(0)}) →` : 'Connect Account to Place Ladder';
   }
 }
 
@@ -1235,7 +1811,6 @@ function setBvFilter(f) {
   const all = DATA.best_value_bets || [];
   const quar = DATA.quarantined_plays || [];
 
-  // Render big Sport Focus Tabs with live counts
   const sportDefs = [
     ['ALL', 'All Sports', all.length],
     ['NFL', 'NFL (Games + Props)', all.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
@@ -1249,22 +1824,20 @@ function setBvFilter(f) {
     `<button class="stab ${k===CUR_BV_SPORT?'active':''}" onclick="setBvSport('${k}')">${lbl} <span style="opacity:0.75;font-weight:500;">(${cnt})</span></button>`
   ).join('');
 
-  // Signal filters scoped to the active sport tab
   const spClean = all.filter(p => _matchesSport(p, CUR_BV_SPORT));
   const spQuar = quar.filter(p => _matchesSport(p, CUR_BV_SPORT));
   const sharpCnt = spClean.filter(p => p.signal_rank >= 2).length;
   const goldCnt = spClean.filter(p => p.signal_rank === 3).length;
   const btns = [
     ['ALL', `All Clean (${spClean.length})`],
-    ['SHARP', `Sharp Confirmed (${sharpCnt})`],
-    ['GOLD', `★ Gold Only (${goldCnt})`],
-    ['QUAR', `Quarantined (${spQuar.length})`],
+    ['SHARP', `Sharp (${sharpCnt})`],
+    ['GOLD', `★ Gold (${goldCnt})`],
+    ['QUAR', `Blocked (${spQuar.length})`],
   ];
   document.getElementById('bv-filters').innerHTML = btns.map(([k,lbl]) =>
     `<button class="tab ${k===CUR_BV_FILTER?'active':''}" onclick="setBvFilter('${k}')">${lbl}</button>`
   ).join('');
 
-  // Dynamic date dropdown from active sport plays
   const dSel = document.getElementById('bv-date');
   const curD = dSel.value || 'ALL';
   const dates = [...new Set([...spClean, ...spQuar].map(p => p.event_date).filter(Boolean))].sort();
@@ -1295,12 +1868,8 @@ function renderBestValue() {
     return true;
   });
   list = list.filter(p => _matchesSport(p, CUR_BV_SPORT));
-  if (dateF !== 'ALL') {
-    list = list.filter(p => String(p.event_date || '').startsWith(dateF));
-  }
-  if (minMakerEv > 0 && CUR_BV_FILTER !== 'QUAR') {
-    list = list.filter(p => Number(p.maker_ev_pct || 0) >= minMakerEv);
-  }
+  if (dateF !== 'ALL') list = list.filter(p => String(p.event_date || '').startsWith(dateF));
+  if (minMakerEv > 0 && CUR_BV_FILTER !== 'QUAR') list = list.filter(p => Number(p.maker_ev_pct || 0) >= minMakerEv);
   if (searchQ) {
     list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.market_type||''} ${p.pregame_notes||''}`.toLowerCase().includes(searchQ));
   }
@@ -1316,11 +1885,12 @@ function renderBestValue() {
   });
 
   LAST_VISIBLE = list;
+  const shownList = list.slice(0, BOARD_LIMIT);
   const spClean = allClean.filter(p => _matchesSport(p, CUR_BV_SPORT));
   const spQuar = quarList.filter(p => _matchesSport(p, CUR_BV_SPORT));
   document.getElementById('bv-cnt').textContent = allClean.length;
 
-  const totalW = list.reduce((acc, p) => acc + ((p.rec_units || 0.5) * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0))), 0);
+  const totalW = shownList.reduce((acc, p) => acc + ((p.rec_units || 0.5) * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0))), 0);
   const calcStake = p => {
     const u = Number(p.rec_units || 0);
     if (u <= 0) return 0;
@@ -1331,71 +1901,110 @@ function renderBestValue() {
     return Math.min(cap, bal * (w / totalW));
   };
 
-  const avgMakerEv = list.length ? (list.reduce((a,p) => a + Number(p.maker_ev_pct||0), 0) / list.length) : 0;
+  const avgMakerEv = shownList.length ? (shownList.reduce((a,p) => a + Number(p.maker_ev_pct||0), 0) / shownList.length) : 0;
   const goldCnt = spClean.filter(p => p.signal_rank === 3).length;
   const spLbl = _sportDisplayName(CUR_BV_SPORT);
   document.getElementById('board-kpis').innerHTML = [
-    [`${spLbl} Shown`, `<span class="blue">${list.length} plays</span>`, `${spClean.length} clean total &bull; ${goldCnt} ★ Gold`],
-    ['Avg 0%-Fee Maker EV', `<span class="pos">${fmtPct(avgMakerEv)}</span>`, 'Across currently visible plays'],
-    ['Bet Slip Selected', `<span class="blue">${SELECTED_SLUGS.size} plays</span>`, SELECTED_SLUGS.size ? 'Ready to preview or parlay' : 'Or deploy all visible plays'],
-    ['Guardrail Blocked', `<span class="warn">${spQuar.length} plays</span>`, 'CHECK INJURY quarantined at $0'],
+    [`${spLbl}`, `<span class="blue">Top ${shownList.length} of ${list.length}</span>`, `${goldCnt} ★ Gold &bull; ${spClean.length} clean`],
+    ['Avg 0%-Fee Maker EV', `<span class="pos">${fmtPct(avgMakerEv)}</span>`, 'Across shown plays'],
+    ['Bet Slip', `<span class="blue">${SELECTED_SLUGS.size} selected</span>`, 'Straight / Parlay / RR / Ladder'],
+    ['Guardrail Blocked', `<span class="warn">${spQuar.length} plays</span>`, 'Quarantined at $0'],
   ].map(([l,v,s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
 
-  document.getElementById('plays-grid').innerHTML = list.map(p => {
-    const stake = calcStake(p);
-    const eff = Number(p.effective_cost || p.price_paid || 0.5);
-    const mkrPx = Number(p.maker_bid_price || p.price_paid || 0.5);
-    const qty = stake > 0 && mkrPx > 0 ? Math.floor(stake / mkrPx) : 0;
-    const feeC = ((eff - Number(p.price_paid||0)) * 100).toFixed(2);
-    const askPct = Math.round(Number(p.price_paid||0) * 100);
-    const cmbPct = Math.round(Number(p.combined_prob||0) * 100);
-    const pxField = p.side === 'YES' ? 'bestAsk' : '1 − bestBid';
-    const anchorLbl = p.anchor_source === 'ESPN_BPI' ? 'ESPN BPI' : 'KenPom';
-    const kpTag = p.kenpom_used ? ` <span class="badge b-a">${anchorLbl}</span>` : '';
-    const heldTag = p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '';
-    const ordTag = p.has_open_order ? ' <span class="badge b-inj">OPEN ORD</span>' : '';
-    const sharpLbl = p.sharp_has_tier1 ? 'Pinnacle' : ((p.sharp_books||[]).length ? (p.sharp_books[0]==='draftkings'?'DraftKings':p.sharp_books[0]) : 'Books');
-    const cleanSel = cleanSelection(p.selection);
-    const inSlip = SELECTED_SLUGS.has(p.market_slug);
-    const slipBtn = p.signal_rank > 0 ? `<button class="slip-toggle ${inSlip?'in-slip':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ In Slip' : '+ Slip'}</button>` : '';
-    const intelLine = p.pregame_notes ? `<div style="font-size:11.5px;color:#cbd5e1;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);border-radius:7px;padding:5px 8px;margin-top:6px;"><b>Live Pre-Game:</b> ${p.pregame_notes}</div>` : '';
-    const sCls = p.value_score >= 70 ? 'pos' : (p.value_score > 0 ? 'blue' : 'warn');
-    return `<article class="play-card ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
-      <div class="pc-top">
-        <div>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">${sigBadge(p.signal)} <span class="badge b-spt">${p.sport} &bull; ${(p.event_date||'').slice(5)}</span>${kpTag}${heldTag}${ordTag}</div>
-          <div class="pc-title">BET: ${cleanSel}</div>
-          <div class="pc-sub">${p.matchup}${p.proj_score ? ' &bull; Sim ' + p.proj_score : ''}</div>
+  const gridEl = document.getElementById('plays-grid');
+  const compWrap = document.getElementById('plays-compact');
+  const compTbl = document.getElementById('plays-compact-tbl');
+
+  if (VIEW_MODE === 'compact') {
+    gridEl.classList.add('hidden');
+    compWrap.classList.remove('hidden');
+    compTbl.innerHTML = `<thead><tr><th>Pick</th><th>Sport</th><th>Bet / Matchup</th><th class="num">Maker ($0)</th><th class="num">Fair</th><th class="num">Maker EV</th><th class="num">Score</th><th></th></tr></thead>
+      <tbody>${shownList.map(p => {
+        const inSlip = SELECTED_SLUGS.has(p.market_slug);
+        const sCls = p.value_score >= 70 ? 'pos' : (p.value_score > 0 ? 'blue' : 'warn');
+        const btn = p.signal_rank > 0 ? `<button class="slip-toggle ${inSlip?'in-slip':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Add'}</button>` : '<span class="badge b-inj">$0</span>';
+        return `<tr class="compact-row ${inSlip?'selected':''}" onclick="${p.signal_rank>0?`toggleSlip('${p.market_slug}', event)`:`openPlayModal('${p.market_slug}')`}">
+          <td>${btn}</td>
+          <td><span class="badge b-spt">${p.sport}</span><div style="font-size:10.5px;color:var(--muted);">${(p.event_date||'').slice(5)}</div></td>
+          <td><b>${escHtml(cleanSelection(p.selection))}</b><div style="font-size:11px;color:var(--muted);">${escHtml(p.matchup)}</div></td>
+          <td class="num blue"><b>${(p.maker_bid_price*100).toFixed(1)}c</b></td>
+          <td class="num">${(p.combined_prob*100).toFixed(1)}%</td>
+          <td class="num pos"><b>${fmtPct(p.maker_ev_pct)}</b></td>
+          <td class="num ${sCls}"><b>${p.value_score>0?Number(p.value_score).toFixed(1):'0'}</b></td>
+          <td><button class="qbtn" style="padding:3px 7px;font-size:11px;" onclick="event.stopPropagation();openPlayModal('${p.market_slug}')">Math</button></td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:16px;">No plays match these filters.</td></tr>'}</tbody>`;
+  } else {
+    gridEl.classList.remove('hidden');
+    compWrap.classList.add('hidden');
+    gridEl.innerHTML = shownList.map(p => {
+      const stake = calcStake(p);
+      const eff = Number(p.effective_cost || p.price_paid || 0.5);
+      const mkrPx = Number(p.maker_bid_price || p.price_paid || 0.5);
+      const qty = stake > 0 && mkrPx > 0 ? Math.floor(stake / mkrPx) : 0;
+      const feeC = ((eff - Number(p.price_paid||0)) * 100).toFixed(2);
+      const askPct = Math.round(Number(p.price_paid||0) * 100);
+      const cmbPct = Math.round(Number(p.combined_prob||0) * 100);
+      const pxField = p.side === 'YES' ? 'bestAsk' : '1 − bestBid';
+      const anchorLbl = p.anchor_source === 'ESPN_BPI' ? 'ESPN BPI' : 'KenPom';
+      const kpTag = p.kenpom_used ? ` <span class="badge b-a">${anchorLbl}</span>` : '';
+      const heldTag = p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '';
+      const ordTag = p.has_open_order ? ' <span class="badge b-inj">OPEN ORD</span>' : '';
+      const sharpLbl = p.sharp_has_tier1 ? 'Pinnacle' : ((p.sharp_books||[]).length ? (p.sharp_books[0]==='draftkings'?'DraftKings':p.sharp_books[0]) : 'Books');
+      const cleanSel = cleanSelection(p.selection);
+      const inSlip = SELECTED_SLUGS.has(p.market_slug);
+      const slipBtn = p.signal_rank > 0 ? `<button class="slip-toggle ${inSlip?'in-slip':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Add'}</button>` : '';
+      const intelLine = p.pregame_notes ? `<div style="font-size:11px;color:#cbd5e1;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);border-radius:7px;padding:4px 7px;"><b>Pre-Game:</b> ${escHtml(p.pregame_notes)}</div>` : '';
+      const sCls = p.value_score >= 70 ? 'pos' : (p.value_score > 0 ? 'blue' : 'warn');
+      return `<article class="play-card ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
+        <div class="pc-top">
+          <div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">${sigBadge(p.signal)} <span class="badge b-spt">${p.sport} &bull; ${(p.event_date||'').slice(5)}</span>${kpTag}${heldTag}${ordTag}</div>
+            <div class="pc-title">BET: ${escHtml(cleanSel)}</div>
+            <div class="pc-sub">${escHtml(p.matchup)}${p.proj_score ? ' &bull; Sim ' + p.proj_score : ''}</div>
+          </div>
+          <div style="display:grid;justify-items:end;gap:4px;">
+            ${slipBtn}
+            <div class="score-box"><div class="kpi-l">Score</div><div class="score-num ${sCls}">${p.value_score > 0 ? Number(p.value_score).toFixed(1) : '0'}</div></div>
+          </div>
         </div>
-        <div style="display:grid;justify-items:end;gap:5px;">
-          ${slipBtn}
-          <div class="score-box"><div class="kpi-l">Score</div><div class="score-num ${sCls}">${p.value_score > 0 ? Number(p.value_score).toFixed(1) : '0'}</div></div>
+        ${intelLine}
+        <div class="bar-box">
+          <div class="bar-row"><span><b class="blue">Maker ${(p.maker_bid_price*100).toFixed(1)}c</b> <span style="color:var(--muted)">($0 fee &bull; ${fmtPct(p.maker_ev_pct)})</span></span><span>Fair <b class="blue">${(p.combined_prob*100).toFixed(1)}%</b></span></div>
+          <div class="meter"><div class="meter-ask" style="width:${askPct}%"></div><div class="meter-edge" style="left:${Math.min(askPct,cmbPct)}%;width:${Math.max(2,Math.abs(cmbPct-askPct))}%"></div></div>
+          <div class="bar-row" style="color:var(--muted);font-size:11.5px;">
+            <span>Mod ${(p.raw_model_prob*100).toFixed(1)}%</span>
+            <span>${sharpLbl} ${p.sharp_prob!=null ? (p.sharp_prob*100).toFixed(1)+'%' : 'n/a'}</span>
+            <span class="pos"><b>Ask ${(p.price_paid*100).toFixed(1)}c (${fmtPct(p.fee_adj_ev_pct)})</b></span>
+          </div>
         </div>
-      </div>
-      ${intelLine}
-      <div class="bar-box">
-        <div class="bar-row"><span><b class="blue">Maker Limit ${(p.maker_bid_price*100).toFixed(1)}c</b> <span style="color:var(--muted)">($0 fee &bull; ${fmtPct(p.maker_ev_pct)})</span></span><span>Fair <b class="blue">${(p.combined_prob*100).toFixed(1)}%</b></span></div>
-        <div class="meter"><div class="meter-ask" style="width:${askPct}%"></div><div class="meter-edge" style="left:${Math.min(askPct,cmbPct)}%;width:${Math.max(2,Math.abs(cmbPct-askPct))}%"></div></div>
-        <div class="bar-row" style="color:var(--muted);">
-          <span>Model ${(p.raw_model_prob*100).toFixed(1)}%</span>
-          <span>${sharpLbl} ${p.sharp_prob!=null ? (p.sharp_prob*100).toFixed(1)+'%' : 'n/a'}</span>
-          <span class="pos"><b>Instant ${(p.price_paid*100).toFixed(1)}c (${fmtPct(p.fee_adj_ev_pct)})</b></span>
+        <div class="bar-row" style="font-size:12px;">
+          <div>${stake > 0 ? `<b>$${stake.toFixed(0)}</b> <span style="color:var(--muted)">(${qty} qty)</span>` : '<b class="warn">$0</b>'}</div>
+          <div style="color:var(--muted);">Taker +${feeC}c &bull; Depth $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div>
         </div>
-      </div>
-      <div class="bar-row" style="font-size:12.5px;">
-        <div>${stake > 0 ? `<b>$${stake.toFixed(2)}</b> <span style="color:var(--muted)">(${qty} qty @ Maker)</span>` : '<b class="warn">$0.00</b>'}</div>
-        <div style="color:var(--muted);">API Taker +${feeC}c fee &bull; Depth $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div>
-      </div>
-      <div class="pc-foot"><span>${pxField} &bull; ${p.snapshot_utc || ''}</span><span class="blue">Inspect math &amp; order &rarr;</span></div>
-    </article>`;
-  }).join('') || '<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);">No plays match these filters. Try lowering Min Maker EV or switching to All Clean / All Dates.</div>';
+        <div class="pc-foot"><span>${pxField} &bull; ${(p.snapshot_utc || '').slice(11,19)}Z</span><span class="blue">Math &amp; Order &rarr;</span></div>
+      </article>`;
+    }).join('') || '<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);">No plays match these filters. Try lowering Min Maker EV or switching Sport / Date.</div>';
+  }
+
+  // Show More / Density footer bar
+  const smBar = document.getElementById('show-more-bar');
+  if (list.length > shownList.length) {
+    smBar.classList.remove('hidden');
+    smBar.innerHTML = `<span>Showing focused <b>Top ${shownList.length}</b> of <b>${list.length}</b> matching plays (highest edge first).</span>
+      <div class="qbtns">
+        <button class="qbtn" onclick="showMorePlays(8)">Show 8 More</button>
+        <button class="qbtn" onclick="showMorePlays(999)">Show All ${list.length}</button>
+      </div>`;
+  } else {
+    smBar.classList.add('hidden');
+  }
 
   renderBetSlip();
 }
 
 function openPlayModal(slug) {
-  const all = [...(DATA.best_value_bets||[]), ...(DATA.quarantined_plays||[])];
-  const p = all.find(x => x.market_slug === slug);
+  const p = _getPlayBySlug(slug);
   if (!p) return;
   const bal = Math.max(0, parseFloat(document.getElementById('inp-bal').value) || 0);
   const upct = Math.max(0.1, parseFloat(document.getElementById('inp-upct').value) || 2.0);
@@ -1410,7 +2019,7 @@ function openPlayModal(slug) {
   document.getElementById('m-badges').innerHTML = `${sigBadge(p.signal)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>` + (p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '');
   document.getElementById('m-title').textContent = `BET: ${cleanSel} — ${p.matchup}`;
   document.getElementById('m-sub').textContent = `Internal contract side: ${p.side} • slug: ${p.market_slug} • snapshot: ${p.snapshot_utc || ''}`;
-  const mIntel = p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Inputs Applied:</b><div style="color:#e2e8f0;margin-top:4px;">${p.pregame_notes}</div></div>` : '';
+  const mIntel = p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Inputs Applied:</b><div style="color:#e2e8f0;margin-top:4px;">${escHtml(p.pregame_notes)}</div></div>` : '';
   const orderBox = acctConnected ? `
     <div class="m-box" style="border-color:rgba(34,197,94,0.35);display:grid;gap:8px;">
       <div class="bar-row"><b style="color:#4ade80;">Preview Polymarket US Order</b><span style="color:var(--muted);font-size:11px;">${DATA.trading_armed ? 'Live Orders Armed' : 'Safe Dry-Run Mode'}</span></div>
@@ -1425,7 +2034,7 @@ function openPlayModal(slug) {
       </div>
     </div>` : '';
   document.getElementById('m-body').innerHTML = `
-    <div class="m-box"><b>Why this shows up:</b><div style="color:var(--muted);margin-top:4px;">${p.reason || ''}${p.proj_score ? ' Monte Carlo projection: ' + p.proj_score + '.' : ''}</div></div>
+    <div class="m-box"><b>Why this shows up:</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason || '')}${p.proj_score ? ' Monte Carlo projection: ' + p.proj_score + '.' : ''}</div></div>
     ${mIntel}
     <div class="m-grid">
       <div class="m-box"><div class="kpi-l">Polymarket US Price</div><div class="kpi-v" style="font-size:18px;">${(p.price_paid*100).toFixed(1)}c</div><div class="kpi-s">${p.side==='YES'?'bestAsk (YES)':'1 − bestBid (NO)'}</div></div>
@@ -1445,44 +2054,14 @@ function openPlayModal(slug) {
 function closeModal() { document.getElementById('modal-bg').classList.add('hidden'); }
 function closeOrderModal() { document.getElementById('order-modal-bg').classList.add('hidden'); }
 
-async function previewFullSlate(forceSlugs = null, customTitle = null) {
-  const btn = document.getElementById('btn-preview-slate');
-  const budgetVal = parseFloat(document.getElementById('slate-budget').value);
-  const style = document.getElementById('slate-style').value || 'maker';
-  const splitMode = document.getElementById('slate-split')?.value || 'ev_weighted';
-  const maxSingle = parseFloat(document.getElementById('slate-max-single').value) || 25;
-  const skipHeld = document.getElementById('slate-skip-held').checked;
-  const dateF = document.getElementById('bv-date')?.value || 'ALL';
-  const minMakerEv = parseFloat(document.getElementById('bv-minev')?.value || '0') || 0;
-
-  let chosenSlugs = Array.isArray(forceSlugs) ? forceSlugs : [...SELECTED_SLUGS];
-  if (!chosenSlugs.length) {
-    chosenSlugs = LAST_VISIBLE.filter(p => p.signal_rank > 0).map(p => p.market_slug);
-  }
-  if (!chosenSlugs.length) {
-    alert('No eligible clean plays selected or visible to preview.');
-    return;
-  }
-
-  btn.disabled = true;
-  btn.textContent = `Previewing ${chosenSlugs.length} play(s)...`;
+async function _postCustomOrdersPreview(items, orderStyle, heading, btnEl) {
+  const prevTxt = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = `Previewing ${items.length} order(s)...`; }
   try {
-    const r = await fetch('/api/order/preview-slate', {
+    const r = await fetch('/api/order/preview-custom', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        budget_usd: isNaN(budgetVal) ? null : budgetVal,
-        order_style: style,
-        sizing_strategy: splitMode,
-        selected_slugs: chosenSlugs,
-        signal_filter: CUR_BV_FILTER === 'QUAR' ? 'ALL' : CUR_BV_FILTER,
-        sport_filter: CUR_BV_SPORT,
-        date_filter: dateF,
-        min_maker_ev: minMakerEv,
-        max_single_pct: maxSingle,
-        max_per_game_pct: Math.min(100, maxSingle * 1.5),
-        skip_existing: skipHeld,
-      }),
+      body: JSON.stringify({ items, order_style: orderStyle }),
     });
     const data = await r.json();
     if (!r.ok || !data.ok) {
@@ -1490,8 +2069,57 @@ async function previewFullSlate(forceSlugs = null, customTitle = null) {
       return;
     }
     CUR_PREVIEW = data;
-    const title = customTitle || (SELECTED_SLUGS.size ? `Selected Bet Slip Preview (${SELECTED_SLUGS.size} plays)` : `${_sportDisplayName(CUR_BV_SPORT)} Slate Order Preview`);
-    renderOrderPreviewModal(data, title);
+    renderOrderPreviewModal(data, heading);
+  } catch (err) {
+    alert('Preview request failed: ' + err);
+  } finally {
+    if (btnEl) btnEl.textContent = prevTxt;
+    renderBetSlip();
+  }
+}
+
+async function previewStraightSlip() {
+  const selected = _getSelectedPlays();
+  const style = document.getElementById('slate-style')?.value || 'maker';
+  const btn = document.getElementById('btn-preview-straight');
+  if (selected.length) {
+    const items = selected
+      .map(p => ({
+        market_slug: p.market_slug,
+        side: p.side,
+        stake_usd: Number(CUSTOM_STAKES[p.market_slug] || 0),
+        selection: p.selection,
+        sport: p.sport,
+        matchup: p.matchup,
+      }))
+      .filter(x => x.stake_usd >= 0.5);
+    if (!items.length) { alert('Enter at least $1 stake on your selected bet(s).'); return; }
+    await _postCustomOrdersPreview(items, style, `Custom Bet Slip Preview (${items.length} Bets)`, btn);
+    return;
+  }
+  // Fallback: preview Top N visible plays of current sport
+  const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0).slice(0, BOARD_LIMIT);
+  if (!cleanVis.length) { alert('No eligible plays visible.'); return; }
+  const budget = _getAvailBudget();
+  if (btn) { btn.disabled = true; btn.textContent = `Previewing ${cleanVis.length} play(s)...`; }
+  try {
+    const r = await fetch('/api/order/preview-slate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        budget_usd: budget,
+        order_style: style,
+        sizing_strategy: 'ev_weighted',
+        selected_slugs: cleanVis.map(p => p.market_slug),
+        max_single_pct: 25,
+        max_per_game_pct: 40,
+        skip_existing: true,
+      }),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) { alert('Preview error: ' + (data.error || r.statusText)); return; }
+    CUR_PREVIEW = data;
+    renderOrderPreviewModal(data, `Top ${cleanVis.length} ${_sportDisplayName(CUR_BV_SPORT)} Plays Preview`);
   } catch (err) {
     alert('Preview request failed: ' + err);
   } finally {
@@ -1499,18 +2127,205 @@ async function previewFullSlate(forceSlugs = null, customTitle = null) {
   }
 }
 
-function previewParlayAsStraight() {
-  const allClean = DATA?.best_value_bets || [];
-  const bySlug = Object.fromEntries(allClean.map(p => [p.market_slug, p]));
-  const selected = [...SELECTED_SLUGS].map(s => bySlug[s]).filter(Boolean);
-  const legs = selected.length >= 2 ? selected.slice(0, 8) : LAST_VISIBLE.filter(p => p.signal_rank > 0).slice(0, 3);
-  if (!legs.length) return;
-  previewFullSlate(legs.map(l => l.market_slug), `${legs.length}-Leg Parlay Legs as $0-Fee Straight Maker Orders`);
+async function previewParlayAsStraight() {
+  const legs = _getSelectedPlays().slice(0, 6);
+  if (legs.length < 2) return;
+  const stake = Math.max(2, parseFloat(document.getElementById('parlay-stake')?.value) || 25);
+  const each = Math.round((stake / legs.length) * 100) / 100;
+  const items = legs.map(l => ({ market_slug: l.market_slug, side: l.side, stake_usd: each, selection: l.selection, sport: l.sport, matchup: l.matchup }));
+  await _postCustomOrdersPreview(items, 'maker', `${legs.length} Parlay Legs as $0-Fee Straight Maker Orders`, document.getElementById('btn-parlay-straight'));
+}
+
+async function previewRRAsStraight() {
+  const legs = _getSelectedPlays().slice(0, 6);
+  if (legs.length < 3) return;
+  const combos = _getRRCombos(legs);
+  const rrStake = Math.max(1, parseFloat(document.getElementById('rr-stake')?.value) || 10);
+  const totalRisk = combos.length * rrStake;
+  const each = Math.round((totalRisk / legs.length) * 100) / 100;
+  const items = legs.map(l => ({ market_slug: l.market_slug, side: l.side, stake_usd: each, selection: l.selection, sport: l.sport, matchup: l.matchup }));
+  await _postCustomOrdersPreview(items, 'maker', `${legs.length} Round Robin Legs as $0-Fee Straight Makers`, document.getElementById('btn-rr-straight'));
+}
+
+async function previewPriceLadder() {
+  const slug = document.getElementById('lad-play')?.value || '';
+  const p = _getPlayBySlug(slug);
+  if (!p) return;
+  const btn = document.getElementById('btn-lad-price');
+  const budget = Math.max(2, parseFloat(document.getElementById('lad-budget')?.value) || 100);
+  const rungs = parseInt(document.getElementById('lad-rungs')?.value || '4', 10);
+  const stepTicks = parseInt(document.getElementById('lad-step')?.value || '1', 10);
+  const curve = document.getElementById('lad-curve')?.value || 'front';
+  if (btn) { btn.disabled = true; btn.textContent = `Previewing ${rungs} Maker rungs...`; }
+  try {
+    const r = await fetch('/api/order/preview-ladder', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        market_slug: p.market_slug,
+        side: p.side,
+        budget_usd: budget,
+        rungs,
+        step_ticks: stepTicks,
+        weight_curve: curve,
+        selection: p.selection,
+        sport: p.sport,
+        matchup: p.matchup,
+      }),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) { alert('Ladder preview error: ' + (data.error || r.statusText)); return; }
+    CUR_PREVIEW = data;
+    const avgStr = data.avg_entry_price ? ` • Avg ${(data.avg_entry_price*100).toFixed(2)}c` : '';
+    renderOrderPreviewModal(data, `Maker Entry Ladder (${rungs} Rungs${avgStr})`);
+  } catch (err) {
+    alert('Ladder preview failed: ' + err);
+  } finally {
+    renderLadderTool();
+  }
+}
+
+async function previewPropLadder() {
+  const key = document.getElementById('lad-prop-group')?.value || '';
+  const grp = PROP_LADDER_GROUPS.find(g => g.key === key);
+  if (!grp) return;
+  const budget = Math.max(5, parseFloat(document.getElementById('lad-prop-budget')?.value) || 75);
+  const curve = document.getElementById('lad-prop-curve')?.value || 'front';
+  const n = grp.rungs.length;
+  const ws = grp.rungs.map((_, i) => curve === 'equal' ? 1 : (curve === 'back' ? i + 1 : n - i));
+  const wSum = ws.reduce((a, b) => a + b, 0);
+  const items = grp.rungs.map((r, i) => ({
+    market_slug: r.market_slug,
+    side: r.side,
+    stake_usd: Math.round((budget * (ws[i] / wSum)) * 100) / 100,
+    selection: r.selection,
+    sport: r.sport,
+    matchup: r.matchup,
+  }));
+  await _postCustomOrdersPreview(items, 'maker', `NFL Prop Alt-Line Ladder: ${grp.player} ${grp.stat}`, document.getElementById('btn-lad-prop'));
+}
+
+async function _requestComboQuotes(tickets, heading, btnEl) {
+  const prevTxt = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = `Requesting ${tickets.length} live RFQ quote(s)...`; }
+  try {
+    const r = await fetch('/api/combo/quote', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ tickets }),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) { alert('Combo quote error: ' + (data.error || r.statusText)); return; }
+    CUR_COMBO_QUOTE = data;
+    renderComboQuoteModal(data, heading);
+  } catch (err) {
+    alert('Combo RFQ request failed: ' + err);
+  } finally {
+    if (btnEl) btnEl.textContent = prevTxt;
+    renderBetSlip();
+  }
+}
+
+async function requestParlayQuote() {
+  const legs = _getSelectedPlays().slice(0, 6);
+  if (legs.length < 2) return;
+  const stake = Math.max(1, parseFloat(document.getElementById('parlay-stake')?.value) || 25);
+  const tickets = [{
+    label: `${legs.length}-Leg Parlay: ` + legs.map(l => cleanSelection(l.selection)).join(' + '),
+    legs: legs.map(l => ({ market_slug: l.market_slug, side: l.side, selection: cleanSelection(l.selection) })),
+    stake_usd: stake,
+  }];
+  await _requestComboQuotes(tickets, `Live Polymarket US ${legs.length}-Leg Parlay Quote`, document.getElementById('btn-parlay-rfq'));
+}
+
+async function requestRoundRobinQuotes() {
+  const legs = _getSelectedPlays().slice(0, 6);
+  if (legs.length < 3) return;
+  const combos = _getRRCombos(legs);
+  if (!combos.length || combos.length > 10) return;
+  const rrStake = Math.max(1, parseFloat(document.getElementById('rr-stake')?.value) || 10);
+  const tickets = combos.map((c, idx) => ({
+    label: `RR #${idx+1}: ` + c.map(l => cleanSelection(l.selection)).join(' + '),
+    legs: c.map(l => ({ market_slug: l.market_slug, side: l.side, selection: cleanSelection(l.selection) })),
+    stake_usd: rrStake,
+  }));
+  await _requestComboQuotes(tickets, `Live Polymarket US Round Robin Quotes (${tickets.length} Combos)`, document.getElementById('btn-rr-rfq'));
+}
+
+function renderComboQuoteModal(data, heading) {
+  const quoted = data.quoted || [];
+  const unquoted = data.unquoted || [];
+  const armed = Boolean(data.trading_armed);
+  document.getElementById('om-title').textContent = heading;
+  document.getElementById('om-sub').textContent = `${quoted.length} live Market-Maker RFQ quote(s) • Valid ~${data.expires_in_sec||30}s • Buying Power: $${Number(data.buying_power||0).toFixed(2)} • Fees: https://docs.polymarket.us/fees.md`;
+
+  const rowsHtml = quoted.map(q => `<tr>
+    <td><b>${escHtml(q.label || q.combo_id)}</b><div style="font-size:11px;color:var(--muted);">combo: ${q.combo_id} &bull; rfq: ${q.rfq_id}</div></td>
+    <td class="num"><b>$${q.buy_price_str}</b><div style="font-size:11px;color:var(--muted);">buyPrice</div></td>
+    <td class="num"><b>${Number(q.contracts||0).toFixed(2)}</b></td>
+    <td class="num"><b>$${Number(q.stake_usd||0).toFixed(2)}</b></td>
+    <td class="num pos"><b>$${Number(q.payout_usd||0).toFixed(2)}</b><div style="font-size:11px;color:var(--muted);">${Number(q.multiplier||0).toFixed(2)}x</div></td>
+    <td style="font-size:11px;color:var(--muted);">${q.checked_utc||''}</td>
+  </tr>`).join('');
+
+  const unqHtml = unquoted.length ? `<div class="m-box"><b class="warn">Not Quoted (${unquoted.length}):</b><div style="color:var(--muted);margin-top:4px;font-size:11.5px;">${unquoted.map(u => `&bull; ${escHtml(u.label||'Combo')}: ${escHtml(u.reason||'No active MM quote')}`).join('<br/>')}</div></div>` : '';
+
+  const actionHtml = !quoted.length
+    ? `<div class="m-box"><b class="warn">No active Market-Maker RFQ quotes returned.</b><div style="color:var(--muted);margin-top:4px;">Market makers may not currently quote this specific leg combination. You can still place these legs as $0-fee Straight Maker orders from the Bet Slip.</div></div>`
+    : `<div class="m-box" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-color:${armed?'rgba(34,197,94,0.45)':'rgba(245,158,11,0.45)'};">
+        <div>
+          <div><b>Total Stake: $${Number(data.total_stake_usd||0).toFixed(2)}</b> &rarr; <b class="pos">Est. Max Payout: $${Number(data.total_est_payout_usd||0).toFixed(2)}</b></div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">${armed ? 'LIVE TRADING IS ARMED. Accepting executes real-money Polymarket US Combo RFQ quote(s) ONCE (no auto-retry). Cash RFQ includes combo taker fee inside stake.' : 'SAFE DRY-RUN MODE: POLYMARKET_LIVE_TRADING=1 is NOT set. Clicking simulates accept & logs only.'}</div>
+        </div>
+        <button id="btn-confirm-combo" class="${armed ? 'btn-live' : 'btn-dry'}" onclick="acceptQuotedCombos()">${armed ? `Confirm &amp; Accept ${quoted.length} Live Combo(s) ($${Number(data.total_stake_usd||0).toFixed(2)})` : `Simulate Accept (${quoted.length} Dry-Run)`}</button>
+      </div>`;
+
+  document.getElementById('om-body').innerHTML = `
+    ${quoted.length ? `<div class="scroll"><table><thead><tr><th>Combo / Legs</th><th class="num">MM Quote</th><th class="num">Contracts</th><th class="num">Stake</th><th class="num">Est. Payout</th><th>Quoted UTC</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>` : ''}
+    ${unqHtml}
+    ${actionHtml}
+    <div id="om-results"></div>`;
+  document.getElementById('order-modal-bg').classList.remove('hidden');
+}
+
+async function acceptQuotedCombos() {
+  if (!CUR_COMBO_QUOTE || !CUR_COMBO_QUOTE.combo_token) return;
+  const armed = Boolean(CUR_COMBO_QUOTE.trading_armed);
+  const cnt = (CUR_COMBO_QUOTE.quoted || []).length;
+  if (armed) {
+    const ok = window.confirm(`Accept ${cnt} LIVE Polymarket US Combo RFQ quote(s) totaling $${Number(CUR_COMBO_QUOTE.total_stake_usd||0).toFixed(2)}?`);
+    if (!ok) return;
+  }
+  const btn = document.getElementById('btn-confirm-combo');
+  if (btn) { btn.disabled = true; btn.textContent = armed ? 'Accepting live combo quote(s)...' : 'Running dry-run...'; }
+  const token = CUR_COMBO_QUOTE.combo_token;
+  CUR_COMBO_QUOTE.combo_token = null;
+  try {
+    const r = await fetch('/api/combo/accept', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ combo_token: token, confirm_live: true }),
+    });
+    const res = await r.json();
+    if (!r.ok || !res.ok) {
+      document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Error:</b> ${escHtml(res.error || r.statusText)}</div>`;
+      return;
+    }
+    const items = (res.results || []).map(x => {
+      const detail = x.submitted
+        ? `Status: <b>${x.quote_status||'ACCEPTED'}</b> &bull; Order ID: <code>${x.order_id||'-'}</code> &bull; ${Number(x.contracts||0).toFixed(2)} @ $${x.buy_price_str}`
+        : `${x.mode}: ${escHtml(x.reason || '')} ${x.action_required ? '<br/><b class="warn">'+escHtml(x.action_required)+'</b>' : ''}`;
+      return `<tr><td><b>${escHtml(x.label||x.combo_id)}</b></td><td>$${Number(x.stake_usd||0).toFixed(2)}</td><td><span class="badge ${x.submitted?'b-ap':'b-inj'}">${x.mode}</span></td><td style="font-size:11.5px;">${detail}</td></tr>`;
+    }).join('');
+    document.getElementById('om-results').innerHTML = `<div class="m-box"><b>Combo RFQ Execution Results:</b><div class="scroll" style="margin-top:8px;"><table><thead><tr><th>Combo</th><th>Stake</th><th>Mode</th><th>Exchange Status</th></tr></thead><tbody>${items}</tbody></table></div></div>`;
+    refresh();
+  } catch (err) {
+    document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Network / Ambiguous Error:</b> ${err}. DO NOT resubmit blindly — refresh Open Positions first.</div>`;
+  }
 }
 
 async function previewSingleOrder(slug, side) {
-  const all = [...(DATA.best_value_bets||[]), ...(DATA.quarantined_plays||[])];
-  const p = all.find(x => x.market_slug === slug) || {};
+  const p = _getPlayBySlug(slug) || {};
   const px = document.getElementById('so-px').value;
   const qty = parseFloat(document.getElementById('so-qty').value);
   const style = document.getElementById('so-style').value || 'maker';
@@ -1550,7 +2365,7 @@ function renderOrderPreviewModal(data, heading) {
   document.getElementById('om-sub').textContent = `${orders.length} previewed order(s) • Buying Power: $${Number(data.buying_power||0).toFixed(2)} • Valid for ${data.expires_in_sec||120}s • Fees: https://docs.polymarket.us/fees.md`;
 
   const rowsHtml = orders.map(o => `<tr>
-    <td><b>BET: ${cleanSelection(o.selection || o.market_slug)}</b><div style="font-size:11px;color:var(--muted);">${o.market_slug} (tick ${o.tick}, min ${o.min_qty})</div></td>
+    <td><b>BET: ${escHtml(cleanSelection(o.selection || o.market_slug))}</b><div style="font-size:11px;color:var(--muted);">${o.market_slug} (tick ${o.tick}, min ${o.min_qty})</div></td>
     <td>${o.side} <div style="font-size:11px;color:var(--muted);">${(o.order_payload?.intent||'').replace('ORDER_INTENT_','')}</div></td>
     <td class="num"><b>$${o.price_paid_str}</b><div style="font-size:11px;color:var(--muted);">YES $${o.yes_price_sent}</div></td>
     <td class="num"><b>${o.quantity}</b></td>
@@ -1559,7 +2374,7 @@ function renderOrderPreviewModal(data, heading) {
     <td style="font-size:11px;color:var(--muted);">Bid $${o.bbo_yes_bid} / Ask $${o.bbo_yes_ask}<br/>${o.bbo_checked_utc||''}</td>
   </tr>`).join('');
 
-  const skippedHtml = skipped.length ? `<div class="m-box"><b class="warn">Skipped (${skipped.length}):</b><div style="color:var(--muted);margin-top:4px;font-size:11.5px;">${skipped.map(s => `&bull; ${cleanSelection(s.selection||s.market_slug)}: ${s.reason}`).join('<br/>')}</div></div>` : '';
+  const skippedHtml = skipped.length ? `<div class="m-box"><b class="warn">Skipped (${skipped.length}):</b><div style="color:var(--muted);margin-top:4px;font-size:11.5px;">${skipped.map(s => `&bull; ${escHtml(cleanSelection(s.selection||s.market_slug))}: ${escHtml(s.reason)}`).join('<br/>')}</div></div>` : '';
 
   const actionHtml = !orders.length
     ? `<div class="m-box"><b class="warn">No eligible orders passed live BBO &amp; buying-power checks.</b></div>`
@@ -1598,15 +2413,15 @@ async function submitPreviewedOrders() {
     });
     const res = await r.json();
     if (!r.ok || !res.ok) {
-      document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Error:</b> ${res.error || r.statusText}</div>`;
+      document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Error:</b> ${escHtml(res.error || r.statusText)}</div>`;
       return;
     }
     const items = (res.results || []).map(x => {
       const st = x.status || {};
       const detail = x.submitted
         ? `ID: <code>${x.order_id}</code> &bull; State: <b>${st.state||'SUBMITTED'}</b> &bull; Filled: ${st.cumQuantity ?? 0} &bull; Leaves: ${st.leavesQuantity ?? '-'} &bull; AvgPx: ${st.avgPx ?? '-'}`
-        : `${x.mode}: ${x.reason || ''} ${x.action_required ? '<br/><b class="warn">'+x.action_required+'</b>' : ''}`;
-      return `<tr><td><b>${cleanSelection(x.selection||x.market_slug)}</b></td><td>${x.quantity} @ $${x.price_paid_str}</td><td><span class="badge ${x.submitted?'b-ap':'b-inj'}">${x.mode}</span></td><td style="font-size:11.5px;">${detail}</td></tr>`;
+        : `${x.mode}: ${escHtml(x.reason || '')} ${x.action_required ? '<br/><b class="warn">'+escHtml(x.action_required)+'</b>' : ''}`;
+      return `<tr><td><b>${escHtml(cleanSelection(x.selection||x.market_slug))}</b></td><td>${x.quantity} @ $${x.price_paid_str}</td><td><span class="badge ${x.submitted?'b-ap':'b-inj'}">${x.mode}</span></td><td style="font-size:11.5px;">${detail}</td></tr>`;
     }).join('');
     document.getElementById('om-results').innerHTML = `<div class="m-box"><b>Execution Results:</b><div class="scroll" style="margin-top:8px;"><table><thead><tr><th>Bet</th><th>Order</th><th>Mode</th><th>Exchange Status</th></tr></thead><tbody>${items}</tbody></table></div></div>`;
     refresh();
@@ -1833,10 +2648,14 @@ def make_handler(
     *,
     include_account: bool = False,
     client_factory: Callable[[], Any] | None = None,
+    combo_pace_seconds: float = 1.05,
+    combo_poll_seconds: float = 3.5,
 ) -> type[BaseHTTPRequestHandler]:
     preview_lock = threading.Lock()
     preview_store: dict[str, dict[str, Any]] = {}
+    combo_store: dict[str, dict[str, Any]] = {}
     PREVIEW_TTL_SECONDS = 120.0
+    COMBO_TTL_SECONDS = 30.0
 
     def _get_client() -> Any:
         if client_factory is not None:
@@ -1849,6 +2668,9 @@ def make_handler(
         expired = [k for k, v in preview_store.items() if (now_ts - float(v.get("created_ts", 0.0))) > PREVIEW_TTL_SECONDS]
         for k in expired:
             preview_store.pop(k, None)
+        expired_c = [k for k, v in combo_store.items() if (now_ts - float(v.get("created_ts", 0.0))) > COMBO_TTL_SECONDS]
+        for k in expired_c:
+            combo_store.pop(k, None)
 
     class _Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -1906,10 +2728,15 @@ def make_handler(
                 return
 
             from betting_analyst.pm_us_trade import (
+                accept_combo_rfq_quote_gateway,
                 cancel_single_order_gateway,
                 execute_single_order_gateway,
+                prepare_and_preview_custom_orders,
                 prepare_and_preview_order,
+                prepare_and_preview_price_ladder,
                 prepare_and_preview_slate_orders,
+                read_account_snapshot,
+                request_combo_rfq_quote,
                 retrieve_order_status,
             )
 
@@ -1966,6 +2793,242 @@ def make_handler(
                     )
                 except Exception as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/order/preview-custom":
+                try:
+                    items_raw = req.get("items")
+                    if not isinstance(items_raw, list) or not items_raw:
+                        self._send_json(400, {"ok": False, "error": "items must be a non-empty list of bets."})
+                        return
+                    if len(items_raw) > 25:
+                        self._send_json(400, {"ok": False, "error": "Maximum 25 custom orders per preview batch."})
+                        return
+                    style = str(req.get("order_style") or "maker").strip().lower()
+                    client = _get_client()
+                    batch = prepare_and_preview_custom_orders(
+                        client=client,
+                        items=items_raw,
+                        order_style=style,
+                        manual_indicator="MANUAL",
+                        audit_path=audit_path,
+                    )
+                    token = uuid.uuid4().hex if batch.get("orders") else None
+                    if token:
+                        now_ts = time.time()
+                        with preview_lock:
+                            _prune_previews(now_ts)
+                            preview_store[token] = {"created_ts": now_ts, "orders": batch["orders"]}
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "preview_token": token,
+                            "expires_in_sec": int(PREVIEW_TTL_SECONDS),
+                            "trading_armed": is_live_trading_armed(include_account),
+                            **batch,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/order/preview-ladder":
+                try:
+                    slug = str(req.get("market_slug") or "").strip()
+                    side = str(req.get("side") or "YES").strip().upper()
+                    budget_usd = float(req.get("budget_usd") or 0.0)
+                    rungs = int(req.get("rungs") or 4)
+                    step_ticks = int(req.get("step_ticks") or 1)
+                    weight_curve = str(req.get("weight_curve") or "front").strip().lower()
+                    if not slug or budget_usd < 2.0:
+                        self._send_json(400, {"ok": False, "error": "market_slug and budget_usd >= $2.00 are required."})
+                        return
+                    client = _get_client()
+                    ladder = prepare_and_preview_price_ladder(
+                        client=client,
+                        market_slug=slug,
+                        side=side,
+                        budget_usd=budget_usd,
+                        rungs=rungs,
+                        step_ticks=step_ticks,
+                        weight_curve=weight_curve,
+                        selection=str(req.get("selection") or slug),
+                        sport=str(req.get("sport") or ""),
+                        matchup=str(req.get("matchup") or ""),
+                        manual_indicator="MANUAL",
+                        audit_path=audit_path,
+                    )
+                    token = uuid.uuid4().hex if ladder.get("orders") else None
+                    if token:
+                        now_ts = time.time()
+                        with preview_lock:
+                            _prune_previews(now_ts)
+                            preview_store[token] = {"created_ts": now_ts, "orders": ladder["orders"]}
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "preview_token": token,
+                            "expires_in_sec": int(PREVIEW_TTL_SECONDS),
+                            "trading_armed": is_live_trading_armed(include_account),
+                            **ladder,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/combo/quote":
+                try:
+                    tickets_raw = req.get("tickets")
+                    if tickets_raw is None and isinstance(req.get("legs"), list):
+                        tickets_raw = [
+                            {
+                                "label": str(req.get("label") or f"{len(req['legs'])}-Leg Parlay"),
+                                "legs": req["legs"],
+                                "stake_usd": req.get("stake_usd"),
+                            }
+                        ]
+                    if not isinstance(tickets_raw, list) or not tickets_raw:
+                        self._send_json(400, {"ok": False, "error": "Provide tickets (or legs + stake_usd) to request Polymarket US Combo RFQ quotes."})
+                        return
+                    if len(tickets_raw) > 10:
+                        self._send_json(400, {"ok": False, "error": "Maximum 10 combo/round-robin tickets per RFQ batch (1 req/sec Polymarket US combo rate limit)."})
+                        return
+
+                    client = _get_client()
+                    acct = read_account_snapshot(client)
+                    buying_power = float(acct.get("buying_power", 0.0) or 0.0)
+                    total_req_stake = sum(float(t.get("stake_usd") or 0.0) for t in tickets_raw)
+                    if total_req_stake <= 0:
+                        self._send_json(400, {"ok": False, "error": "Total combo stake must be > $0."})
+                        return
+                    if total_req_stake > buying_power + 1e-6:
+                        self._send_json(
+                            400,
+                            {
+                                "ok": False,
+                                "error": f"Total combo stake (${total_req_stake:.2f}) exceeds available buying power (${buying_power:.2f}).",
+                            },
+                        )
+                        return
+
+                    quoted: list[dict[str, Any]] = []
+                    unquoted: list[dict[str, Any]] = []
+                    for idx, t in enumerate(tickets_raw):
+                        lbl = str(t.get("label") or f"Combo #{idx + 1}")
+                        legs = t.get("legs") or []
+                        stk = round(float(t.get("stake_usd") or 0.0), 2)
+                        if idx > 0 and combo_pace_seconds > 0:
+                            time.sleep(combo_pace_seconds)
+                        try:
+                            q = request_combo_rfq_quote(
+                                client=client,
+                                legs=legs,
+                                stake_usd=stk,
+                                poll_seconds=combo_poll_seconds,
+                                pace_seconds=combo_pace_seconds,
+                                audit_path=audit_path,
+                            )
+                            q["label"] = lbl
+                            if q.get("quoted"):
+                                quoted.append(q)
+                            else:
+                                unquoted.append(q)
+                        except Exception as exc:
+                            unquoted.append(
+                                {
+                                    "label": lbl,
+                                    "quoted": False,
+                                    "stake_usd": stk,
+                                    "legs": legs,
+                                    "reason": str(exc),
+                                }
+                            )
+
+                    token = uuid.uuid4().hex if quoted else None
+                    if token:
+                        now_ts = time.time()
+                        with preview_lock:
+                            _prune_previews(now_ts)
+                            combo_store[token] = {"created_ts": now_ts, "quoted": quoted}
+
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "combo_token": token,
+                            "expires_in_sec": int(COMBO_TTL_SECONDS),
+                            "trading_armed": is_live_trading_armed(include_account),
+                            "buying_power": buying_power,
+                            "total_stake_usd": round(sum(float(q.get("stake_usd") or 0.0) for q in quoted), 2),
+                            "total_est_payout_usd": round(sum(float(q.get("payout_usd") or 0.0) for q in quoted), 2),
+                            "quoted": quoted,
+                            "unquoted": unquoted,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/combo/accept":
+                token = str(req.get("combo_token") or "").strip()
+                confirm_live = bool(req.get("confirm_live", False))
+                if not token:
+                    self._send_json(400, {"ok": False, "error": "combo_token is required. Request a live Combo RFQ quote first."})
+                    return
+                now_ts = time.time()
+                with preview_lock:
+                    _prune_previews(now_ts)
+                    batch = combo_store.pop(token, None)
+                if not batch:
+                    self._send_json(409, {"ok": False, "error": "Combo quote expired (>30s) or already submitted. Request a fresh live quote."})
+                    return
+
+                try:
+                    client = _get_client()
+                    results: list[dict[str, Any]] = []
+                    for q in batch.get("quoted") or []:
+                        res = accept_combo_rfq_quote_gateway(
+                            client=client,
+                            rfq_id=str(q.get("rfq_id") or ""),
+                            quote_id=str(q.get("quote_id") or ""),
+                            combo_id=str(q.get("combo_id") or ""),
+                            stake_usd=float(q.get("stake_usd") or 0.0),
+                            confirm_live=confirm_live,
+                            audit_path=audit_path,
+                        )
+                        results.append(
+                            {
+                                "label": q.get("label") or q.get("combo_id"),
+                                "combo_id": q.get("combo_id"),
+                                "rfq_id": q.get("rfq_id"),
+                                "quote_id": q.get("quote_id"),
+                                "buy_price_str": q.get("buy_price_str"),
+                                "contracts": q.get("contracts"),
+                                "stake_usd": q.get("stake_usd"),
+                                "payout_usd": q.get("payout_usd"),
+                                "mode": res.get("mode"),
+                                "submitted": bool(res.get("submitted", False)),
+                                "quote_status": res.get("quote_status"),
+                                "order_id": res.get("order_id"),
+                                "reason": res.get("reason") or res.get("error"),
+                                "action_required": res.get("action_required"),
+                            }
+                        )
+                        if res.get("submitted"):
+                            time.sleep(0.30)
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "trading_armed": is_live_trading_armed(include_account),
+                            "results": results,
+                        },
+                    )
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
             if parsed.path == "/api/order/preview-slate":

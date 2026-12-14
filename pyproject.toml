@@ -19,6 +19,7 @@ dependencies = [
     "nflreadpy>=0.1",
     "nba-api>=1.5",
     "nhl-api-py>=3.0",
+    "polymarket-us>=0.1",
 ]
 
 [project.optional-dependencies]

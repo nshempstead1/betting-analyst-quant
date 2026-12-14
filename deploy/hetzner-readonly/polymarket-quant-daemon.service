@@ -1,0 +1,20 @@
+[Unit]
+Description=Polymarket US Quant 24x7 Scanner & Grader (Read-Only, Zero Keys)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/betting-analyst-quant
+Environment=PYTHONPATH=src
+Environment=ODDS_API_REGIONS=eu
+Environment=ODDS_API_CACHE_TTL_SECONDS=3600
+# Optional: create /etc/polymarket-quant-odds.env with THE_ODDS_API_KEY=... (read-only Pinnacle feed)
+EnvironmentFile=-/etc/polymarket-quant-odds.env
+ExecStart=/opt/betting-analyst-quant/.venv/bin/python -m betting_analyst.daemon_24x7
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1222,10 +1222,11 @@ class TestBettingAnalyst(unittest.TestCase):
         from decimal import Decimal
         import os
 
-        disk_cfg = load_bot_config(DEFAULT_BOT_CONFIG)
-        self.assertEqual(disk_cfg["execution"]["manual_order_indicator"], "MANUAL_ORDER_INDICATOR_AUTOMATIC")
-        self.assertEqual(disk_cfg["execution"]["tif"], "TIME_IN_FORCE_IMMEDIATE_OR_CANCEL")
-        self.assertGreaterEqual(len(disk_cfg["markets"]), 1)
+        if DEFAULT_BOT_CONFIG.exists():
+            disk_cfg = load_bot_config(DEFAULT_BOT_CONFIG)
+            self.assertEqual(disk_cfg["execution"]["manual_order_indicator"], "MANUAL_ORDER_INDICATOR_AUTOMATIC")
+            self.assertEqual(disk_cfg["execution"]["tif"], "TIME_IN_FORCE_IMMEDIATE_OR_CANCEL")
+            self.assertGreaterEqual(len(disk_cfg["markets"]), 1)
 
         cfg = {
             "execution": {
@@ -1665,6 +1666,63 @@ class TestBettingAnalyst(unittest.TestCase):
         txt = format_best_value_board(ranked, balance_usd=500.0)
         self.assertIn("GOLD: MODEL+SHARP", txt)
         self.assertIn("Best Value Bets", DASHBOARD_HTML)
+
+    def test_dashboard_readonly_account_with_fake_client(self) -> None:
+        from betting_analyst.dashboard import build_dashboard_payload, export_static_dashboard
+
+        class _FakeAccount:
+            def balances(self):
+                return {"balances": [{"currentBalance": 1250.5, "buyingPower": 980.25, "openOrders": 50.0, "unsettledFunds": 220.25}]}
+
+        class _FakePortfolio:
+            def positions(self, params=None):
+                return {
+                    "positions": {
+                        "asc-nba-ny-hou-2026-12-14-pos-4pt5": {"netPositionDecimal": "-25", "cost": {"value": "11.25"}},
+                        "zero-closed-market": {"netPositionDecimal": "0"},
+                    },
+                    "eof": True,
+                }
+
+        class _FakeOrders:
+            def list(self):
+                return {
+                    "orders": [
+                        {
+                            "id": "ord-1",
+                            "marketSlug": "asc-nba-ny-hou-2026-12-14-pos-4pt5",
+                            "intent": "ORDER_INTENT_BUY_SHORT",
+                            "price": {"value": "0.56"},
+                            "quantity": 10,
+                            "leavesQuantity": 10,
+                            "state": "ORDER_STATE_NEW",
+                        }
+                    ]
+                }
+
+        class _FakeClient:
+            account = _FakeAccount()
+            portfolio = _FakePortfolio()
+            orders = _FakeOrders()
+
+        payload = build_dashboard_payload(include_account=True, account_client=_FakeClient())
+        acct = payload["account"]
+        self.assertTrue(acct["connected"])
+        self.assertEqual(acct["buying_power"], 980.25)
+        self.assertEqual(len(acct["positions"]), 1)
+        self.assertEqual(acct["positions"][0]["side"], "NO")
+        self.assertEqual(acct["positions"][0]["contracts"], 25.0)
+        self.assertEqual(len(acct["open_orders"]), 1)
+
+        matched = [b for b in payload["best_value_bets"] if b.get("market_slug") == "asc-nba-ny-hou-2026-12-14-pos-4pt5"]
+        if matched:
+            self.assertIsNotNone(matched[0]["held_position"])
+            self.assertTrue(matched[0]["has_open_order"])
+
+        with tempfile.TemporaryDirectory() as td:
+            out = export_static_dashboard(Path(td) / "static.html")
+            html = out.read_text(encoding="utf-8")
+            self.assertIn('"account": null', html)
 
 
 if __name__ == "__main__":

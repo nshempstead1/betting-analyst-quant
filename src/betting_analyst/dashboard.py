@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import statistics
 import webbrowser
 from datetime import datetime, timezone
@@ -32,6 +33,108 @@ LEDGER_DIR = PROJECT_ROOT / "data" / "paper_trades"
 REPORTS_DIR = PROJECT_ROOT / "data" / "reports"
 BOT_STATE_DIR = PROJECT_ROOT / "data" / "bot_state"
 CONFIGS_DIR = PROJECT_ROOT / "configs" / "models"
+
+
+def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
+    """Authenticated READ-ONLY Polymarket US account snapshot (Workflow c only, zero order code).
+
+    Intended exclusively for local execution on the user's own machine with POLYMARKET_KEY_ID and
+    POLYMARKET_SECRET_KEY exported in their shell. Never reads .env, never prints keys, and never
+    calls any order-writing endpoint.
+    """
+    checked_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if client is None:
+        key_id = os.environ.get("POLYMARKET_KEY_ID", "").strip()
+        secret = os.environ.get("POLYMARKET_SECRET_KEY", "").strip()
+        if not key_id or not secret:
+            return {
+                "connected": False,
+                "checked_utc": checked_utc,
+                "error": "POLYMARKET_KEY_ID / POLYMARKET_SECRET_KEY not set in local shell.",
+            }
+        from polymarket_us import PolymarketUS
+
+        client = PolymarketUS(key_id=key_id, secret_key=secret)
+
+    try:
+        bal_resp = client.account.balances() or {}
+        balances = bal_resp.get("balances") or []
+        primary = balances[0] if balances else {}
+        current_balance = round(float(primary.get("currentBalance", 0.0) or 0.0), 2)
+        buying_power = round(float(primary.get("buyingPower", 0.0) or 0.0), 2)
+        open_orders_usd = round(float(primary.get("openOrders", 0.0) or 0.0), 2)
+        unsettled_usd = round(float(primary.get("unsettledFunds", 0.0) or 0.0), 2)
+
+        raw_positions: dict[str, Any] = {}
+        cursor: str | None = None
+        for _ in range(20):
+            pos_resp = client.portfolio.positions({"cursor": cursor} if cursor else {}) or {}
+            chunk = pos_resp.get("positions") or {}
+            if isinstance(chunk, dict):
+                raw_positions.update(chunk)
+            if pos_resp.get("eof", True) or not pos_resp.get("nextCursor"):
+                break
+            cursor = str(pos_resp["nextCursor"])
+
+        active_positions: list[dict[str, Any]] = []
+        for slug, info in sorted(raw_positions.items()):
+            if not isinstance(info, dict):
+                continue
+            net_s = str(info.get("netPositionDecimal", info.get("netPosition", "0")) or "0")
+            try:
+                net_v = float(net_s)
+            except ValueError:
+                net_v = 0.0
+            if abs(net_v) <= 1e-9:
+                continue
+            cost_val = info.get("cost")
+            if isinstance(cost_val, dict):
+                cost_val = cost_val.get("value")
+            active_positions.append(
+                {
+                    "market_slug": slug,
+                    "side": "YES" if net_v > 0 else "NO",
+                    "contracts": round(abs(net_v), 4),
+                    "net_position_decimal": net_s,
+                    "cost_usd": round(float(cost_val), 2) if cost_val not in (None, "") else None,
+                }
+            )
+
+        raw_orders = (client.orders.list() or {}).get("orders") or []
+        open_orders: list[dict[str, Any]] = []
+        for o in raw_orders:
+            if not isinstance(o, dict):
+                continue
+            px = o.get("price")
+            px_val = px.get("value") if isinstance(px, dict) else px
+            open_orders.append(
+                {
+                    "id": o.get("id"),
+                    "market_slug": o.get("marketSlug") or o.get("market_slug"),
+                    "intent": o.get("intent"),
+                    "price_yes": px_val,
+                    "quantity": o.get("quantity"),
+                    "leaves_quantity": o.get("leavesQuantity", o.get("leaves_quantity")),
+                    "state": o.get("state"),
+                }
+            )
+
+        return {
+            "connected": True,
+            "checked_utc": checked_utc,
+            "current_balance": current_balance,
+            "buying_power": buying_power,
+            "open_orders_usd": open_orders_usd,
+            "unsettled_funds_usd": unsettled_usd,
+            "positions": active_positions,
+            "open_orders": open_orders,
+        }
+    except Exception as exc:
+        return {
+            "connected": False,
+            "checked_utc": checked_utc,
+            "error": f"Account read failed ({type(exc).__name__})",
+        }
 
 TIER_UNITS: dict[str, float] = {
     "A+ (Strong)": 1.5,
@@ -178,6 +281,9 @@ def build_dashboard_payload(
     reports_dir: Path = REPORTS_DIR,
     bot_state_dir: Path = BOT_STATE_DIR,
     configs_dir: Path = CONFIGS_DIR,
+    *,
+    include_account: bool = False,
+    account_client: Any | None = None,
 ) -> dict[str, Any]:
     """Aggregate all paper ledgers, EV & unit metrics, equity curves, learning diagnostics & heartbeat."""
     all_trades: list[dict[str, Any]] = []
@@ -364,21 +470,52 @@ def build_dashboard_payload(
         except Exception:
             pass
 
+    account_snap: dict[str, Any] | None = (
+        fetch_local_account_readonly(client=account_client) if include_account else None
+    )
+    sizing_balance = (
+        float(account_snap["buying_power"])
+        if (account_snap and account_snap.get("connected") and account_snap.get("buying_power") is not None)
+        else 500.0
+    )
+
     pending_plays = [t for t in all_trades if t.get("status") == "PENDING"]
     pending_plays.sort(key=lambda x: (0 if x.get("confidence_tier") != "CHECK INJURY" else 1, -float(x.get("fee_adj_ev_pct", 0.0))))
     best_value_bets = rank_best_value_bets(
         pending_plays,
-        balance_usd=492.18,
+        balance_usd=sizing_balance,
         sizing_mode="units",
-        unit_pct=2.5,
+        unit_pct=2.0,
         min_ev_pct=1.5,
         include_quarantined=False,
         top_n=30,
     )
+    if account_snap and account_snap.get("connected"):
+        pos_by_slug = {p["market_slug"]: p for p in account_snap.get("positions", [])}
+        open_order_slugs = {o["market_slug"] for o in account_snap.get("open_orders", []) if o.get("market_slug")}
+        for b in best_value_bets:
+            slug = b.get("market_slug")
+            b["held_position"] = pos_by_slug.get(slug)
+            b["has_open_order"] = slug in open_order_slugs
+
+    quarantined_plays = [
+        x
+        for x in rank_best_value_bets(
+            pending_plays,
+            balance_usd=sizing_balance,
+            sizing_mode="units",
+            unit_pct=2.0,
+            min_ev_pct=0.0,
+            include_quarantined=True,
+            top_n=80,
+        )
+        if x.get("signal") == "CHECK INJURY"
+    ][:15]
     recent_settled = list(reversed(settled_chrono[-40:]))
 
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "account": account_snap,
         "overall": overall,
         "clean_tiers": clean_summary,
         "quarantined": quarantine_summary,
@@ -393,6 +530,7 @@ def build_dashboard_payload(
         "model_configs": model_configs,
         "daemon_status": daemon_status,
         "best_value_bets": best_value_bets,
+        "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
         "recent_settled": recent_settled,
         "bot_spend": bot_spend,
@@ -405,148 +543,266 @@ DASHBOARD_HTML = """<!doctype html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Polymarket US Quant Lab — 24/7 Model Accuracy, EV & Unit Sizing Dashboard</title>
+<title>Polymarket US Edge &amp; Account Hub</title>
 <style>
-  :root { --bg:#0b101b; --card:#131b2e; --border:#1f2c47; --txt:#e5ecf6; --muted:#8fa3c4; --green:#22c55e; --red:#ef4444; --amber:#f59e0b; --blue:#38bdf8; --purple:#a78bfa; }
+  :root {
+    --bg:#0b1120; --surface:#111a2e; --card:#162036; --border:#24324f; --border-soft:#1c2944;
+    --txt:#edf2f7; --muted:#94a3b8; --green:#22c55e; --red:#ef4444; --amber:#f59e0b;
+    --blue:#38bdf8; --purple:#a78bfa; --accent:#2563eb;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--txt); line-height:1.45; }
-  header { padding:14px 24px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:#0f172a; position:sticky; top:0; z-index:10; }
-  header h1 { margin:0; font-size:17px; letter-spacing:0.3px; }
-  .pill { font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--border); color:var(--muted); background:#0b101b; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); line-height:1.45; font-size:14px; }
+  .wrap { max-width:1360px; margin:0 auto; padding:16px 18px 64px; display:grid; gap:16px; }
+  header { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px 18px; display:grid; gap:14px; }
+  .hdr-top { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+  .hdr-top h1 { margin:0; font-size:19px; letter-spacing:-0.2px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .sub { font-size:12.5px; color:var(--muted); margin-top:4px; }
+  .pills { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pill { font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--border); color:var(--muted); background:var(--bg); white-space:nowrap; }
   .pill.live { border-color:#15803d; color:#86efac; background:#052e16; }
-  .toolbar { background:#111a2e; border-bottom:1px solid var(--border); padding:10px 24px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; font-size:12.5px; }
+  .pill.warn { border-color:#b45309; color:#fcd34d; background:#451a03; }
+  .toolbar { border-top:1px solid var(--border-soft); padding-top:12px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; font-size:12.5px; }
   .toolbar label { color:var(--muted); display:flex; align-items:center; gap:6px; }
-  .toolbar input, .toolbar select { background:#0b101b; border:1px solid #2b3c61; color:var(--txt); padding:4px 8px; border-radius:6px; font-size:12.5px; width:96px; }
-  .toolbar select { width:auto; }
-  main { max-width:1460px; margin:0 auto; padding:20px 24px 60px; display:grid; gap:18px; }
-  .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:13px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 18px; }
-  .kpi-label { font-size:11px; text-transform:uppercase; letter-spacing:0.8px; color:var(--muted); }
-  .kpi-val { font-size:24px; font-weight:700; margin-top:4px; }
-  .kpi-sub { font-size:12px; color:var(--muted); margin-top:3px; }
+  .toolbar input, .toolbar select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:6px 9px; border-radius:8px; font-size:12.5px; }
+  .toolbar input { width:92px; font-variant-numeric:tabular-nums; }
+  .qbtns { display:flex; gap:6px; flex-wrap:wrap; }
+  .qbtn { cursor:pointer; background:var(--bg); border:1px solid var(--border); color:var(--muted); padding:5px 9px; border-radius:7px; font-size:12px; }
+  .qbtn:hover { color:var(--txt); border-color:var(--blue); }
+  nav.main-tabs { display:flex; gap:8px; overflow-x:auto; padding-bottom:2px; }
+  .ntab { cursor:pointer; background:var(--card); border:1px solid var(--border); color:var(--muted); padding:9px 15px; border-radius:10px; font-size:13px; font-weight:600; white-space:nowrap; }
+  .ntab.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px 18px; }
+  .acct-card { background:linear-gradient(180deg,#0f221d 0%,var(--card) 100%); border:1px solid #15803d; border-radius:14px; padding:16px 18px; }
+  .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; }
+  .kpi { background:var(--surface); border:1px solid var(--border-soft); border-radius:11px; padding:12px 14px; }
+  .kpi-l { font-size:11.5px; color:var(--muted); text-transform:uppercase; letter-spacing:0.6px; }
+  .kpi-v { font-size:22px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .kpi-s { font-size:12px; color:var(--muted); margin-top:3px; }
   .pos { color:var(--green); } .neg { color:var(--red); } .warn { color:var(--amber); } .blue { color:var(--blue); } .purp { color:var(--purple); }
-  .two-col { display:grid; grid-template-columns:1.25fr 1fr; gap:18px; }
-  @media (max-width: 980px) { .two-col { grid-template-columns:1fr; } }
-  h2 { margin:0 0 12px; font-size:13.5px; text-transform:uppercase; letter-spacing:0.7px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .two-col { display:grid; grid-template-columns:1.2fr 1fr; gap:16px; }
+  @media (max-width:960px) { .two-col { grid-template-columns:1fr; } }
+  h2 { margin:0 0 12px; font-size:14px; font-weight:700; letter-spacing:0.2px; color:var(--txt); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .fbar { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; }
+  .tab { cursor:pointer; background:var(--surface); border:1px solid var(--border); color:var(--muted); padding:6px 11px; border-radius:8px; font-size:12px; font-weight:600; }
+  .tab.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .plays-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:13px; }
+  .play-card { background:var(--card); border:1px solid var(--border); border-radius:13px; padding:14px 16px; display:grid; gap:11px; cursor:pointer; transition:border-color 0.15s; }
+  .play-card:hover { border-color:var(--blue); }
+  .pc-top { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+  .pc-title { font-size:16px; font-weight:700; margin-top:5px; }
+  .pc-sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .score-box { text-align:right; flex-shrink:0; }
+  .score-num { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .bar-box { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:10px 12px; display:grid; gap:7px; font-size:12px; font-variant-numeric:tabular-nums; }
+  .bar-row { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .meter { position:relative; height:9px; border-radius:999px; background:#24324f; overflow:hidden; }
+  .meter-ask { position:absolute; top:0; left:0; height:100%; background:#64748b; opacity:0.55; }
+  .meter-edge { position:absolute; top:0; height:100%; background:var(--green); }
+  .pc-foot { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--muted); border-top:1px solid var(--border-soft); padding-top:8px; }
+  .badge { font-size:11px; padding:2px 8px; border-radius:6px; font-weight:600; display:inline-block; }
+  .b-gold { background:#422006; color:#facc15; border:1px solid #eab308; }
+  .b-sharp { background:#064e3b; color:#34d399; border:1px solid #10b981; }
+  .b-mod { background:#1e1b4b; color:#c4b5fd; border:1px solid #6366f1; }
+  .b-inj { background:#451a03; color:#fbbf24; border:1px solid #d97706; }
+  .b-ap { background:#052e16; color:#4ade80; border:1px solid #16a34a; }
+  .b-a { background:#082f49; color:#38bdf8; border:1px solid #0284c7; }
+  .b-b { background:#1e1b4b; color:#a5b4fc; border:1px solid #4f46e5; }
+  .b-spt { background:var(--surface); color:var(--muted); border:1px solid var(--border); }
   table { width:100%; border-collapse:collapse; font-size:12.5px; }
-  th, td { text-align:left; padding:8px 7px; border-bottom:1px solid #1b2540; }
-  th { color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; }
-  tr:hover td { background:rgba(56,189,248,0.04); }
+  th, td { text-align:left; padding:8px 7px; border-bottom:1px solid var(--border-soft); }
+  th { color:var(--muted); font-size:11px; text-transform:uppercase; font-weight:600; }
   .num { text-align:right; font-variant-numeric:tabular-nums; }
-  .badge { font-size:10.5px; padding:2px 7px; border-radius:6px; font-weight:600; display:inline-block; }
-  .b-ap { background:#052e16; color:#4ade80; } .b-a { background:#082f49; color:#38bdf8; } .b-b { background:#1e1b4b; color:#a5b4fc; } .b-inj { background:#451a03; color:#fbbf24; }
-  .b-gold { background:#422006; color:#facc15; border:1px solid #eab308; } .b-sharp { background:#064e3b; color:#34d399; border:1px solid #10b981; } .b-mod { background:#1e1b4b; color:#c4b5fd; }
-  .hero-card { background:linear-gradient(180deg, #16223b 0%, #131b2e 100%); border:1px solid #2b4370; border-radius:12px; padding:16px 18px; }
-  .rec { padding:10px 12px; border-radius:8px; border-left:3px solid var(--blue); background:#0f172a; margin-bottom:10px; }
-  .rec.good { border-left-color:var(--green); } .rec.warn { border-left-color:var(--amber); } .rec.tip { border-left-color:var(--purple); }
+  .scroll { max-height:380px; overflow:auto; }
+  .hidden { display:none !important; }
+  .rec { padding:10px 12px; border-radius:9px; border-left:3px solid var(--blue); background:var(--surface); margin-bottom:9px; }
+  .rec.good { border-left-color:var(--green); } .rec.warn { border-left-color:var(--amber); }
   .rec-t { font-weight:600; font-size:13px; } .rec-d { font-size:12px; color:var(--muted); margin-top:2px; }
-  .tabs { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
-  .tab { cursor:pointer; background:#0f172a; border:1px solid var(--border); color:var(--muted); padding:5px 11px; border-radius:7px; font-size:12px; }
-  .tab.active { background:#1d4ed8; color:#fff; border-color:#2563eb; }
-  .scroll { max-height:420px; overflow:auto; }
-  svg.chart { width:100%; height:220px; background:#0d1424; border-radius:8px; border:1px solid #1b2540; }
-  .loop-steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; margin-top:4px; }
-  .step-box { background:#0f172a; border:1px solid #1f2c47; border-radius:8px; padding:10px 12px; font-size:12px; }
-  .step-box b { color:var(--blue); display:block; margin-bottom:3px; font-size:12.5px; }
+  svg.chart { width:100%; height:220px; background:var(--surface); border-radius:10px; border:1px solid var(--border-soft); }
+  .steps4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+  .step-box { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:12px 14px; font-size:12.5px; color:var(--muted); }
+  .step-box b { color:var(--blue); display:block; margin-bottom:4px; }
+  .calc-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:860px) { .calc-grid { grid-template-columns:1fr; } }
+  .slider-row { display:grid; gap:5px; margin-bottom:13px; }
+  .slider-row input[type=range] { width:100%; accent-color:var(--blue); }
+  .modal-bg { position:fixed; inset:0; background:rgba(2,6,23,0.72); z-index:50; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .modal { background:var(--card); border:1px solid var(--border); border-radius:16px; max-width:580px; width:100%; max-height:90vh; overflow-y:auto; padding:18px 20px; display:grid; gap:14px; }
+  .m-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .m-box { background:var(--surface); border:1px solid var(--border-soft); border-radius:10px; padding:10px 12px; font-size:12px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Polymarket US Quant Lab &mdash; 24/7 Accuracy, EV &amp; Unit Sizing</h1>
-  <div style="display:flex;gap:10px;align-items:center;">
-    <span id="daemon-pill" class="pill">24/7 Loop: checking...</span>
-    <span id="updated-pill" class="pill">Read-Only &bull; Auto-refresh 30s</span>
-  </div>
-</header>
-
-<div class="toolbar">
-  <strong style="color:#38bdf8;">Live Sizing Simulator:</strong>
-  <label>Balance ($) <input id="inp-bal" type="number" value="492.18" step="10" oninput="renderBestValue();renderPending()"/></label>
-  <label>Sizing Mode
-    <select id="inp-mode" onchange="renderBestValue();renderPending()">
-      <option value="units">Unit Ladder (0.5u / 1.0u / 1.5u / 2.0u)</option>
-      <option value="full_slate">Full-Balance Slate (100% EV-Weighted)</option>
-      <option value="full_game">Full-Balance Single Game (100% EV-Weighted)</option>
-    </select>
-  </label>
-  <label>1.0u = % of Bal <input id="inp-upct" type="number" value="2.5" step="0.5" min="0.5" max="25" oninput="renderBestValue();renderPending()"/></label>
-  <span id="unit-summary-pill" class="pill">1.0u = $12.30</span>
-</div>
-
-<main>
-  <section class="hero-card">
-    <h2 style="color:#facc15;">&#9733; Best Value Bets &mdash; Prediction Model + Pinnacle Sharp Combined (<span id="bv-cnt">0</span>)
-      <span id="bv-filters" class="tabs" style="margin:0;"></span>
-    </h2>
-    <div style="font-size:12px;color:#8fa3c4;margin:-6px 0 10px;">
-      Combines our independent <b>Prediction Model</b> (Elo + Ridge + XGBoost + 25k MC + KenPom) with <b>Pinnacle/Betfair Sharp Fair</b> in log-odds space. <span class="badge b-gold">GOLD: MODEL+SHARP</span> = both beat Polymarket US Ask after fees.
+<div class="wrap">
+  <header>
+    <div class="hdr-top">
+      <div>
+        <h1>Polymarket US Edge &amp; Account Hub</h1>
+        <div class="sub">Best Value Bets (Model + Pinnacle Sharp) &bull; Quotes from Polymarket US BBO (<code>bestAsk</code> for YES, <code>1 &minus; bestBid</code> for NO) &bull; Zero order-placing code</div>
+      </div>
+      <div class="pills">
+        <span id="acct-status-pill" class="pill">Public Mode (No Account Keys)</span>
+        <span id="daemon-pill" class="pill">24/7 Loop: checking...</span>
+        <span id="updated-pill" class="pill">Updated ...</span>
+      </div>
     </div>
-    <div class="scroll"><table id="bv-tbl"></table></div>
-  </section>
 
-  <section class="kpi-grid" id="kpis"></section>
-
-  <section class="two-col">
-    <div class="card">
-      <h2>Cumulative Paper PnL Curve <span><span class="blue">&#9632; Clean A+/A/B</span> &nbsp; <span class="pos">&#9632; Maker (0% Fee)</span> &nbsp; <span style="color:#94a3b8">&#9632; All Taker</span></span></h2>
-      <svg id="eq-chart" class="chart" viewBox="0 0 700 220"></svg>
+    <div class="toolbar">
+      <strong class="blue">Live Sizing Simulator:</strong>
+      <label>Buying Power ($) <input id="inp-bal" type="number" value="500" step="25" oninput="renderBestValue();renderPending()"/></label>
+      <label>Sizing Mode
+        <select id="inp-mode" onchange="renderBestValue();renderPending()">
+          <option value="units">Unit Ladder (0.5u &ndash; 2.0u)</option>
+          <option value="full_slate">Full-Balance Slate (EV-Weighted)</option>
+          <option value="full_game">Full-Balance Single Game</option>
+        </select>
+      </label>
+      <label>1.0u = % <input id="inp-upct" type="number" value="2.0" step="0.5" min="0.5" max="25" oninput="renderBestValue();renderPending()"/></label>
+      <div class="qbtns">
+        <button class="qbtn" onclick="setBal(250)">$250</button>
+        <button class="qbtn" onclick="setBal(500)">$500</button>
+        <button class="qbtn" onclick="setBal(1000)">$1k</button>
+        <button class="qbtn" onclick="setBal(2500)">$2.5k</button>
+      </div>
+      <span id="unit-summary-pill" class="pill" style="margin-left:auto;">1.0u = $10.00</span>
     </div>
-    <div class="card">
-      <h2>Self-Learning Calibration &amp; Auto-Improvement Diagnostics</h2>
-      <div id="recs"></div>
-    </div>
-  </section>
+  </header>
 
-  <section class="card">
-    <h2>How the 24/7 Self-Learning Loop Tracks &amp; Improves Every Day</h2>
-    <div class="loop-steps">
-      <div class="step-box"><b>1. Scan &amp; Log EV (12:30 / 4:30 / 6:30 PM ET)</b>Runs 25k Monte Carlo + Elo/Ridge/XGB ensembles across NFL, NBA, NHL, NCAAB &amp; NFL Props. Logs raw prob, market mid, fee-adj Taker EV%, Maker EV%, unit tier &amp; top drivers.</div>
-      <div class="step-box"><b>2. Capture Closing Line Value (Every 30 min)</b>Snapshots pre-game Polymarket US closing BBO to measure true CLV (cents beat close) &mdash; the fastest statistical proof of real edge before variance settles.</div>
-      <div class="step-box"><b>3. Grade &amp; Refit Morning Data (9:30 AM ET)</b>Pulls official final scores &amp; player boxscores, grades Taker vs. 0%-fee Maker PnL, Units (+/-u), Brier &amp; Log-Loss, and refits Elo/Ridge/EWMA caches with last night's games.</div>
-      <div class="step-box"><b>4. Optimize &amp; A/B Promote (Model Lab)</b>Computes empirical optimal <code>market_blend_weight</code> &amp; calibration gap from settled trades. Edit <code>configs/models/*.json</code> and A/B test <code>v1 vs v2</code> out-of-sample before promoting.</div>
+  <!-- Live Polymarket US Account Panel (Shown automatically when running with --with-account on your server) -->
+  <section id="account-section" class="acct-card hidden">
+    <h2 style="color:#4ade80;">My Polymarket US Account (Live Read-Only &bull; Zero Orders) <span id="acct-pill" class="pill live"></span></h2>
+    <div id="acct-kpis" class="kpi-grid" style="margin-bottom:12px;"></div>
+    <div class="two-col">
+      <div><h2 style="font-size:12.5px;color:var(--muted);margin-bottom:6px;">OPEN POSITIONS</h2><div class="scroll"><table id="acct-pos-tbl"></table></div></div>
+      <div><h2 style="font-size:12.5px;color:var(--muted);margin-bottom:6px;">OPEN ORDERS</h2><div class="scroll"><table id="acct-ord-tbl"></table></div></div>
     </div>
   </section>
 
-  <section class="two-col">
+  <!-- Navigation -->
+  <nav class="main-tabs">
+    <button id="nt-board" class="ntab active" onclick="showTab('board')">1. Today&apos;s Best Value (<span id="bv-cnt">0</span>)</button>
+    <button id="nt-math" class="ntab" onclick="showTab('math')">2. How Edge Is Calculated</button>
+    <button id="nt-conf" class="ntab" onclick="showTab('conf')">3. Confidence &amp; Track Record</button>
+    <button id="nt-lab" class="ntab" onclick="showTab('lab')">4. Full Slate &amp; Audit Lab</button>
+  </nav>
+
+  <!-- TAB 1: TODAY'S BEST VALUE -->
+  <section id="tab-board" style="display:grid;gap:14px;">
+    <div class="kpi-grid" id="board-kpis"></div>
+    <div class="fbar">
+      <div id="bv-filters" class="tabs"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <select id="bv-sport" onchange="renderBestValue()" style="background:var(--surface);border:1px solid var(--border);color:var(--txt);padding:6px 9px;border-radius:8px;font-size:12px;"></select>
+        <select id="bv-sort" onchange="renderBestValue()" style="background:var(--surface);border:1px solid var(--border);color:var(--txt);padding:6px 9px;border-radius:8px;font-size:12px;">
+          <option value="score">Sort: Value Score</option>
+          <option value="ev">Sort: Taker EV%</option>
+          <option value="maker">Sort: 0%-Fee Maker EV%</option>
+          <option value="depth">Sort: Book Depth</option>
+        </select>
+      </div>
+    </div>
+    <div id="plays-grid" class="plays-grid"></div>
+    <div class="sub">Click any play card to inspect the exact probability blend, Polymarket US taker fee, Maker vs. Taker EV%, and API YES limit price. Informational analytics only &mdash; not investment advice.</div>
+  </section>
+
+  <!-- TAB 2: HOW EDGE IS CALCULATED -->
+  <section id="tab-math" class="hidden" style="display:grid;gap:14px;">
     <div class="card">
-      <h2>Performance by Sport, Model, Market &amp; Tier (with Avg EV% &amp; Units)</h2>
-      <div class="tabs">
-        <button class="tab active" onclick="switchBreak('by_sport', this)">By Sport</button>
+      <h2>How Edge Is Calculated (4-Step Pipeline)</h2>
+      <div class="steps4">
+        <div class="step-box"><b>1. Live Top-of-Book BBO</b>Reads Polymarket US <code>bestAsk</code> (to buy YES) or <code>1 &minus; bestBid</code> (to buy NO). Never uses stale <code>lastTradePx</code> or <code>outcomePrices</code>.</div>
+        <div class="step-box"><b>2. Log-Odds Sharp Blend</b>Combines our independent model (35%&ndash;45% weight) with devigged Pinnacle sharp fair odds (55%&ndash;65% weight) in log-odds space so outliers shrink toward reality.</div>
+        <div class="step-box"><b>3. Polymarket US Fee Deduction</b>Deducts official taker fee <code>0.0695 &times; p &times; (1&minus;p)</code> before calculating Taker EV%. Passive resting Maker bids pay 0% taker fee.</div>
+        <div class="step-box"><b class="warn">4. Injury / Lineup Guardrail</b>If model disagrees with Pinnacle by &gt;12% (or PM mid by &gt;15%), the play is automatically quarantined at $0 (<code>CHECK INJURY</code>).</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Interactive Edge &amp; Fee Calculator</h2>
+      <div class="calc-grid">
+        <div style="background:var(--surface);border:1px solid var(--border-soft);border-radius:12px;padding:14px;">
+          <div class="slider-row"><div class="bar-row"><span>Our Model Win%</span><b id="c-mod-v">52.0%</b></div><input id="c-mod" type="range" min="10" max="90" step="0.5" value="52.0" oninput="runCalc()"/></div>
+          <div class="slider-row"><div class="bar-row"><span>Pinnacle Sharp Fair%</span><b id="c-shp-v">48.9%</b></div><input id="c-shp" type="range" min="10" max="90" step="0.5" value="48.9" oninput="runCalc()"/></div>
+          <div class="slider-row"><div class="bar-row"><span>Model Weight vs. Sharp</span><b id="c-w-v">35% / 65%</b></div><input id="c-w" type="range" min="10" max="60" step="5" value="35" oninput="runCalc()"/></div>
+          <div class="slider-row" style="margin-bottom:0;"><div class="bar-row"><span>Polymarket US Ask</span><b id="c-ask-v">45.0c</b></div><input id="c-ask" type="range" min="10" max="90" step="0.5" value="45.0" oninput="runCalc()"/></div>
+        </div>
+        <div style="display:grid;gap:10px;">
+          <div class="kpi"><div class="bar-row"><div><div class="kpi-l">Signal</div><div id="c-sig" class="kpi-v pos" style="font-size:17px;">GOLD: MODEL+SHARP</div></div><div style="text-align:right;"><div class="kpi-l">Value Score</div><div id="c-score" class="kpi-v blue">85.7</div></div></div></div>
+          <div class="m-grid">
+            <div class="m-box"><div class="kpi-l">Combined Fair</div><div id="c-cmb" class="kpi-v" style="font-size:18px;">50.0%</div></div>
+            <div class="m-box"><div class="kpi-l">Eff. Cost (Ask+Fee)</div><div id="c-eff" class="kpi-v" style="font-size:18px;">46.72c</div><div id="c-fee" class="kpi-s"></div></div>
+            <div class="m-box"><div class="kpi-l">Taker Net EV%</div><div id="c-ev" class="kpi-v pos" style="font-size:18px;">+7.06%</div></div>
+            <div class="m-box"><div class="kpi-l">0%-Fee Maker EV%</div><div id="c-mkr" class="kpi-v blue" style="font-size:18px;">+13.68%</div><div id="c-kelly" class="kpi-s"></div></div>
+          </div>
+          <div id="c-note" class="m-box" style="color:var(--muted);"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: CONFIDENCE & TRACK RECORD -->
+  <section id="tab-conf" class="hidden" style="display:grid;gap:14px;">
+    <div class="kpi-grid" id="kpis"></div>
+    <div class="two-col">
+      <div class="card">
+        <h2>Cumulative Paper PnL Curve <span style="font-size:11.5px;font-weight:500;"><span class="blue">&#9632; Clean A+/A/B</span> &nbsp; <span class="pos">&#9632; Maker (0% Fee)</span> &nbsp; <span style="color:#94a3b8">&#9632; All Taker</span></span></h2>
+        <svg id="eq-chart" class="chart" viewBox="0 0 700 220"></svg>
+      </div>
+      <div class="card">
+        <h2>Self-Learning Calibration &amp; Confidence Alerts</h2>
+        <div id="recs"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Calibration &amp; ROI Breakdown (Win% vs. Expected Win%)</h2>
+      <div class="tabs" style="margin-bottom:10px;">
+        <button class="tab active" onclick="switchBreak('by_tier', this)">By Confidence Tier</button>
+        <button class="tab" onclick="switchBreak('by_sport', this)">By Sport</button>
         <button class="tab" onclick="switchBreak('by_model', this)">By Model Version</button>
         <button class="tab" onclick="switchBreak('by_market', this)">By Market Type</button>
-        <button class="tab" onclick="switchBreak('by_tier', this)">By Tier</button>
       </div>
       <div class="scroll"><table id="break-tbl"></table></div>
     </div>
-    <div class="card">
-      <h2>Editable Model Configs (configs/models/*.json)</h2>
-      <div class="scroll"><table id="cfg-tbl"></table></div>
-    </div>
   </section>
 
-  <section class="card">
-    <h2>Live Pending Slate &mdash; EV%, Unit Size &amp; Live Dollar/Contract Sizing (<span id="pending-cnt">0</span>)
-      <span id="sport-filters" class="tabs" style="margin:0;"></span>
-    </h2>
-    <div class="scroll"><table id="pending-tbl"></table></div>
+  <!-- TAB 4: FULL SLATE & AUDIT LAB -->
+  <section id="tab-lab" class="hidden" style="display:grid;gap:14px;">
+    <div class="card">
+      <h2>All Pending Paper Plays (<span id="pending-cnt">0</span>) <span id="sport-filters" class="tabs" style="margin:0;"></span></h2>
+      <div class="scroll"><table id="pending-tbl"></table></div>
+    </div>
+    <div class="two-col">
+      <div class="card">
+        <h2>Recent Settled Paper Grades</h2>
+        <div class="scroll"><table id="settled-tbl"></table></div>
+      </div>
+      <div class="card">
+        <h2>Active Model Configs &amp; Audit <span id="bot-spend-pill" class="pill"></span></h2>
+        <div class="scroll" style="margin-bottom:12px;"><table id="cfg-tbl"></table></div>
+        <div class="scroll"><table id="audit-tbl"></table></div>
+      </div>
+    </div>
   </section>
+</div>
 
-  <section class="two-col">
-    <div class="card">
-      <h2>Recent Settled Paper Grades (Entry EV%, Units &amp; CLV)</h2>
-      <div class="scroll"><table id="settled-tbl"></table></div>
+<!-- Play Detail Modal -->
+<div id="modal-bg" class="modal-bg hidden" onclick="if(event.target===this) closeModal()">
+  <div class="modal">
+    <div class="hdr-top">
+      <div><div id="m-badges" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;"></div><div id="m-title" style="font-size:17px;font-weight:700;"></div><div id="m-sub" class="sub"></div></div>
+      <button class="qbtn" onclick="closeModal()">Close</button>
     </div>
-    <div class="card">
-      <h2>Live Bot Audit Trail (Read-Only) <span id="bot-spend-pill" class="pill"></span></h2>
-      <div class="scroll"><table id="audit-tbl"></table></div>
-    </div>
-  </section>
-</main>
+    <div id="m-body" style="display:grid;gap:10px;"></div>
+  </div>
+</div>
+
 <script>
 let DATA = null;
-let CUR_BREAK = 'by_sport';
+let CUR_TAB = 'board';
+let CUR_BREAK = 'by_tier';
 let CUR_SPORT = 'ALL';
-let CUR_BV_FILTER = 'ALL';
+let CUR_BV_FILTER = 'SHARP';
+let ACCT_BAL_SYNCED = false;
 
 const fmt$ = v => (v == null ? 'n/a' : (v >= 0 ? '+$' : '-$') + Math.abs(v).toFixed(2));
 const fmtU = v => (v == null ? 'n/a' : (v >= 0 ? '+' : '') + Number(v).toFixed(2) + 'u');
@@ -567,25 +823,280 @@ const tierBadge = t => {
   return `<span class="badge b-inj">${t}</span>`;
 };
 
-function renderKPIs(d) {
-  const o = d.overall, c = d.clean_tiers, lr = d.learning || {};
+function showTab(t) {
+  CUR_TAB = t;
+  ['board','math','conf','lab'].forEach(k => {
+    document.getElementById('tab-' + k).classList.toggle('hidden', k !== t);
+    document.getElementById('nt-' + k).classList.toggle('active', k === t);
+  });
+}
+
+function setBal(v) {
+  document.getElementById('inp-bal').value = v;
+  renderBestValue();
+  renderPending();
+}
+
+function renderAccount(acct) {
+  const sec = document.getElementById('account-section');
+  const hdrPill = document.getElementById('acct-status-pill');
+  if (!acct) {
+    sec.classList.add('hidden');
+    hdrPill.textContent = 'Public Market Data (No Account Linked)';
+    hdrPill.className = 'pill';
+    return;
+  }
+  sec.classList.remove('hidden');
+  const pill = document.getElementById('acct-pill');
+  if (!acct.connected) {
+    pill.textContent = acct.error || 'Disconnected';
+    pill.className = 'pill warn';
+    hdrPill.textContent = 'Account Disconnected';
+    hdrPill.className = 'pill warn';
+    document.getElementById('acct-kpis').innerHTML = `<div class="kpi-s">${acct.error || 'Set POLYMARKET_KEY_ID & POLYMARKET_SECRET_KEY on your server.'}</div>`;
+    document.getElementById('acct-pos-tbl').innerHTML = '';
+    document.getElementById('acct-ord-tbl').innerHTML = '';
+    return;
+  }
+  pill.textContent = 'Connected • Checked ' + (acct.checked_utc || '');
+  pill.className = 'pill live';
+  hdrPill.textContent = `Account Connected • $${Number(acct.buying_power||0).toFixed(2)} Buying Power`;
+  hdrPill.className = 'pill live';
+  if (!ACCT_BAL_SYNCED && acct.buying_power != null) {
+    document.getElementById('inp-bal').value = Number(acct.buying_power).toFixed(2);
+    ACCT_BAL_SYNCED = true;
+  }
   const cards = [
-    ['Clean Tiers (A+/A/B) PnL', `<span class="${cls(c.taker_pnl_usd)}">${fmt$(c.taker_pnl_usd)}</span>`, `${fmtU(c.units_net)} (${fmtPct(c.taker_roi_pct)} ROI) &bull; ${c.settled} settled`],
-    ['Avg Model EV% (Clean)', `<span class="pos">${c.avg_ev_pct != null ? fmtPct(c.avg_ev_pct) : 'n/a'}</span>`, `Maker EV ${c.avg_maker_ev_pct != null ? fmtPct(c.avg_maker_ev_pct) : 'n/a'} &bull; ${o.pending} pending`],
-    ['Maker (0% Fee) PnL', `<span class="${cls(o.maker_pnl_usd)}">${fmt$(o.maker_pnl_usd)}</span>`, `vs All Taker ${fmt$(o.taker_pnl_usd)} &bull; ${o.total} total`],
-    ['Mean CLV (All Captured)', `<span class="${cls(o.mean_clv_cents)}">${o.mean_clv_cents != null ? (o.mean_clv_cents>=0?'+':'')+o.mean_clv_cents.toFixed(2)+'c' : 'n/a'}</span>`, `${o.clv_count} closes &bull; Beat Close ${o.beat_close_pct ?? 'n/a'}%`],
-    ['Calibration (Win vs Exp)', `${o.win_rate_pct ?? 'n/a'}%`, `Exp ${o.exp_win_rate_pct ?? 'n/a'}% &bull; Gap ${o.calibration_gap_pct != null ? fmtPct(o.calibration_gap_pct) : 'n/a'}`],
-    ['Brier & Optimal Blend', `${o.brier != null ? o.brier.toFixed(4) : 'n/a'}`, lr.ready ? `Opt Blend=${lr.optimal_blend_weight} &bull; Skill ${lr.brier_skill_vs_market>=0?'+':''}${lr.brier_skill_vs_market}` : `Log-Loss ${o.log_loss != null ? o.log_loss.toFixed(4) : 'n/a'}`],
+    ['Buying Power', `<span class="pos">$${Number(acct.buying_power||0).toFixed(2)}</span>`, 'Available for new orders'],
+    ['Current Balance', `$${Number(acct.current_balance||0).toFixed(2)}`, 'Total cash balance'],
+    ['Open Orders', `$${Number(acct.open_orders_usd||0).toFixed(2)}`, `${(acct.open_orders||[]).length} resting order(s)`],
+    ['Unsettled Funds', `$${Number(acct.unsettled_funds_usd||0).toFixed(2)}`, `${(acct.positions||[]).length} open position(s)`],
+  ];
+  document.getElementById('acct-kpis').innerHTML = cards.map(([l,v,s]) =>
+    `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`
+  ).join('');
+  document.getElementById('acct-pos-tbl').innerHTML = `
+    <thead><tr><th>Market Slug</th><th>Side</th><th class="num">Contracts</th><th class="num">Cost</th></tr></thead>
+    <tbody>${(acct.positions||[]).map(p => `<tr>
+      <td>${p.market_slug}</td>
+      <td><span class="badge ${p.side==='YES'?'b-ap':'b-a'}">${p.side}</span></td>
+      <td class="num">${p.contracts}</td>
+      <td class="num">${p.cost_usd!=null?'$'+Number(p.cost_usd).toFixed(2):'-'}</td>
+    </tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted);">No open positions.</td></tr>'}</tbody>`;
+  document.getElementById('acct-ord-tbl').innerHTML = `
+    <thead><tr><th>Market Slug</th><th>Intent</th><th class="num">YES Px</th><th class="num">Leaves</th><th>State</th></tr></thead>
+    <tbody>${(acct.open_orders||[]).map(o => `<tr>
+      <td>${o.market_slug||''}</td><td>${(o.intent||'').replace('ORDER_INTENT_','')}</td>
+      <td class="num">${o.price_yes ?? '-'}</td><td class="num">${o.leaves_quantity ?? o.quantity ?? '-'}</td>
+      <td>${(o.state||'').replace('ORDER_STATE_','')}</td>
+    </tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted);">No open orders.</td></tr>'}</tbody>`;
+}
+
+function setBvFilter(f) {
+  CUR_BV_FILTER = f;
+  const all = DATA.best_value_bets || [];
+  const qCnt = (DATA.quarantined_plays || []).length;
+  const sharpCnt = all.filter(p => p.signal_rank >= 2).length;
+  const goldCnt = all.filter(p => p.signal_rank === 3).length;
+  const btns = [
+    ['SHARP', `Sharp Confirmed (${sharpCnt})`],
+    ['GOLD', `★ Gold Only (${goldCnt})`],
+    ['ALL', `All Clean (${all.length})`],
+    ['QUAR', `Quarantined (${qCnt})`],
+  ];
+  document.getElementById('bv-filters').innerHTML = btns.map(([k,lbl]) =>
+    `<button class="tab ${k===CUR_BV_FILTER?'active':''}" onclick="setBvFilter('${k}')">${lbl}</button>`
+  ).join('');
+  const spSel = document.getElementById('bv-sport');
+  const curSp = spSel.value || 'ALL';
+  const sports = ['ALL', ...new Set([...all, ...(DATA.quarantined_plays||[])].map(p => p.sport).filter(Boolean))];
+  spSel.innerHTML = sports.map(s => `<option value="${s}" ${s===curSp?'selected':''}>${s==='ALL'?'All Sports':s}</option>`).join('');
+  renderBestValue();
+}
+
+function renderBestValue() {
+  if (!DATA) return;
+  const bal = Math.max(0, parseFloat(document.getElementById('inp-bal').value) || 0);
+  const mode = document.getElementById('inp-mode').value;
+  const upct = Math.max(0.1, parseFloat(document.getElementById('inp-upct').value) || 2.0);
+  const oneU = bal * (upct / 100.0);
+
+  const allClean = DATA.best_value_bets || [];
+  const quarList = DATA.quarantined_plays || [];
+  const sportF = document.getElementById('bv-sport').value || 'ALL';
+  const sortF = document.getElementById('bv-sort').value || 'score';
+
+  let list = CUR_BV_FILTER === 'QUAR' ? [...quarList] : allClean.filter(p => {
+    if (CUR_BV_FILTER === 'GOLD') return p.signal_rank === 3;
+    if (CUR_BV_FILTER === 'SHARP') return p.signal_rank >= 2;
+    return true;
+  });
+  if (sportF !== 'ALL') list = list.filter(p => p.sport === sportF);
+  list.sort((a,b) => {
+    if (sortF === 'ev') return (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
+    if (sortF === 'maker') return (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
+    if (sortF === 'depth') return (b.top3_book_depth_usd||0) - (a.top3_book_depth_usd||0);
+    return (b.value_score||0) - (a.value_score||0) || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
+  });
+
+  const sharpList = allClean.filter(p => p.signal_rank >= 2);
+  document.getElementById('bv-cnt').textContent = sharpList.length;
+
+  const totalW = list.reduce((acc, p) => acc + ((p.rec_units || 0.5) * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0))), 0);
+  const calcStake = p => {
+    const u = Number(p.rec_units || 0);
+    if (u <= 0) return 0;
+    if (mode === 'units') return u * oneU;
+    if (totalW <= 0) return 0;
+    const w = u * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0));
+    const cap = mode === 'full_game' ? bal * 0.35 : bal * 0.20;
+    return Math.min(cap, bal * (w / totalW));
+  };
+
+  const totSharpStake = sharpList.reduce((acc, p) => acc + (Number(p.rec_units||0) * oneU), 0);
+  const goldCnt = allClean.filter(p => p.signal_rank === 3).length;
+  document.getElementById('board-kpis').innerHTML = [
+    ['Gold Agreement', `<span class="pos">${goldCnt} plays</span>`, 'Both Model & Pinnacle beat Ask'],
+    ['Sharp Confirmed', `${sharpList.length} plays`, `${allClean.length} total clean opportunities`],
+    ['Sized Sharp Stake', `<span class="blue">$${totSharpStake.toFixed(2)}</span>`, `${bal>0?((totSharpStake/bal)*100).toFixed(1):'0.0'}% of $${bal.toFixed(0)} balance`],
+    ['Guardrail Blocked', `<span class="warn">${(DATA.quarantined||{}).pending ?? quarList.length} plays</span>`, 'CHECK INJURY quarantined at $0'],
+  ].map(([l,v,s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+
+  document.getElementById('plays-grid').innerHTML = list.map(p => {
+    const stake = calcStake(p);
+    const eff = Number(p.effective_cost || p.price_paid || 0.5);
+    const qty = stake > 0 && eff > 0 ? Math.floor(stake / eff) : 0;
+    const feeC = ((eff - Number(p.price_paid||0)) * 100).toFixed(2);
+    const askPct = Math.round(Number(p.price_paid||0) * 100);
+    const cmbPct = Math.round(Number(p.combined_prob||0) * 100);
+    const pxField = p.side === 'YES' ? 'bestAsk' : '1 − bestBid';
+    const kpTag = p.kenpom_used ? ' <span class="badge b-a">KenPom</span>' : '';
+    const heldTag = p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '';
+    const ordTag = p.has_open_order ? ' <span class="badge b-inj">OPEN ORD</span>' : '';
+    const sCls = p.value_score >= 70 ? 'pos' : (p.value_score > 0 ? 'blue' : 'warn');
+    return `<article class="play-card" onclick="openPlayModal('${p.market_slug}')">
+      <div class="pc-top">
+        <div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">${sigBadge(p.signal)} <span class="badge b-spt">${p.sport} &bull; ${(p.event_date||'').slice(5)}</span>${kpTag}${heldTag}${ordTag}</div>
+          <div class="pc-title">${p.selection}</div>
+          <div class="pc-sub">${p.matchup}${p.proj_score ? ' &bull; Sim ' + p.proj_score : ''}</div>
+        </div>
+        <div class="score-box"><div class="kpi-l">Score</div><div class="score-num ${sCls}">${p.value_score > 0 ? Number(p.value_score).toFixed(1) : '0'}</div></div>
+      </div>
+      <div class="bar-box">
+        <div class="bar-row"><span>Pay <b>${(p.price_paid*100).toFixed(1)}c</b> <span style="color:var(--muted)">(+${feeC}c fee)</span></span><span>Fair <b class="blue">${(p.combined_prob*100).toFixed(1)}%</b></span></div>
+        <div class="meter"><div class="meter-ask" style="width:${askPct}%"></div><div class="meter-edge" style="left:${Math.min(askPct,cmbPct)}%;width:${Math.max(2,Math.abs(cmbPct-askPct))}%"></div></div>
+        <div class="bar-row" style="color:var(--muted);">
+          <span>Model ${(p.raw_model_prob*100).toFixed(1)}%</span>
+          <span>Pinnacle ${p.sharp_prob!=null ? (p.sharp_prob*100).toFixed(1)+'%' : 'n/a'}</span>
+          <span class="pos"><b>EV ${fmtPct(p.fee_adj_ev_pct)}</b></span>
+        </div>
+      </div>
+      <div class="bar-row" style="font-size:12.5px;">
+        <div>${stake > 0 ? `<b>$${stake.toFixed(2)}</b> <span style="color:var(--muted)">(${qty} qty)</span>` : '<b class="warn">$0.00</b>'}</div>
+        <div style="color:var(--muted);">Maker ${(p.maker_bid_price*100).toFixed(1)}c (<span class="blue">${fmtPct(p.maker_ev_pct)}</span>) &bull; Depth $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div>
+      </div>
+      <div class="pc-foot"><span>${pxField} &bull; ${p.snapshot_utc || ''}</span><span class="blue">Inspect math &rarr;</span></div>
+    </article>`;
+  }).join('') || '<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);">No plays match this filter yet.</div>';
+}
+
+function openPlayModal(slug) {
+  const all = [...(DATA.best_value_bets||[]), ...(DATA.quarantined_plays||[])];
+  const p = all.find(x => x.market_slug === slug);
+  if (!p) return;
+  const bal = Math.max(0, parseFloat(document.getElementById('inp-bal').value) || 0);
+  const upct = Math.max(0.1, parseFloat(document.getElementById('inp-upct').value) || 2.0);
+  const stake = Number(p.rec_units||0) * (bal * upct / 100.0);
+  const eff = Number(p.effective_cost || p.price_paid || 0.5);
+  const qty = stake > 0 ? Math.floor(stake / eff) : 0;
+  const feeC = (eff - Number(p.price_paid||0)) * 100;
+  const yesLimit = p.side === 'YES' ? p.price_paid : (1 - p.price_paid);
+  document.getElementById('m-badges').innerHTML = `${sigBadge(p.signal)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>` + (p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '');
+  document.getElementById('m-title').textContent = `${p.selection} — ${p.matchup}`;
+  document.getElementById('m-sub').textContent = `slug: ${p.market_slug} • snapshot: ${p.snapshot_utc || ''}`;
+  document.getElementById('m-body').innerHTML = `
+    <div class="m-box"><b>Why this shows up:</b><div style="color:var(--muted);margin-top:4px;">${p.reason || ''}${p.proj_score ? ' Monte Carlo projection: ' + p.proj_score + '.' : ''}</div></div>
+    <div class="m-grid">
+      <div class="m-box"><div class="kpi-l">Polymarket US Price</div><div class="kpi-v" style="font-size:18px;">${(p.price_paid*100).toFixed(1)}c</div><div class="kpi-s">${p.side==='YES'?'bestAsk (YES)':'1 − bestBid (NO)'}</div></div>
+      <div class="m-box"><div class="kpi-l">API YES price.value</div><div class="kpi-v" style="font-size:18px;">$${yesLimit.toFixed(2)}</div><div class="kpi-s">${p.side==='YES'?'ORDER_INTENT_BUY_LONG':'ORDER_INTENT_BUY_SHORT'}</div></div>
+      <div class="m-box"><div class="kpi-l">Effective Cost</div><div class="kpi-v" style="font-size:18px;">${(eff*100).toFixed(2)}c</div><div class="kpi-s">Ask + ${feeC.toFixed(2)}c taker fee</div></div>
+      <div class="m-box"><div class="kpi-l">Combined Fair Prob</div><div class="kpi-v blue" style="font-size:18px;">${(p.combined_prob*100).toFixed(2)}%</div><div class="kpi-s">Mod ${(p.raw_model_prob*100).toFixed(1)}% / Shp ${p.sharp_prob!=null?(p.sharp_prob*100).toFixed(1)+'%':'n/a'}</div></div>
+    </div>
+    <div class="m-box" style="display:grid;gap:6px;font-variant-numeric:tabular-nums;">
+      <div class="bar-row"><span>Taker Net EV%</span><b class="pos">${fmtPct(p.fee_adj_ev_pct)}</b></div>
+      <div class="bar-row"><span>0%-Fee Maker Bid / EV%</span><b class="blue">${(p.maker_bid_price*100).toFixed(1)}c (${fmtPct(p.maker_ev_pct)})</b></div>
+      <div class="bar-row"><span>Spread / Top-3 Book Depth</span><b>${Number(p.spread_cents||0).toFixed(1)}c / $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</b></div>
+      <div class="bar-row" style="border-top:1px solid var(--border-soft);padding-top:6px;"><span>Sized for $${bal.toFixed(0)} Balance</span><b>${Number(p.rec_units||0).toFixed(1)}u = $${stake.toFixed(2)} (${qty} contracts)</b></div>
+    </div>`;
+  document.getElementById('modal-bg').classList.remove('hidden');
+}
+function closeModal() { document.getElementById('modal-bg').classList.add('hidden'); }
+
+function logit(p) { const c = Math.min(1-1e-6, Math.max(1e-6, p)); return Math.log(c/(1-c)); }
+function sigmoid(x) { return 1/(1+Math.exp(-x)); }
+function runCalc() {
+  const mod = parseFloat(document.getElementById('c-mod').value)/100;
+  const shp = parseFloat(document.getElementById('c-shp').value)/100;
+  const w = parseFloat(document.getElementById('c-w').value)/100;
+  const ask = parseFloat(document.getElementById('c-ask').value)/100;
+  document.getElementById('c-mod-v').textContent = (mod*100).toFixed(1)+'%';
+  document.getElementById('c-shp-v').textContent = (shp*100).toFixed(1)+'%';
+  document.getElementById('c-w-v').textContent = `${Math.round(w*100)}% / ${Math.round((1-w)*100)}%`;
+  document.getElementById('c-ask-v').textContent = (ask*100).toFixed(1)+'c';
+  const cmb = sigmoid(w*logit(mod) + (1-w)*logit(shp));
+  const fee = 0.0695 * ask * (1 - ask);
+  const eff = Math.min(0.999, ask + fee);
+  const ev = ((cmb / eff) - 1) * 100;
+  const mkrBid = Math.max(0.01, ask - 0.01);
+  const mkrEv = ((cmb / mkrBid) - 1) * 100;
+  const kelly = cmb > eff ? Math.min(3.0, ((cmb - eff)/(1 - eff))*25.0) : 0;
+  const gap = Math.abs(mod - shp)*100;
+  const modEdge = (mod - eff)*100, shpEdge = (shp - eff)*100;
+  let sig = 'MODEL EDGE', rank = 1, score = 0;
+  if (gap > 12) { sig = 'CHECK INJURY ($0)'; rank = 0; }
+  else if (shpEdge > 0 && modEdge > 0) { sig = 'GOLD: MODEL+SHARP'; rank = 3; }
+  else if (shpEdge >= 0.5 && gap <= 6) { sig = 'SHARP VALUE'; rank = 2; }
+  else if (modEdge > 1.5 && shp >= ask - 0.015) { sig = 'MODEL+SHARP LEAN'; rank = 2; }
+  if (rank > 0 && ev > 0) {
+    score = Math.min(100, Math.max(1, Math.min(40,ev*5) + Math.min(15,Math.max(0,mkrEv)) + (rank===3?25:(rank===2?16:6)) + Math.min(12,Math.max(0,shpEdge*3)) + 3 - Math.max(0,(gap-6)*2)));
+  }
+  const sEl = document.getElementById('c-sig');
+  sEl.textContent = sig;
+  sEl.className = 'kpi-v ' + (rank===3?'pos':(rank===2?'blue':(rank===0?'warn':'')));
+  document.getElementById('c-score').textContent = score.toFixed(1);
+  document.getElementById('c-cmb').textContent = (cmb*100).toFixed(2)+'%';
+  document.getElementById('c-eff').textContent = (eff*100).toFixed(2)+'c';
+  document.getElementById('c-fee').textContent = `Fee ${(fee*100).toFixed(2)}c / contract`;
+  const evEl = document.getElementById('c-ev');
+  evEl.textContent = (ev>=0?'+':'')+ev.toFixed(2)+'%';
+  evEl.className = 'kpi-v ' + (ev>0?'pos':'neg');
+  document.getElementById('c-mkr').textContent = (mkrEv>=0?'+':'')+mkrEv.toFixed(2)+'%';
+  document.getElementById('c-kelly').textContent = `0.25x Kelly: ${kelly.toFixed(2)}%`;
+  document.getElementById('c-note').textContent = rank === 0
+    ? `Blocked: Model vs. Pinnacle gap is ${gap.toFixed(1)}% (>12% guardrail). Likely unmodeled injury/lineup news.`
+    : `Model vs. Pinnacle gap: ${gap.toFixed(1)}%. Combined fair (${(cmb*100).toFixed(1)}%) vs effective cost (${(eff*100).toFixed(2)}c) = ${((cmb-eff)*100).toFixed(2)}c net edge.`;
+}
+
+function renderKPIs(d) {
+  const o = d.overall, c = d.clean_tiers, lr = d.learning || {}, lc = d.learning_clean || {};
+  const cards = [
+    ['Clean Tiers (A+/A/B)', `<span class="${cls(c.taker_pnl_usd)}">${fmt$(c.taker_pnl_usd)}</span>`, `${fmtU(c.units_net)} (${fmtPct(c.taker_roi_pct)} ROI) &bull; ${c.settled} settled`],
+    ['Clean Win% vs Exp', `${c.win_rate_pct ?? 'n/a'}%`, `Expected ${c.exp_win_rate_pct ?? 'n/a'}% &bull; Gap ${c.calibration_gap_pct!=null?fmtPct(c.calibration_gap_pct):'n/a'}`],
+    ['Avg Clean EV%', `<span class="pos">${c.avg_ev_pct!=null?fmtPct(c.avg_ev_pct):'n/a'}</span>`, `Maker EV ${c.avg_maker_ev_pct!=null?fmtPct(c.avg_maker_ev_pct):'n/a'}`],
+    ['Mean CLV', `<span class="${cls(o.mean_clv_cents)}">${o.mean_clv_cents!=null?(o.mean_clv_cents>=0?'+':'')+o.mean_clv_cents.toFixed(2)+'c':'n/a'}</span>`, `${o.clv_count} closes &bull; Beat Close ${o.beat_close_pct ?? 'n/a'}%`],
+    ['Clean Optimal Blend', `${lc.ready ? Math.round(lc.optimal_blend_weight*100)+'%' : 'n/a'}`, lc.ready ? `Model weight on N=${lc.n_usable} clean` : `Need 10+ clean settled`],
+    ['Overall Brier', `${o.brier!=null?o.brier.toFixed(4):'n/a'}`, lr.ready ? `Market ${lr.market_brier.toFixed(4)} &bull; Skill ${lr.brier_skill_vs_market>=0?'+':''}${lr.brier_skill_vs_market}` : ''],
   ];
   document.getElementById('kpis').innerHTML = cards.map(([l,v,s]) =>
-    `<div class="card"><div class="kpi-label">${l}</div><div class="kpi-val">${v}</div><div class="kpi-sub">${s}</div></div>`
+    `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`
   ).join('');
 }
 
 function renderChart(curve) {
   const svg = document.getElementById('eq-chart');
   if (!curve || curve.length < 2) {
-    svg.innerHTML = `<text x="350" y="115" text-anchor="middle" fill="#8fa3c4" font-size="13">Waiting for settled trades to plot equity curve...</text>`;
+    svg.innerHTML = `<text x="350" y="115" text-anchor="middle" fill="#94a3b8" font-size="13">Waiting for settled trades...</text>`;
     return;
   }
   const vals = curve.flatMap(p => [p.taker_cum, p.maker_cum, p.clean_taker_cum, 0]);
@@ -597,194 +1108,84 @@ function renderChart(curve) {
   const y0 = y(0).toFixed(1);
   svg.innerHTML = `
     <line x1="${pad}" y1="${y0}" x2="${W-pad}" y2="${y0}" stroke="#334155" stroke-dasharray="4 4"/>
-    <text x="6" y="${y0}" fill="#64748b" font-size="10">$0</text>
-    <text x="6" y="${pad}" fill="#64748b" font-size="10">$${mx.toFixed(0)}</text>
-    <text x="6" y="${H-pad}" fill="#64748b" font-size="10">$${mn.toFixed(0)}</text>
+    <text x="6" y="${y0}" fill="#64748b" font-size="11">$0</text>
+    <text x="6" y="${pad}" fill="#64748b" font-size="11">$${mx.toFixed(0)}</text>
+    <text x="6" y="${H-pad}" fill="#64748b" font-size="11">$${mn.toFixed(0)}</text>
     <path d="${path('taker_cum')}" fill="none" stroke="#94a3b8" stroke-width="1.8"/>
     <path d="${path('maker_cum')}" fill="none" stroke="#22c55e" stroke-width="2.2"/>
-    <path d="${path('clean_taker_cum')}" fill="none" stroke="#38bdf8" stroke-width="2.5"/>
-  `;
+    <path d="${path('clean_taker_cum')}" fill="none" stroke="#38bdf8" stroke-width="2.6"/>`;
 }
 
 function renderRecs(recs) {
-  document.getElementById('recs').innerHTML = recs.map(r =>
+  document.getElementById('recs').innerHTML = (recs||[]).map(r =>
     `<div class="rec ${r.severity}"><div class="rec-t">${r.title}</div><div class="rec-d">${r.detail}</div></div>`
-  ).join('') || '<div class="kpi-sub">No alerts yet.</div>';
+  ).join('') || '<div class="kpi-s">No calibration alerts.</div>';
 }
 
 function renderBreakdown(key) {
   CUR_BREAK = key;
   const map = DATA[key] || {};
-  const rows = Object.entries(map).map(([k, s]) => `
-    <tr>
-      <td><b>${k}</b></td>
-      <td class="num">${s.settled} / ${s.pending}p</td>
-      <td class="num pos">${s.avg_ev_pct != null ? fmtPct(s.avg_ev_pct) : '-'}</td>
-      <td class="num ${cls(s.units_net)}">${s.units_risked > 0 ? fmtU(s.units_net) : '-'}</td>
-      <td class="num">${s.win_rate_pct ?? 'n/a'}% <span style="color:#64748b">(${s.exp_win_rate_pct ?? '-'}%)</span></td>
-      <td class="num ${cls(s.taker_pnl_usd)}">${fmt$(s.taker_pnl_usd)} (${fmtPct(s.taker_roi_pct)})</td>
-      <td class="num ${cls(s.maker_pnl_usd)}">${fmt$(s.maker_pnl_usd)}</td>
-      <td class="num ${cls(s.mean_clv_cents)}">${s.mean_clv_cents != null ? (s.mean_clv_cents>=0?'+':'')+s.mean_clv_cents.toFixed(2)+'c' : '-'}</td>
-    </tr>`).join('');
-  document.getElementById('break-tbl').innerHTML = `
-    <thead><tr><th>Bucket</th><th class="num">Set/Pend</th><th class="num">Avg EV%</th><th class="num">Units</th><th class="num">Win% (Exp)</th><th class="num">Taker PnL (ROI)</th><th class="num">Maker PnL</th><th class="num">CLV</th></tr></thead>
-    <tbody>${rows}</tbody>`;
+  const rows = Object.entries(map).map(([k, s]) => `<tr>
+    <td><b>${k}</b></td>
+    <td class="num">${s.settled} / ${s.pending}p</td>
+    <td class="num pos">${s.avg_ev_pct!=null?fmtPct(s.avg_ev_pct):'-'}</td>
+    <td class="num ${cls(s.units_net)}">${s.units_risked>0?fmtU(s.units_net):'-'}</td>
+    <td class="num">${s.win_rate_pct ?? 'n/a'}% <span style="color:var(--muted)">(${s.exp_win_rate_pct ?? '-'}%)</span></td>
+    <td class="num ${cls(s.taker_pnl_usd)}">${fmt$(s.taker_pnl_usd)} (${fmtPct(s.taker_roi_pct)})</td>
+    <td class="num ${cls(s.maker_pnl_usd)}">${fmt$(s.maker_pnl_usd)}</td>
+    <td class="num ${cls(s.mean_clv_cents)}">${s.mean_clv_cents!=null?(s.mean_clv_cents>=0?'+':'')+s.mean_clv_cents.toFixed(2)+'c':'-'}</td>
+  </tr>`).join('');
+  document.getElementById('break-tbl').innerHTML = `<thead><tr><th>Bucket</th><th class="num">Set/Pend</th><th class="num">Avg EV%</th><th class="num">Units</th><th class="num">Win% (Exp)</th><th class="num">Taker PnL (ROI)</th><th class="num">Maker PnL</th><th class="num">CLV</th></tr></thead><tbody>${rows}</tbody>`;
 }
 
 function switchBreak(key, btn) {
-  document.querySelectorAll('.card .tabs button').forEach(b => { if (b.parentElement === btn.parentElement) b.classList.remove('active'); });
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   renderBreakdown(key);
 }
 
 function renderConfigs(cfgs) {
-  document.getElementById('cfg-tbl').innerHTML = `
-    <thead><tr><th>Version</th><th>Sport</th><th class="num">Feats</th><th class="num">Blend</th><th class="num">Min EV</th><th class="num">Min Depth</th><th>Inj Stake</th></tr></thead>
-    <tbody>${cfgs.map(c => `<tr><td><b>${c.model_version}</b></td><td>${c.sport}</td><td class="num">${c.n_features}</td><td class="num">${c.market_blend_weight ?? '-'}</td><td class="num">${c.min_ev_pct ?? '-'}%</td><td class="num">$${c.min_depth_usd ?? '-'}</td><td>${c.stake_check_injury ? 'YES' : '$0'}</td></tr>`).join('')}</tbody>`;
-}
-
-function setBvFilter(f) {
-  CUR_BV_FILTER = f;
-  const all = DATA.best_value_bets || [];
-  const filters = ['ALL', 'GOLD_ONLY', ...new Set(all.map(p => p.sport))];
-  const labels = {ALL: 'All Clean', GOLD_ONLY: '★ Model+Pinnacle Agree'};
-  document.getElementById('bv-filters').innerHTML = filters.map(k =>
-    `<button class="tab ${k===CUR_BV_FILTER?'active':''}" onclick="setBvFilter('${k}')">${labels[k] || k}</button>`
-  ).join('');
-  renderBestValue();
-}
-
-function renderBestValue() {
-  if (!DATA) return;
-  const bal = Math.max(0, parseFloat(document.getElementById('inp-bal').value) || 0);
-  const mode = document.getElementById('inp-mode').value;
-  const upct = Math.max(0.1, parseFloat(document.getElementById('inp-upct').value) || 2.5);
-  const oneU = bal * (upct / 100.0);
-
-  const list = (DATA.best_value_bets || []).filter(p => {
-    if (CUR_BV_FILTER === 'ALL') return true;
-    if (CUR_BV_FILTER === 'GOLD_ONLY') return p.signal_rank >= 2;
-    return p.sport === CUR_BV_FILTER;
-  });
-  document.getElementById('bv-cnt').textContent = list.length;
-
-  const totalW = list.reduce((acc, p) => acc + ((p.rec_units || 0.5) * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0))), 0);
-  document.getElementById('bv-tbl').innerHTML = `
-    <thead><tr><th class="num">Score</th><th>Signal</th><th>Sport / Date</th><th>Best Value Bet</th><th class="num">PM Ask</th><th class="num">Model%</th><th class="num">Pinnacle%</th><th class="num">Combined%</th><th class="num">Taker EV%</th><th class="num">Maker EV%</th><th class="num">Units</th><th class="num">Stake $</th><th class="num">Qty</th></tr></thead>
-    <tbody>${list.map(p => {
-      const u = Number(p.rec_units || 0);
-      let stake = 0;
-      if (u > 0) {
-        if (mode === 'units') {
-          stake = u * oneU;
-        } else if (totalW > 0) {
-          const w = u * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0));
-          const cap = mode === 'full_game' ? bal * 0.35 : bal * 0.20;
-          stake = Math.min(cap, bal * (w / totalW));
-        }
-      }
-      const eff = Number(p.effective_cost || p.price_paid || 0.5);
-      const qty = stake > 0 && eff > 0 ? Math.floor(stake / eff) : 0;
-      const effUnits = oneU > 0 ? (stake / oneU) : 0;
-      const kpTag = p.kenpom_used ? ' <span class="badge b-a">KP</span>' : '';
-      const simSub = p.proj_score ? `Sim ${p.proj_score} &bull; ` : '';
-      return `<tr>
-        <td class="num"><b>${Number(p.value_score||0).toFixed(0)}</b></td>
-        <td>${sigBadge(p.signal)}</td>
-        <td><b>${p.sport}</b> <span style="color:#64748b">${(p.event_date||'').slice(5)}</span></td>
-        <td title="${p.market_slug}"><b>${p.selection}</b>${kpTag}<div style="font-size:11px;color:#8fa3c4">${simSub}${p.matchup} &bull; Depth $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div></td>
-        <td class="num"><b>${(p.price_paid*100).toFixed(1)}c</b><div style="font-size:10.5px;color:#64748b">Mkr ${(p.maker_bid_price*100).toFixed(1)}c</div></td>
-        <td class="num">${(p.raw_model_prob*100).toFixed(1)}%</td>
-        <td class="num ${p.sharp_prob!=null?'pos':''}">${p.sharp_prob!=null ? (p.sharp_prob*100).toFixed(1)+'%' : '<span style="color:#64748b">n/a</span>'}</td>
-        <td class="num blue"><b>${(p.combined_prob*100).toFixed(1)}%</b></td>
-        <td class="num pos"><b>${fmtPct(p.fee_adj_ev_pct)}</b></td>
-        <td class="num blue">${fmtPct(p.maker_ev_pct)}</td>
-        <td class="num purp"><b>${effUnits.toFixed(1)}u</b></td>
-        <td class="num"><b>$${stake.toFixed(2)}</b></td>
-        <td class="num">${qty}</td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="13" style="color:#8fa3c4;text-align:center;padding:18px;">No clean plays matching this filter yet.</td></tr>'}</tbody>`;
+  document.getElementById('cfg-tbl').innerHTML = `<thead><tr><th>Model</th><th>Sport</th><th class="num">Feats</th><th class="num">Blend</th><th class="num">Min EV</th><th class="num">Depth</th></tr></thead>
+  <tbody>${(cfgs||[]).map(c => `<tr><td><b>${c.model_version}</b></td><td>${c.sport}</td><td class="num">${c.n_features}</td><td class="num">${c.market_blend_weight ?? '-'}</td><td class="num">${c.min_ev_pct ?? '-'}%</td><td class="num">$${c.min_depth_usd ?? '-'}</td></tr>`).join('')}</tbody>`;
 }
 
 function renderPending() {
   if (!DATA) return;
   const bal = Math.max(0, parseFloat(document.getElementById('inp-bal').value) || 0);
   const mode = document.getElementById('inp-mode').value;
-  const upct = Math.max(0.1, parseFloat(document.getElementById('inp-upct').value) || 2.5);
+  const upct = Math.max(0.1, parseFloat(document.getElementById('inp-upct').value) || 2.0);
   const oneU = bal * (upct / 100.0);
   document.getElementById('unit-summary-pill').textContent =
-    mode === 'units'
-      ? `0.5u=$${(oneU*0.5).toFixed(2)} | 1.0u=$${oneU.toFixed(2)} | 1.5u=$${(oneU*1.5).toFixed(2)}`
-      : `Deploying 100% of $${bal.toFixed(2)} (${mode === 'full_game' ? 'Single-Game' : 'Full-Slate'} EV-Weighted)`;
-
+    mode === 'units' ? `1.0u = $${oneU.toFixed(2)} • 2.0u = $${(oneU*2).toFixed(2)}` : `Deploying $${bal.toFixed(2)} (${mode})`;
   const list = (DATA.pending_plays || []).filter(p => CUR_SPORT === 'ALL' || p.sport === CUR_SPORT);
   document.getElementById('pending-cnt').textContent = list.length;
-
-  // Compute live stake & contracts per play according to selected sizing mode
-  const cleanList = list.filter(p => (p.unit_size || 0) > 0);
-  const totalW = cleanList.reduce((acc, p) => acc + ((p.unit_size || 0) * Math.min(2.0, Math.max(0.3, (p.fee_adj_ev_pct||2)/5.0))), 0);
-
-  document.getElementById('pending-tbl').innerHTML = `
-    <thead><tr><th>Tier</th><th>Sport</th><th>Mkt</th><th>Selection</th><th class="num">Pay</th><th class="num">Fair</th><th class="num">Taker EV%</th><th class="num">Maker EV%</th><th class="num">Units</th><th class="num">Stake $</th><th class="num">Qty</th><th class="num">Depth</th></tr></thead>
-    <tbody>${list.map(p => {
-      const u = Number(p.unit_size || 0);
-      let stake = 0;
-      if (u > 0) {
-        if (mode === 'units') {
-          stake = u * oneU;
-        } else if (totalW > 0) {
-          const w = u * Math.min(2.0, Math.max(0.3, (p.fee_adj_ev_pct||2)/5.0));
-          const cap = mode === 'full_game' ? bal * 0.35 : bal * 0.20;
-          stake = Math.min(cap, bal * (w / totalW));
-        }
-      }
-      const eff = Number(p.effective_cost || p.price_paid || 0.5);
-      const qty = stake > 0 && eff > 0 ? Math.floor(stake / eff) : 0;
-      const effUnits = oneU > 0 ? (stake / oneU) : 0;
-      return `<tr>
-        <td>${tierBadge(p.confidence_tier)}</td><td>${p.sport}</td><td>${p.market_type}</td>
-        <td title="${p.market_slug}">${p.selection}</td>
-        <td class="num">${(p.price_paid*100).toFixed(1)}c</td>
-        <td class="num">${(p.blended_prob*100).toFixed(1)}c</td>
-        <td class="num pos"><b>${fmtPct(p.fee_adj_ev_pct)}</b></td>
-        <td class="num blue">${p.maker_ev_pct != null ? fmtPct(p.maker_ev_pct) : '-'}</td>
-        <td class="num purp"><b>${u > 0 ? effUnits.toFixed(1)+'u' : '0.0u'}</b></td>
-        <td class="num"><b>$${stake.toFixed(2)}</b></td>
-        <td class="num">${qty}</td>
-        <td class="num">${p.top3_book_depth_usd != null ? '$'+Math.round(p.top3_book_depth_usd).toLocaleString() : '-'}</td>
-      </tr>`;
-    }).join('')}</tbody>`;
+  document.getElementById('pending-tbl').innerHTML = `<thead><tr><th>Tier</th><th>Sport</th><th>Selection</th><th class="num">Ask</th><th class="num">Fair</th><th class="num">Taker EV%</th><th class="num">Maker EV%</th><th class="num">Units</th><th class="num">Stake</th></tr></thead>
+  <tbody>${list.map(p => {
+    const u = Number(p.unit_size || 0);
+    const stake = u * oneU;
+    return `<tr><td>${tierBadge(p.confidence_tier)}</td><td>${p.sport}</td><td title="${p.market_slug}">${p.selection}</td>
+    <td class="num">${(p.price_paid*100).toFixed(1)}c</td><td class="num">${(p.blended_prob*100).toFixed(1)}c</td>
+    <td class="num pos"><b>${fmtPct(p.fee_adj_ev_pct)}</b></td><td class="num blue">${p.maker_ev_pct!=null?fmtPct(p.maker_ev_pct):'-'}</td>
+    <td class="num purp">${u.toFixed(1)}u</td><td class="num"><b>$${stake.toFixed(2)}</b></td></tr>`;
+  }).join('')}</tbody>`;
 }
 
 function setSportFilter(sp) {
   CUR_SPORT = sp;
   const sports = ['ALL', ...new Set((DATA.pending_plays || []).map(p => p.sport))];
-  document.getElementById('sport-filters').innerHTML = sports.map(s =>
-    `<button class="tab ${s===CUR_SPORT?'active':''}" onclick="setSportFilter('${s}')">${s}</button>`
-  ).join('');
+  document.getElementById('sport-filters').innerHTML = sports.map(s => `<button class="tab ${s===CUR_SPORT?'active':''}" onclick="setSportFilter('${s}')">${s}</button>`).join('');
   renderPending();
 }
 
 function renderSettledAndAudit(d) {
-  document.getElementById('settled-tbl').innerHTML = `
-    <thead><tr><th>Date</th><th>Sport</th><th>Selection</th><th class="num">Entry EV%</th><th class="num">Units</th><th>Res</th><th class="num">Taker</th><th class="num">CLV</th></tr></thead>
-    <tbody>${(d.recent_settled||[]).map(t => `<tr>
-      <td>${t.event_date||''}</td><td>${t.sport}</td><td>${t.selection}</td>
-      <td class="num pos">${t.fee_adj_ev_pct != null ? fmtPct(t.fee_adj_ev_pct) : '-'}</td>
-      <td class="num purp">${Number(t.unit_size||0).toFixed(1)}u</td>
-      <td class="${t.status==='WON'?'pos':'neg'}"><b>${t.status}</b></td>
-      <td class="num ${cls(t.paper_pnl_usd)}">${fmt$(t.paper_pnl_usd)}</td>
-      <td class="num ${cls(t.clv_cents)}">${t.clv_cents != null ? (t.clv_cents>=0?'+':'')+t.clv_cents.toFixed(1)+'c' : '-'}</td>
-    </tr>`).join('')}</tbody>`;
-
+  document.getElementById('settled-tbl').innerHTML = `<thead><tr><th>Date</th><th>Sport</th><th>Selection</th><th class="num">EV%</th><th>Res</th><th class="num">Taker</th><th class="num">CLV</th></tr></thead>
+  <tbody>${(d.recent_settled||[]).map(t => `<tr><td>${t.event_date||''}</td><td>${t.sport}</td><td>${t.selection}</td>
+  <td class="num pos">${t.fee_adj_ev_pct!=null?fmtPct(t.fee_adj_ev_pct):'-'}</td><td class="${t.status==='WON'?'pos':'neg'}"><b>${t.status}</b></td>
+  <td class="num ${cls(t.paper_pnl_usd)}">${fmt$(t.paper_pnl_usd)}</td><td class="num ${cls(t.clv_cents)}">${t.clv_cents!=null?(t.clv_cents>=0?'+':'')+t.clv_cents.toFixed(1)+'c':'-'}</td></tr>`).join('')}</tbody>`;
   const bs = d.bot_spend || {};
-  document.getElementById('bot-spend-pill').textContent = bs.total_spent_usd ? `Persisted Spend: $${bs.total_spent_usd}` : 'No Bot Spend';
-  document.getElementById('audit-tbl').innerHTML = `
-    <thead><tr><th>UTC</th><th>Event</th><th>Slug</th><th>Order ID</th><th class="num">MaxCost</th></tr></thead>
-    <tbody>${(d.bot_audit_tail||[]).map(a => `<tr>
-      <td>${(a.timestamp_utc||'').slice(11,19)}</td><td>${a.event||''}</td><td>${(a.slug||'').slice(-26)}</td><td>${a.order_id||'-'}</td>
-      <td class="num">${a.max_order_cost_usd ? '$'+a.max_order_cost_usd : '-'}</td>
-    </tr>`).join('')}</tbody>`;
+  document.getElementById('bot-spend-pill').textContent = bs.total_spent_usd ? `Persisted Spend: $${bs.total_spent_usd}` : 'Read-Only';
+  document.getElementById('audit-tbl').innerHTML = `<thead><tr><th>UTC</th><th>Event</th><th>Slug</th><th>Order ID</th></tr></thead>
+  <tbody>${(d.bot_audit_tail||[]).map(a => `<tr><td>${(a.timestamp_utc||'').slice(11,19)}</td><td>${a.event||''}</td><td>${(a.slug||'').slice(-26)}</td><td>${a.order_id||'-'}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted);">No local bot audit entries.</td></tr>'}</tbody>`;
 }
 
 async function refresh() {
@@ -794,11 +1195,12 @@ async function refresh() {
     const res = await fetch('/api/overview');
     DATA = await res.json();
   }
-  document.getElementById('updated-pill').textContent = (window.__STATIC_OVERVIEW__ ? 'Cloud Snapshot • ' : 'Read-Only • Updated ') + DATA.generated_utc;
+  document.getElementById('updated-pill').textContent = (window.__STATIC_OVERVIEW__ ? 'Snapshot • ' : 'Live • ') + DATA.generated_utc;
   const dp = document.getElementById('daemon-pill');
   const ds = DATA.daemon_status || {};
-  dp.textContent = ds.last_heartbeat_utc ? `24/7 Loop: ${ds.status} (${ds.last_heartbeat_utc})` : '24/7 Cloud Ready';
+  dp.textContent = ds.last_heartbeat_utc ? `24/7 Loop: ${ds.status}` : '24/7 Cloud Ready';
   dp.className = 'pill' + (ds.status === 'IDLE_WAITING' || ds.status === 'RUNNING' || window.__STATIC_OVERVIEW__ ? ' live' : '');
+  renderAccount(DATA.account);
   renderKPIs(DATA);
   setBvFilter(CUR_BV_FILTER);
   renderChart(DATA.equity_curve);
@@ -807,6 +1209,7 @@ async function refresh() {
   renderConfigs(DATA.model_configs);
   setSportFilter(CUR_SPORT);
   renderSettledAndAudit(DATA);
+  runCalc();
 }
 refresh();
 if (!window.__STATIC_OVERVIEW__) {
@@ -823,6 +1226,8 @@ def make_handler(
     reports_dir: Path = REPORTS_DIR,
     bot_state_dir: Path = BOT_STATE_DIR,
     configs_dir: Path = CONFIGS_DIR,
+    *,
+    include_account: bool = False,
 ) -> type[BaseHTTPRequestHandler]:
     class _Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -838,7 +1243,13 @@ def make_handler(
                 self.end_headers()
                 self.wfile.write(body)
             elif parsed.path == "/api/overview":
-                payload = build_dashboard_payload(ledger_dir, reports_dir, bot_state_dir, configs_dir)
+                payload = build_dashboard_payload(
+                    ledger_dir,
+                    reports_dir,
+                    bot_state_dir,
+                    configs_dir,
+                    include_account=include_account,
+                )
                 body = json.dumps(payload).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -862,11 +1273,12 @@ def export_static_dashboard(
 ) -> Path:
     """Export a self-contained static HTML dashboard (for GitHub Pages / mobile viewing with PC off).
 
-    Strictly read-only: strips local bot audit details and embeds only paper-ledger analytics,
+    Strictly read-only: strips local account & bot audit details and embeds only paper-ledger analytics,
     Best Value Bets, and self-learning calibration metrics (zero secrets, zero order code).
     """
-    payload = build_dashboard_payload(ledger_dir, reports_dir, bot_state_dir, configs_dir)
-    # Never leak local live bot audit history into a cloud-hosted static page
+    payload = build_dashboard_payload(ledger_dir, reports_dir, bot_state_dir, configs_dir, include_account=False)
+    # Never leak local live account or bot audit history into a cloud-hosted static page
+    payload["account"] = None
     payload["bot_audit_tail"] = []
     payload["bot_spend"] = {}
     safe_json = json.dumps(payload).replace("</", "<\\/")
@@ -878,10 +1290,16 @@ def export_static_dashboard(
     return out
 
 
-def serve_dashboard(host: str = "127.0.0.1", port: int = 8787, open_browser: bool = False) -> None:
-    server = ThreadingHTTPServer((host, port), make_handler())
+def serve_dashboard(
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    open_browser: bool = False,
+    include_account: bool = False,
+) -> None:
+    server = ThreadingHTTPServer((host, port), make_handler(include_account=include_account))
     url = f"http://{host}:{port}"
-    print(f"[Dashboard] Serving live read-only Quant Lab dashboard at {url} (Ctrl+C to stop)", flush=True)
+    mode_lbl = "with local read-only Polymarket US account" if include_account else "public market data only"
+    print(f"[Dashboard] Serving live read-only Quant Lab dashboard ({mode_lbl}) at {url} (Ctrl+C to stop)", flush=True)
     if open_browser:
         webbrowser.open(url)
     try:
@@ -897,13 +1315,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--open", action="store_true", help="Open dashboard in default browser")
+    parser.add_argument(
+        "--with-account",
+        action="store_true",
+        help="Local machine only: read live Polymarket US balances, open positions & open orders from shell env vars (strictly read-only, zero orders)",
+    )
     parser.add_argument("--export-static", type=str, default=None, help="Export static HTML snapshot (e.g. docs/index.html) and exit")
     args = parser.parse_args(argv)
     if args.export_static:
         out = export_static_dashboard(args.export_static)
         print(f"[Dashboard] Exported static read-only snapshot -> {out}")
         return
-    serve_dashboard(host=args.host, port=args.port, open_browser=args.open)
+    serve_dashboard(host=args.host, port=args.port, open_browser=args.open, include_account=args.with_account)
 
 
 if __name__ == "__main__":

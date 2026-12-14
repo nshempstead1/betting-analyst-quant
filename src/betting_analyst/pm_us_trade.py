@@ -596,9 +596,10 @@ def prepare_and_preview_slate_orders(
     max_per_game_pct: float = 30.0,
     top_n: int = 12,
     skip_existing: bool = True,
+    sizing_strategy: str = "ev_weighted",
     audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
 ) -> dict[str, Any]:
-    """Allocate available Polymarket US buyingPower across top EV plays and preview every order live (places NO orders)."""
+    """Allocate available Polymarket US buyingPower across selected/top EV plays and preview every order live (places NO orders)."""
     from betting_analyst.pm_us_allocator import allocate_budget_across_plays
 
     style = str(order_style or "maker").strip().lower()
@@ -651,15 +652,37 @@ def prepare_and_preview_slate_orders(
             "skipped": skipped,
         }
 
-    allocated = allocate_budget_across_plays(
-        eligible,
-        total_budget_usd=eff_budget,
-        mode="slate",
-        top_n=top_n,
-        max_single_pct=max_single_pct,
-        max_per_game_pct=max_per_game_pct,
-        theta=0.0 if post_only else DEFAULT_TAKER_FEE_THETA,
-    )
+    # If the user focused on a 1-2 game slate (e.g. Monday Night Football) or selected a few specific legs,
+    # automatically lift per-game concentration caps so their chosen budget deploys cleanly across those plays.
+    unique_games = {str(p.get("event_slug") or p.get("matchup") or p.get("market_slug")) for p in eligible}
+    eff_game_cap = 100.0 if len(unique_games) <= 2 else max_per_game_pct
+    eff_single_cap = max(max_single_pct, min(100.0, round((100.0 / max(1, len(eligible))) + 15.0, 1))) if len(eligible) <= 5 else max_single_pct
+
+    strat = str(sizing_strategy or "ev_weighted").strip().lower()
+    if strat == "equal":
+        chosen = eligible[:top_n]
+        each_usd = round(eff_budget / max(1, len(chosen)), 2)
+        allocated = [
+            {
+                "slug": str(p["market_slug"]),
+                "side": str(p.get("side") or "YES").upper(),
+                "label": str(p.get("selection") or p["market_slug"]),
+                "sport": str(p.get("sport") or ""),
+                "blended_prob": float(p.get("combined_prob") or p.get("blended_prob") or 0.0),
+                "max_usd_per_order": each_usd,
+            }
+            for p in chosen
+        ]
+    else:
+        allocated = allocate_budget_across_plays(
+            eligible,
+            total_budget_usd=eff_budget,
+            mode="game" if len(unique_games) <= 1 else "slate",
+            top_n=top_n,
+            max_single_pct=eff_single_cap,
+            max_per_game_pct=eff_game_cap,
+            theta=0.0 if post_only else DEFAULT_TAKER_FEE_THETA,
+        )
     play_by_slug = {str(p.get("market_slug") or ""): p for p in eligible}
 
     previewed: list[dict[str, Any]] = []

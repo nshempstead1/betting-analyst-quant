@@ -1742,7 +1742,8 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertEqual(acct["positions"][0]["side"], "NO")
         self.assertEqual(acct["positions"][0]["contracts"], 25.0)
         self.assertEqual(len(acct["open_orders"]), 1)
-        self.assertIn("NFL + Props", DASHBOARD_HTML)
+        self.assertIn("NFL (Games + Props)", DASHBOARD_HTML)
+        self.assertIn("Parlay / Combo Builder", DASHBOARD_HTML)
 
         matched = [b for b in payload["best_value_bets"] if b.get("market_slug") == "asc-nba-ny-hou-2026-12-14-pos-4pt5"]
         if matched:
@@ -2056,6 +2057,48 @@ class TestBettingAnalyst(unittest.TestCase):
                 self.assertEqual(slate["orders"][0]["max_gross_fee"], 0.0)
                 self.assertEqual(len(slate["skipped"]), 2)  # already-held + stale-moved
                 self.assertEqual(len(fake.orders.created), 0)
+
+                # Single-game MNF slate with equal sizing deploys ~100% of buying power across same-game legs
+                mnf_plays = [
+                    {
+                        "sport": "NFL",
+                        "event_slug": "nfl-pit-jax-2026-12-14",
+                        "market_slug": "tsc-nfl-pit-jax-total-44pt5",
+                        "side": "YES",
+                        "selection": "Over 44.5 (YES)",
+                        "price_paid": 0.45,
+                        "combined_prob": 0.55,
+                        "fee_adj_ev_pct": 12.0,
+                        "confidence_tier": "A+ (Strong)",
+                        "signal_rank": 3,
+                        "tick": 0.01,
+                        "min_qty": 1,
+                    },
+                    {
+                        "sport": "NFL_PROPS",
+                        "event_slug": "nfl-pit-jax-2026-12-14",
+                        "market_slug": "prop-nfl-pit-jax-metcalf-60",
+                        "side": "YES",
+                        "selection": "DK Metcalf REC_YDS >=60 (YES)",
+                        "price_paid": 0.45,
+                        "combined_prob": 0.55,
+                        "fee_adj_ev_pct": 11.0,
+                        "confidence_tier": "A (Solid)",
+                        "signal_rank": 2,
+                        "tick": 0.01,
+                        "min_qty": 1,
+                    },
+                ]
+                mnf_slate = prepare_and_preview_slate_orders(
+                    fake,
+                    mnf_plays,
+                    budget_usd=500.0,
+                    order_style="maker",
+                    sizing_strategy="equal",
+                    audit_path=audit_p,
+                )
+                self.assertEqual(len(mnf_slate["orders"]), 2)
+                self.assertGreater(mnf_slate["total_max_cost"], 480.0)  # not choked to 30% ($150)!
 
                 # Cancel gateway must stay DRY_RUN when POLYMARKET_LIVE_TRADING is unset
                 c_res = cancel_single_order_gateway(fake, "ord_123", "nba-nyk-hou-spread", confirm_live=True, audit_path=audit_p)

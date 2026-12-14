@@ -564,9 +564,9 @@ def build_dashboard_payload(
         balance_usd=sizing_balance,
         sizing_mode="units",
         unit_pct=2.0,
-        min_ev_pct=1.5,
+        min_ev_pct=0.5,
         include_quarantined=False,
-        top_n=45,
+        top_n=120,
     )
     if account_snap and account_snap.get("connected"):
         pos_by_slug = {p["market_slug"]: p for p in account_snap.get("positions", [])}
@@ -585,10 +585,10 @@ def build_dashboard_payload(
             unit_pct=2.0,
             min_ev_pct=0.0,
             include_quarantined=True,
-            top_n=80,
+            top_n=120,
         )
         if x.get("signal") == "CHECK INJURY"
-    ][:15]
+    ][:30]
     recent_settled = list(reversed(settled_chrono[-40:]))
 
     return {
@@ -718,8 +718,23 @@ DASHBOARD_HTML = """<!doctype html>
   .btn-live:disabled { opacity:0.45; cursor:not-allowed; }
   .btn-dry { background:#b45309; color:#fff; border:none; border-radius:9px; padding:9px 16px; font-weight:700; font-size:13px; cursor:pointer; }
   .btn-danger { background:rgba(239,68,68,0.14); color:#fca5a5; border:1px solid rgba(239,68,68,0.35); border-radius:7px; padding:3px 8px; font-size:11px; font-weight:600; cursor:pointer; }
-  .slate-bar { background:linear-gradient(135deg, rgba(37,99,235,0.14), rgba(17,26,46,0.96)); border:1px solid rgba(56,189,248,0.35); border-radius:12px; padding:12px 14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:12.5px; }
+  .slate-bar { background:linear-gradient(135deg, rgba(37,99,235,0.14), rgba(17,26,46,0.96)); border:1px solid rgba(56,189,248,0.35); border-radius:12px; padding:12px 14px; display:grid; gap:10px; font-size:12.5px; }
   .slate-bar input, .slate-bar select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:6px 8px; border-radius:8px; font-size:12.5px; }
+  .sport-hub { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .stab { background:var(--surface); border:1px solid var(--border); color:var(--muted); padding:8px 14px; border-radius:10px; font-weight:700; font-size:13px; cursor:pointer; transition:all .15s; }
+  .stab:hover { border-color:var(--blue); color:var(--txt); }
+  .stab.active { background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 0 0 1px rgba(56,189,248,0.35); }
+  .play-card.selected { border-color:var(--blue); box-shadow:0 0 0 1px rgba(56,189,248,0.55), 0 8px 24px rgba(56,189,248,0.12); background:linear-gradient(180deg, rgba(37,99,235,0.12), var(--card)); }
+  .slip-toggle { background:var(--surface); border:1px solid var(--border); color:var(--muted); border-radius:7px; padding:3px 9px; font-size:11px; font-weight:700; cursor:pointer; }
+  .slip-toggle:hover { border-color:var(--blue); color:#fff; }
+  .slip-toggle.in-slip { background:rgba(56,189,248,0.2); border-color:var(--blue); color:#7dd3fc; }
+  .chip-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .slip-chip { background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.35); color:#e2e8f0; padding:4px 9px; border-radius:999px; font-size:11.5px; display:inline-flex; align-items:center; gap:6px; }
+  .slip-chip button { background:none; border:none; color:#94a3b8; cursor:pointer; font-weight:700; padding:0; font-size:13px; line-height:1; }
+  .slip-chip button:hover { color:#fca5a5; }
+  .filter-strip { background:var(--surface); border:1px solid var(--border-soft); border-radius:12px; padding:10px 12px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
+  .filter-strip input[type=text], .filter-strip select { background:var(--bg); border:1px solid var(--border); color:var(--txt); padding:6px 9px; border-radius:8px; font-size:12px; }
+  .parlay-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; }
 </style>
 </head>
 <body>
@@ -777,45 +792,94 @@ DASHBOARD_HTML = """<!doctype html>
     <button id="nt-lab" class="ntab" onclick="showTab('lab')">4. Full Slate &amp; Audit Lab</button>
   </nav>
 
-  <!-- TAB 1: TODAY'S BEST VALUE -->
+  <!-- TAB 1: INTERACTIVE SPORT HUB, BET SLIP & PARLAY BUILDER -->
   <section id="tab-board" style="display:grid;gap:14px;">
+    <!-- One-Click Sport Focus Tabs -->
+    <div id="sport-hub-tabs" class="sport-hub"></div>
+
     <div class="kpi-grid" id="board-kpis"></div>
 
-    <!-- Deploy Available Balance on Slate (Human-Gated Preview -> Confirm) -->
-    <div id="slate-order-bar" class="slate-bar hidden">
-      <strong style="color:#fff;">Deploy Balance on Slate:</strong>
-      <label style="display:flex;align-items:center;gap:5px;">Budget $
-        <input id="slate-budget" type="number" min="5" step="10" style="width:92px;" placeholder="Available"/>
-      </label>
-      <label style="display:flex;align-items:center;gap:5px;">Order Type
-        <select id="slate-style">
-          <option value="maker" selected>Resting Maker Limit (GTC &bull; $0 Fee)</option>
-          <option value="ioc">Instant Fill Limit (IOC)</option>
-        </select>
-      </label>
-      <label style="display:flex;align-items:center;gap:5px;">Max/Bet %
-        <input id="slate-max-single" type="number" value="20" min="5" max="50" step="5" style="width:62px;"/>
-      </label>
-      <label style="display:flex;align-items:center;gap:5px;color:var(--muted);cursor:pointer;">
-        <input id="slate-skip-held" type="checkbox" checked/> Skip held/open
-      </label>
-      <button id="btn-preview-slate" class="btn-primary" style="margin-left:auto;" onclick="previewFullSlate()">Preview Full-Balance Slate Orders &rarr;</button>
+    <!-- Interactive Bet Slip & Parlay/Combo Builder -->
+    <div id="slate-order-bar" class="slate-bar">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div class="tabs" style="margin:0;">
+          <button id="st-basket" class="tab active" onclick="switchSlipTab('basket')">Straight Maker Basket ($0 Fee) &bull; <span id="slip-cnt">0</span> selected</button>
+          <button id="st-parlay" class="tab" onclick="switchSlipTab('parlay')">Parlay / Combo Builder</button>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <button class="qbtn" onclick="selectVisibleToSlip()">+ Select All Visible</button>
+          <button class="qbtn" onclick="clearSlip()">Clear Slip</button>
+        </div>
+      </div>
+      <div id="slip-chips" class="chip-row"></div>
+
+      <!-- Sub-tab A: Straight Maker Basket -->
+      <div id="slip-basket-body" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <label style="display:flex;align-items:center;gap:5px;">Budget $
+          <input id="slate-budget" type="number" min="5" step="10" style="width:92px;" placeholder="Available"/>
+        </label>
+        <label style="display:flex;align-items:center;gap:5px;">Split
+          <select id="slate-split">
+            <option value="ev_weighted" selected>EV-Weighted</option>
+            <option value="equal">Equal Per Play</option>
+          </select>
+        </label>
+        <label style="display:flex;align-items:center;gap:5px;">Order Type
+          <select id="slate-style">
+            <option value="maker" selected>Resting Maker Limit (GTC &bull; $0 Fee)</option>
+            <option value="ioc">Instant Fill Limit (IOC)</option>
+          </select>
+        </label>
+        <label style="display:flex;align-items:center;gap:5px;">Max/Bet %
+          <input id="slate-max-single" type="number" value="25" min="5" max="100" step="5" style="width:62px;"/>
+        </label>
+        <label style="display:flex;align-items:center;gap:5px;color:var(--muted);cursor:pointer;">
+          <input id="slate-skip-held" type="checkbox" checked/> Skip held/open
+        </label>
+        <button id="btn-preview-slate" class="btn-primary" style="margin-left:auto;" onclick="previewFullSlate()">Preview &amp; Place Plays &rarr;</button>
+      </div>
+
+      <!-- Sub-tab B: Parlay / Combo Builder -->
+      <div id="slip-parlay-body" class="hidden" style="display:grid;gap:10px;">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <label style="display:flex;align-items:center;gap:5px;">Parlay Stake $
+            <input id="parlay-stake" type="number" value="50" min="1" step="10" style="width:85px;" oninput="renderBetSlip()"/>
+          </label>
+          <span id="parlay-leg-note" style="color:var(--muted);font-size:12px;">Select 2&ndash;6 plays with "+ Slip" to build a custom parlay (or uses top 3 visible plays).</span>
+        </div>
+        <div id="parlay-metrics" class="parlay-grid"></div>
+        <div id="parlay-corr-warn" class="m-box hidden" style="border-color:rgba(245,158,11,0.45);color:#fcd34d;"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);">
+          <span>Polymarket US multi-leg Combos execute via the in-app Combo/RFQ engine (taker fees apply). Or place these exact legs right now as $0-fee Maker straight orders:</span>
+          <button id="btn-parlay-straight" class="btn-primary" onclick="previewParlayAsStraight()">Preview &amp; Place These Legs as $0-Fee Straight Orders &rarr;</button>
+        </div>
+      </div>
     </div>
 
-    <div class="fbar">
-      <div id="bv-filters" class="tabs"></div>
+    <!-- Interactive Signal, Date, Search, Min-EV & Sort Controls -->
+    <div class="filter-strip">
+      <div id="bv-filters" class="tabs" style="margin:0;"></div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <select id="bv-sport" onchange="renderBestValue()" style="background:var(--surface);border:1px solid var(--border);color:var(--txt);padding:6px 9px;border-radius:8px;font-size:12px;"></select>
-        <select id="bv-sort" onchange="renderBestValue()" style="background:var(--surface);border:1px solid var(--border);color:var(--txt);padding:6px 9px;border-radius:8px;font-size:12px;">
+        <input id="bv-search" type="text" placeholder="Search team, player, prop..." oninput="renderBestValue()" style="width:175px;"/>
+        <select id="bv-date" onchange="renderBestValue()"></select>
+        <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);">
+          Min Maker EV <b id="bv-minev-lbl" class="blue">0%</b>
+          <input id="bv-minev" type="range" min="0" max="20" step="1" value="0" oninput="document.getElementById('bv-minev-lbl').textContent=this.value+'%';renderBestValue()" style="width:82px;accent-color:var(--blue);"/>
+        </label>
+        <select id="bv-sort" onchange="renderBestValue()">
           <option value="score">Sort: Value Score</option>
-          <option value="ev">Sort: Taker EV%</option>
           <option value="maker">Sort: 0%-Fee Maker EV%</option>
-          <option value="depth">Sort: Book Depth</option>
+          <option value="ev">Sort: Taker EV%</option>
+          <option value="edge">Sort: Combined Edge (c)</option>
+          <option value="prob">Sort: Fair Win %</option>
+          <option value="depth">Sort: Book Depth ($)</option>
+          <option value="date">Sort: Game Date (Soonest)</option>
         </select>
       </div>
     </div>
+
     <div id="plays-grid" class="plays-grid"></div>
-    <div class="sub">Click any play card to inspect math &amp; preview a single order, or use <b>Preview Full-Balance Slate Orders</b> above to allocate your available buying power across the slate. Every order is live-previewed first and requires your explicit confirmation. Informational analytics only &mdash; not investment advice.</div>
+    <div class="sub">Click <b>+ Slip</b> on any play to build your custom Bet Slip or Parlay, or click a sport tab like <b>NFL (Games + Props)</b> and click <b>Preview &amp; Place</b> to deploy your balance across that sport. Every order is live-previewed first and requires your explicit confirmation. Informational analytics only &mdash; not investment advice.</div>
   </section>
 
   <!-- TAB 2: HOW EDGE IS CALCULATED -->
@@ -928,7 +992,11 @@ let DATA = null;
 let CUR_TAB = 'board';
 let CUR_BREAK = 'by_tier';
 let CUR_SPORT = 'ALL';
-let CUR_BV_FILTER = 'SHARP';
+let CUR_BV_SPORT = 'ALL';
+let CUR_BV_FILTER = 'ALL';
+let CUR_SLIP_TAB = 'basket';
+let SELECTED_SLUGS = new Set();
+let LAST_VISIBLE = [];
 let ACCT_BAL_SYNCED = false;
 let CUR_PREVIEW = null;
 const cleanSelection = s => String(s || '').replace(/\s*\((YES|NO)\)\s*$/i, '').replace(/\bANYTIME_TD\s*<1\b/i, 'No Anytime TD').replace(/\bANYTIME_TD\s*>=1\b/i, 'Anytime TD');
@@ -951,6 +1019,10 @@ const tierBadge = t => {
   if (t.startsWith('B ')) return `<span class="badge b-b">${t}</span>`;
   return `<span class="badge b-inj">${t}</span>`;
 };
+const probToAmerican = p => {
+  if (!p || p <= 0 || p >= 1) return 'n/a';
+  return p >= 0.5 ? '-' + Math.round((p / (1 - p)) * 100) : '+' + Math.round(((1 - p) / p) * 100);
+};
 
 function showTab(t) {
   CUR_TAB = t;
@@ -972,12 +1044,10 @@ function renderAccount(acct) {
   const sec = document.getElementById('account-section');
   const hdrPill = document.getElementById('acct-status-pill');
   const tradePill = document.getElementById('trade-mode-pill');
-  const slateBar = document.getElementById('slate-order-bar');
   const armed = Boolean(DATA && DATA.trading_armed);
   if (!acct) {
     sec.classList.add('hidden');
     tradePill.classList.add('hidden');
-    slateBar.classList.add('hidden');
     hdrPill.textContent = 'Public Market Data (No Account Linked)';
     hdrPill.className = 'pill';
     return;
@@ -993,7 +1063,6 @@ function renderAccount(acct) {
   }
   const pill = document.getElementById('acct-pill');
   if (!acct.connected) {
-    slateBar.classList.add('hidden');
     pill.textContent = acct.error || 'Disconnected';
     pill.className = 'pill warn';
     hdrPill.textContent = 'Account Disconnected';
@@ -1003,7 +1072,6 @@ function renderAccount(acct) {
     document.getElementById('acct-ord-tbl').innerHTML = '';
     return;
   }
-  slateBar.classList.remove('hidden');
   pill.textContent = 'Connected • Checked ' + (acct.checked_utc || '');
   pill.className = 'pill live';
   hdrPill.textContent = `Account Connected • $${Number(acct.buying_power||0).toFixed(2)} Buying Power`;
@@ -1045,28 +1113,165 @@ function renderAccount(acct) {
     </tr>`).join('') || '<tr><td colspan="6" style="color:var(--muted);">No open orders.</td></tr>'}</tbody>`;
 }
 
+function _matchesSport(p, sp) {
+  if (sp === 'ALL') return true;
+  if (sp === 'NFL') return p.sport === 'NFL' || p.sport === 'NFL_PROPS';
+  if (sp === 'NFL_GAMES') return p.sport === 'NFL';
+  return p.sport === sp;
+}
+
+function _sportDisplayName(sp) {
+  const m = { ALL: 'All Sports', NFL: 'NFL (Games + Props)', NFL_GAMES: 'NFL Games', NFL_PROPS: 'NFL Props', NBA: 'NBA', NHL: 'NHL', NCAAB: 'NCAAB' };
+  return m[sp] || sp;
+}
+
+function setBvSport(sp) {
+  CUR_BV_SPORT = sp;
+  if (sp !== 'ALL' && CUR_BV_FILTER === 'SHARP') CUR_BV_FILTER = 'ALL';
+  setBvFilter(CUR_BV_FILTER);
+}
+
+function switchSlipTab(t) {
+  CUR_SLIP_TAB = t;
+  document.getElementById('st-basket').classList.toggle('active', t === 'basket');
+  document.getElementById('st-parlay').classList.toggle('active', t === 'parlay');
+  document.getElementById('slip-basket-body').classList.toggle('hidden', t !== 'basket');
+  document.getElementById('slip-parlay-body').classList.toggle('hidden', t !== 'parlay');
+  renderBetSlip();
+}
+
+function toggleSlip(slug, ev) {
+  if (ev) ev.stopPropagation();
+  if (SELECTED_SLUGS.has(slug)) SELECTED_SLUGS.delete(slug);
+  else SELECTED_SLUGS.add(slug);
+  renderBestValue();
+}
+
+function selectVisibleToSlip() {
+  LAST_VISIBLE.forEach(p => { if (p.signal_rank > 0) SELECTED_SLUGS.add(p.market_slug); });
+  renderBestValue();
+}
+
+function clearSlip() {
+  SELECTED_SLUGS.clear();
+  renderBestValue();
+}
+
+function renderBetSlip() {
+  if (!DATA) return;
+  const allClean = DATA.best_value_bets || [];
+  const bySlug = Object.fromEntries(allClean.map(p => [p.market_slug, p]));
+  const selected = [...SELECTED_SLUGS].map(s => bySlug[s]).filter(Boolean);
+  document.getElementById('slip-cnt').textContent = selected.length;
+
+  const chipsEl = document.getElementById('slip-chips');
+  if (selected.length) {
+    chipsEl.innerHTML = selected.map(p =>
+      `<span class="slip-chip"><span><b>${p.sport}</b> &bull; ${cleanSelection(p.selection)} (${(p.maker_bid_price*100).toFixed(0)}c)</span><button onclick="toggleSlip('${p.market_slug}', event)">&times;</button></span>`
+    ).join('');
+  } else {
+    const spLbl = _sportDisplayName(CUR_BV_SPORT);
+    chipsEl.innerHTML = `<span style="color:var(--muted);font-size:12px;">No individual plays checked &mdash; action will deploy across the <b>${LAST_VISIBLE.length}</b> visible <b>${spLbl}</b> play(s) below, or click <b>+ Slip</b> on specific cards.</span>`;
+  }
+
+  const acctOk = Boolean(DATA.account && DATA.account.connected);
+  const budgetVal = parseFloat(document.getElementById('slate-budget')?.value) || parseFloat(document.getElementById('inp-bal')?.value) || 0;
+  const targetCnt = selected.length || LAST_VISIBLE.filter(p => p.signal_rank > 0).length;
+  const targetLbl = selected.length ? `${selected.length} Selected Play(s)` : `${targetCnt} Visible ${_sportDisplayName(CUR_BV_SPORT)} Play(s)`;
+  const btn = document.getElementById('btn-preview-slate');
+  if (btn) {
+    btn.disabled = !acctOk || targetCnt === 0;
+    btn.textContent = acctOk ? `Preview & Place ${targetLbl} ($${budgetVal.toFixed(0)}) →` : 'Connect Account to Preview & Place';
+  }
+
+  // Parlay / Combo Builder math
+  const parlayLegs = selected.length >= 2 ? selected.slice(0, 8) : LAST_VISIBLE.filter(p => p.signal_rank > 0).slice(0, 3);
+  const pBtn = document.getElementById('btn-parlay-straight');
+  if (pBtn) pBtn.disabled = !acctOk || parlayLegs.length === 0;
+
+  if (CUR_SLIP_TAB !== 'parlay') return;
+  const pStake = Math.max(1, parseFloat(document.getElementById('parlay-stake')?.value) || 50);
+  const noteEl = document.getElementById('parlay-leg-note');
+  const metEl = document.getElementById('parlay-metrics');
+  const warnEl = document.getElementById('parlay-corr-warn');
+
+  if (parlayLegs.length < 2) {
+    noteEl.textContent = 'Select at least 2 clean plays with "+ Slip" to build a Parlay / Combo ticket.';
+    metEl.innerHTML = '';
+    warnEl.classList.add('hidden');
+    return;
+  }
+  noteEl.innerHTML = (selected.length >= 2 ? `<b>Custom ${parlayLegs.length}-Leg Parlay</b> from your Bet Slip:` : `<b>Auto ${parlayLegs.length}-Leg Sample</b> (top visible ${_sportDisplayName(CUR_BV_SPORT)} plays &mdash; click "+ Slip" to customize):`)
+    + ' ' + parlayLegs.map(l => cleanSelection(l.selection)).join(' + ');
+
+  const fairP = parlayLegs.reduce((acc, l) => acc * Math.max(0.02, Math.min(0.98, Number(l.combined_prob || 0.5))), 1.0);
+  const impP = parlayLegs.reduce((acc, l) => acc * Math.max(0.02, Math.min(0.98, Number(l.price_paid || 0.5))), 1.0);
+  const fairDec = 1.0 / Math.max(0.001, fairP);
+  const impDec = 1.0 / Math.max(0.001, impP);
+  const parlayEv = ((fairP / Math.max(0.001, impP)) - 1.0) * 100.0;
+  const estPayout = pStake * impDec;
+
+  metEl.innerHTML = [
+    ['Combined Fair Prob', `<span class="blue">${(fairP*100).toFixed(2)}%</span>`, `Fair Odds ${probToAmerican(fairP)} (${fairDec.toFixed(2)}x)`],
+    ['Implied Multi-Leg Odds', `${probToAmerican(impP)}`, `${impDec.toFixed(2)}x (${(impP*100).toFixed(2)}% implied)`],
+    ['Gross Parlay Edge', `<span class="${parlayEv>=0?'pos':'neg'}">${fmtPct(parlayEv)}</span>`, 'Before Polymarket Combo/RFQ fee'],
+    ['Est. Payout on $' + pStake.toFixed(0), `<span class="pos">$${estPayout.toFixed(2)}</span>`, `+$${(estPayout - pStake).toFixed(2)} profit if all ${parlayLegs.length} hit`],
+  ].map(([l,v,s]) => `<div class="m-box"><div class="kpi-l">${l}</div><div class="kpi-v" style="font-size:17px;">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+
+  // Same-Game Correlation check
+  const gameCounts = {};
+  parlayLegs.forEach(l => { const g = l.event_slug || l.matchup || ''; if (g) gameCounts[g] = (gameCounts[g] || 0) + 1; });
+  const sgpGames = Object.entries(gameCounts).filter(([,c]) => c >= 2);
+  if (sgpGames.length) {
+    warnEl.classList.remove('hidden');
+    warnEl.innerHTML = `<b>Same-Game Parlay (SGP) Correlation Notice:</b> ${sgpGames.map(([g,c]) => `${c} legs share <code>${g}</code>`).join(', ')}. Same-game legs are statistically correlated (e.g. QB Pass Yds + WR Rec Yds move together; Under + WR Over oppose each other), so true joint odds differ from the independent product shown above.`;
+  } else {
+    warnEl.classList.add('hidden');
+  }
+}
+
 function setBvFilter(f) {
   CUR_BV_FILTER = f;
   const all = DATA.best_value_bets || [];
-  const qCnt = (DATA.quarantined_plays || []).length;
-  const sharpCnt = all.filter(p => p.signal_rank >= 2).length;
-  const goldCnt = all.filter(p => p.signal_rank === 3).length;
-  const nflAllCnt = all.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length;
+  const quar = DATA.quarantined_plays || [];
+
+  // Render big Sport Focus Tabs with live counts
+  const sportDefs = [
+    ['ALL', 'All Sports', all.length],
+    ['NFL', 'NFL (Games + Props)', all.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
+    ['NFL_GAMES', 'NFL Games', all.filter(p => p.sport === 'NFL').length],
+    ['NFL_PROPS', 'NFL Props', all.filter(p => p.sport === 'NFL_PROPS').length],
+    ['NBA', 'NBA', all.filter(p => p.sport === 'NBA').length],
+    ['NHL', 'NHL', all.filter(p => p.sport === 'NHL').length],
+    ['NCAAB', 'NCAAB', all.filter(p => p.sport === 'NCAAB').length],
+  ];
+  document.getElementById('sport-hub-tabs').innerHTML = sportDefs.map(([k, lbl, cnt]) =>
+    `<button class="stab ${k===CUR_BV_SPORT?'active':''}" onclick="setBvSport('${k}')">${lbl} <span style="opacity:0.75;font-weight:500;">(${cnt})</span></button>`
+  ).join('');
+
+  // Signal filters scoped to the active sport tab
+  const spClean = all.filter(p => _matchesSport(p, CUR_BV_SPORT));
+  const spQuar = quar.filter(p => _matchesSport(p, CUR_BV_SPORT));
+  const sharpCnt = spClean.filter(p => p.signal_rank >= 2).length;
+  const goldCnt = spClean.filter(p => p.signal_rank === 3).length;
   const btns = [
+    ['ALL', `All Clean (${spClean.length})`],
     ['SHARP', `Sharp Confirmed (${sharpCnt})`],
     ['GOLD', `★ Gold Only (${goldCnt})`],
-    ['NFL_ALL', `NFL + Props (${nflAllCnt})`],
-    ['ALL', `All Clean (${all.length})`],
-    ['QUAR', `Quarantined (${qCnt})`],
+    ['QUAR', `Quarantined (${spQuar.length})`],
   ];
   document.getElementById('bv-filters').innerHTML = btns.map(([k,lbl]) =>
     `<button class="tab ${k===CUR_BV_FILTER?'active':''}" onclick="setBvFilter('${k}')">${lbl}</button>`
   ).join('');
-  const spSel = document.getElementById('bv-sport');
-  const curSp = spSel.value || 'ALL';
-  const sports = ['ALL', ...new Set([...all, ...(DATA.quarantined_plays||[])].map(p => p.sport).filter(Boolean))];
-  const spLabel = s => s === 'ALL' ? 'All Sports' : (s === 'NFL' ? 'NFL (Games + Props)' : (s === 'NFL_PROPS' ? 'NFL Player Props Only' : s));
-  spSel.innerHTML = sports.map(s => `<option value="${s}" ${s===curSp?'selected':''}>${spLabel(s)}</option>`).join('');
+
+  // Dynamic date dropdown from active sport plays
+  const dSel = document.getElementById('bv-date');
+  const curD = dSel.value || 'ALL';
+  const dates = [...new Set([...spClean, ...spQuar].map(p => p.event_date).filter(Boolean))].sort();
+  dSel.innerHTML = `<option value="ALL">All Dates (${dates.length})</option>` + dates.map((d, i) =>
+    `<option value="${d}" ${d===curD?'selected':''}>${d}${i===0?' (Soonest)':''}</option>`
+  ).join('');
+
   renderBestValue();
 }
 
@@ -1079,27 +1284,41 @@ function renderBestValue() {
 
   const allClean = DATA.best_value_bets || [];
   const quarList = DATA.quarantined_plays || [];
-  const sportF = document.getElementById('bv-sport').value || 'ALL';
-  const sortF = document.getElementById('bv-sort').value || 'score';
+  const sortF = document.getElementById('bv-sort')?.value || 'score';
+  const dateF = document.getElementById('bv-date')?.value || 'ALL';
+  const searchQ = (document.getElementById('bv-search')?.value || '').trim().toLowerCase();
+  const minMakerEv = parseFloat(document.getElementById('bv-minev')?.value || '0') || 0;
 
   let list = CUR_BV_FILTER === 'QUAR' ? [...quarList] : allClean.filter(p => {
     if (CUR_BV_FILTER === 'GOLD') return p.signal_rank === 3;
     if (CUR_BV_FILTER === 'SHARP') return p.signal_rank >= 2;
-    if (CUR_BV_FILTER === 'NFL_ALL') return p.sport === 'NFL' || p.sport === 'NFL_PROPS';
     return true;
   });
-  if (sportF !== 'ALL') {
-    list = list.filter(p => sportF === 'NFL' ? (p.sport === 'NFL' || p.sport === 'NFL_PROPS') : p.sport === sportF);
+  list = list.filter(p => _matchesSport(p, CUR_BV_SPORT));
+  if (dateF !== 'ALL') {
+    list = list.filter(p => String(p.event_date || '').startsWith(dateF));
   }
+  if (minMakerEv > 0 && CUR_BV_FILTER !== 'QUAR') {
+    list = list.filter(p => Number(p.maker_ev_pct || 0) >= minMakerEv);
+  }
+  if (searchQ) {
+    list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.market_type||''} ${p.pregame_notes||''}`.toLowerCase().includes(searchQ));
+  }
+
   list.sort((a,b) => {
     if (sortF === 'ev') return (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
     if (sortF === 'maker') return (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
+    if (sortF === 'edge') return (b.combined_edge_cents||0) - (a.combined_edge_cents||0);
+    if (sortF === 'prob') return (b.combined_prob||0) - (a.combined_prob||0);
     if (sortF === 'depth') return (b.top3_book_depth_usd||0) - (a.top3_book_depth_usd||0);
-    return (b.value_score||0) - (a.value_score||0) || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
+    if (sortF === 'date') return String(a.event_date||'9').localeCompare(String(b.event_date||'9')) || (b.value_score||0) - (a.value_score||0);
+    return (b.value_score||0) - (a.value_score||0) || (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
   });
 
-  const sharpList = allClean.filter(p => p.signal_rank >= 2);
-  document.getElementById('bv-cnt').textContent = sharpList.length;
+  LAST_VISIBLE = list;
+  const spClean = allClean.filter(p => _matchesSport(p, CUR_BV_SPORT));
+  const spQuar = quarList.filter(p => _matchesSport(p, CUR_BV_SPORT));
+  document.getElementById('bv-cnt').textContent = allClean.length;
 
   const totalW = list.reduce((acc, p) => acc + ((p.rec_units || 0.5) * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0))), 0);
   const calcStake = p => {
@@ -1108,23 +1327,25 @@ function renderBestValue() {
     if (mode === 'units') return u * oneU;
     if (totalW <= 0) return 0;
     const w = u * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0));
-    const cap = mode === 'full_game' ? bal * 0.35 : bal * 0.20;
+    const cap = mode === 'full_game' ? bal * 0.35 : bal * 0.25;
     return Math.min(cap, bal * (w / totalW));
   };
 
-  const totSharpStake = sharpList.reduce((acc, p) => acc + (Number(p.rec_units||0) * oneU), 0);
-  const goldCnt = allClean.filter(p => p.signal_rank === 3).length;
+  const avgMakerEv = list.length ? (list.reduce((a,p) => a + Number(p.maker_ev_pct||0), 0) / list.length) : 0;
+  const goldCnt = spClean.filter(p => p.signal_rank === 3).length;
+  const spLbl = _sportDisplayName(CUR_BV_SPORT);
   document.getElementById('board-kpis').innerHTML = [
-    ['Gold Agreement', `<span class="pos">${goldCnt} plays</span>`, 'Both Model & Pinnacle beat Ask'],
-    ['Sharp Confirmed', `${sharpList.length} plays`, `${allClean.length} total clean opportunities`],
-    ['Sized Sharp Stake', `<span class="blue">$${totSharpStake.toFixed(2)}</span>`, `${bal>0?((totSharpStake/bal)*100).toFixed(1):'0.0'}% of $${bal.toFixed(0)} balance`],
-    ['Guardrail Blocked', `<span class="warn">${(DATA.quarantined||{}).pending ?? quarList.length} plays</span>`, 'CHECK INJURY quarantined at $0'],
+    [`${spLbl} Shown`, `<span class="blue">${list.length} plays</span>`, `${spClean.length} clean total &bull; ${goldCnt} ★ Gold`],
+    ['Avg 0%-Fee Maker EV', `<span class="pos">${fmtPct(avgMakerEv)}</span>`, 'Across currently visible plays'],
+    ['Bet Slip Selected', `<span class="blue">${SELECTED_SLUGS.size} plays</span>`, SELECTED_SLUGS.size ? 'Ready to preview or parlay' : 'Or deploy all visible plays'],
+    ['Guardrail Blocked', `<span class="warn">${spQuar.length} plays</span>`, 'CHECK INJURY quarantined at $0'],
   ].map(([l,v,s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
 
   document.getElementById('plays-grid').innerHTML = list.map(p => {
     const stake = calcStake(p);
     const eff = Number(p.effective_cost || p.price_paid || 0.5);
-    const qty = stake > 0 && eff > 0 ? Math.floor(stake / eff) : 0;
+    const mkrPx = Number(p.maker_bid_price || p.price_paid || 0.5);
+    const qty = stake > 0 && mkrPx > 0 ? Math.floor(stake / mkrPx) : 0;
     const feeC = ((eff - Number(p.price_paid||0)) * 100).toFixed(2);
     const askPct = Math.round(Number(p.price_paid||0) * 100);
     const cmbPct = Math.round(Number(p.combined_prob||0) * 100);
@@ -1134,17 +1355,22 @@ function renderBestValue() {
     const heldTag = p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '';
     const ordTag = p.has_open_order ? ' <span class="badge b-inj">OPEN ORD</span>' : '';
     const sharpLbl = p.sharp_has_tier1 ? 'Pinnacle' : ((p.sharp_books||[]).length ? (p.sharp_books[0]==='draftkings'?'DraftKings':p.sharp_books[0]) : 'Books');
-    const cleanSel = String(p.selection || '').replace(/\s*\((YES|NO)\)\s*$/i, '').replace(/\bANYTIME_TD\s*<1\b/i, 'No Anytime TD').replace(/\bANYTIME_TD\s*>=1\b/i, 'Anytime TD');
+    const cleanSel = cleanSelection(p.selection);
+    const inSlip = SELECTED_SLUGS.has(p.market_slug);
+    const slipBtn = p.signal_rank > 0 ? `<button class="slip-toggle ${inSlip?'in-slip':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ In Slip' : '+ Slip'}</button>` : '';
     const intelLine = p.pregame_notes ? `<div style="font-size:11.5px;color:#cbd5e1;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);border-radius:7px;padding:5px 8px;margin-top:6px;"><b>Live Pre-Game:</b> ${p.pregame_notes}</div>` : '';
     const sCls = p.value_score >= 70 ? 'pos' : (p.value_score > 0 ? 'blue' : 'warn');
-    return `<article class="play-card" onclick="openPlayModal('${p.market_slug}')">
+    return `<article class="play-card ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
       <div class="pc-top">
         <div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">${sigBadge(p.signal)} <span class="badge b-spt">${p.sport} &bull; ${(p.event_date||'').slice(5)}</span>${kpTag}${heldTag}${ordTag}</div>
           <div class="pc-title">BET: ${cleanSel}</div>
           <div class="pc-sub">${p.matchup}${p.proj_score ? ' &bull; Sim ' + p.proj_score : ''}</div>
         </div>
-        <div class="score-box"><div class="kpi-l">Score</div><div class="score-num ${sCls}">${p.value_score > 0 ? Number(p.value_score).toFixed(1) : '0'}</div></div>
+        <div style="display:grid;justify-items:end;gap:5px;">
+          ${slipBtn}
+          <div class="score-box"><div class="kpi-l">Score</div><div class="score-num ${sCls}">${p.value_score > 0 ? Number(p.value_score).toFixed(1) : '0'}</div></div>
+        </div>
       </div>
       ${intelLine}
       <div class="bar-box">
@@ -1157,12 +1383,14 @@ function renderBestValue() {
         </div>
       </div>
       <div class="bar-row" style="font-size:12.5px;">
-        <div>${stake > 0 ? `<b>$${stake.toFixed(2)}</b> <span style="color:var(--muted)">(${qty} qty)</span>` : '<b class="warn">$0.00</b>'}</div>
+        <div>${stake > 0 ? `<b>$${stake.toFixed(2)}</b> <span style="color:var(--muted)">(${qty} qty @ Maker)</span>` : '<b class="warn">$0.00</b>'}</div>
         <div style="color:var(--muted);">API Taker +${feeC}c fee &bull; Depth $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div>
       </div>
-      <div class="pc-foot"><span>${pxField} &bull; ${p.snapshot_utc || ''}</span><span class="blue">Inspect math &rarr;</span></div>
+      <div class="pc-foot"><span>${pxField} &bull; ${p.snapshot_utc || ''}</span><span class="blue">Inspect math &amp; order &rarr;</span></div>
     </article>`;
-  }).join('') || '<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);">No plays match this filter yet.</div>';
+  }).join('') || '<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);">No plays match these filters. Try lowering Min Maker EV or switching to All Clean / All Dates.</div>';
+
+  renderBetSlip();
 }
 
 function openPlayModal(slug) {
@@ -1217,15 +1445,27 @@ function openPlayModal(slug) {
 function closeModal() { document.getElementById('modal-bg').classList.add('hidden'); }
 function closeOrderModal() { document.getElementById('order-modal-bg').classList.add('hidden'); }
 
-async function previewFullSlate() {
+async function previewFullSlate(forceSlugs = null, customTitle = null) {
   const btn = document.getElementById('btn-preview-slate');
   const budgetVal = parseFloat(document.getElementById('slate-budget').value);
   const style = document.getElementById('slate-style').value || 'maker';
-  const maxSingle = parseFloat(document.getElementById('slate-max-single').value) || 20;
+  const splitMode = document.getElementById('slate-split')?.value || 'ev_weighted';
+  const maxSingle = parseFloat(document.getElementById('slate-max-single').value) || 25;
   const skipHeld = document.getElementById('slate-skip-held').checked;
-  const sportF = document.getElementById('bv-sport').value || 'ALL';
+  const dateF = document.getElementById('bv-date')?.value || 'ALL';
+  const minMakerEv = parseFloat(document.getElementById('bv-minev')?.value || '0') || 0;
+
+  let chosenSlugs = Array.isArray(forceSlugs) ? forceSlugs : [...SELECTED_SLUGS];
+  if (!chosenSlugs.length) {
+    chosenSlugs = LAST_VISIBLE.filter(p => p.signal_rank > 0).map(p => p.market_slug);
+  }
+  if (!chosenSlugs.length) {
+    alert('No eligible clean plays selected or visible to preview.');
+    return;
+  }
+
   btn.disabled = true;
-  btn.textContent = 'Running live previews...';
+  btn.textContent = `Previewing ${chosenSlugs.length} play(s)...`;
   try {
     const r = await fetch('/api/order/preview-slate', {
       method: 'POST',
@@ -1233,8 +1473,12 @@ async function previewFullSlate() {
       body: JSON.stringify({
         budget_usd: isNaN(budgetVal) ? null : budgetVal,
         order_style: style,
-        signal_filter: CUR_BV_FILTER === 'QUAR' ? 'SHARP' : CUR_BV_FILTER,
-        sport_filter: sportF,
+        sizing_strategy: splitMode,
+        selected_slugs: chosenSlugs,
+        signal_filter: CUR_BV_FILTER === 'QUAR' ? 'ALL' : CUR_BV_FILTER,
+        sport_filter: CUR_BV_SPORT,
+        date_filter: dateF,
+        min_maker_ev: minMakerEv,
         max_single_pct: maxSingle,
         max_per_game_pct: Math.min(100, maxSingle * 1.5),
         skip_existing: skipHeld,
@@ -1246,13 +1490,22 @@ async function previewFullSlate() {
       return;
     }
     CUR_PREVIEW = data;
-    renderOrderPreviewModal(data, 'Full-Balance Slate Order Preview');
+    const title = customTitle || (SELECTED_SLUGS.size ? `Selected Bet Slip Preview (${SELECTED_SLUGS.size} plays)` : `${_sportDisplayName(CUR_BV_SPORT)} Slate Order Preview`);
+    renderOrderPreviewModal(data, title);
   } catch (err) {
     alert('Preview request failed: ' + err);
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Preview Full-Balance Slate Orders →';
+    renderBetSlip();
   }
+}
+
+function previewParlayAsStraight() {
+  const allClean = DATA?.best_value_bets || [];
+  const bySlug = Object.fromEntries(allClean.map(p => [p.market_slug, p]));
+  const selected = [...SELECTED_SLUGS].map(s => bySlug[s]).filter(Boolean);
+  const legs = selected.length >= 2 ? selected.slice(0, 8) : LAST_VISIBLE.filter(p => p.signal_rank > 0).slice(0, 3);
+  if (!legs.length) return;
+  previewFullSlate(legs.map(l => l.market_slug), `${legs.length}-Leg Parlay Legs as $0-Fee Straight Maker Orders`);
 }
 
 async function previewSingleOrder(slug, side) {
@@ -1720,8 +1973,13 @@ def make_handler(
                     budget_raw = req.get("budget_usd")
                     budget_usd = float(budget_raw) if budget_raw not in (None, "") else None
                     style = str(req.get("order_style") or "maker").strip().lower()
-                    sig_filter = str(req.get("signal_filter") or "SHARP").strip().upper()
+                    sig_filter = str(req.get("signal_filter") or "ALL").strip().upper()
                     sport_filter = str(req.get("sport_filter") or "ALL").strip().upper()
+                    date_filter = str(req.get("date_filter") or "ALL").strip()
+                    min_maker_ev = float(req.get("min_maker_ev") or 0.0)
+                    sizing_strategy = str(req.get("sizing_strategy") or "ev_weighted").strip().lower()
+                    selected_slugs_raw = req.get("selected_slugs")
+                    selected_slugs = [str(s).strip() for s in selected_slugs_raw if str(s).strip()] if isinstance(selected_slugs_raw, list) else []
                     max_single_pct = float(req.get("max_single_pct") or 20.0)
                     max_per_game_pct = float(req.get("max_per_game_pct") or 30.0)
                     top_n = int(req.get("top_n") or 12)
@@ -1735,18 +1993,28 @@ def make_handler(
                         include_account=False,
                     )
                     plays = list(overview.get("best_value_bets") or [])
-                    if sig_filter == "GOLD":
-                        plays = [p for p in plays if int(p.get("signal_rank") or 0) == 3]
-                    elif sig_filter == "SHARP":
-                        plays = [p for p in plays if int(p.get("signal_rank") or 0) >= 2]
-                    elif sig_filter == "NFL_ALL":
-                        plays = [p for p in plays if p.get("sport") in {"NFL", "NFL_PROPS"}]
-                    if sport_filter != "ALL":
-                        plays = [
-                            p
-                            for p in plays
-                            if (p.get("sport") in {"NFL", "NFL_PROPS"} if sport_filter == "NFL" else p.get("sport") == sport_filter)
-                        ]
+                    if selected_slugs:
+                        # Exact user-selected Bet Slip plays (preserve user selection order)
+                        by_slug = {str(p.get("market_slug") or ""): p for p in plays}
+                        plays = [by_slug[sl] for sl in selected_slugs if sl in by_slug]
+                    else:
+                        if sig_filter == "GOLD":
+                            plays = [p for p in plays if int(p.get("signal_rank") or 0) == 3]
+                        elif sig_filter == "SHARP":
+                            plays = [p for p in plays if int(p.get("signal_rank") or 0) >= 2]
+                        elif sig_filter == "NFL_ALL":
+                            plays = [p for p in plays if p.get("sport") in {"NFL", "NFL_PROPS"}]
+                        if sport_filter != "ALL":
+                            if sport_filter == "NFL":
+                                plays = [p for p in plays if p.get("sport") in {"NFL", "NFL_PROPS"}]
+                            elif sport_filter == "NFL_GAMES":
+                                plays = [p for p in plays if p.get("sport") == "NFL"]
+                            else:
+                                plays = [p for p in plays if p.get("sport") == sport_filter]
+                        if date_filter and date_filter != "ALL":
+                            plays = [p for p in plays if str(p.get("event_date") or "").startswith(date_filter)]
+                        if min_maker_ev > 0:
+                            plays = [p for p in plays if float(p.get("maker_ev_pct") or 0.0) >= min_maker_ev]
 
                     client = _get_client()
                     slate = prepare_and_preview_slate_orders(
@@ -1757,8 +2025,9 @@ def make_handler(
                         manual_indicator="MANUAL",
                         max_single_pct=max_single_pct,
                         max_per_game_pct=max_per_game_pct,
-                        top_n=top_n,
+                        top_n=max(top_n, len(selected_slugs)) if selected_slugs else top_n,
                         skip_existing=skip_existing,
+                        sizing_strategy=sizing_strategy,
                         audit_path=audit_path,
                     )
                     token = uuid.uuid4().hex if slate.get("orders") else None

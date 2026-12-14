@@ -1023,9 +1023,12 @@ function renderBestValue() {
     const askPct = Math.round(Number(p.price_paid||0) * 100);
     const cmbPct = Math.round(Number(p.combined_prob||0) * 100);
     const pxField = p.side === 'YES' ? 'bestAsk' : '1 − bestBid';
-    const kpTag = p.kenpom_used ? ' <span class="badge b-a">KenPom</span>' : '';
+    const anchorLbl = p.anchor_source === 'ESPN_BPI' ? 'ESPN BPI' : 'KenPom';
+    const kpTag = p.kenpom_used ? ` <span class="badge b-a">${anchorLbl}</span>` : '';
     const heldTag = p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '';
     const ordTag = p.has_open_order ? ' <span class="badge b-inj">OPEN ORD</span>' : '';
+    const sharpLbl = p.sharp_has_tier1 ? 'Pinnacle' : ((p.sharp_books||[]).length ? (p.sharp_books[0]==='draftkings'?'DraftKings':p.sharp_books[0]) : 'Books');
+    const intelLine = p.pregame_notes ? `<div style="font-size:11.5px;color:#cbd5e1;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);border-radius:7px;padding:5px 8px;margin-top:6px;"><b>Live Pre-Game:</b> ${p.pregame_notes}</div>` : '';
     const sCls = p.value_score >= 70 ? 'pos' : (p.value_score > 0 ? 'blue' : 'warn');
     return `<article class="play-card" onclick="openPlayModal('${p.market_slug}')">
       <div class="pc-top">
@@ -1036,12 +1039,13 @@ function renderBestValue() {
         </div>
         <div class="score-box"><div class="kpi-l">Score</div><div class="score-num ${sCls}">${p.value_score > 0 ? Number(p.value_score).toFixed(1) : '0'}</div></div>
       </div>
+      ${intelLine}
       <div class="bar-box">
         <div class="bar-row"><span>Pay <b>${(p.price_paid*100).toFixed(1)}c</b> <span style="color:var(--muted)">(+${feeC}c fee)</span></span><span>Fair <b class="blue">${(p.combined_prob*100).toFixed(1)}%</b></span></div>
         <div class="meter"><div class="meter-ask" style="width:${askPct}%"></div><div class="meter-edge" style="left:${Math.min(askPct,cmbPct)}%;width:${Math.max(2,Math.abs(cmbPct-askPct))}%"></div></div>
         <div class="bar-row" style="color:var(--muted);">
           <span>Model ${(p.raw_model_prob*100).toFixed(1)}%</span>
-          <span>Pinnacle ${p.sharp_prob!=null ? (p.sharp_prob*100).toFixed(1)+'%' : 'n/a'}</span>
+          <span>${sharpLbl} ${p.sharp_prob!=null ? (p.sharp_prob*100).toFixed(1)+'%' : 'n/a'}</span>
           <span class="pos"><b>EV ${fmtPct(p.fee_adj_ev_pct)}</b></span>
         </div>
       </div>
@@ -1068,8 +1072,10 @@ function openPlayModal(slug) {
   document.getElementById('m-badges').innerHTML = `${sigBadge(p.signal)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>` + (p.held_position ? ` <span class="badge b-ap">HELD ${p.held_position.contracts} ${p.held_position.side}</span>` : '');
   document.getElementById('m-title').textContent = `${p.selection} — ${p.matchup}`;
   document.getElementById('m-sub').textContent = `slug: ${p.market_slug} • snapshot: ${p.snapshot_utc || ''}`;
+  const mIntel = p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Inputs Applied:</b><div style="color:#e2e8f0;margin-top:4px;">${p.pregame_notes}</div></div>` : '';
   document.getElementById('m-body').innerHTML = `
     <div class="m-box"><b>Why this shows up:</b><div style="color:var(--muted);margin-top:4px;">${p.reason || ''}${p.proj_score ? ' Monte Carlo projection: ' + p.proj_score + '.' : ''}</div></div>
+    ${mIntel}
     <div class="m-grid">
       <div class="m-box"><div class="kpi-l">Polymarket US Price</div><div class="kpi-v" style="font-size:18px;">${(p.price_paid*100).toFixed(1)}c</div><div class="kpi-s">${p.side==='YES'?'bestAsk (YES)':'1 − bestBid (NO)'}</div></div>
       <div class="m-box"><div class="kpi-l">API YES price.value</div><div class="kpi-v" style="font-size:18px;">$${yesLimit.toFixed(2)}</div><div class="kpi-s">${p.side==='YES'?'ORDER_INTENT_BUY_LONG':'ORDER_INTENT_BUY_SHORT'}</div></div>

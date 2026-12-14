@@ -1,0 +1,759 @@
+"""Automatic Keyless Pre-Game Intelligence (Weather, Injuries, Starting Goalies).
+
+Fetches free, public, disk-cached pre-game context with ZERO API keys:
+  1. NFL Kickoff Weather (Open-Meteo hourly forecast at all 32 NFL stadium coordinates).
+  2. NBA Live Injuries + Player Impact (ESPN NBA injuries + SportsDataverse player boxscores,
+     with recency freshness decay to avoid double-counting long-term absences).
+  3. NHL Starting Goalie GSAx + Injury Detection (official NHL goalie stats API + ESPN NHL
+     injuries + B2B backup goalie projection).
+  4. NFL Live QB & Key Skill-Player Injuries (ESPN NFL injuries cross-referenced against
+     recent NFL player weekly usage to prevent double-counting long-term IR players).
+
+Strictly read-only. Degrades gracefully to empty adjustments on any network error so scans
+never block or fail.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import requests
+
+from betting_analyst.ev_scanner import normalize_team_code
+from betting_analyst.stage3_ingest import DEFAULT_CACHE_DIR
+
+HTTP_HEADERS = {"User-Agent": "betting-analyst-quant/1.0 (read-only)"}
+
+# (latitude, longitude, is_dome_or_retractable_closed)
+NFL_STADIUMS: dict[str, tuple[float, float, bool]] = {
+    "ARI": (33.5276, -112.2626, True),
+    "ATL": (33.7554, -84.4008, True),
+    "BAL": (39.2780, -76.6227, False),
+    "BUF": (42.7738, -78.7870, False),
+    "CAR": (35.2258, -80.8528, False),
+    "CHI": (41.8623, -87.6167, False),
+    "CIN": (39.0954, -84.5160, False),
+    "CLE": (41.5061, -81.6995, False),
+    "DAL": (32.7473, -97.0945, True),
+    "DEN": (39.7439, -105.0201, False),
+    "DET": (42.3400, -83.0456, True),
+    "GB": (44.5013, -88.0622, False),
+    "HOU": (29.6847, -95.4107, True),
+    "IND": (39.7601, -86.1639, True),
+    "JAX": (30.3239, -81.6373, False),
+    "KC": (39.0489, -94.4839, False),
+    "LA": (33.9535, -118.3390, True),
+    "LAC": (33.9535, -118.3390, True),
+    "LV": (36.0909, -115.1833, True),
+    "MIA": (25.9580, -80.2389, False),
+    "MIN": (44.9736, -93.2575, True),
+    "NE": (42.0909, -71.2643, False),
+    "NO": (29.9511, -90.0812, True),
+    "NYG": (40.8135, -74.0745, False),
+    "NYJ": (40.8135, -74.0745, False),
+    "PHI": (39.9008, -75.1675, False),
+    "PIT": (40.4468, -80.0158, False),
+    "SEA": (47.5952, -122.3316, False),
+    "SF": (37.4032, -121.9698, False),
+    "TB": (27.9759, -82.5033, False),
+    "TEN": (36.1665, -86.7713, False),
+    "WAS": (38.9076, -76.8645, False),
+}
+
+ESPN_INJURY_URLS: dict[str, str] = {
+    "NBA": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries",
+    "NFL": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries",
+    "NHL": "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/injuries",
+}
+
+
+def _norm_player_name(name: str) -> str:
+    s = re.sub(r"\b(jr|sr|ii|iii|iv|v)\b\.?", "", str(name or "").lower())
+    return re.sub(r"[^a-z]", "", s)
+
+
+def _read_json_cache(path: Path, ttl_seconds: float) -> Any | None:
+    if not path.exists():
+        return None
+    try:
+        age = time.time() - path.stat().st_mtime
+        if age <= ttl_seconds:
+            return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return None
+
+
+def _write_json_cache(path: Path, data: Any) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+def _current_sports_season_year(sport: str, now_utc: datetime | None = None) -> int:
+    """Return season end year (NBA/NHL: e.g. Dec 2026 -> 2027; NFL: Dec 2026 -> 2026)."""
+    dt = now_utc or datetime.now(timezone.utc)
+    s = sport.upper()
+    if s == "NFL":
+        return dt.year if dt.month >= 8 else dt.year - 1
+    return dt.year + 1 if dt.month >= 9 else dt.year
+
+
+def _status_miss_probability(status: str, comment: str = "") -> float:
+    """Estimate probability a listed player misses the upcoming game."""
+    st = str(status or "").strip().lower()
+    cm = str(comment or "").strip().lower()
+    if st in {"active", "probable"}:
+        return 0.0
+    if "ruled out" in cm or "will not play" in cm or "expected to miss" in cm or "out for" in cm:
+        return 1.0
+    if st in {"out", "injured reserve", "suspension", "suspended"}:
+        if "questionable" in cm:
+            return 0.35
+        return 1.0
+    if st == "doubtful" or "doubtful" in cm:
+        return 0.75
+    if "probable" in cm or "expected to play" in cm or "available" in cm:
+        return 0.08
+    if st in {"questionable", "day-to-day"} or "questionable" in cm or "game-time decision" in cm:
+        return 0.30
+    return 0.0
+
+
+def _fetch_espn_injuries_cached(
+    sport: str,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 1200,
+    timeout: int = 15,
+) -> dict[str, list[dict[str, Any]]]:
+    """Fetch ESPN official injuries keyed by canonical team code."""
+    s = sport.strip().upper()
+    url = ESPN_INJURY_URLS.get(s)
+    if not url:
+        return {}
+    cache_path = Path(cache_dir) / f"pregame_injuries_{s.lower()}.json"
+    cached = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+    if isinstance(cached, dict):
+        return cached
+
+    try:
+        resp = requests.get(url, headers=HTTP_HEADERS, timeout=timeout)
+        resp.raise_for_status()
+        payload = resp.json()
+    except Exception:
+        return {}
+
+    out: dict[str, list[dict[str, Any]]] = {}
+    for team_blk in payload.get("injuries") or []:
+        tname = str(team_blk.get("displayName") or "").strip()
+        tcode = normalize_team_code(s, tname)
+        if not tcode:
+            continue
+        rows: list[dict[str, Any]] = []
+        for item in team_blk.get("injuries") or []:
+            ath = item.get("athlete") or {}
+            pos = (ath.get("position") or {}).get("abbreviation") or ""
+            st = str(item.get("status") or "").strip()
+            cm = str(item.get("shortComment") or "").strip()
+            rows.append(
+                {
+                    "name": str(ath.get("displayName") or "").strip(),
+                    "norm_name": _norm_player_name(ath.get("displayName") or ""),
+                    "pos": str(pos).upper().strip(),
+                    "status": st,
+                    "comment": cm,
+                    "miss_prob": _status_miss_probability(st, cm),
+                }
+            )
+        out[tcode] = rows
+
+    _write_json_cache(cache_path, out)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 1. NFL Live Kickoff Weather (Open-Meteo, 100% Free & Keyless)
+# ---------------------------------------------------------------------------
+def fetch_nfl_kickoff_weather(
+    home_team: str,
+    game_start_utc: str | None = None,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 3600,
+    timeout: int = 10,
+) -> dict[str, Any]:
+    """Fetch live hourly kickoff temperature (F), wind (mph), and precip (mm) for an NFL stadium."""
+    h = normalize_team_code("NFL", home_team)
+    info = NFL_STADIUMS.get(h)
+    if not info:
+        return {}
+    lat, lon, is_dome = info
+    if is_dome:
+        return {
+            "is_dome": 1,
+            "wind_mph": 0.0,
+            "temp_f": 70.0,
+            "precip_mm": 0.0,
+            "source": "dome",
+            "note": "Dome",
+        }
+
+    cache_path = Path(cache_dir) / f"pregame_weather_nfl_{h.lower()}.json"
+    hourly = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+    if not isinstance(hourly, dict):
+        try:
+            url = (
+                "https://api.open-meteo.com/v1/forecast"
+                f"?latitude={lat:.4f}&longitude={lon:.4f}"
+                "&hourly=temperature_2m,wind_speed_10m,precipitation"
+                "&temperature_unit=fahrenheit&wind_speed_unit=mph"
+                "&forecast_days=7&timezone=UTC"
+            )
+            resp = requests.get(url, headers=HTTP_HEADERS, timeout=timeout)
+            resp.raise_for_status()
+            hourly = (resp.json() or {}).get("hourly") or {}
+            if hourly.get("time"):
+                _write_json_cache(cache_path, hourly)
+        except Exception:
+            return {}
+
+    times = hourly.get("time") or []
+    temps = hourly.get("temperature_2m") or []
+    winds = hourly.get("wind_speed_10m") or []
+    precips = hourly.get("precipitation") or []
+    if not times or len(temps) != len(times) or len(winds) != len(times):
+        return {}
+
+    target_dt = datetime.now(timezone.utc)
+    if game_start_utc:
+        try:
+            ts = str(game_start_utc).strip().replace("Z", "+00:00")
+            target_dt = datetime.fromisoformat(ts).astimezone(timezone.utc)
+        except Exception:
+            pass
+    target_key = target_dt.strftime("%Y-%m-%dT%H:00")
+
+    idx = 0
+    best_diff = float("inf")
+    for i, t_str in enumerate(times):
+        if t_str == target_key:
+            idx = i
+            best_diff = 0.0
+            break
+        try:
+            t_dt = datetime.fromisoformat(str(t_str)).replace(tzinfo=timezone.utc)
+            diff = abs((t_dt - target_dt).total_seconds())
+            if diff < best_diff:
+                best_diff = diff
+                idx = i
+        except Exception:
+            continue
+
+    # If kickoff is > 7 days away and outside forecast horizon, skip live weather
+    if best_diff > 18 * 3600:
+        return {}
+
+    temp_f = round(float(temps[idx]), 1)
+    wind_mph = round(float(winds[idx]), 1)
+    precip_mm = round(float(precips[idx]) if idx < len(precips) and precips[idx] is not None else 0.0, 2)
+    note_parts = [f"{wind_mph:.0f}mph wind", f"{temp_f:.0f}F"]
+    if precip_mm >= 0.5:
+        note_parts.append(f"{precip_mm:.1f}mm precip")
+    return {
+        "is_dome": 0,
+        "wind_mph": wind_mph,
+        "temp_f": temp_f,
+        "precip_mm": precip_mm,
+        "source": "open_meteo",
+        "note": "Weather: " + ", ".join(note_parts),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 2. NBA Live Injuries & Player Value Impact (ESPN + SportsDataverse)
+# ---------------------------------------------------------------------------
+def _load_nba_player_impact_table(
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 43200,
+    timeout: int = 20,
+) -> dict[str, dict[str, dict[str, float]]]:
+    """Compute per-team NBA player impact & recency from SportsDataverse current-season player boxscores."""
+    season = _current_sports_season_year("NBA")
+    cache_path = Path(cache_dir) / f"pregame_nba_player_impacts_{season}.json"
+    cached = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+    if isinstance(cached, dict) and cached:
+        return cached
+
+    try:
+        import polars as pl
+
+        url = (
+            "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
+            f"espn_nba_player_boxscores/player_box_{season}.parquet"
+        )
+        resp = requests.get(url, headers=HTTP_HEADERS, timeout=timeout)
+        resp.raise_for_status()
+        df = pd.DataFrame(pl.read_parquet(io.BytesIO(resp.content)).to_dict(as_series=False))
+    except Exception:
+        return {}
+
+    if df.empty or "athlete_display_name" not in df.columns:
+        return {}
+
+    # Filter to regular season & non-All-Star games
+    if "season_type" in df.columns:
+        df = df[pd.to_numeric(df["season_type"], errors="coerce").fillna(2).astype(int) == 2]
+    df["team_code"] = df["team_display_name"].map(lambda x: normalize_team_code("NBA", str(x or "")))
+    df = df[df["team_code"].astype(str).str.len() == 3].copy()
+    df["game_date_str"] = df["game_date"].astype(str).str.slice(0, 10)
+
+    for c in ("minutes", "points", "rebounds", "assists", "steals", "blocks", "turnovers", "field_goals_made", "field_goals_attempted"):
+        df[c] = pd.to_numeric(df.get(c, 0.0), errors="coerce").fillna(0.0)
+    df["played"] = (df["minutes"] > 0.0).astype(int)
+
+    # Team recent game dates (last 8 games) for freshness weighting
+    team_recent_dates: dict[str, list[str]] = {}
+    for tc, grp in df.groupby("team_code"):
+        dates = sorted(grp["game_date_str"].unique())
+        team_recent_dates[str(tc)] = dates[-8:]
+
+    played_df = df[df["played"] == 1].copy()
+    if played_df.empty:
+        return {}
+
+    played_df["gmsc"] = (
+        played_df["points"]
+        + 0.7 * played_df["rebounds"]
+        + 0.7 * played_df["assists"]
+        + played_df["steals"]
+        + 0.7 * played_df["blocks"]
+        - 0.7 * played_df["turnovers"]
+        - 0.4 * np.maximum(0.0, played_df["field_goals_attempted"] - played_df["field_goals_made"])
+    )
+    played_df["norm_name"] = played_df["athlete_display_name"].map(_norm_player_name)
+
+    out: dict[str, dict[str, dict[str, float]]] = {}
+    for (tc, nname), grp in played_df.groupby(["team_code", "norm_name"]):
+        tc_s = str(tc)
+        gp = int(len(grp))
+        if gp < 2:
+            continue
+        mpg = float(grp["minutes"].mean())
+        gmsc = float(grp["gmsc"].mean())
+        ppg = float(grp["points"].mean())
+
+        # Count how many of the team's last 8 games this player missed (recency decay prevents double-counting)
+        recent_dates = team_recent_dates.get(tc_s, [])
+        p_dates = set(grp["game_date_str"].tolist())
+        missed_recent = sum(1 for d in recent_dates if d not in p_dates)
+        if missed_recent <= 2:
+            freshness = 1.0
+        elif missed_recent <= 4:
+            freshness = 0.60
+        elif missed_recent <= 6:
+            freshness = 0.30
+        else:
+            freshness = 0.10
+
+        # Empirical point-spread value above replacement (star ~3.5-4.5 pts, solid starter ~1.5-2.5 pts, bench ~0.3-0.8)
+        raw_pts = max(0.0, (gmsc - 7.5) * 0.21 + max(0.0, mpg - 18.0) * 0.055)
+        pts_value = round(min(4.5, raw_pts), 2)
+        if pts_value < 0.25:
+            continue
+        out.setdefault(tc_s, {})[str(nname)] = {
+            "pts_value": pts_value,
+            "freshness": freshness,
+            "mpg": round(mpg, 1),
+            "ppg": round(ppg, 1),
+            "gp": float(gp),
+            "missed_recent": float(missed_recent),
+        }
+
+    _write_json_cache(cache_path, out)
+    return out
+
+
+def fetch_nba_injury_impacts(
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+) -> dict[str, dict[str, Any]]:
+    """Return per-team NBA injury point impact and summary notes."""
+    injuries = _fetch_espn_injuries_cached("NBA", cache_dir=cache_dir)
+    if not injuries:
+        return {}
+    impacts = _load_nba_player_impact_table(cache_dir=cache_dir)
+    if not impacts:
+        return {}
+
+    out: dict[str, dict[str, Any]] = {}
+    for tc, plist in injuries.items():
+        team_imp = impacts.get(tc) or {}
+        total_loss = 0.0
+        notes: list[str] = []
+        for p in plist:
+            mp = float(p.get("miss_prob", 0.0))
+            if mp <= 0.05:
+                continue
+            stat = team_imp.get(p.get("norm_name", ""))
+            if not stat:
+                continue
+            loss = float(stat["pts_value"]) * mp * float(stat["freshness"])
+            if loss < 0.20:
+                continue
+            total_loss += loss
+            tag = "Out" if mp >= 0.9 else ("Dbt" if mp >= 0.65 else "Q")
+            notes.append(f"{p['name']} ({tag}, -{loss:.1f})")
+
+        total_loss = round(min(7.0, total_loss), 2)
+        if total_loss >= 0.30:
+            out[tc] = {
+                "net_loss_pts": total_loss,
+                "off_adj_pts": round(-0.65 * total_loss, 2),
+                "def_allow_pts": round(0.35 * total_loss, 2),
+                "notes": "; ".join(notes[:3]),
+            }
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 3. NHL Starting Goalie GSAx + Injury Detection (NHL Official API + ESPN)
+# ---------------------------------------------------------------------------
+def fetch_nhl_goalie_impacts(
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 7200,
+    timeout: int = 15,
+) -> dict[str, dict[str, Any]]:
+    """Fetch current-season NHL goalie stats, compute Bayesian GSAx/game, and map healthy starter/backup."""
+    season_end = _current_sports_season_year("NHL")
+    season_id = f"{season_end - 1}{season_end}"
+    cache_path = Path(cache_dir) / f"pregame_nhl_goalies_{season_id}.json"
+    raw_goalies = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+
+    if not isinstance(raw_goalies, list):
+        try:
+            url = (
+                "https://api.nhle.com/stats/rest/en/goalie/summary"
+                f"?limit=200&cayenneExp=seasonId={season_id}"
+            )
+            resp = requests.get(url, headers=HTTP_HEADERS, timeout=timeout)
+            resp.raise_for_status()
+            raw_goalies = (resp.json() or {}).get("data") or []
+            if raw_goalies:
+                _write_json_cache(cache_path, raw_goalies)
+        except Exception:
+            return {}
+
+    if not raw_goalies:
+        return {}
+
+    # Dynamic league average save percentage
+    tot_saves = sum(float(g.get("saves") or 0.0) for g in raw_goalies if float(g.get("shotsAgainst") or 0.0) >= 80)
+    tot_shots = sum(float(g.get("shotsAgainst") or 0.0) for g in raw_goalies if float(g.get("shotsAgainst") or 0.0) >= 80)
+    league_sv = (tot_saves / tot_shots) if tot_shots > 0 else 0.903
+
+    # Check ESPN NHL injured goalies
+    inj = _fetch_espn_injuries_cached("NHL", cache_dir=cache_dir)
+    injured_goalies: dict[str, set[str]] = {}
+    for tc, plist in inj.items():
+        for p in plist:
+            if p.get("pos") == "G" and float(p.get("miss_prob", 0.0)) >= 0.70:
+                injured_goalies.setdefault(tc, set()).add(str(p.get("norm_name") or ""))
+
+    by_team: dict[str, list[dict[str, Any]]] = {}
+    for g in raw_goalies:
+        abbrevs = str(g.get("teamAbbrevs") or "").split(",")
+        tc = normalize_team_code("NHL", abbrevs[-1].strip()) if abbrevs else ""
+        if not tc:
+            continue
+        gp = float(g.get("gamesPlayed") or 0.0)
+        gs = float(g.get("gamesStarted") or 0.0)
+        saves = float(g.get("saves") or 0.0)
+        sa = float(g.get("shotsAgainst") or 0.0)
+        # Empirical Bayes shrinkage toward league average (12-game prior)
+        gsax_total = saves - league_sv * sa
+        gsax_pg = float(np.clip(gsax_total / (gp + 12.0), -0.38, 0.38))
+        name = str(g.get("goalieFullName") or "").strip()
+        nname = _norm_player_name(name)
+        is_out = nname in injured_goalies.get(tc, set())
+        by_team.setdefault(tc, []).append(
+            {
+                "name": name,
+                "gs": gs,
+                "gp": gp,
+                "save_pct": round(float(g.get("savePct") or league_sv), 4),
+                "gsax_pg": round(gsax_pg, 3),
+                "is_out": is_out,
+            }
+        )
+
+    out: dict[str, dict[str, Any]] = {}
+    for tc, glist in by_team.items():
+        glist.sort(key=lambda x: (x["gs"], x["gp"]), reverse=True)
+        top_out = glist[0] if (glist and glist[0]["is_out"]) else None
+        healthy = [g for g in glist if not g["is_out"]]
+        if not healthy:
+            continue
+        starter = healthy[0]
+        backup = healthy[1] if len(healthy) > 1 else {"name": "Backup", "gsax_pg": -0.10, "gp": 0.0, "save_pct": league_sv - 0.006}
+        out[tc] = {
+            "starter": starter,
+            "backup": backup,
+            "top_goalie_out": top_out["name"] if top_out else None,
+            "league_sv": round(league_sv, 4),
+        }
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 4. NFL Live QB & Skill-Player Injury Impact (ESPN + Recent Usage)
+# ---------------------------------------------------------------------------
+def _load_nfl_recent_usage(cache_dir: str | Path = DEFAULT_CACHE_DIR) -> dict[str, dict[str, dict[str, float]]]:
+    """Read recent per-team NFL player usage from local nfl_player_weeks.csv (auto-fetches if absent)."""
+    p = Path(cache_dir) / "nfl_player_weeks.csv"
+    if not p.exists():
+        try:
+            from betting_analyst.pm_us_props import fetch_and_cache_nfl_player_weeks
+
+            fetch_and_cache_nfl_player_weeks(cache_dir=cache_dir, force_refresh=False)
+        except Exception:
+            return {}
+    if not p.exists():
+        return {}
+    try:
+        df = pd.read_csv(p)
+        name_col = "player_name" if "player_name" in df.columns else ("player_display_name" if "player_display_name" in df.columns else "")
+        if df.empty or not name_col or "team" not in df.columns:
+            return {}
+        latest_season = int(df["season"].max())
+        df = df[df["season"] == latest_season].copy()
+        df["team_code"] = df["team"].map(lambda x: normalize_team_code("NFL", str(x or "")))
+        df["norm_name"] = df[name_col].map(_norm_player_name)
+        max_wk = int(df["week"].max())
+
+        out: dict[str, dict[str, dict[str, float]]] = {}
+        for tc, tgrp in df.groupby("team_code"):
+            tc_s = str(tc)
+            t_max_wk = int(tgrp["week"].max())
+            recent = tgrp[tgrp["week"] >= max(1, t_max_wk - 5)]
+            for nname, pgrp in recent.groupby("norm_name"):
+                att = float(pd.to_numeric(pgrp.get("attempts", 0), errors="coerce").fillna(0).sum())
+                tgts = float(pd.to_numeric(pgrp.get("targets", 0), errors="coerce").fillna(0).sum())
+                car = float(pd.to_numeric(pgrp.get("carries", 0), errors="coerce").fillna(0).sum())
+                last_wk = int(pgrp["week"].max())
+                weeks_missed = max(0, t_max_wk - last_wk)
+                out.setdefault(tc_s, {})[str(nname)] = {
+                    "attempts": att,
+                    "targets": tgts,
+                    "carries": car,
+                    "games": float(len(pgrp)),
+                    "weeks_missed": float(weeks_missed),
+                    "season_max_wk": float(max_wk),
+                }
+        return out
+    except Exception:
+        return {}
+
+
+def fetch_nfl_injury_impacts(
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+) -> dict[str, dict[str, Any]]:
+    """Return per-team NFL starting QB delta and skill-player injury adjustments."""
+    inj = _fetch_espn_injuries_cached("NFL", cache_dir=cache_dir)
+    if not inj:
+        return {}
+    usage = _load_nfl_recent_usage(cache_dir=cache_dir)
+
+    out: dict[str, dict[str, Any]] = {}
+    for tc, plist in inj.items():
+        t_usage = usage.get(tc) or {}
+        # Identify team's primary recent starter QB (highest recent pass attempts)
+        top_qb_name = ""
+        top_qb_att = 0.0
+        for nname, u in t_usage.items():
+            if u["attempts"] > top_qb_att:
+                top_qb_att = u["attempts"]
+                top_qb_name = nname
+
+        qb_delta = 0.0
+        skill_loss = 0.0
+        notes: list[str] = []
+
+        for p in plist:
+            mp = float(p.get("miss_prob", 0.0))
+            if mp <= 0.05:
+                continue
+            pos = str(p.get("pos") or "").upper()
+            nname = str(p.get("norm_name") or "")
+            u = t_usage.get(nname)
+            if not u:
+                # Skip long-term/depth players who haven't played in recent 6 weeks (already in ratings)
+                continue
+            wk_miss = float(u.get("weeks_missed", 0.0))
+            if wk_miss >= 4:
+                continue
+            freshness = 1.0 if wk_miss <= 1 else (0.60 if wk_miss == 2 else 0.30)
+            tag = "Out" if mp >= 0.9 else ("Dbt" if mp >= 0.65 else "Q")
+
+            if pos == "QB" and nname == top_qb_name and u["attempts"] >= 20:
+                qb_delta = round(-0.11 * mp * freshness, 4)
+                notes.append(f"QB {p['name']} ({tag})")
+            elif pos in {"WR", "RB", "TE"}:
+                touches_pg = (u["targets"] + u["carries"]) / max(1.0, u["games"])
+                if touches_pg >= 6.5:
+                    loss = min(1.35, (touches_pg - 4.0) * 0.14) * mp * freshness
+                    if loss >= 0.25:
+                        skill_loss += loss
+                        notes.append(f"{pos} {p['name']} ({tag}, -{loss:.1f})")
+
+        skill_loss = round(min(2.5, skill_loss), 2)
+        if abs(qb_delta) > 1e-4 or skill_loss >= 0.25:
+            out[tc] = {
+                "qb_injury_delta": qb_delta,
+                "skill_loss_pts": skill_loss,
+                "notes": "; ".join(notes[:3]),
+            }
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Unified Auto-Override Builder
+# ---------------------------------------------------------------------------
+def load_pregame_intel(
+    sport: str,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+) -> dict[str, Any]:
+    """Load sport-specific live pre-game intelligence bundle once per snapshot."""
+    s = sport.strip().upper()
+    if s == "NBA":
+        return {"sport": s, "nba_injuries": fetch_nba_injury_impacts(cache_dir=cache_dir)}
+    if s == "NHL":
+        return {"sport": s, "nhl_goalies": fetch_nhl_goalie_impacts(cache_dir=cache_dir)}
+    if s == "NFL":
+        return {"sport": s, "nfl_injuries": fetch_nfl_injury_impacts(cache_dir=cache_dir)}
+    return {"sport": s}
+
+
+def build_auto_game_override(
+    sport: str,
+    away_team: str,
+    home_team: str,
+    game_start_utc: str | None = None,
+    home_rest: float = 2.0,
+    away_rest: float = 2.0,
+    intel: dict[str, Any] | None = None,
+    manual_override: dict[str, Any] | None = None,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+) -> dict[str, Any]:
+    """Merge automatic pre-game intelligence (weather, injuries, goalies) with manual overrides.
+
+    Manual overrides always take precedence over auto-fetched values.
+    """
+    s = sport.strip().upper()
+    auto: dict[str, Any] = {}
+    note_parts: list[str] = []
+    bundle = intel or {}
+
+    if s == "NFL":
+        wx = fetch_nfl_kickoff_weather(home_team, game_start_utc=game_start_utc, cache_dir=cache_dir)
+        if wx:
+            auto["is_dome"] = int(wx["is_dome"])
+            auto["wind_mph"] = float(wx["wind_mph"])
+            auto["temp_f"] = float(wx["temp_f"])
+            if wx.get("source") == "open_meteo":
+                note_parts.append(str(wx.get("note") or ""))
+
+        nfl_inj = bundle.get("nfl_injuries") or {}
+        h_inj = nfl_inj.get(home_team) or {}
+        a_inj = nfl_inj.get(away_team) or {}
+        h_adj = 0.0
+        a_adj = 0.0
+        if h_inj:
+            if abs(float(h_inj.get("qb_injury_delta", 0.0))) > 1e-4:
+                auto["home_qb_injury_delta"] = float(h_inj["qb_injury_delta"])
+                h_adj += float(h_inj["qb_injury_delta"]) * 24.0  # ~-2.6 pts for starter QB out
+            h_adj -= float(h_inj.get("skill_loss_pts", 0.0))
+            if h_inj.get("notes"):
+                note_parts.append(f"{home_team} Inj: {h_inj['notes']}")
+        if a_inj:
+            if abs(float(a_inj.get("qb_injury_delta", 0.0))) > 1e-4:
+                auto["away_qb_injury_delta"] = float(a_inj["qb_injury_delta"])
+                a_adj += float(a_inj["qb_injury_delta"]) * 24.0
+            a_adj -= float(a_inj.get("skill_loss_pts", 0.0))
+            if a_inj.get("notes"):
+                note_parts.append(f"{away_team} Inj: {a_inj['notes']}")
+        if abs(h_adj) >= 0.25:
+            auto["home_score_adj_pts"] = round(h_adj, 2)
+        if abs(a_adj) >= 0.25:
+            auto["away_score_adj_pts"] = round(a_adj, 2)
+
+    elif s == "NBA":
+        nba_inj = bundle.get("nba_injuries") or {}
+        h_inj = nba_inj.get(home_team) or {}
+        a_inj = nba_inj.get(away_team) or {}
+        h_adj = float(h_inj.get("off_adj_pts", 0.0)) + float(a_inj.get("def_allow_pts", 0.0))
+        a_adj = float(a_inj.get("off_adj_pts", 0.0)) + float(h_inj.get("def_allow_pts", 0.0))
+        if abs(h_adj) >= 0.25:
+            auto["home_score_adj_pts"] = round(h_adj, 2)
+        if abs(a_adj) >= 0.25:
+            auto["away_score_adj_pts"] = round(a_adj, 2)
+        if h_inj.get("notes"):
+            note_parts.append(f"{home_team} Inj: {h_inj['notes']}")
+        if a_inj.get("notes"):
+            note_parts.append(f"{away_team} Inj: {a_inj['notes']}")
+
+    elif s == "NHL":
+        nhl_g = bundle.get("nhl_goalies") or {}
+        hg_info = nhl_g.get(home_team)
+        ag_info = nhl_g.get(away_team)
+        g_notes: list[str] = []
+        if hg_info:
+            if home_rest <= 1.0:
+                h_gsax = 0.80 * float(hg_info["backup"]["gsax_pg"]) + 0.20 * float(hg_info["starter"]["gsax_pg"])
+                g_label = f"{hg_info['backup']['name']} (B2B)"
+            else:
+                h_gsax = float(hg_info["starter"]["gsax_pg"])
+                g_label = str(hg_info["starter"]["name"])
+            if abs(h_gsax) >= 0.03:
+                # Positive home goalie GSAx lowers away expected goals
+                auto["away_score_adj_pts"] = round(float(np.clip(-h_gsax, -0.38, 0.38)), 3)
+            g_notes.append(f"{home_team}:{g_label} ({h_gsax:+.2f})")
+            if hg_info.get("top_goalie_out"):
+                g_notes.append(f"{home_team} #1G {hg_info['top_goalie_out']} OUT")
+        if ag_info:
+            if away_rest <= 1.0:
+                a_gsax = 0.80 * float(ag_info["backup"]["gsax_pg"]) + 0.20 * float(ag_info["starter"]["gsax_pg"])
+                g_label = f"{ag_info['backup']['name']} (B2B)"
+            else:
+                a_gsax = float(ag_info["starter"]["gsax_pg"])
+                g_label = str(ag_info["starter"]["name"])
+            if abs(a_gsax) >= 0.03:
+                # Positive away goalie GSAx lowers home expected goals
+                auto["home_score_adj_pts"] = round(float(np.clip(-a_gsax, -0.38, 0.38)), 3)
+            g_notes.append(f"{away_team}:{g_label} ({a_gsax:+.2f})")
+            if ag_info.get("top_goalie_out"):
+                g_notes.append(f"{away_team} #1G {ag_info['top_goalie_out']} OUT")
+        if g_notes:
+            note_parts.append("Goalies: " + " | ".join(g_notes))
+
+    if note_parts:
+        auto["notes"] = " | ".join(p for p in note_parts if p)
+        auto["auto_intel"] = True
+
+    if manual_override:
+        merged = dict(auto)
+        merged.update(manual_override)
+        if auto.get("notes") and manual_override.get("notes"):
+            merged["notes"] = f"{manual_override['notes']} | {auto['notes']}"
+        return merged
+
+    return auto

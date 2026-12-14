@@ -42,10 +42,15 @@ from betting_analyst.ncaab_data import (
     _damp_blowout_pair,
     _reweight_by_season,
     build_team_matcher,
+    fetch_espn_ncaab_bpi_cached,
     fetch_raw_ncaab_season,
     load_optional_kenpom_csv,
     project_kenpom_matchup,
     resolve_ncaab_team,
+)
+from betting_analyst.pregame_intel import (
+    build_auto_game_override,
+    load_pregame_intel,
 )
 from betting_analyst.sharp_consensus import (
     load_live_sharp_consensus,
@@ -562,14 +567,22 @@ def _build_latest_sport_state(
             latest[tm] = snap
             recent_dates.setdefault(tm, []).append(g_dt)
 
-    # Optional KenPom CSV hook (auto-loads if user drops data/kenpom_ratings.csv)
+    # Optional KenPom CSV hook (auto-loads if user drops data/kenpom_ratings.csv;
+    # otherwise falls back automatically to free keyless ESPN BPI 365-team ratings)
     kenpom_ratings: dict[str, dict[str, float]] = {}
+    kenpom_source = ""
     if s == "NCAAB":
         ext_cfg = config.get("external_anchors", {})
         kp_rel = str(ext_cfg.get("kenpom_csv_path", "data/kenpom_ratings.csv"))
         kp_path = Path(kp_rel) if Path(kp_rel).is_absolute() else (PROJECT_ROOT / kp_rel)
         if kp_path.exists():
             kenpom_ratings = load_optional_kenpom_csv(kp_path, sorted(latest.keys()))
+            if kenpom_ratings:
+                kenpom_source = "KenPom"
+        if not kenpom_ratings and bool(ext_cfg.get("auto_espn_bpi_fallback", True)):
+            kenpom_ratings = fetch_espn_ncaab_bpi_cached(sorted(latest.keys()))
+            if kenpom_ratings:
+                kenpom_source = "ESPN_BPI"
 
     return {
         "sport": s,
@@ -589,6 +602,7 @@ def _build_latest_sport_state(
         "team_home_res_cnt": team_home_res_cnt,
         "team_cur_season_games": team_cur_season_games,
         "kenpom_ratings": kenpom_ratings,
+        "kenpom_source": kenpom_source,
     }
 
 
@@ -829,8 +843,9 @@ def _project_sport_matchup(
         exp_a = max(38.0, float(pred["exp_away_score"]) + a_adj)
         proj_pace = 0.5 * (float(row["pace_ridge_home"]) + float(row["pace_ridge_away"]))
 
-        # Optional KenPom Tempo-Free blend when data/kenpom_ratings.csv is provided
+        # Optional KenPom / ESPN BPI Tempo-Free blend
         kp_map = state.get("kenpom_ratings") or {}
+        kp_src = str(state.get("kenpom_source") or "")
         if home in kp_map and away in kp_map:
             kp_proj = project_kenpom_matchup(
                 kp_map[home],
@@ -840,6 +855,8 @@ def _project_sport_matchup(
             )
             if kp_proj is not None:
                 kp_w = float(config.get("external_anchors", {}).get("kenpom_blend_weight", 0.45))
+                if kp_src == "ESPN_BPI":
+                    kp_w = min(kp_w, 0.35)
                 exp_h = max(38.0, (1.0 - kp_w) * exp_h + kp_w * (kp_proj["kp_exp_home"] + h_adj))
                 exp_a = max(38.0, (1.0 - kp_w) * exp_a + kp_w * (kp_proj["kp_exp_away"] + a_adj))
                 proj_pace = (1.0 - kp_w) * proj_pace + kp_w * kp_proj["kp_exp_tempo"]
@@ -896,12 +913,14 @@ def _project_sport_matchup(
 
     mc_w = float(config.get("ensemble", {}).get("mc_blend_weight", 0.35))
     if abs(h_adj) > 1e-6 or abs(a_adj) > 1e-6:
-        # When explicit injury point overrides are applied, trust the score-adjusted Monte Carlo distribution
+        # When explicit injury/goalie point adjustments are applied, trust the score-adjusted Monte Carlo distribution
         hybrid_home = round(float(sim["home_win_prob"]), 5)
     else:
         base_ens_p = float(pred["prob_ensemble"])
         if kp_proj is not None:
             kp_w = float(config.get("external_anchors", {}).get("kenpom_blend_weight", 0.45))
+            if state.get("kenpom_source") == "ESPN_BPI":
+                kp_w = min(kp_w, 0.35)
             base_ens_p = (1.0 - kp_w) * base_ens_p + kp_w * float(kp_proj["kp_prob_home"])
         hybrid_home = round((1.0 - mc_w) * base_ens_p + mc_w * float(sim["home_win_prob"]), 5)
 
@@ -918,6 +937,7 @@ def _project_sport_matchup(
         "rest_home": h_rest,
         "ot_prob": float(sim.get("ot_rate", 0.0)),
         "kenpom_used": kp_proj is not None,
+        "anchor_source": str(state.get("kenpom_source") or "") if kp_proj is not None else "",
         "kp_prob_home": kp_proj["kp_prob_home"] if kp_proj is not None else None,
         "override_applied": bool(game_override),
         "override_notes": str((game_override or {}).get("notes", "")),
@@ -1037,12 +1057,20 @@ def run_paper_snapshot(
     )
 
     events = fetch_live_pm_us_events(s, dates_filter=dates_filter, max_events=max_events)
+    pregame_intel = load_pregame_intel(s)
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     anchor_tags: list[str] = []
     if s == "NCAAB" and state.get("kenpom_ratings"):
-        anchor_tags.append(f"KenPom={len(state['kenpom_ratings'])} teams")
+        kp_lbl = state.get("kenpom_source") or "KenPom"
+        anchor_tags.append(f"{kp_lbl}={len(state['kenpom_ratings'])} teams")
     if sharp_map:
         anchor_tags.append(f"SharpConsensus={len(sharp_map)} games ({sharp_src})")
+    if s == "NBA" and pregame_intel.get("nba_injuries"):
+        anchor_tags.append(f"NBAInj={len(pregame_intel['nba_injuries'])} teams")
+    elif s == "NHL" and pregame_intel.get("nhl_goalies"):
+        anchor_tags.append(f"NHLGoalies={len(pregame_intel['nhl_goalies'])} teams")
+    elif s == "NFL":
+        anchor_tags.append(f"NFLWeather+Inj={len(pregame_intel.get('nfl_injuries') or {})} teams")
     anchor_str = f" | Anchors: {', '.join(anchor_tags)}" if anchor_tags else ""
     print(f"\n[Polymarket US {s}] Model={model_ver} | Fetched {len(events)} live upcoming game events @ {now_utc}{anchor_str}")
 
@@ -1067,7 +1095,20 @@ def run_paper_snapshot(
         sp_home_lines = sorted({-float(m["line"]) for m in mkts if m["market_type"] == "SPREAD" and m["line"] is not None})
         tot_lines = sorted({float(m["line"]) for m in mkts if m["market_type"] == "TOTAL" and m["line"] is not None})
 
-        game_ov = _match_game_override(overrides, mkts[0]["event_slug"], away_c, home_c)
+        manual_ov = _match_game_override(overrides, mkts[0]["event_slug"], away_c, home_c)
+        ev_dt_ts = pd.Timestamp(mkts[0]["event_date"])
+        h_rest_est, _, _, _ = _compute_schedule_fatigue(state["recent_dates"].get(home_c, []), ev_dt_ts)
+        a_rest_est, _, _, _ = _compute_schedule_fatigue(state["recent_dates"].get(away_c, []), ev_dt_ts)
+        game_ov = build_auto_game_override(
+            sport=s,
+            away_team=away_c,
+            home_team=home_c,
+            game_start_utc=mkts[0].get("start_time"),
+            home_rest=float(h_rest_est),
+            away_rest=float(a_rest_est),
+            intel=pregame_intel,
+            manual_override=manual_ov,
+        ) or None
         proj = _project_sport_matchup(
             sport=s,
             away=away_c,
@@ -1209,6 +1250,8 @@ def run_paper_snapshot(
                     "sharp_has_tier1": sharp_has_t1,
                     "sharp_edge_cents": sharp_edge_c,
                     "kenpom_used": bool(proj.get("kenpom_used", False)),
+                    "anchor_source": str(proj.get("anchor_source") or ""),
+                    "pregame_notes": str(proj.get("override_notes") or ""),
                     "edge_cents": round(edge_c, 2),
                     "fee_adj_ev_pct": round(ev_pct, 2),
                     "sim_away_score": proj["exp_away"],

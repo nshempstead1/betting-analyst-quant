@@ -352,18 +352,219 @@ def lookup_sharp_market_prob(
     return None
 
 
+ESPN_SCOREBOARD_PATHS: dict[str, str] = {
+    "NFL": "football/nfl",
+    "NBA": "basketball/nba",
+    "NHL": "hockey/nhl",
+    "NCAAB": "basketball/mens-college-basketball",
+}
+
+
+def _parse_american_str(val: Any) -> int | None:
+    s = str(val or "").strip().upper()
+    if not s:
+        return None
+    if s == "EVEN":
+        return 100
+    try:
+        return int(round(float(s.replace("+", ""))))
+    except ValueError:
+        return None
+
+
+def _parse_line_str(val: Any) -> float | None:
+    s = str(val or "").strip().lower().lstrip("ou")
+    if not s:
+        return None
+    try:
+        return float(s.replace("+", ""))
+    except ValueError:
+        return None
+
+
+def fetch_espn_scoreboard_odds_cached(
+    sport: str,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 900,
+    timeout: int = 12,
+) -> tuple[list[dict[str, Any]], str]:
+    """Keyless fallback: pull live DraftKings ML/Spread/Total odds from ESPN public scoreboards.
+
+    Converts ESPN's scoreboard `odds` array into The Odds API event format so `parse_sharp_consensus`
+    works seamlessly when `THE_ODDS_API_KEY` is unset (always tagged `has_tier1=False`).
+    """
+    s = sport.strip().upper()
+    path = ESPN_SCOREBOARD_PATHS.get(s)
+    if not path:
+        return [], "unsupported_sport"
+
+    cache_path = Path(cache_dir) / f"espn_odds_{s.lower()}.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    now_ts = time.time()
+    if cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if (now_ts - float(cached.get("fetched_epoch", 0.0))) <= ttl_seconds and isinstance(cached.get("events"), list):
+                return cached["events"], f"espn_dk_cache {int(now_ts - float(cached['fetched_epoch']))}s old"
+        except Exception:
+            pass
+
+    now_utc = datetime.now(timezone.utc)
+    # Fetch today and tomorrow ET dates (plus full current week for NFL)
+    date_params: list[str | None] = [None]
+    if s in {"NBA", "NHL", "NCAAB"}:
+        d0 = (now_utc - timedelta(hours=5)).strftime("%Y%m%d")
+        d1 = (now_utc + timedelta(hours=19)).strftime("%Y%m%d")
+        date_params = [d0, d1]
+
+    events_out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard"
+    for dparam in date_params:
+        params: dict[str, Any] = {"limit": 200}
+        if dparam:
+            params["dates"] = dparam
+        if s == "NCAAB":
+            params["groups"] = 50
+        try:
+            resp = requests.get(url, params=params, headers={"User-Agent": "betting-analyst-quant/1.0"}, timeout=timeout)
+            resp.raise_for_status()
+            data = resp.json() or {}
+        except Exception:
+            continue
+
+        for ev in data.get("events") or []:
+            eid = str(ev.get("id") or "")
+            if eid in seen_ids:
+                continue
+            comp = (ev.get("competitions") or [{}])[0]
+            competitors = comp.get("competitors") or []
+            home_c = next((c for c in competitors if c.get("homeAway") == "home"), None)
+            away_c = next((c for c in competitors if c.get("homeAway") == "away"), None)
+            if not home_c or not away_c:
+                continue
+            home_name = str((home_c.get("team") or {}).get("displayName") or "").strip()
+            away_name = str((away_c.get("team") or {}).get("displayName") or "").strip()
+            if not home_name or not away_name:
+                continue
+
+            odds_list = comp.get("odds") or []
+            if not odds_list:
+                continue
+            od = odds_list[0]
+            markets: list[dict[str, Any]] = []
+
+            # Moneyline
+            ml = od.get("moneyline") or {}
+            h_ml = _parse_american_str(((ml.get("home") or {}).get("close") or {}).get("odds"))
+            a_ml = _parse_american_str(((ml.get("away") or {}).get("close") or {}).get("odds"))
+            if h_ml is not None and a_ml is not None:
+                markets.append(
+                    {
+                        "key": "h2h",
+                        "outcomes": [
+                            {"name": home_name, "price": h_ml},
+                            {"name": away_name, "price": a_ml},
+                        ],
+                    }
+                )
+
+            # Spread
+            sp = od.get("pointSpread") or {}
+            h_sp_close = (sp.get("home") or {}).get("close") or {}
+            a_sp_close = (sp.get("away") or {}).get("close") or {}
+            h_sp_ln = _parse_line_str(h_sp_close.get("line"))
+            h_sp_px = _parse_american_str(h_sp_close.get("odds"))
+            a_sp_px = _parse_american_str(a_sp_close.get("odds"))
+            if h_sp_ln is not None and h_sp_px is not None and a_sp_px is not None:
+                markets.append(
+                    {
+                        "key": "spreads",
+                        "outcomes": [
+                            {"name": home_name, "point": h_sp_ln, "price": h_sp_px},
+                            {"name": away_name, "point": -h_sp_ln, "price": a_sp_px},
+                        ],
+                    }
+                )
+
+            # Total
+            tot = od.get("total") or {}
+            ov_close = (tot.get("over") or {}).get("close") or {}
+            un_close = (tot.get("under") or {}).get("close") or {}
+            tot_ln = _parse_line_str(ov_close.get("line"))
+            ov_px = _parse_american_str(ov_close.get("odds"))
+            un_px = _parse_american_str(un_close.get("odds"))
+            if tot_ln is not None and ov_px is not None and un_px is not None:
+                markets.append(
+                    {
+                        "key": "totals",
+                        "outcomes": [
+                            {"name": "Over", "point": tot_ln, "price": ov_px},
+                            {"name": "Under", "point": tot_ln, "price": un_px},
+                        ],
+                    }
+                )
+
+            if not markets:
+                continue
+            seen_ids.add(eid)
+            bkey = str(((od.get("provider") or {}).get("name") or "draftkings")).lower().replace(" ", "")
+            if "draftkings" in bkey:
+                bkey = "draftkings"
+            elif "espn" in bkey:
+                bkey = "espnbet"
+            events_out.append(
+                {
+                    "id": eid,
+                    "commence_time": ev.get("date"),
+                    "home_team": home_name,
+                    "away_team": away_name,
+                    "bookmakers": [{"key": bkey, "markets": markets}],
+                }
+            )
+
+    if events_out:
+        try:
+            cache_path.write_text(
+                json.dumps(
+                    {
+                        "sport": s,
+                        "fetched_epoch": now_ts,
+                        "fetched_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "events": events_out,
+                    }
+                ),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+        return events_out, "espn_dk_live"
+    return [], "no_api_key"
+
+
 def load_live_sharp_consensus(
     sport: str,
     known_ncaab_teams: Sequence[str] | None = None,
     cache_dir: str | Path = DEFAULT_CACHE_DIR,
     ttl_seconds: int | None = None,
+    allow_espn_fallback: bool = True,
 ) -> tuple[dict[tuple[str, str], dict[str, Any]], str]:
-    """Convenience helper: fetch (with TTL cache) & parse sharp consensus for a sport."""
+    """Convenience helper: fetch (with TTL cache) & parse sharp consensus for a sport.
+
+    Uses Pinnacle/Circa via The Odds API v4 when `THE_ODDS_API_KEY` is configured, and
+    gracefully falls back to keyless ESPN DraftKings scoreboard lines when no key is set.
+    """
     events, source = fetch_odds_api_events_cached(
         sport=sport,
         cache_dir=cache_dir,
         ttl_seconds=ttl_seconds,
     )
+    if not events and allow_espn_fallback and source in {"no_api_key", "fetch_error"}:
+        events, source = fetch_espn_scoreboard_odds_cached(
+            sport=sport,
+            cache_dir=cache_dir,
+            ttl_seconds=min(900, ttl_seconds) if ttl_seconds is not None else 900,
+        )
     if not events:
         return {}, source
     return parse_sharp_consensus(events, sport=sport, known_ncaab_teams=known_ncaab_teams), source

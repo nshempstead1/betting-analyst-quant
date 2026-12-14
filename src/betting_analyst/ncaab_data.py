@@ -18,8 +18,10 @@ import argparse
 import ast
 import csv
 import io
+import json
 import math
 import re
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -807,6 +809,143 @@ def load_optional_kenpom_csv(
             rec["kp_adjem"] = round(rec["kp_adjo"] - rec["kp_adjd"], 3)
         if rec:
             out[canon] = rec
+    return out
+
+
+def fetch_espn_ncaab_bpi_cached(
+    known_teams: Sequence[str],
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 43200,
+    timeout: int = 15,
+) -> dict[str, dict[str, float]]:
+    """Fetch free keyless ESPN BPI ratings for all 365 D1 NCAAB teams (12h disk cache).
+
+    Returns KenPom-compatible `{team: {'kp_adjo', 'kp_adjd', 'kp_adjem', 'bpi_rank'}}`
+    so `project_kenpom_matchup()` works automatically even without a paid KenPom CSV.
+    """
+    cache_path = Path(cache_dir) / "ncaab_bpi.json"
+    raw_teams: list[dict[str, Any]] | None = None
+    if cache_path.exists():
+        try:
+            age = time.time() - cache_path.stat().st_mtime
+            if age <= ttl_seconds:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached, list) and cached:
+                    raw_teams = cached
+        except Exception:
+            raw_teams = None
+
+    if raw_teams is None:
+        raw_teams = []
+        base_url = (
+            "https://site.web.api.espn.com/apis/fitt/v3/sports/basketball/"
+            "mens-college-basketball/powerindex"
+        )
+        try:
+            for page in range(1, 8):
+                resp = requests.get(
+                    base_url,
+                    params={"region": "us", "lang": "en", "limit": 100, "page": page},
+                    headers={"User-Agent": "betting-analyst-quant/1.0 (read-only)"},
+                    timeout=timeout,
+                )
+                resp.raise_for_status()
+                data = resp.json() or {}
+                cats = data.get("categories") or []
+                bpi_names: list[str] = []
+                for c in cats:
+                    if c.get("name") == "bpi":
+                        bpi_names = list(c.get("names") or [])
+                        break
+                idx_bpi = bpi_names.index("bpi") if "bpi" in bpi_names else 0
+                idx_rank = bpi_names.index("bpirank") if "bpirank" in bpi_names else 1
+                idx_off = bpi_names.index("bpioffense") if "bpioffense" in bpi_names else 3
+                idx_def = bpi_names.index("bpidefense") if "bpidefense" in bpi_names else 4
+
+                teams_page = data.get("teams") or []
+                if not teams_page:
+                    break
+                for item in teams_page:
+                    tinfo = item.get("team") or {}
+                    t_names = [
+                        str(tinfo.get("location") or "").strip(),
+                        str(tinfo.get("shortDisplayName") or "").strip(),
+                        str(tinfo.get("displayName") or "").strip(),
+                    ]
+                    bpi_vals: list[Any] = []
+                    for c in item.get("categories") or []:
+                        if c.get("name") == "bpi":
+                            bpi_vals = list(c.get("values") or [])
+                            break
+                    if len(bpi_vals) <= max(idx_bpi, idx_off, idx_def):
+                        continue
+                    try:
+                        bpi = float(bpi_vals[idx_bpi])
+                        bpi_off = float(bpi_vals[idx_off])
+                        bpi_def = float(bpi_vals[idx_def])
+                        bpi_rank = float(bpi_vals[idx_rank]) if bpi_vals[idx_rank] is not None else 999.0
+                    except (TypeError, ValueError):
+                        continue
+                    raw_teams.append(
+                        {
+                            "names": [n for n in t_names if n],
+                            "bpi": round(bpi, 3),
+                            "bpi_off": round(bpi_off, 3),
+                            "bpi_def": round(bpi_def, 3),
+                            "bpi_rank": round(bpi_rank, 1),
+                        }
+                    )
+                pages = int((data.get("pagination") or {}).get("pages") or 1)
+                if page >= pages:
+                    break
+            if raw_teams:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(raw_teams), encoding="utf-8")
+                tmp.replace(cache_path)
+        except Exception:
+            if not raw_teams:
+                return {}
+
+    matcher = build_team_matcher(known_teams)
+    out: dict[str, dict[str, float]] = {}
+
+    def _to_kp_rec(row: dict[str, Any]) -> dict[str, float]:
+        # Convert ESPN BPI points-above-average (per ~68 possessions) onto KenPom 100-poss scale
+        scale = 100.0 / 68.0
+        adjo = round(106.0 + float(row["bpi_off"]) * scale, 2)
+        adjd = round(106.0 - float(row["bpi_def"]) * scale, 2)
+        return {
+            "kp_adjo": adjo,
+            "kp_adjd": adjd,
+            "kp_adjem": round(adjo - adjd, 2),
+            "bpi_rank": float(row.get("bpi_rank", 999.0)),
+        }
+
+    # Pass 1: exact normalized matches (highest precision, never clobbered)
+    unmatched: list[dict[str, Any]] = []
+    for row in raw_teams:
+        canon = ""
+        for cand in row.get("names") or []:
+            k = _norm_key(cand)
+            if k in matcher:
+                canon = matcher[k]
+                break
+        if canon and canon not in out:
+            out[canon] = _to_kp_rec(row)
+        elif not canon:
+            unmatched.append(row)
+
+    # Pass 2: fuzzy fallback ONLY for unmatched canonical teams (never overwrites Pass 1)
+    for row in unmatched:
+        canon = ""
+        for cand in row.get("names") or []:
+            c = resolve_ncaab_team(cand, matcher)
+            if c and c not in out:
+                canon = c
+                break
+        if canon and canon not in out:
+            out[canon] = _to_kp_rec(row)
     return out
 
 

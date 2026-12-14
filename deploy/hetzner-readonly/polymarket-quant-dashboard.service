@@ -8,12 +8,15 @@ Type=simple
 User=ubuntu
 WorkingDirectory=/opt/betting-analyst-quant
 Environment=PYTHONPATH=src
+Environment=ODDS_API_REGIONS=eu
+Environment=ODDS_API_CACHE_TTL_SECONDS=3600
 # Create this file YOURSELF on your US Hetzner server with chmod 600 (NEVER commit to git):
 #   POLYMARKET_KEY_ID=...
 #   POLYMARKET_SECRET_KEY=...
 # Used ONLY by dashboard.py --with-account to call read endpoints (balances, positions, open orders).
 # dashboard.py contains ZERO order-placing, order-modifying, or order-canceling code.
 EnvironmentFile=/etc/polymarket-quant-account.env
+EnvironmentFile=-/etc/polymarket-quant-odds.env
 ExecStart=/opt/betting-analyst-quant/.venv/bin/python -m betting_analyst.dashboard --host 127.0.0.1 --port 8787 --with-account
 Restart=always
 RestartSec=10

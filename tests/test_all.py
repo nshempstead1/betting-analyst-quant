@@ -1834,6 +1834,103 @@ class TestBettingAnalyst(unittest.TestCase):
         if nfl_recs:
             self.assertTrue(sports_found.issubset({"NFL", "NFL_PROPS"}))
 
+    def test_pregame_intel_and_auto_anchors(self) -> None:
+        """Verify auto pre-game overrides (weather, NBA/NFL injuries, NHL goalies), manual precedence, and BPI matching."""
+        import json
+
+        from betting_analyst.best_value import score_best_value_play
+        from betting_analyst.ncaab_data import fetch_espn_ncaab_bpi_cached
+        from betting_analyst.pregame_intel import build_auto_game_override
+
+        # 1. NBA auto injury override + manual precedence
+        nba_intel = {
+            "nba_injuries": {
+                "BOS": {"net_loss_pts": 4.5, "off_adj_pts": -2.92, "def_allow_pts": 1.58, "notes": "Jayson Tatum (Out, -4.5)"},
+                "NYK": {"net_loss_pts": 1.0, "off_adj_pts": -0.65, "def_allow_pts": 0.35, "notes": "Josh Hart (Q, -1.0)"},
+            }
+        }
+        ov_nba = build_auto_game_override("NBA", "NYK", "BOS", intel=nba_intel)
+        self.assertLess(ov_nba["home_score_adj_pts"], -2.0)
+        self.assertGreater(ov_nba["away_score_adj_pts"], 0.5)
+        self.assertIn("Jayson Tatum", ov_nba["notes"])
+
+        # Manual override takes precedence over auto value
+        ov_manual = build_auto_game_override(
+            "NBA", "NYK", "BOS", intel=nba_intel, manual_override={"home_score_adj_pts": -5.0, "notes": "Manual check"}
+        )
+        self.assertEqual(ov_manual["home_score_adj_pts"], -5.0)
+        self.assertIn("Manual check", ov_manual["notes"])
+
+        # 2. NHL goalie GSAx starter vs B2B backup
+        nhl_intel = {
+            "nhl_goalies": {
+                "CAR": {
+                    "starter": {"name": "Pyotr Kochetkov", "gsax_pg": 0.25},
+                    "backup": {"name": "Brandon Bussi", "gsax_pg": 0.05},
+                    "top_goalie_out": None,
+                },
+                "NYR": {
+                    "starter": {"name": "Igor Shesterkin", "gsax_pg": 0.30},
+                    "backup": {"name": "Jonathan Quick", "gsax_pg": -0.05},
+                    "top_goalie_out": None,
+                },
+            }
+        }
+        ov_nhl = build_auto_game_override("NHL", "NYR", "CAR", home_rest=2.0, away_rest=1.0, intel=nhl_intel)
+        self.assertAlmostEqual(ov_nhl["away_score_adj_pts"], -0.25, places=3)
+        self.assertIn("B2B", ov_nhl["notes"])
+
+        # 3. NFL dome + QB injury override (no network needed for dome stadium)
+        nfl_intel = {
+            "nfl_injuries": {
+                "DET": {"qb_injury_delta": -0.11, "skill_loss_pts": 1.2, "notes": "QB Jared Goff (Out)"},
+            }
+        }
+        ov_nfl = build_auto_game_override("NFL", "MIN", "DET", intel=nfl_intel)
+        self.assertEqual(ov_nfl["is_dome"], 1)
+        self.assertEqual(ov_nfl["wind_mph"], 0.0)
+        self.assertAlmostEqual(ov_nfl["home_qb_injury_delta"], -0.11, places=3)
+        self.assertLess(ov_nfl["home_score_adj_pts"], -3.0)
+
+        # 4. ESPN BPI exact-first matching never lets 'Illinois St' overwrite 'Illinois'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bpi_cache = Path(tmpdir) / "ncaab_bpi.json"
+            bpi_cache.write_text(
+                json.dumps(
+                    [
+                        {"names": ["Illinois", "Illinois Fighting Illini"], "bpi": 28.0, "bpi_off": 18.0, "bpi_def": 10.0, "bpi_rank": 1.0},
+                        {"names": ["Illinois St", "Illinois State Redbirds"], "bpi": 5.0, "bpi_off": 3.0, "bpi_def": 2.0, "bpi_rank": 97.0},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            bpi_map = fetch_espn_ncaab_bpi_cached(["Illinois", "Duke"], cache_dir=tmpdir, ttl_seconds=999999)
+            self.assertIn("Illinois", bpi_map)
+            self.assertEqual(bpi_map["Illinois"]["bpi_rank"], 1.0)
+            self.assertGreater(bpi_map["Illinois"]["kp_adjem"], 35.0)
+
+        # 5. Best-value scorer propagates pregame_notes and anchor_source
+        scored = score_best_value_play(
+            {
+                "sport": "NCAAB",
+                "away_team": "Duke",
+                "home_team": "Illinois",
+                "side": "YES",
+                "selection": "Duke ML (YES)",
+                "price_paid": 0.45,
+                "raw_model_prob": 0.54,
+                "sharp_prob": 0.52,
+                "sharp_books": ["draftkings"],
+                "sharp_has_tier1": False,
+                "kenpom_used": True,
+                "anchor_source": "ESPN_BPI",
+                "pregame_notes": "Weather: 18mph wind",
+            }
+        )
+        self.assertEqual(scored["anchor_source"], "ESPN_BPI")
+        self.assertEqual(scored["pregame_notes"], "Weather: 18mph wind")
+
 
 if __name__ == "__main__":
     unittest.main()
+

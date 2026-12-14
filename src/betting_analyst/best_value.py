@@ -232,6 +232,8 @@ def score_best_value_play(
         "sharp_books": rec.get("sharp_books") or [],
         "sharp_has_tier1": has_tier1,
         "kenpom_used": kenpom_used,
+        "anchor_source": str(rec.get("anchor_source") or ("KenPom" if kenpom_used else "")),
+        "pregame_notes": str(rec.get("pregame_notes") or rec.get("override_notes") or ""),
         "combined_prob": round(combined_prob, 4),
         "combined_edge_cents": round(combined_edge_c, 2),
         "model_edge_cents": round(model_edge_c, 2),

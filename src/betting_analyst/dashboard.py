@@ -890,9 +890,19 @@ DASHBOARD_HTML = """<!doctype html>
         <div id="slip-straight-body" style="display:grid;gap:9px;">
           <div class="m-box" style="display:grid;gap:7px;">
             <div class="bar-row" style="font-size:11.5px;">
-              <label style="display:flex;align-items:center;gap:5px;color:var(--muted);">Budget $
-                <input id="slate-budget" type="number" min="5" step="10" style="width:82px;" placeholder="Avail" oninput="renderBetSlip()"/>
+              <label style="display:flex;align-items:center;gap:4px;color:var(--muted);">Budget $
+                <input id="slate-budget" type="number" min="25" step="25" style="width:74px;" placeholder="Avail" oninput="renderBetSlip()"/>
               </label>
+              <label style="display:flex;align-items:center;gap:4px;color:var(--muted);">Min/Bet $
+                <input id="slate-min-bet" type="number" value="50" min="5" step="10" style="width:58px;" oninput="renderBestValue()"/>
+              </label>
+            </div>
+            <div class="bar-row" style="font-size:11.5px;">
+              <div class="qbtns">
+                <button class="qbtn" onclick="setAllStakes(50)">$50 ea</button>
+                <button class="qbtn" onclick="setAllStakes(75)">$75 ea</button>
+                <button class="qbtn" onclick="setAllStakes(100)">$100 ea</button>
+              </div>
               <div class="qbtns">
                 <button class="qbtn" onclick="autoSplitCustomStakes('ev')">EV Split</button>
                 <button class="qbtn" onclick="autoSplitCustomStakes('equal')">Equal</button>
@@ -1358,10 +1368,24 @@ function setLadderMode(m) {
   renderLadderTool();
 }
 
+function _getMinBetUsd() {
+  const v = parseFloat(document.getElementById('slate-min-bet')?.value);
+  return (!isNaN(v) && v >= 5) ? v : 50;
+}
+
 function _defaultStakeForNewPick() {
   const avail = _getAvailBudget();
+  const minBet = Math.min(_getMinBetUsd(), Math.max(5, avail));
   const n = Math.max(1, SELECTED_SLUGS.size);
-  return Math.max(5, Math.round(Math.min(100, avail / Math.max(4, n)) / 5) * 5);
+  const raw = Math.round((avail / Math.max(4, n)) / 5) * 5;
+  return Math.max(minBet, Math.min(100, raw || 75));
+}
+
+function setAllStakes(amt) {
+  const selected = _getSelectedPlays();
+  if (!selected.length) return;
+  selected.forEach(p => { CUSTOM_STAKES[p.market_slug] = Number(amt); });
+  renderBetSlip();
 }
 
 function toggleSlip(slug, ev) {
@@ -1400,15 +1424,24 @@ function autoSplitCustomStakes(mode = 'ev', rerender = true) {
   const selected = _getSelectedPlays();
   if (!selected.length) return;
   const budget = _getAvailBudget();
+  const minBet = _getMinBetUsd();
   if (mode === 'equal') {
     const each = Math.round((budget / selected.length) * 100) / 100;
     selected.forEach(p => { CUSTOM_STAKES[p.market_slug] = each; });
   } else {
     const ws = selected.map(p => Math.max(0.2, Number(p.rec_units || 1.0) * Math.max(0.3, Number(p.value_score || 40) / 40.0)));
     const sumW = ws.reduce((a, b) => a + b, 0) || 1;
-    selected.forEach((p, i) => {
-      CUSTOM_STAKES[p.market_slug] = Math.round((budget * (ws[i] / sumW)) * 100) / 100;
-    });
+    // If budget can cover minBet for every selected bet, guarantee the floor and EV-weight the surplus!
+    if (budget >= minBet * selected.length) {
+      const surplus = budget - (minBet * selected.length);
+      selected.forEach((p, i) => {
+        CUSTOM_STAKES[p.market_slug] = Math.round((minBet + surplus * (ws[i] / sumW)) * 100) / 100;
+      });
+    } else {
+      selected.forEach((p, i) => {
+        CUSTOM_STAKES[p.market_slug] = Math.round((budget * (ws[i] / sumW)) * 100) / 100;
+      });
+    }
   }
   if (rerender) renderBetSlip();
 }
@@ -1890,15 +1923,21 @@ function renderBestValue() {
   const spQuar = quarList.filter(p => _matchesSport(p, CUR_BV_SPORT));
   document.getElementById('bv-cnt').textContent = allClean.length;
 
-  const totalW = shownList.reduce((acc, p) => acc + ((p.rec_units || 0.5) * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0))), 0);
+  const minBet = _getMinBetUsd();
+  const maxFundedN = bal >= minBet ? Math.max(1, Math.floor(bal / minBet)) : shownList.length;
+  const fundedSet = new Set(shownList.filter(p => Number(p.rec_units || 0) > 0).slice(0, maxFundedN).map(p => p.market_slug));
+  const fundedList = shownList.filter(p => fundedSet.has(p.market_slug));
+  const totalW = fundedList.reduce((acc, p) => acc + ((p.rec_units || 0.5) * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0))), 0);
   const calcStake = p => {
     const u = Number(p.rec_units || 0);
     if (u <= 0) return 0;
-    if (mode === 'units') return u * oneU;
-    if (totalW <= 0) return 0;
+    if (mode === 'units') return Math.max(minBet <= bal ? minBet : 0, u * oneU);
+    if (!fundedSet.has(p.market_slug) || totalW <= 0) return 0;
     const w = u * Math.min(2.5, Math.max(0.3, (p.value_score || 30) / 40.0));
-    const cap = mode === 'full_game' ? bal * 0.35 : bal * 0.25;
-    return Math.min(cap, bal * (w / totalW));
+    const effMin = Math.min(minBet, bal / Math.max(1, fundedList.length));
+    const surplus = Math.max(0, bal - effMin * fundedList.length);
+    const cap = mode === 'full_game' ? bal * 0.35 : Math.max(bal * 0.25, effMin);
+    return Math.min(cap, effMin + surplus * (w / totalW));
   };
 
   const avgMakerEv = shownList.length ? (shownList.reduce((a,p) => a + Number(p.maker_ev_pct||0), 0) / shownList.length) : 0;
@@ -2113,6 +2152,7 @@ async function previewStraightSlip() {
         selected_slugs: cleanVis.map(p => p.market_slug),
         max_single_pct: 25,
         max_per_game_pct: 40,
+        min_play_usd: _getMinBetUsd(),
         skip_existing: true,
       }),
     });
@@ -3043,9 +3083,10 @@ def make_handler(
                     sizing_strategy = str(req.get("sizing_strategy") or "ev_weighted").strip().lower()
                     selected_slugs_raw = req.get("selected_slugs")
                     selected_slugs = [str(s).strip() for s in selected_slugs_raw if str(s).strip()] if isinstance(selected_slugs_raw, list) else []
-                    max_single_pct = float(req.get("max_single_pct") or 20.0)
-                    max_per_game_pct = float(req.get("max_per_game_pct") or 30.0)
-                    top_n = int(req.get("top_n") or 12)
+                    max_single_pct = float(req.get("max_single_pct") or 25.0)
+                    max_per_game_pct = float(req.get("max_per_game_pct") or 35.0)
+                    top_n = int(req.get("top_n") or 8)
+                    min_play_usd = float(req.get("min_play_usd") or 50.0)
                     skip_existing = bool(req.get("skip_existing", True))
 
                     overview = build_dashboard_payload(
@@ -3089,6 +3130,7 @@ def make_handler(
                         max_single_pct=max_single_pct,
                         max_per_game_pct=max_per_game_pct,
                         top_n=max(top_n, len(selected_slugs)) if selected_slugs else top_n,
+                        min_play_usd=min_play_usd,
                         skip_existing=skip_existing,
                         sizing_strategy=sizing_strategy,
                         audit_path=audit_path,

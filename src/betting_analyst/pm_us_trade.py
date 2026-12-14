@@ -592,9 +592,10 @@ def prepare_and_preview_slate_orders(
     budget_usd: float | None = None,
     order_style: str = "maker",
     manual_indicator: str = "MANUAL",
-    max_single_pct: float = 20.0,
-    max_per_game_pct: float = 30.0,
-    top_n: int = 12,
+    max_single_pct: float = 25.0,
+    max_per_game_pct: float = 35.0,
+    top_n: int = 8,
+    min_play_usd: float = 50.0,
     skip_existing: bool = True,
     sizing_strategy: str = "ev_weighted",
     audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
@@ -657,10 +658,12 @@ def prepare_and_preview_slate_orders(
     unique_games = {str(p.get("event_slug") or p.get("matchup") or p.get("market_slug")) for p in eligible}
     eff_game_cap = 100.0 if len(unique_games) <= 2 else max_per_game_pct
     eff_single_cap = max(max_single_pct, min(100.0, round((100.0 / max(1, len(eligible))) + 15.0, 1))) if len(eligible) <= 5 else max_single_pct
+    eff_min = min(float(min_play_usd), eff_budget)
 
     strat = str(sizing_strategy or "ev_weighted").strip().lower()
     if strat == "equal":
-        chosen = eligible[:top_n]
+        max_n_eq = max(1, int(eff_budget // max(eff_min, 1.0)))
+        chosen = eligible[: min(top_n, max_n_eq)]
         each_usd = round(eff_budget / max(1, len(chosen)), 2)
         allocated = [
             {
@@ -681,6 +684,7 @@ def prepare_and_preview_slate_orders(
             top_n=top_n,
             max_single_pct=eff_single_cap,
             max_per_game_pct=eff_game_cap,
+            min_play_usd=eff_min,
             theta=0.0 if post_only else DEFAULT_TAKER_FEE_THETA,
         )
     play_by_slug = {str(p.get("market_slug") or ""): p for p in eligible}

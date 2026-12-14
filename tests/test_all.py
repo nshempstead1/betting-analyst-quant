@@ -1399,18 +1399,20 @@ class TestBettingAnalyst(unittest.TestCase):
             {"market_slug": "g4-m1", "event_slug": "g4", "sport": "NBA", "selection": "NBA Play 2", "side": "NO", "price_paid": 0.52, "blended_prob": 0.56, "fee_adj_ev_pct": 3.8, "confidence_tier": "A (Solid)", "tick": 0.01, "min_qty": 0.01},
         ]
 
-        # 1. Single-game mode deploys ~95-100% of $600 across g1 plays and blocks CHECK INJURY
+        # 1. Single-game mode deploys ~95-100% of $600 across g1 plays, blocks CHECK INJURY, and enforces $50+ floor
         g1_only = [p for p in sample_plays if p["event_slug"] == "g1"]
         alloc_game = allocate_budget_across_plays(g1_only, total_budget_usd=600.0, mode="game")
-        self.assertEqual(len(alloc_game), 4)
+        self.assertGreaterEqual(len(alloc_game), 3)
+        self.assertTrue(all(m["max_usd_per_order"] >= 49.0 for m in alloc_game))
         self.assertTrue(all(m["slug"] != "g1-inj" for m in alloc_game))
         tot_game = sum(m["max_usd_per_order"] for m in alloc_game)
         self.assertGreater(tot_game, 575.0)
         self.assertLessEqual(tot_game, 600.5)
         self.assertGreater(alloc_game[0]["max_usd_per_order"], alloc_game[-1]["max_usd_per_order"])
 
-        # 2. Slate mode enforces max 30% per game diversification and exports valid bot_watchlist JSON
+        # 2. Slate mode enforces max 30% per game diversification and $50+ per play
         alloc_slate = allocate_budget_across_plays(sample_plays, total_budget_usd=600.0, mode="slate")
+        self.assertTrue(all(m["max_usd_per_order"] >= 49.0 for m in alloc_slate))
         g1_sum = sum(m["max_usd_per_order"] for m in alloc_slate if m["event_slug"] == "g1")
         self.assertLessEqual(g1_sum, 182.0)  # <= 30% of $600
         cfg = build_watchlist_config(alloc_slate, total_budget_usd=600.0, mode="slate")

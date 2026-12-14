@@ -1,0 +1,122 @@
+name: 24x7 Read-Only Quant Tracker & Mobile Dashboard
+
+# Strictly READ-ONLY: zero Polymarket API keys, zero order code, zero real trades.
+# Runs automatically in the cloud even when your PC is off:
+#   - 9:30 AM ET (14:30 UTC): Refresh caches + grade settled paper bets + calibration metrics
+#   - 12:30 / 4:30 / 6:30 PM ET (17:30 / 21:30 / 23:30 UTC): Live Polymarket US + Pinnacle scan
+#   - 7:00 / 9:00 PM ET (00:00 / 02:00 UTC): Pre-game Closing Line Value (CLV) capture
+#   - Manual 1-tap run from GitHub mobile app via workflow_dispatch
+
+on:
+  schedule:
+    - cron: "30 14 * * *"
+    - cron: "30 17,21,23 * * *"
+    - cron: "0 0,2 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Job to run (read-only)"
+        required: true
+        default: "snapshot"
+        type: choice
+        options:
+          - snapshot
+          - morning_grade
+          - clv_capture
+          - full_refresh
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quant-24x7-readonly
+  cancel-in-progress: false
+
+jobs:
+  run-readonly-quant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONPATH: src
+      # Optional read-only sportsbook odds key (Pinnacle EU feed, 3 credits/pull)
+      THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+      ODDS_API_REGIONS: eu
+      ODDS_API_CACHE_TTL_SECONDS: "3600"
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Restore historical game caches
+        uses: actions/cache@v4
+        with:
+          path: data/cache
+          key: sport-caches-${{ github.run_id }}
+          restore-keys: |
+            sport-caches-
+
+      - name: Ensure historical caches exist on first cloud boot
+        run: |
+          python -c "
+          from pathlib import Path
+          from betting_analyst.stage3_ingest import fetch_and_cache_nfl, fetch_and_cache_nba, fetch_and_cache_nhl
+          from betting_analyst.ncaab_data import fetch_and_cache_ncaab
+          c = Path('data/cache')
+          if not (c / 'nfl_games.csv').exists(): fetch_and_cache_nfl(force_refresh=True)
+          if not (c / 'nba_games.csv').exists(): fetch_and_cache_nba(force_refresh=True)
+          if not (c / 'nhl_games.csv').exists(): fetch_and_cache_nhl(force_refresh=True)
+          if not (c / 'ncaab_games.csv').exists(): fetch_and_cache_ncaab(force_refresh=True)
+          print('All 4 sport caches verified.')
+          "
+
+      - name: Run read-only scheduled or manual job
+        run: |
+          EVENT_NAME="${{ github.event_name }}"
+          MANUAL_JOB="${{ github.event.inputs.job }}"
+          CRON_EXPR="${{ github.event.schedule }}"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            JOB="$MANUAL_JOB"
+          elif [ "$CRON_EXPR" = "30 14 * * *" ]; then
+            JOB="morning_grade"
+          elif [ "$CRON_EXPR" = "0 0,2 * * *" ]; then
+            JOB="clv_capture"
+          else
+            JOB="snapshot"
+          fi
+
+          echo "Running strictly read-only job: $JOB"
+          if [ "$JOB" = "full_refresh" ]; then
+            python -m betting_analyst.daemon_24x7 --once --job morning_grade
+            python -m betting_analyst.daemon_24x7 --once --job snapshot
+          else
+            python -m betting_analyst.daemon_24x7 --once --job "$JOB"
+          fi
+
+      - name: Print Best Value Bets summary & export mobile dashboard
+        run: |
+          python -m betting_analyst.best_value --balance 500 --sharp-only --top 15
+          python -m betting_analyst.dashboard --export-static docs/index.html
+
+      - name: Commit updated paper ledgers, reports & mobile dashboard
+        run: |
+          git config user.name "Quant Lab Bot (Read-Only)"
+          git config user.email "quant-lab-readonly@users.noreply.github.com"
+          git add data/paper_trades/ data/reports/ docs/index.html
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore(readonly): update paper ledgers, CLV & mobile dashboard"
+            git push
+          fi

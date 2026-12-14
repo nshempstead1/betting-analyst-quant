@@ -1,0 +1,267 @@
+{
+  "NFL": {
+    "sport": "NFL",
+    "total_games_dataset": 1693,
+    "oos_eval_games": 1016,
+    "oos_date_range": "2022-11-03 -> 2026-02-08",
+    "models": {
+      "public_win_rate_baseline": {
+        "log_loss": 0.66997,
+        "brier": 0.23859,
+        "ece": 0.03708,
+        "accuracy_pct": 59.45
+      },
+      "public_simple_avg_baseline": {
+        "log_loss": 0.65062,
+        "brier": 0.22913,
+        "ece": 0.06141,
+        "accuracy_pct": 64.07
+      },
+      "structural_elo_ridge": {
+        "log_loss": 0.61967,
+        "brier": 0.2156,
+        "ece": 0.03213,
+        "accuracy_pct": 66.83
+      },
+      "linear_model": {
+        "log_loss": 0.62559,
+        "brier": 0.21792,
+        "ece": 0.03569,
+        "accuracy_pct": 66.14
+      },
+      "xgboost_model": {
+        "log_loss": 0.62119,
+        "brier": 0.21568,
+        "ece": 0.02787,
+        "accuracy_pct": 66.34
+      },
+      "stacked_calibrated_ensemble": {
+        "log_loss": 0.6175,
+        "brier": 0.21439,
+        "ece": 0.02848,
+        "accuracy_pct": 67.03
+      },
+      "final_ml_plus_mc_hybrid": {
+        "log_loss": 0.61825,
+        "brier": 0.21467,
+        "ece": 0.03306,
+        "accuracy_pct": 66.73
+      },
+      "vegas_closing_line": {
+        "log_loss": 0.59883,
+        "brier": 0.20647,
+        "ece": 0.02626,
+        "accuracy_pct": 68.31
+      }
+    },
+    "scoring_accuracy": {
+      "public_avg_margin_mae": 10.239,
+      "ensemble_margin_mae": 9.868,
+      "public_avg_total_mae": 10.554,
+      "ensemble_total_mae": 10.281,
+      "vegas_spread_mae": 9.594,
+      "vegas_total_mae": 10.094
+    },
+    "edge_vs_public": {
+      "log_loss_improvement": 0.03237,
+      "brier_improvement": 0.01446,
+      "margin_mae_improvement": 0.371,
+      "beats_public_baselines": true
+    },
+    "market_benchmark": {
+      "n_games_with_closing_lines": 1016,
+      "optimal_model_blend_weight": 0.0,
+      "vegas_2nd_half_log_loss": 0.5813,
+      "blended_2nd_half_log_loss": 0.5813,
+      "betting_backtest_vs_close": {
+        "moneyline": {
+          "edge>=2.0%": {
+            "bets": 617.0,
+            "win_rate_pct": 39.55,
+            "flat_roi_pct": -7.33,
+            "kelly_end_bankroll": 291.21,
+            "kelly_max_dd_pct": 73.46
+          },
+          "edge>=3.5%": {
+            "bets": 511.0,
+            "win_rate_pct": 36.2,
+            "flat_roi_pct": -10.53,
+            "kelly_end_bankroll": 296.06,
+            "kelly_max_dd_pct": 73.28
+          },
+          "edge>=5.0%": {
+            "bets": 387.0,
+            "win_rate_pct": 33.59,
+            "flat_roi_pct": -14.68,
+            "kelly_end_bankroll": 318.95,
+            "kelly_max_dd_pct": 69.93
+          }
+        },
+        "spreads_ats": {
+          "edge>=2.0%": {
+            "bets": 598.0,
+            "pushes": 14.0,
+            "win_rate_pct": 49.67,
+            "flat_roi_pct": -4.37
+          },
+          "edge>=3.5%": {
+            "bets": 490.0,
+            "pushes": 7.0,
+            "win_rate_pct": 49.8,
+            "flat_roi_pct": -4.18
+          },
+          "edge>=5.0%": {
+            "bets": 366.0,
+            "pushes": 6.0,
+            "win_rate_pct": 50.0,
+            "flat_roi_pct": -3.77
+          }
+        },
+        "totals_ou": {
+          "edge>=2.0%": {
+            "bets": 626.0,
+            "pushes": 6.0,
+            "win_rate_pct": 47.6,
+            "flat_roi_pct": -8.75
+          },
+          "edge>=3.5%": {
+            "bets": 516.0,
+            "pushes": 6.0,
+            "win_rate_pct": 49.61,
+            "flat_roi_pct": -4.93
+          },
+          "edge>=5.0%": {
+            "bets": 365.0,
+            "pushes": 4.0,
+            "win_rate_pct": 50.96,
+            "flat_roi_pct": -2.36
+          }
+        }
+      }
+    }
+  },
+  "NBA": {
+    "sport": "NBA",
+    "total_games_dataset": 3685,
+    "oos_eval_games": 2211,
+    "oos_date_range": "2023-11-27 -> 2025-04-13",
+    "models": {
+      "public_win_rate_baseline": {
+        "log_loss": 0.64707,
+        "brier": 0.22783,
+        "ece": 0.05199,
+        "accuracy_pct": 61.87
+      },
+      "public_simple_avg_baseline": {
+        "log_loss": 0.62089,
+        "brier": 0.21557,
+        "ece": 0.02844,
+        "accuracy_pct": 65.45
+      },
+      "structural_elo_ridge": {
+        "log_loss": 0.61736,
+        "brier": 0.2145,
+        "ece": 0.05776,
+        "accuracy_pct": 65.58
+      },
+      "linear_model": {
+        "log_loss": 0.6084,
+        "brier": 0.21061,
+        "ece": 0.0202,
+        "accuracy_pct": 66.3
+      },
+      "xgboost_model": {
+        "log_loss": 0.61518,
+        "brier": 0.21323,
+        "ece": 0.01742,
+        "accuracy_pct": 65.85
+      },
+      "stacked_calibrated_ensemble": {
+        "log_loss": 0.60647,
+        "brier": 0.21007,
+        "ece": 0.01861,
+        "accuracy_pct": 66.44
+      },
+      "final_ml_plus_mc_hybrid": {
+        "log_loss": 0.60527,
+        "brier": 0.20944,
+        "ece": 0.01538,
+        "accuracy_pct": 66.3
+      }
+    },
+    "scoring_accuracy": {
+      "public_avg_margin_mae": 11.35,
+      "ensemble_margin_mae": 11.09,
+      "public_avg_total_mae": 15.238,
+      "ensemble_total_mae": 14.799
+    },
+    "edge_vs_public": {
+      "log_loss_improvement": 0.01562,
+      "brier_improvement": 0.00613,
+      "margin_mae_improvement": 0.26,
+      "beats_public_baselines": true
+    }
+  },
+  "NHL": {
+    "sport": "NHL",
+    "total_games_dataset": 3936,
+    "oos_eval_games": 2357,
+    "oos_date_range": "2023-11-18 -> 2025-04-17",
+    "models": {
+      "public_win_rate_baseline": {
+        "log_loss": 0.66943,
+        "brier": 0.23835,
+        "ece": 0.02281,
+        "accuracy_pct": 58.38
+      },
+      "public_simple_avg_baseline": {
+        "log_loss": 0.67584,
+        "brier": 0.24142,
+        "ece": 0.02082,
+        "accuracy_pct": 57.87
+      },
+      "structural_elo_ridge": {
+        "log_loss": 0.66422,
+        "brier": 0.236,
+        "ece": 0.01619,
+        "accuracy_pct": 59.31
+      },
+      "linear_model": {
+        "log_loss": 0.65899,
+        "brier": 0.23355,
+        "ece": 0.01823,
+        "accuracy_pct": 61.31
+      },
+      "xgboost_model": {
+        "log_loss": 0.66289,
+        "brier": 0.23533,
+        "ece": 0.01701,
+        "accuracy_pct": 59.4
+      },
+      "stacked_calibrated_ensemble": {
+        "log_loss": 0.65944,
+        "brier": 0.23375,
+        "ece": 0.00998,
+        "accuracy_pct": 60.5
+      },
+      "final_ml_plus_mc_hybrid": {
+        "log_loss": 0.65896,
+        "brier": 0.23353,
+        "ece": 0.01137,
+        "accuracy_pct": 60.67
+      }
+    },
+    "scoring_accuracy": {
+      "public_avg_margin_mae": 2.17,
+      "ensemble_margin_mae": 2.114,
+      "public_avg_total_mae": 1.875,
+      "ensemble_total_mae": 1.864
+    },
+    "edge_vs_public": {
+      "log_loss_improvement": 0.01688,
+      "brier_improvement": 0.00789,
+      "margin_mae_improvement": 0.056,
+      "beats_public_baselines": true
+    }
+  }
+}

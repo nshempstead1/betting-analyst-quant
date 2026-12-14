@@ -1,0 +1,408 @@
+"""Unified Best Value Bet Engine: Combining Quant Prediction Models + Pinnacle Sharp Consensus.
+
+Strictly read-only (zero API keys for trading, zero order code). Reads pending plays across
+all sports (`NFL`, `NBA`, `NHL`, `NCAAB`, `NFL_PROPS`), combines our independent prediction
+model probability with devigged Pinnacle/Betfair sharp fair probability in log-odds space,
+classifies agreement (`GOLD: MODEL+SHARP`, `SHARP VALUE`, `MODEL EDGE`, `CHECK INJURY`),
+ranks every play by a unified 0-100 Value Score, and computes Kelly/balance-based unit sizing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Sequence
+
+from betting_analyst.pm_us_allocator import allocate_budget_across_plays
+from betting_analyst.pm_us_paper import (
+    DEFAULT_LEDGER_DIR,
+    DEFAULT_TAKER_FEE_THETA,
+    SUPPORTED_SPORTS,
+    default_ledger_path,
+    polymarket_us_fee_adj_ev_pct,
+    polymarket_us_kelly,
+    run_paper_snapshot,
+)
+from betting_analyst.pm_us_props import DEFAULT_PROPS_LEDGER
+from betting_analyst.stage6_calibrate import blend_with_market
+
+# Default weight placed on our independent prediction model when Pinnacle/Sharp is present
+# (remainder goes to Pinnacle/Sharp; automatically tuned over time via Brier/Log-Loss feedback)
+DEFAULT_MODEL_WEIGHT_WITH_SHARP: dict[str, float] = {
+    "NCAAB": 0.40,  # ncaab_v5 + KenPom 365
+    "NFL": 0.35,    # nfl_v1
+    "NBA": 0.35,    # nba_v1
+    "NHL": 0.35,    # nhl_v1
+    "NFL_PROPS": 0.35,
+}
+
+
+def _safe_float(val: Any, default: float | None = None) -> float | None:
+    if val is None or val == "":
+        return default
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _load_all_pending_records(
+    ledger_dir: Path = DEFAULT_LEDGER_DIR,
+    sports: Sequence[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Load all PENDING paper-ledger records across sports and deduplicate by (market_slug, side)."""
+    allowed = {s.strip().upper() for s in sports} if sports else None
+    files = sorted(ledger_dir.glob("*_paper_ledger.jsonl")) if ledger_dir.exists() else []
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for fp in files:
+        try:
+            lines = fp.read_text(encoding="utf-8").splitlines()
+        except Exception:
+            continue
+        for ln in lines:
+            if not ln.strip():
+                continue
+            try:
+                rec = json.loads(ln)
+            except Exception:
+                continue
+            if str(rec.get("status") or "").upper() != "PENDING":
+                continue
+            sp = str(rec.get("sport") or "").upper()
+            if allowed and sp not in allowed:
+                continue
+            slug = str(rec.get("market_slug") or "")
+            side = str(rec.get("side") or "")
+            if not slug or not side:
+                continue
+            # Keep the most recent snapshot per (market_slug, side)
+            prev = by_key.get((slug, side))
+            if prev is None or str(rec.get("snapshot_utc") or "") >= str(prev.get("snapshot_utc") or ""):
+                by_key[(slug, side)] = rec
+    return list(by_key.values())
+
+
+def score_best_value_play(
+    rec: dict[str, Any],
+    *,
+    model_weight_with_sharp: float | None = None,
+    sharp_injury_gap_pct: float = 12.0,
+    pm_injury_gap_pct: float = 15.0,
+    theta: float = DEFAULT_TAKER_FEE_THETA,
+) -> dict[str, Any]:
+    """Combine Prediction Model + Pinnacle Sharp into one unified fair prob, signal tag & Value Score."""
+    sport = str(rec.get("sport") or "").upper()
+    ask = _safe_float(rec.get("price_paid"), 0.5) or 0.5
+    maker_bid = _safe_float(rec.get("maker_bid_price"), ask) or ask
+    pm_mid = _safe_float(rec.get("market_mid_prob"), ask) or ask
+    raw_model = _safe_float(rec.get("raw_model_prob"), _safe_float(rec.get("blended_prob"), pm_mid)) or pm_mid
+    sharp_prob = _safe_float(rec.get("sharp_prob"))
+    has_sharp = sharp_prob is not None
+    has_tier1 = bool(rec.get("sharp_has_tier1", False))
+    kenpom_used = bool(rec.get("kenpom_used", False))
+    spread_c = _safe_float(rec.get("spread_cents"), 2.0) or 2.0
+    depth_usd = _safe_float(rec.get("top3_book_depth_usd"), 0.0) or 0.0
+
+    # 1. Combined True Fair Probability (Log-Odds Bayes blend)
+    if has_sharp:
+        w_m = (
+            float(model_weight_with_sharp)
+            if model_weight_with_sharp is not None
+            else DEFAULT_MODEL_WEIGHT_WITH_SHARP.get(sport, 0.35)
+        )
+        # Boost model weight slightly when KenPom is blended into NCAAB
+        if sport == "NCAAB" and kenpom_used and model_weight_with_sharp is None:
+            w_m = 0.45
+        sharp_anchor = float(sharp_prob) if has_tier1 else (0.70 * float(sharp_prob) + 0.30 * pm_mid)
+        combined_prob = blend_with_market(raw_model, sharp_anchor, model_weight=w_m)
+    else:
+        combined_prob = _safe_float(rec.get("blended_prob"))
+        if combined_prob is None:
+            combined_prob = blend_with_market(raw_model, pm_mid, model_weight=0.25)
+
+    # 2. Exact Fee-Adjusted Taker EV & 0%-Fee Maker EV on Combined Fair
+    taker_ev_pct, fee_c = polymarket_us_fee_adj_ev_pct(combined_prob, ask, theta=theta)
+    maker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(combined_prob, maker_bid, theta=0.0)
+    eff_cost = ask + fee_c
+    combined_edge_c = (combined_prob - eff_cost) * 100.0
+    model_edge_c = (raw_model - eff_cost) * 100.0
+    sharp_edge_c = ((float(sharp_prob) - eff_cost) * 100.0) if has_sharp else None
+
+    # 3. Disagreement & Signal Classification
+    raw_vs_pm_gap = abs(raw_model - pm_mid) * 100.0
+    raw_vs_sharp_gap = (abs(raw_model - float(sharp_prob)) * 100.0) if has_sharp else 0.0
+    orig_tier = str(rec.get("confidence_tier") or "")
+
+    # Quarantine if severe unmodeled lineup/injury/weather divergence
+    is_quarantined = (
+        orig_tier == "CHECK INJURY"
+        or raw_vs_pm_gap > pm_injury_gap_pct
+        or (has_sharp and raw_vs_sharp_gap > sharp_injury_gap_pct)
+    )
+
+    if is_quarantined:
+        signal = "CHECK INJURY"
+        signal_rank = 0
+        reason = (
+            f"Model ({raw_model*100:.1f}%) vs Sharp ({float(sharp_prob)*100:.1f}%) gap {raw_vs_sharp_gap:.1f}%"
+            if (has_sharp and raw_vs_sharp_gap > sharp_injury_gap_pct)
+            else f"Model ({raw_model*100:.1f}%) vs PM Mid ({pm_mid*100:.1f}%) gap {raw_vs_pm_gap:.1f}%"
+        )
+    elif has_sharp and (sharp_edge_c is not None and sharp_edge_c > 0.0) and model_edge_c > 0.0:
+        signal = "GOLD: MODEL+SHARP"
+        signal_rank = 3
+        reason = f"Both Model ({raw_model*100:.1f}%) & Pinnacle ({float(sharp_prob)*100:.1f}%) beat {ask*100:.1f}c Ask"
+    elif has_sharp and (sharp_edge_c is not None and sharp_edge_c >= 0.5) and raw_vs_sharp_gap <= 6.0:
+        signal = "SHARP VALUE"
+        signal_rank = 2
+        reason = f"Pinnacle ({float(sharp_prob)*100:.1f}%) beats {ask*100:.1f}c Ask; Model agrees within {raw_vs_sharp_gap:.1f}%"
+    elif has_sharp and model_edge_c > 1.5 and (float(sharp_prob) >= ask - 0.015):
+        signal = "MODEL+SHARP LEAN"
+        signal_rank = 2
+        reason = f"Model ({raw_model*100:.1f}%) sees edge & Pinnacle ({float(sharp_prob)*100:.1f}%) is supportive"
+    else:
+        signal = "MODEL ONLY" if not has_sharp else "MODEL EDGE"
+        signal_rank = 1
+        reason = (
+            f"Model ({raw_model*100:.1f}%) vs PM ({ask*100:.1f}c); awaiting sharp consensus"
+            if not has_sharp
+            else f"Model ({raw_model*100:.1f}%) leads Pinnacle ({float(sharp_prob)*100:.1f}%)"
+        )
+
+    # 4. Unified 0-100 Value Score
+    if is_quarantined or taker_ev_pct <= 0.0:
+        value_score = 0.0
+    else:
+        ev_pts = min(40.0, max(0.0, taker_ev_pct) * 5.0)
+        maker_pts = min(15.0, max(0.0, maker_ev_pct) * 1.0)
+        agree_pts = 25.0 if signal == "GOLD: MODEL+SHARP" else (16.0 if signal_rank == 2 else 6.0)
+        sharp_bonus = min(12.0, max(0.0, (sharp_edge_c or 0.0) * 3.0)) if has_sharp else 0.0
+        kp_bonus = 4.0 if kenpom_used else 0.0
+        liq_pts = 5.0 if depth_usd >= 5000 else (3.0 if depth_usd >= 1000 else (1.0 if depth_usd >= 400 else 0.0))
+        spread_pen = max(0.0, (spread_c - 2.0) * 3.0)
+        gap_pen = max(0.0, (raw_vs_sharp_gap - 6.0) * 2.0) if has_sharp else max(0.0, (raw_vs_pm_gap - 9.0) * 1.5)
+        value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + agree_pts + sharp_bonus + kp_bonus + liq_pts - spread_pen - gap_pen)), 1)
+
+    # Standard 0.25x Kelly unit recommendation (1.0u = 1% bankroll baseline; capped at 3.0u)
+    k_frac = 0.0 if is_quarantined else polymarket_us_kelly(combined_prob, ask, theta=theta, fraction=0.25)
+    k_capped = min(0.03, k_frac)
+    if is_quarantined:
+        rec_units = 0.0
+    elif signal == "GOLD: MODEL+SHARP" and taker_ev_pct >= 5.0:
+        rec_units = 2.0
+    elif signal == "GOLD: MODEL+SHARP" or taker_ev_pct >= 5.0:
+        rec_units = 1.5
+    elif taker_ev_pct >= 3.0:
+        rec_units = 1.0
+    else:
+        rec_units = 0.5
+
+    away = str(rec.get("away_team") or "")
+    home = str(rec.get("home_team") or "")
+    matchup = f"{away} @ {home}" if away and home else str(rec.get("event_slug") or "")
+    sim_a = _safe_float(rec.get("sim_away_score"))
+    sim_h = _safe_float(rec.get("sim_home_score"))
+    proj_str = f"{sim_a:.1f}-{sim_h:.1f}" if (sim_a is not None and sim_h is not None) else str(rec.get("proj_str") or "")
+
+    return {
+        "trade_id": rec.get("trade_id"),
+        "sport": sport,
+        "model_version": rec.get("model_version"),
+        "event_slug": rec.get("event_slug"),
+        "event_date": str(rec.get("event_date") or ""),
+        "market_slug": rec.get("market_slug"),
+        "market_type": rec.get("market_type") or rec.get("prop_type") or "",
+        "matchup": matchup,
+        "away_team": away,
+        "home_team": home,
+        "side": rec.get("side"),
+        "selection": rec.get("selection"),
+        "price_paid": round(ask, 4),
+        "maker_bid_price": round(maker_bid, 4),
+        "effective_cost": round(eff_cost, 4),
+        "spread_cents": round(spread_c, 2),
+        "top3_book_depth_usd": round(depth_usd, 2),
+        "raw_model_prob": round(raw_model, 4),
+        "sharp_prob": round(float(sharp_prob), 4) if has_sharp else None,
+        "sharp_books": rec.get("sharp_books") or [],
+        "sharp_has_tier1": has_tier1,
+        "kenpom_used": kenpom_used,
+        "combined_prob": round(combined_prob, 4),
+        "combined_edge_cents": round(combined_edge_c, 2),
+        "model_edge_cents": round(model_edge_c, 2),
+        "sharp_edge_cents": round(sharp_edge_c, 2) if sharp_edge_c is not None else None,
+        "fee_adj_ev_pct": round(taker_ev_pct, 2),
+        "maker_ev_pct": round(maker_ev_pct, 2),
+        "signal": signal,
+        "signal_rank": signal_rank,
+        "value_score": value_score,
+        "kelly_pct": round(k_capped * 100.0, 2),
+        "rec_units": rec_units,
+        "proj_score": proj_str,
+        "reason": reason,
+        "confidence_tier": "CHECK INJURY" if is_quarantined else ("A+ (Strong)" if value_score >= 65 else ("A (Solid)" if value_score >= 45 else "B (Lean)")),
+        "tick": _safe_float(rec.get("tick"), 0.01) or 0.01,
+        "min_qty": _safe_float(rec.get("min_qty"), 0.01) or 0.01,
+        "snapshot_utc": rec.get("snapshot_utc"),
+    }
+
+
+def rank_best_value_bets(
+    records: Sequence[dict[str, Any]],
+    *,
+    balance_usd: float = 500.0,
+    sizing_mode: str = "units",
+    unit_pct: float = 2.0,
+    min_ev_pct: float = 2.0,
+    include_quarantined: bool = False,
+    only_sharp_confirmed: bool = False,
+    date_filter: str | None = None,
+    top_n: int = 20,
+) -> list[dict[str, Any]]:
+    """Score, filter, size, and rank the best combined Model + Pinnacle value bets across all sports."""
+    scored: list[dict[str, Any]] = []
+    for r in records:
+        if date_filter and str(r.get("event_date") or "")[:10] != date_filter[:10]:
+            continue
+        item = score_best_value_play(r)
+        if not include_quarantined and item["signal"] == "CHECK INJURY":
+            continue
+        if only_sharp_confirmed and item["signal_rank"] < 2:
+            continue
+        if item["signal"] != "CHECK INJURY" and item["fee_adj_ev_pct"] < min_ev_pct:
+            continue
+        scored.append(item)
+
+    scored.sort(key=lambda x: (-x["signal_rank"], -x["value_score"], -x["fee_adj_ev_pct"]))
+    ranked = scored[:top_n]
+
+    # Attach exact dollar & contract sizing for the user's chosen balance & sizing mode
+    if sizing_mode in {"slate", "game"} and balance_usd > 0:
+        clean = [x for x in ranked if x["signal"] != "CHECK INJURY"]
+        alloc_input = [
+            {
+                "market_slug": x["market_slug"],
+                "event_slug": x["event_slug"],
+                "sport": x["sport"],
+                "selection": x["selection"],
+                "side": x["side"],
+                "price_paid": x["price_paid"],
+                "blended_prob": x["combined_prob"],
+                "fee_adj_ev_pct": x["fee_adj_ev_pct"],
+                "confidence_tier": x["confidence_tier"],
+                "tick": x["tick"],
+                "min_qty": x["min_qty"],
+            }
+            for x in clean
+        ]
+        alloc = allocate_budget_across_plays(alloc_input, total_budget_usd=balance_usd, mode=sizing_mode) if alloc_input else []
+        alloc_by_slug = {(a["slug"], a["side"]): a for a in alloc}
+        unit_usd = max(0.01, balance_usd * (unit_pct / 100.0))
+        for i, x in enumerate(ranked, start=1):
+            x["rank"] = i
+            a = alloc_by_slug.get((x["market_slug"], x["side"]))
+            stake = float(a.get("max_usd_per_order", 0.0)) if a else 0.0
+            qty = int(a.get("max_contracts", 0)) if a else 0
+            x["stake_usd"] = round(stake, 2)
+            x["est_contracts"] = qty
+            x["units_sized"] = round(stake / unit_usd, 2) if stake > 0 else 0.0
+    else:
+        unit_usd = max(0.0, balance_usd * (unit_pct / 100.0))
+        for i, x in enumerate(ranked, start=1):
+            x["rank"] = i
+            stake = round(unit_usd * x["rec_units"], 2)
+            x["stake_usd"] = stake
+            x["est_contracts"] = int(stake / x["effective_cost"]) if (stake > 0 and x["effective_cost"] > 0) else 0
+            x["units_sized"] = x["rec_units"]
+
+    return ranked
+
+
+def format_best_value_board(
+    plays: Sequence[dict[str, Any]],
+    *,
+    balance_usd: float = 500.0,
+    sizing_mode: str = "units",
+    unit_pct: float = 2.0,
+) -> str:
+    """Format a clean, scannable Best Value Bets table combining Prediction Model + Pinnacle Sharp."""
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    mode_lbl = (
+        f"Full-Balance {sizing_mode.upper()} (${balance_usd:,.2f})"
+        if sizing_mode in {"slate", "game"}
+        else f"Unit Ladder (${balance_usd:,.2f}, 1.0u={unit_pct:.1f}% = ${balance_usd*unit_pct/100.0:.2f})"
+    )
+    if not plays:
+        return f"BEST VALUE BETS (Model + Pinnacle Combined) @ {now_utc} | {mode_lbl}\nNo clean plays met the current filter."
+
+    header = [
+        f"\nBEST VALUE BETS (Prediction Model + Pinnacle Sharp Combined) @ {now_utc}",
+        f"Sizing: {mode_lbl} | Strictly Read-Only (Zero Orders)",
+        "=" * 134,
+        f"{'#':>2} {'SCORE':>5} {'SIGNAL':<17} {'SPT':<6} {'DATE':<5} {'MATCHUP':<16} {'BET':<24} {'ASK':>6} {'MOD%':>6} {'SHP%':>6} {'CMB%':>6} {'EV%':>7} {'MKR%':>7} {'STAKE':>8}",
+        "-" * 134,
+    ]
+    rows: list[str] = []
+    tot_stake = 0.0
+    for p in plays:
+        tot_stake += float(p.get("stake_usd", 0.0))
+        shp_str = f"{p['sharp_prob']*100:>5.1f}%" if p.get("sharp_prob") is not None else "   n/a"
+        dt_short = str(p.get("event_date") or "")[5:10]
+        rows.append(
+            f"{p.get('rank', 0):>2} {p['value_score']:>5.1f} {p['signal']:<17} {p['sport']:<6} {dt_short:<5} "
+            f"{p['matchup'][:16]:<16} {p['selection'][:24]:<24} "
+            f"{p['price_paid']*100:>5.1f}c {p['raw_model_prob']*100:>5.1f}% {shp_str:>6} {p['combined_prob']*100:>5.1f}% "
+            f"{p['fee_adj_ev_pct']:>+6.2f}% {p['maker_ev_pct']:>+6.1f}% ${p.get('stake_usd', 0.0):>7.2f}"
+        )
+        proj_txt = f"Sim {p['proj_score']} | " if p.get("proj_score") else ""
+        kp_txt = "[KenPom] " if p.get("kenpom_used") else ""
+        rows.append(
+            f"   -> {kp_txt}{proj_txt}{p['reason']} | Maker Bid {p['maker_bid_price']*100:.1f}c | Depth ${p['top3_book_depth_usd']:,.0f} | slug={p['market_slug']}"
+        )
+
+    footer = [
+        "-" * 134,
+        f"Showing {len(plays)} ranked plays | Total Suggested Stake: ${tot_stake:,.2f} | Always verify final lineup/weather before placing any order.",
+    ]
+    return "\n".join(header + rows + footer)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Unified Best Value Bets (Prediction Model + Pinnacle Sharp Combined)")
+    parser.add_argument("--sports", nargs="*", default=None, help="Filter sports (e.g. NBA NHL NCAAB NFL NFL_PROPS)")
+    parser.add_argument("--scan", action="store_true", help="Refresh live read-only Polymarket US + Pinnacle snapshots first")
+    parser.add_argument("--balance", type=float, default=500.0, help="Account balance in USD for sizing (default 500)")
+    parser.add_argument("--mode", choices=["units", "slate", "game"], default="units", help="Sizing mode: units, slate, or game")
+    parser.add_argument("--unit-pct", type=float, default=2.0, help="Percent of balance per 1.0u in units mode (default 2.0)")
+    parser.add_argument("--min-ev", type=float, default=2.0, help="Minimum combined fee-adjusted Taker EV%% (default 2.0)")
+    parser.add_argument("--date", type=str, default=None, help="Optional YYYY-MM-DD filter (e.g. 2026-12-14)")
+    parser.add_argument("--sharp-only", action="store_true", help="Only show plays confirmed by Pinnacle/Sharp consensus")
+    parser.add_argument("--include-quarantined", action="store_true", help="Include CHECK INJURY plays at $0")
+    parser.add_argument("--top", type=int, default=15, help="Max plays to display")
+    args = parser.parse_args(argv)
+
+    if args.scan:
+        scan_sports = [s.upper() for s in args.sports if s.upper() in SUPPORTED_SPORTS] if args.sports else list(SUPPORTED_SPORTS)
+        for sp in scan_sports:
+            run_paper_snapshot(sp, ledger_path=default_ledger_path(sp), top_n=10)
+
+    records = _load_all_pending_records(sports=args.sports)
+    plays = rank_best_value_bets(
+        records,
+        balance_usd=args.balance,
+        sizing_mode=args.mode,
+        unit_pct=args.unit_pct,
+        min_ev_pct=args.min_ev,
+        include_quarantined=args.include_quarantined,
+        only_sharp_confirmed=args.sharp_only,
+        date_filter=args.date,
+        top_n=args.top,
+    )
+    print(format_best_value_board(plays, balance_usd=args.balance, sizing_mode=args.mode, unit_pct=args.unit_pct))
+
+
+if __name__ == "__main__":
+    main()

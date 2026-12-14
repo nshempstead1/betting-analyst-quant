@@ -1,0 +1,17 @@
+{
+  "description": "Verified Week 14 TNF (2026-12-10) MIN @ NE injury, QB & weather overrides for nfl_v1",
+  "games": {
+    "nfl-min-ne-2026-12-10": {
+      "away_team": "MIN",
+      "home_team": "NE",
+      "away_score_adj_pts": 0.4,
+      "home_score_adj_pts": -4.0,
+      "home_qb_injury_delta": -0.1775,
+      "away_qb_injury_delta": 0.025,
+      "temp_f": 35.0,
+      "wind_mph": 5.0,
+      "is_dome": false,
+      "notes": "NE: Drake Maye OUT (DeVito starts), A.J. Brown IR, Carlton Davis + Barmore return. MIN: Cousins active (3-1), Van Ginkel + I. Rodgers OUT, Addison/Darrisaw cleared. 35F 5mph wind."
+    }
+  }
+}

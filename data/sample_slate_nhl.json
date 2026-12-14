@@ -1,0 +1,47 @@
+[
+  {
+    "home_team": "EDM",
+    "away_team": "CGY",
+    "bookmaker": "draftkings",
+    "home_ml": -170,
+    "away_ml": 145,
+    "spread_home": -1.5,
+    "home_spread_odds": 135,
+    "away_spread_odds": -160,
+    "total_line": 6.0,
+    "over_odds": -115,
+    "under_odds": -105,
+    "rest_home": 2,
+    "rest_away": 1
+  },
+  {
+    "home_team": "FLA",
+    "away_team": "TBL",
+    "bookmaker": "fanduel",
+    "home_ml": -130,
+    "away_ml": 110,
+    "spread_home": -1.5,
+    "home_spread_odds": 185,
+    "away_spread_odds": -225,
+    "total_line": 6.0,
+    "over_odds": -105,
+    "under_odds": -115,
+    "rest_home": 2,
+    "rest_away": 2
+  },
+  {
+    "home_team": "DAL",
+    "away_team": "COL",
+    "bookmaker": "betmgm",
+    "home_ml": -120,
+    "away_ml": 100,
+    "spread_home": -1.5,
+    "home_spread_odds": 195,
+    "away_spread_odds": -240,
+    "total_line": 6.0,
+    "over_odds": -110,
+    "under_odds": -110,
+    "rest_home": 2,
+    "rest_away": 1
+  }
+]

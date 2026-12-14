@@ -1,0 +1,47 @@
+[
+  {
+    "home_team": "BOS",
+    "away_team": "NYK",
+    "bookmaker": "fanduel",
+    "home_ml": -185,
+    "away_ml": 155,
+    "spread_home": -4.5,
+    "home_spread_odds": -110,
+    "away_spread_odds": -110,
+    "total_line": 224.5,
+    "over_odds": -110,
+    "under_odds": -110,
+    "rest_home": 2,
+    "rest_away": 1
+  },
+  {
+    "home_team": "OKC",
+    "away_team": "DEN",
+    "bookmaker": "draftkings",
+    "home_ml": -165,
+    "away_ml": 140,
+    "spread_home": -3.5,
+    "home_spread_odds": -108,
+    "away_spread_odds": -112,
+    "total_line": 229.5,
+    "over_odds": -110,
+    "under_odds": -110,
+    "rest_home": 2,
+    "rest_away": 1
+  },
+  {
+    "home_team": "CLE",
+    "away_team": "MIL",
+    "bookmaker": "betmgm",
+    "home_ml": -150,
+    "away_ml": 128,
+    "spread_home": -3.0,
+    "home_spread_odds": -110,
+    "away_spread_odds": -110,
+    "total_line": 231.5,
+    "over_odds": -108,
+    "under_odds": -112,
+    "rest_home": 2,
+    "rest_away": 2
+  }
+]

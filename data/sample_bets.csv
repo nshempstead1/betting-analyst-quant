@@ -1,0 +1,5 @@
+sport,market,bet_odds,closing_odds,stake,won,model_prob
+NFL,spread,-108,-115,100,true,0.56
+NBA,total,-110,-118,100,true,0.55
+NHL,sog_over,+115,+102,75,false,0.51
+NFL,player_rec_yards,-112,-120,100,true,0.57

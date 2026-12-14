@@ -1,0 +1,22 @@
+# Local Python / virtual environments
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+
+# Secrets, paid data & local live-trading logs (NEVER commit to git!)
+.env
+.env.*
+!.env.example
+data/kenpom_*.csv
+data/bot_state/
+data/paper_trades/pm_us_order_audit.jsonl
+data/my_bets.csv
+configs/bot_watchlist.json
+
+# Large / regenerable raw game caches (cached in GitHub Actions via actions/cache)
+data/live_*.parquet
+data/live_*.csv
+data/cache/

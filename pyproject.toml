@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "betting-analyst"
+version = "0.1.0"
+description = "Self-learning quantitative sports betting analyst for NFL, NBA, and NHL."
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "statsmodels>=0.14",
+    "scikit-learn>=1.4",
+    "xgboost>=2.0",
+    "requests>=2.31",
+    "python-dotenv>=1.0",
+    "nflreadpy>=0.1",
+    "nba-api>=1.5",
+    "nhl-api-py>=3.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+polymarket = ["py-clob-client>=0.20"]

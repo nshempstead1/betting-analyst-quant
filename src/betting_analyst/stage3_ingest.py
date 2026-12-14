@@ -814,47 +814,118 @@ def fetch_and_cache_nfl(
 
 _ALTITUDE_NBA_TEAMS = {"DEN", "UTA"}
 
+_ESPN_NBA_TO_CANON: dict[str, str] = {
+    "GS": "GSW",
+    "NO": "NOP",
+    "NY": "NYK",
+    "SA": "SAS",
+    "UTAH": "UTA",
+    "WSH": "WAS",
+}
+
+_CANON_NBA_TEAMS: frozenset[str] = frozenset(
+    {
+        "ATL", "BKN", "BOS", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GSW",
+        "HOU", "IND", "LAC", "LAL", "MEM", "MIA", "MIL", "MIN", "NOP", "NYK",
+        "OKC", "ORL", "PHI", "PHX", "POR", "SAC", "SAS", "TOR", "UTA", "WAS",
+    }
+)
+
+
+def _fetch_nba_raw_sportsdataverse(seasons: Sequence[str]) -> pd.DataFrame | None:
+    """Download NBA team boxscores from SportsDataverse GitHub Releases (cloud/Hetzner-safe)."""
+    import io
+    import polars as pl
+    import requests
+
+    frames: list[pd.DataFrame] = []
+    for s_str in seasons:
+        season_int = int(s_str.split("-")[0])
+        sdv_year = season_int + 1  # e.g. '2026-27' -> team_box_2027.parquet
+        url = f"https://github.com/sportsdataverse/sportsdataverse-data/releases/download/espn_nba_team_boxscores/team_box_{sdv_year}.parquet"
+        try:
+            resp = requests.get(url, timeout=25)
+            if resp.status_code != 200:
+                continue
+            pdf = pd.DataFrame(
+                pl.read_parquet(io.BytesIO(resp.content)).filter(pl.col("season_type") == 2).to_dict(as_series=False)
+            )
+            if pdf.empty:
+                continue
+            abbr = pdf["team_abbreviation"].astype(str).str.upper().map(lambda x: _ESPN_NBA_TO_CANON.get(x, x))
+            pdf["TEAM_ABBREVIATION"] = abbr
+            pdf = pdf[pdf["TEAM_ABBREVIATION"].isin(_CANON_NBA_TEAMS)].copy()
+            if pdf.empty:
+                continue
+            tov_col = "total_turnovers" if "total_turnovers" in pdf.columns else "turnovers"
+            frames.append(
+                pd.DataFrame(
+                    {
+                        "GAME_ID": pdf["game_id"].astype(str),
+                        "GAME_DATE": pd.to_datetime(pdf["game_date"]).dt.strftime("%Y-%m-%d"),
+                        "TEAM_ABBREVIATION": pdf["TEAM_ABBREVIATION"].astype(str),
+                        "is_home": pdf["team_home_away"].astype(str).str.lower() == "home",
+                        "PTS": pd.to_numeric(pdf["team_score"], errors="coerce").fillna(0.0),
+                        "FGM": pd.to_numeric(pdf["field_goals_made"], errors="coerce").fillna(0.0),
+                        "FGA": pd.to_numeric(pdf["field_goals_attempted"], errors="coerce").fillna(0.0),
+                        "FG3M": pd.to_numeric(pdf["three_point_field_goals_made"], errors="coerce").fillna(0.0),
+                        "FG3A": pd.to_numeric(pdf["three_point_field_goals_attempted"], errors="coerce").fillna(0.0),
+                        "FTM": pd.to_numeric(pdf["free_throws_made"], errors="coerce").fillna(0.0),
+                        "FTA": pd.to_numeric(pdf["free_throws_attempted"], errors="coerce").fillna(0.0),
+                        "OREB": pd.to_numeric(pdf["offensive_rebounds"], errors="coerce").fillna(0.0),
+                        "DREB": pd.to_numeric(pdf["defensive_rebounds"], errors="coerce").fillna(0.0),
+                        "TOV": pd.to_numeric(pdf[tov_col], errors="coerce").fillna(0.0),
+                        "AST": pd.to_numeric(pdf["assists"], errors="coerce").fillna(0.0),
+                        "season": season_int,
+                    }
+                )
+            )
+        except Exception:
+            continue
+    return pd.concat(frames, ignore_index=True) if frames else None
+
 
 def fetch_and_cache_nba(
     seasons: Sequence[str] = ("2022-23", "2023-24", "2024-25", "2025-26", "2026-27"),
     cache_dir: str | Path = DEFAULT_CACHE_DIR,
     force_refresh: bool = False,
 ) -> pd.DataFrame:
-    """Download/cache multi-season NBA boxscores via nba_api + Opponent-Adjusted ORtg/DRtg Ridge."""
+    """Download/cache multi-season NBA boxscores (SportsDataverse primary, nba_api fallback) + ORtg/DRtg Ridge."""
     cache_path = Path(cache_dir) / "nba_games.csv"
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     if cache_path.exists() and not force_refresh:
         return pd.read_csv(cache_path)
 
-    from nba_api.stats.endpoints import leaguegamefinder
+    raw_all = _fetch_nba_raw_sportsdataverse(seasons)
+    if raw_all is None or raw_all.empty:
+        from nba_api.stats.endpoints import leaguegamefinder
 
-    all_frames: list[pd.DataFrame] = []
-    for s_str in seasons:
-        season_int = int(s_str.split("-")[0])
-        for attempt in range(3):
-            try:
-                lgf = leaguegamefinder.LeagueGameFinder(
-                    season_nullable=s_str,
-                    league_id_nullable="00",
-                    season_type_nullable="Regular Season",
-                    timeout=30,
-                )
-                raw = lgf.get_data_frames()[0]
-                if not raw.empty:
-                    raw["season"] = season_int
-                    all_frames.append(raw)
-                time.sleep(0.8)
-                break
-            except Exception:
-                if attempt == 2:
-                    # Skip future/unstarted season gracefully if earlier seasons loaded
-                    if all_frames:
-                        break
-                    raise
-                time.sleep(2.0 * (attempt + 1))
+        all_frames: list[pd.DataFrame] = []
+        for s_str in seasons:
+            season_int = int(s_str.split("-")[0])
+            for attempt in range(3):
+                try:
+                    lgf = leaguegamefinder.LeagueGameFinder(
+                        season_nullable=s_str,
+                        league_id_nullable="00",
+                        season_type_nullable="Regular Season",
+                        timeout=30,
+                    )
+                    raw = lgf.get_data_frames()[0]
+                    if not raw.empty:
+                        raw["season"] = season_int
+                        all_frames.append(raw)
+                    time.sleep(0.8)
+                    break
+                except Exception:
+                    if attempt == 2:
+                        if all_frames:
+                            break
+                        raise
+                    time.sleep(2.0 * (attempt + 1))
 
-    raw_all = pd.concat(all_frames, ignore_index=True)
-    raw_all["is_home"] = raw_all["MATCHUP"].astype(str).str.contains("vs.", regex=False)
+        raw_all = pd.concat(all_frames, ignore_index=True)
+        raw_all["is_home"] = raw_all["MATCHUP"].astype(str).str.contains("vs.", regex=False)
     for col in ("PTS", "FGM", "FGA", "FG3M", "FG3A", "FTM", "FTA", "OREB", "DREB", "TOV", "AST"):
         raw_all[col] = pd.to_numeric(raw_all[col], errors="coerce").fillna(0.0)
 

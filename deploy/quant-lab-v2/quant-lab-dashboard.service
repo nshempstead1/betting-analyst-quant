@@ -1,0 +1,28 @@
+# Quant Lab Command Center Dashboard Service (Template — NOT Deployed)
+# Strictly read-only loopback UI on 127.0.0.1:8788 (Live Trading: Disabled).
+[Unit]
+Description=Quant Lab V2 Command Center Dashboard (Strictly Read-Only, Loopback Only)
+After=network-online.target
+
+[Service]
+Type=simple
+Slice=quant-lab.slice
+User=quant-lab
+Group=quant-lab
+Restart=on-failure
+RestartSec=10
+Environment=PYTHONPATH=.:src
+Environment=POLYMARKET_LIVE_TRADING=0
+
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadOnlyPaths=/opt/quant-lab-v2/data/immutable /opt/quant-lab-v2/state
+InaccessiblePaths=/etc/polymarket-quant-account.env /etc/polymarket-quant-odds.env /root /opt/quant-lab-v2/data/holdout /srv
+
+WorkingDirectory=/opt/quant-lab-v2/workspaces/gemini
+ExecStart=/opt/quant-lab-v2/venv/bin/python -m research.quant_lab.command_center --host 127.0.0.1 --port 8788 --state-dir /opt/quant-lab-v2/state
+
+[Install]
+WantedBy=multi-user.target

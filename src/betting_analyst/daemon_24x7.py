@@ -23,6 +23,7 @@ from typing import Any
 from betting_analyst.book_edge import scan_book_edge_all
 from betting_analyst.dashboard import REPORTS_DIR, build_dashboard_payload, serve_dashboard
 from betting_analyst.ncaab_data import fetch_and_cache_ncaab
+from betting_analyst.pm_us_mm import run_mm_scan
 from betting_analyst.pm_us_paper import (
     SUPPORTED_SPORTS,
     capture_closing_prices,
@@ -202,6 +203,12 @@ def decide_due_jobs(
         if (now_ep - last_clv_ep) >= 1800.0:
             due.append("clv_capture")
 
+    # 4. Read-only Market-Maker scan & shadow fill simulation every 20 min (all hours except maintenance)
+    last_mm_ep = float(state.get("last_mm_epoch", 0.0))
+    now_ep = (now_utc or datetime.now(timezone.utc)).timestamp()
+    if (now_ep - last_mm_ep) >= 1200.0:
+        due.append("mm_scan")
+
     return due
 
 
@@ -243,6 +250,25 @@ def run_daemon_tick(status_path: Path = STATUS_FILE, force_job: str | None = Non
             print(f"[{now_iso}] Capturing closing BBO & CLV for pending paper trades...", flush=True)
             last_results["clv_capture"] = run_clv_capture_pass()
             st["last_clv_epoch"] = now_utc.timestamp()
+        elif job == "mm_scan":
+            print(f"[{now_iso}] Running read-only Polymarket US Market-Maker scan & shadow simulator...", flush=True)
+            try:
+                mm = run_mm_scan(max_book_checks=24, book_pause_s=0.30, update_shadow=True, save=True)
+                sh = mm.get("shadow_summary") or {}
+                last_results["mm_scan"] = {
+                    "candidates_scanned": mm.get("candidates_scanned", 0),
+                    "books_verified": mm.get("books_verified", 0),
+                    "total_quotes": mm.get("total_quotes", 0),
+                    "by_universe": mm.get("by_universe", {}),
+                    "by_strategy": mm.get("by_strategy", {}),
+                    "shadow_open": sh.get("open_quotes", 0),
+                    "shadow_filled": sh.get("filled_quotes", 0),
+                    "shadow_pnl_usd": sh.get("total_shadow_pnl_usd", 0.0),
+                }
+            except Exception as exc:
+                print(f"[MM Scan WARN] mm_scan failed: {exc}", flush=True)
+                last_results["mm_scan"] = {"error": str(exc)}
+            st["last_mm_epoch"] = now_utc.timestamp()
         elif job == "health_only":
             last_results["health_report"] = str(save_daily_health_report())
 
@@ -261,7 +287,7 @@ def run_daemon_tick(status_path: Path = STATUS_FILE, force_job: str | None = Non
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="24/7 Strictly Read-Only Model Accuracy, CLV & Dashboard Daemon")
     parser.add_argument("--once", action="store_true", help="Run a single heartbeat/check tick and exit")
-    parser.add_argument("--job", type=str, default=None, choices=["morning_grade", "snapshot", "book_edge", "clv_capture", "health_only"])
+    parser.add_argument("--job", type=str, default=None, choices=["morning_grade", "snapshot", "book_edge", "clv_capture", "mm_scan", "health_only"])
     parser.add_argument("--sleep-seconds", type=int, default=300, help="Seconds between scheduler ticks (default 300s)")
     parser.add_argument("--with-dashboard", action="store_true", help="Also serve the live web dashboard in this process")
     parser.add_argument("--port", type=int, default=8787)

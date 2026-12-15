@@ -37,6 +37,7 @@ from betting_analyst.book_edge import (
     load_latest_book_edge,
     scan_book_edge_all,
 )
+from betting_analyst.pm_us_mm import DEFAULT_MM_DIR, load_latest_mm_payload, run_mm_scan
 from betting_analyst.stage6_calibrate import optimize_blend_weight
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +45,7 @@ LEDGER_DIR = PROJECT_ROOT / "data" / "paper_trades"
 REPORTS_DIR = PROJECT_ROOT / "data" / "reports"
 BOT_STATE_DIR = PROJECT_ROOT / "data" / "bot_state"
 CONFIGS_DIR = PROJECT_ROOT / "configs" / "models"
+MM_DIR = DEFAULT_MM_DIR
 
 _MARKET_SEARCH_LOCK = threading.Lock()
 _MARKET_SEARCH_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
@@ -748,6 +750,11 @@ def build_dashboard_payload(
         for mv in sorted({str(t.get("model_version", "UNK")) for t in clean_trades})
     }
 
+    market_maker_data = load_latest_mm_payload(
+        mm_dir=MM_DIR,
+        account_positions=(account_snap or {}).get("positions") if (account_snap and account_snap.get("connected")) else None,
+    )
+
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "account": account_snap,
@@ -772,6 +779,7 @@ def build_dashboard_payload(
         "model_plays": model_plays,
         "book_edge_plays": book_edge_plays,
         "book_edge_meta": book_edge_meta,
+        "market_maker": market_maker_data,
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
         "recent_settled": recent_settled,
@@ -948,6 +956,7 @@ DASHBOARD_HTML = """<!doctype html>
       <nav class="nav-tabs">
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
         <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
+        <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Record</button>
       </nav>
@@ -1193,6 +1202,61 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
+  <!-- TAB MM: QUANT MARKET MAKER (AVELLANEDA-STOIKOV + 2-SIDED SPREAD + SHADOW SIMULATOR) -->
+  <section id="tab-mm" class="hidden" style="display:grid;gap:14px;">
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;">
+      <span>
+        <b>Quant Market Maker ($0 Maker Fee &bull; Post-Only GTC)</b> &mdash;
+        <span class="pos">2-Sided Spread</span> quotes both YES &amp; NO on wide books (<code>combined &le; 98.5&cent;</code>) to lock spread;
+        <span class="blue">Directional Maker</span> places Avellaneda-Stoikov inventory-skewed +EV resting bids.
+        <span id="mm-meta-txt" style="color:var(--muted);margin-left:6px;"></span>
+      </span>
+      <button id="btn-scan-mm" class="qbtn active" onclick="triggerMmScan()" title="Run read-only multi-universe Market-Maker scan & shadow simulator tick">&#8635; Scan Maker Books</button>
+    </div>
+
+    <div id="mm-shadow-kpis" class="kpi-grid"></div>
+
+    <div class="bar">
+      <div class="sport-pills" id="mm-univ-tabs">
+        <button class="sp-btn active" onclick="setMmUniverse('ALL', this)">All Universes</button>
+        <button class="sp-btn" onclick="setMmUniverse('GAMES_ALTS', this)">Games &amp; Alts</button>
+        <button class="sp-btn" onclick="setMmUniverse('NFL_PROPS', this)">NFL Props</button>
+        <button class="sp-btn" onclick="setMmUniverse('FUTURES_AWARDS', this)">Futures &amp; Awards</button>
+      </div>
+      <div class="ctrl-row">
+        <select id="mm-mode" onchange="renderMarketMaker()">
+          <option value="ALL">All Strategies</option>
+          <option value="TWO_SIDED_SPREAD">2-Sided Spread Capture</option>
+          <option value="DIRECTIONAL_MAKER">Directional +EV Maker</option>
+        </select>
+        <select id="mm-tox" onchange="renderMarketMaker()">
+          <option value="50" selected>Safe Only (Tox &lt; 50)</option>
+          <option value="69">Include Caution (&lt; 70)</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);">Stake/Leg $
+          <input id="mm-leg-usd" type="number" value="50" min="5" step="10" style="width:68px;" oninput="renderMarketMaker()"/>
+        </label>
+        <input id="mm-search" type="text" placeholder="Search team, player, award..." oninput="renderMarketMaker()" style="width:170px;"/>
+      </div>
+    </div>
+
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div class="scroll" style="max-height:560px;">
+        <table id="mm-quotes-tbl"></table>
+      </div>
+    </div>
+
+    <details class="hood">
+      <summary><span>Shadow MM Fill &amp; Adverse-Selection Log (24/7 Read-Only Simulator)</span><span id="mm-shadow-badge" class="pill">0 fills</span></summary>
+      <div class="sub" style="margin-bottom:10px;">
+        Conservative fill model: virtual resting Maker quotes fill <b>only</b> when live Polymarket US opposing ask crosses our bid, live bid trades through our level, or a front-of-queue quote softens after 20+ min. Toxic quotes (&ge;70) auto-pull before kickoff/tipoff.
+      </div>
+      <div class="scroll" style="max-height:340px;">
+        <table id="mm-shadow-tbl"></table>
+      </div>
+    </details>
+  </section>
+
   <!-- TAB 2: MY ACCOUNT (REAL POSITIONS, OPEN ORDERS & RECENT FILLS) -->
   <section id="tab-account" class="hidden" style="display:grid;gap:14px;">
     <div id="acct-kpis" class="kpi-grid"></div>
@@ -1328,6 +1392,9 @@ let CUR_PREVIEW = null;
 let CUR_COMBO_QUOTE = null;
 let REFRESH_POLL_TIMER = null;
 let BOOK_SCAN_POLL_TIMER = null;
+let MM_SCAN_POLL_TIMER = null;
+let CUR_MM_UNIV = 'ALL';
+let LAST_MM_QUOTES = [];
 
 const cleanSelection = s => String(s || '').replace(/\\s*\\((YES|NO)\\)\\s*$/i, '').replace(/\\bANYTIME_TD\\s*<1\\b/i, 'No Anytime TD').replace(/\\bANYTIME_TD\\s*>=1\\b/i, 'Anytime TD');
 const escHtml = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -1376,12 +1443,14 @@ function showTab(t) {
     document.getElementById('btn-best-only')?.classList.remove('active');
   }
   document.getElementById('tab-picks')?.classList.toggle('hidden', !isDesk);
+  document.getElementById('tab-mm')?.classList.toggle('hidden', t !== 'mm');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
-  ['picks','books','account','record'].forEach(k => {
+  ['picks','books','mm','account','record'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
   if (isDesk) renderBestValue();
+  if (t === 'mm') renderMarketMaker();
 }
 
 function _matchesSport(p, sp) {
@@ -2571,10 +2640,240 @@ function switchBreak(key, btn) {
   renderBreakdown(key);
 }
 
+function setMmUniverse(u, btn) {
+  CUR_MM_UNIV = u;
+  document.querySelectorAll('#mm-univ-tabs .sp-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderMarketMaker();
+}
+
+function renderMarketMaker() {
+  const mm = (DATA && DATA.market_maker) ? DATA.market_maker : {};
+  const allQuotes = Array.isArray(mm.quotes) ? mm.quotes : [];
+  const cntEl = document.getElementById('mm-cnt');
+  if (cntEl) cntEl.textContent = allQuotes.length;
+
+  const metaEl = document.getElementById('mm-meta-txt');
+  if (metaEl) {
+    metaEl.textContent = mm.generated_utc
+      ? `Scanned ${(mm.candidates_scanned||0).toLocaleString()} markets • ${mm.books_verified||0} live /book verified • ${String(mm.generated_utc).slice(11,16)} UTC`
+      : 'No Maker scan yet — click Scan Maker Books.';
+  }
+
+  // 1. Shadow MM Live Scoreboard KPIs
+  const sh = mm.shadow_summary || {};
+  const kpiEl = document.getElementById('mm-shadow-kpis');
+  if (kpiEl) {
+    const mk = sh.avg_markout_cents;
+    const sc = sh.avg_spread_captured_cents;
+    kpiEl.innerHTML = [
+      ['Shadow Quotes', `${sh.open_quotes ?? 0} Open`, `${sh.total_posted ?? 0} posted • ${sh.filled_quotes ?? 0} filled (${Number(sh.fill_rate_pct||0).toFixed(1)}%)`],
+      ['2-Sided Round-Trips', `${sh.matched_round_trips ?? 0} Matched`, `Locked spread ${fmt$(sh.locked_round_trip_pnl_usd ?? 0)}`],
+      ['Spread vs. Markout', `${sc!=null ? '+'+Number(sc).toFixed(1)+'c' : 'n/a'} <span class="sub">/</span> <span class="${cls(mk)}">${mk!=null ? (mk>=0?'+':'')+Number(mk).toFixed(1)+'c' : 'n/a'}</span>`, 'Entry discount vs. post-fill adverse selection'],
+      ['Shadow Net PnL', `<span class="${cls(sh.total_shadow_pnl_usd)}">${fmt$(sh.total_shadow_pnl_usd ?? 0)}</span>`, `Realized ${fmt$(sh.realized_pnl_usd ?? 0)} • Unrlzd ${fmt$(sh.unrealized_pnl_usd ?? 0)}`],
+      ['Toxicity Shield', `<span class="blue">${sh.toxic_pulls_avoided ?? 0} Pulls</span>`, `${sh.stale_cancels ?? 0} stale cancels • Auto-protects pre-game`],
+    ].map(([l,v,s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+  }
+
+  // 2. Filter quotes
+  const modeF = document.getElementById('mm-mode')?.value || 'ALL';
+  const maxTox = parseInt(document.getElementById('mm-tox')?.value || '50', 10);
+  const qStr = (document.getElementById('mm-search')?.value || '').trim().toLowerCase();
+  const legUsd = Math.max(5, parseFloat(document.getElementById('mm-leg-usd')?.value || '50') || 50);
+
+  const filtered = allQuotes.filter(q => {
+    if (CUR_MM_UNIV !== 'ALL' && q.universe !== CUR_MM_UNIV) return false;
+    if (modeF !== 'ALL' && q.strategy_type !== modeF) return false;
+    if (Number(q.toxicity_score || 0) > maxTox) return false;
+    if (qStr) {
+      const hay = `${q.question||''} ${q.event_title||''} ${q.sport||''} ${q.market_slug||''}`.toLowerCase();
+      if (!qStr.split(/\\s+/).every(tok => hay.includes(tok))) return false;
+    }
+    return true;
+  });
+  LAST_MM_QUOTES = filtered;
+
+  const acctOk = Boolean(DATA && DATA.account && DATA.account.connected);
+  const tbl = document.getElementById('mm-quotes-tbl');
+  if (tbl) {
+    tbl.innerHTML = `<thead><tr>
+      <th>Market &amp; Inventory</th>
+      <th>Strategy</th>
+      <th class="num">YES BBO / Depth</th>
+      <th>Suggested $0-Fee Maker Quote(s)</th>
+      <th class="num">Fair &amp; Edge</th>
+      <th class="num">Toxicity</th>
+      <th style="text-align:center;">Action</th>
+    </tr></thead><tbody>${filtered.map((q, idx) => {
+      const is2 = q.strategy_type === 'TWO_SIDED_SPREAD' && q.two_sided;
+      const ts = q.two_sided;
+      const dm = q.directional;
+      const stratBadge = is2
+        ? `<span class="badge b-gold">2-SIDED SPREAD</span>`
+        : `<span class="badge b-sharp">DIR MAKER +EV</span>`;
+      const univTag = q.universe === 'NFL_PROPS' ? 'NFL Props' : (q.universe === 'FUTURES_AWARDS' ? 'Futures' : q.sport);
+      const heldUsd = Number(q.held_net_yes_usd || 0);
+      const invBadge = Math.abs(heldUsd) >= 1
+        ? `<span class="badge b-ap" title="Avellaneda-Stoikov inventory skew applied (${q.inventory_skew_cents>=0?'+':''}${Number(q.inventory_skew_cents||0).toFixed(2)}c)">HELD ${heldUsd>0?'YES':'NO'} $${Math.round(Math.abs(heldUsd))}</span>`
+        : '';
+      const verBadge = q.book_verified ? `<span class="badge b-a" title="Live /book top-5 depth verified">L2</span>` : '';
+      const depthTxt = q.total_depth_top3_usd != null
+        ? `$${Math.round(q.total_depth_top3_usd).toLocaleString()} &bull; OBI ${(Number(q.obi||0)>=0?'+':'')}${Number(q.obi||0).toFixed(2)}`
+        : `Spread ${Number(q.spread_cents||0).toFixed(1)}c`;
+
+      let quoteHtml = '-';
+      let edgeHtml = '-';
+      if (is2) {
+        const yPrio = String(ts.yes_queue_priority||'').startsWith('FRONT') ? '#1' : 'Join';
+        const nPrio = String(ts.no_queue_priority||'').startsWith('FRONT') ? '#1' : 'Join';
+        quoteHtml = `<div><b class="pos">YES ${(ts.yes_bid_quote*100).toFixed(1)}c</b> <span class="sub">(${yPrio})</span> + <b class="blue">NO ${(ts.no_bid_quote*100).toFixed(1)}c</b> <span class="sub">(${nPrio})</span></div>
+          <div class="pk-tiny">Combined ${(ts.combined_cost*100).toFixed(1)}c &bull; $${legUsd}/leg ($0 fee)</div>`;
+        edgeHtml = `<div class="pk-big pos">+${Number(ts.spread_capture_cents||0).toFixed(1)}&cent;</div>
+          <div class="pk-tiny">+${Number(ts.round_trip_roi_pct||0).toFixed(1)}% RT &bull; Fair ${(Number(q.p_fair_yes||0.5)*100).toFixed(1)}%</div>`;
+      } else if (dm) {
+        const prio = String(dm.queue_priority||'').startsWith('FRONT') ? '#1 Queue ($0 ahead)' : (dm.queue_ahead_usd!=null ? `Join ($${Math.round(dm.queue_ahead_usd).toLocaleString()} ahead)` : 'Join Top Bid');
+        quoteHtml = `<div><b class="blue">${dm.side} @ ${(dm.bid_quote*100).toFixed(1)}c</b> <span class="sub">(${prio})</span></div>
+          <div class="pk-tiny">Anchor: ${escHtml(q.anchor_source||'')} &bull; r=${(Number(dm.r_side_skewed||0)*100).toFixed(1)}%</div>`;
+        edgeHtml = `<div class="pk-big pos">+${Number(dm.maker_ev_pct||0).toFixed(1)}%</div>
+          <div class="pk-tiny">+${Number(dm.edge_cents||0).toFixed(1)}c vs Fair ${(Number(dm.p_side_fair||0)*100).toFixed(1)}%</div>`;
+      }
+
+      const tox = Number(q.toxicity_score || 0);
+      const toxCls = tox >= 70 ? 'b-inj' : (tox >= 40 ? 'b-gold' : 'b-ap');
+      const toxSub = (q.toxicity_reasons || []).slice(0,2).join(', ') || 'Clean';
+      const btnLabel = is2 ? `Preview 2 Legs &rarr;` : `Preview Maker &rarr;`;
+      const actBtn = acctOk
+        ? `<button class="bet-btn" onclick="previewMmQuote(${idx}, this)">${btnLabel}</button>`
+        : `<span class="sub">Read-Only</span>`;
+
+      return `<tr>
+        <td>
+          <div style="font-weight:700;color:#fff;">${escHtml(q.question || q.market_slug)} ${verBadge} ${invBadge}</div>
+          <div class="pk-tiny"><span class="badge b-spt">${escHtml(univTag)}</span> &bull; Score <b>${Number(q.mm_score||0).toFixed(0)}</b>${q.minutes_to_start!=null ? ` &bull; Starts in ${Math.round(q.minutes_to_start/60*10)/10}h` : ''} &bull; <code>${escHtml(q.market_slug)}</code></div>
+        </td>
+        <td>${stratBadge}<div class="pk-tiny">${escHtml(q.anchor_source||'')}</div></td>
+        <td class="num">
+          <div><b>${(Number(q.yes_bid||0)*100).toFixed(1)}c / ${(Number(q.yes_ask||0)*100).toFixed(1)}c</b></div>
+          <div class="pk-tiny">${depthTxt}</div>
+        </td>
+        <td>${quoteHtml}</td>
+        <td class="num">${edgeHtml}</td>
+        <td class="num"><span class="badge ${toxCls}">${tox}</span><div class="pk-tiny">${escHtml(toxSub)}</div></td>
+        <td style="text-align:center;min-width:128px;">${actBtn}</td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="7" style="color:var(--muted);padding:24px;text-align:center;">No Maker quotes match this filter. Click <b>&#8635; Scan Maker Books</b> to scan Games, Alt Lines, NFL Props &amp; Futures.</td></tr>`}</tbody>`;
+  }
+
+  // 3. Shadow MM Recent Activity Table
+  const shBadge = document.getElementById('mm-shadow-badge');
+  if (shBadge) shBadge.textContent = `${sh.filled_quotes ?? 0} fills • ${sh.open_quotes ?? 0} open`;
+  const shTbl = document.getElementById('mm-shadow-tbl');
+  if (shTbl) {
+    const rec = sh.recent_quotes || [];
+    shTbl.innerHTML = `<thead><tr><th>Posted</th><th>Strategy</th><th>Market</th><th>Side @ Quote</th><th>Status</th><th class="num">Spread Cap</th><th class="num">Markout</th><th class="num">Shadow PnL</th></tr></thead>
+      <tbody>${rec.map(r => {
+        const stCls = r.status==='FILLED'||r.status==='SETTLED' ? 'b-ap' : (r.status==='OPEN' ? 'b-a' : 'b-inj');
+        const pnl = r.status==='SETTLED' ? r.settled_pnl_usd : r.unrealized_pnl_usd;
+        return `<tr>
+          <td>${escHtml(String(r.posted_utc||'').slice(5,16).replace('T',' '))}</td>
+          <td><span class="badge ${r.strategy_type==='TWO_SIDED_SPREAD'?'b-gold':'b-sharp'}">${r.strategy_type==='TWO_SIDED_SPREAD'?'2-SIDED':'DIR'}</span></td>
+          <td><b>${escHtml(String(r.question||r.market_slug||'').slice(0,48))}</b><div class="pk-tiny">${escHtml(r.fill_reason || r.cancel_reason || (r.is_front_of_queue?'#1 Front-of-Queue':'Joined Top Bid'))}</div></td>
+          <td><b>${r.side} @ ${(Number(r.quote_price||0)*100).toFixed(1)}c</b> <span class="sub">(${Number(r.contracts||0).toFixed(0)} qty)</span></td>
+          <td><span class="badge ${stCls}">${escHtml(r.status||'')}</span></td>
+          <td class="num">${r.spread_captured_cents!=null ? '+'+Number(r.spread_captured_cents).toFixed(1)+'c' : '-'}</td>
+          <td class="num ${cls(r.markout_cents)}">${r.markout_cents!=null ? (r.markout_cents>=0?'+':'')+Number(r.markout_cents).toFixed(1)+'c' : '-'}</td>
+          <td class="num ${cls(pnl)}"><b>${pnl!=null ? fmt$(pnl) : '-'}</b></td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="8" style="color:var(--muted);padding:16px;text-align:center;">Shadow MM simulator starts recording virtual Maker quotes on the first scan.</td></tr>'}</tbody>`;
+  }
+}
+
+async function previewMmQuote(idx, btnEl) {
+  const q = LAST_MM_QUOTES[idx];
+  if (!q) return;
+  const legUsd = Math.max(5, parseFloat(document.getElementById('mm-leg-usd')?.value || '50') || 50);
+  const items = [];
+  let heading = 'Maker Quote Preview ($0 Fee • Post-Only GTC)';
+  if (q.strategy_type === 'TWO_SIDED_SPREAD' && q.two_sided) {
+    items.push({
+      market_slug: q.market_slug,
+      side: 'YES',
+      stake_usd: legUsd,
+      price_paid: q.two_sided.yes_bid_str,
+      selection: `${q.question} — YES Maker Leg`,
+      sport: q.sport,
+      matchup: q.event_title,
+    });
+    items.push({
+      market_slug: q.market_slug,
+      side: 'NO',
+      stake_usd: legUsd,
+      price_paid: q.two_sided.no_bid_str,
+      selection: `${q.question} — NO Maker Leg`,
+      sport: q.sport,
+      matchup: q.event_title,
+    });
+    heading = `2-Sided Spread Preview (+${Number(q.two_sided.spread_capture_cents||0).toFixed(1)}c Capture • $0 Fee)`;
+  } else if (q.directional) {
+    items.push({
+      market_slug: q.market_slug,
+      side: q.directional.side,
+      stake_usd: legUsd,
+      price_paid: q.directional.bid_str,
+      selection: `${q.question} (${q.directional.side} Maker)`,
+      sport: q.sport,
+      matchup: q.event_title,
+    });
+    heading = `Directional Maker Preview (+${Number(q.directional.maker_ev_pct||0).toFixed(1)}% EV • $0 Fee)`;
+  }
+  if (!items.length) return;
+  await _postCustomOrdersPreview(items, 'maker', heading, btnEl);
+}
+
+async function triggerMmScan() {
+  if (window.__STATIC_OVERVIEW__) return;
+  const btn = document.getElementById('btn-scan-mm');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = 'Scanning Books...';
+  try {
+    const r = await fetch('/api/mm/scan', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      btn.textContent = d.cooldown_sec ? `Wait ${d.cooldown_sec}s` : 'Scan Err';
+      setTimeout(() => { btn.disabled = false; btn.innerHTML = '&#8635; Scan Maker Books'; }, 2500);
+      return;
+    }
+    if (MM_SCAN_POLL_TIMER) clearInterval(MM_SCAN_POLL_TIMER);
+    MM_SCAN_POLL_TIMER = setInterval(async () => {
+      try {
+        const sr = await fetch('/api/mm/status');
+        const sd = await sr.json();
+        if (!sd.running) {
+          clearInterval(MM_SCAN_POLL_TIMER);
+          MM_SCAN_POLL_TIMER = null;
+          await refresh();
+          btn.disabled = false;
+          btn.innerHTML = '&#8635; Scan Maker Books';
+        }
+      } catch (e) {
+        clearInterval(MM_SCAN_POLL_TIMER);
+        MM_SCAN_POLL_TIMER = null;
+        btn.disabled = false;
+        btn.innerHTML = '&#8635; Scan Maker Books';
+      }
+    }, 2500);
+  } catch (err) {
+    btn.disabled = false;
+    btn.innerHTML = '&#8635; Scan Maker Books';
+  }
+}
+
 async function refresh() {
   if (window.__STATIC_OVERVIEW__) {
     document.getElementById('btn-refresh-scan')?.classList.add('hidden');
     document.getElementById('mkt-lookup-box')?.classList.add('hidden');
+    document.getElementById('btn-scan-mm')?.classList.add('hidden');
   }
   DATA = window.__STATIC_OVERVIEW__ ? window.__STATIC_OVERVIEW__ : await (await fetch('/api/overview')).json();
   document.getElementById('updated-pill').textContent = (DATA.generated_utc || '').slice(11,16) + ' UTC';
@@ -2583,6 +2882,7 @@ async function refresh() {
   if (dp) { dp.textContent = ds.status || 'Active'; dp.className = 'pill ' + (ds.status==='IDLE_WAITING'||ds.status==='RUNNING'?'live':''); }
   renderAccount(DATA.account);
   renderBestValue();
+  renderMarketMaker();
   renderRecord(DATA);
   runCalc();
 }
@@ -2611,10 +2911,12 @@ def make_handler(
     refresh_lock = threading.Lock()
     refresh_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     book_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
+    mm_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     PREVIEW_TTL_SECONDS = 120.0
     COMBO_TTL_SECONDS = 30.0
     REFRESH_COOLDOWN_SECONDS = 60.0
     BOOK_SCAN_COOLDOWN_SECONDS = 25.0
+    MM_SCAN_COOLDOWN_SECONDS = 45.0
 
     def _run_readonly_snapshot_bg() -> None:
         import subprocess
@@ -2646,6 +2948,34 @@ def make_handler(
             book_scan_state["running"] = False
             book_scan_state["last_finished_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             book_scan_state["last_error"] = err
+
+    def _run_mm_scan_bg() -> None:
+        err: str | None = None
+        try:
+            acct_pos = None
+            if include_account:
+                try:
+                    snap = fetch_local_account_readonly()
+                    if snap.get("connected"):
+                        acct_pos = snap.get("positions")
+                except Exception:
+                    acct_pos = None
+            run_mm_scan(
+                account_positions=acct_pos,
+                max_book_checks=24,
+                book_pause_s=0.30,
+                ledger_dir=ledger_dir,
+                reports_dir=reports_dir,
+                mm_dir=MM_DIR,
+                update_shadow=True,
+                save=True,
+            )
+        except Exception as exc:
+            err = str(exc)
+        with refresh_lock:
+            mm_scan_state["running"] = False
+            mm_scan_state["last_finished_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            mm_scan_state["last_error"] = err
 
     def _get_client() -> Any:
         if client_factory is not None:
@@ -2718,6 +3048,10 @@ def make_handler(
                 with refresh_lock:
                     st = dict(book_scan_state)
                 self._send_json(200, {"ok": True, **st})
+            elif parsed.path == "/api/mm/status":
+                with refresh_lock:
+                    st = dict(mm_scan_state)
+                self._send_json(200, {"ok": True, **st})
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -2757,6 +3091,24 @@ def make_handler(
                     book_scan_state["last_started_ts"] = now_ts
                     book_scan_state["last_error"] = None
                 threading.Thread(target=_run_book_edge_scan_bg, daemon=True).start()
+                self._send_json(200, {"ok": True, "status": "started"})
+                return
+
+            if parsed.path == "/api/mm/scan":
+                now_ts = time.time()
+                with refresh_lock:
+                    if mm_scan_state["running"]:
+                        self._send_json(200, {"ok": True, "status": "running"})
+                        return
+                    elapsed = now_ts - float(mm_scan_state.get("last_started_ts") or 0.0)
+                    if elapsed < MM_SCAN_COOLDOWN_SECONDS:
+                        rem = max(1, int(MM_SCAN_COOLDOWN_SECONDS - elapsed))
+                        self._send_json(429, {"ok": False, "error": f"Market Maker scan cooldown active ({rem}s).", "cooldown_sec": rem})
+                        return
+                    mm_scan_state["running"] = True
+                    mm_scan_state["last_started_ts"] = now_ts
+                    mm_scan_state["last_error"] = None
+                threading.Thread(target=_run_mm_scan_bg, daemon=True).start()
                 self._send_json(200, {"ok": True, "status": "started"})
                 return
 

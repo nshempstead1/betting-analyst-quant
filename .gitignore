@@ -20,3 +20,4 @@ configs/bot_watchlist.json
 data/live_*.parquet
 data/live_*.csv
 data/cache/
+data/mm/

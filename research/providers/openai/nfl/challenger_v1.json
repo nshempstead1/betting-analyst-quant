@@ -1,0 +1,77 @@
+{
+  "model_version": "openai_nfl_r1_v1",
+  "sport": "NFL",
+  "description": "Round 1 research candidate. Double effective XGBoost L2 versus nfl_v4 to test whether smaller leaf scores improve out-of-sample calibration.",
+  "elo": {
+    "k_factor": 24.0,
+    "home_advantage": 48.0,
+    "season_revert": 0.33,
+    "margin_scale": 2.2,
+    "elo_to_points": 25.0
+  },
+  "ridge": {
+    "alpha": 12.0,
+    "decay_half_life": 55.0,
+    "window": 260,
+    "refit_step": 12
+  },
+  "features": [
+    "elo_diff_home",
+    "elo_prob_home",
+    "ridge_margin_home",
+    "ridge_total_exp",
+    "ridge_net_diff",
+    "epa_ridge_net_diff",
+    "home_qb_value_pre",
+    "away_qb_value_pre",
+    "qb_value_diff_home",
+    "qb_elo_adj_home",
+    "qb_delta_edge_home",
+    "epa_net_edge_home",
+    "pass_epa_net_edge_home",
+    "early_down_epa_net_edge_home",
+    "pbp_success_net_edge_home",
+    "explosive_net_edge_home",
+    "st_epa_diff_home",
+    "neutral_pass_rate_sum",
+    "ypp_net_edge_home",
+    "trench_sack_edge_home",
+    "pts_diff_edge_home",
+    "rest_diff_home",
+    "neutral_site",
+    "is_dome",
+    "expected_plays_pg",
+    "weather_pass_drag"
+  ],
+  "ensemble": {
+    "logistic_cs": [
+      0.0006,
+      0.0018,
+      0.005,
+      0.015,
+      0.04
+    ],
+    "ridge_alphas": [
+      120.0,
+      350.0,
+      900.0,
+      2400.0
+    ],
+    "xgb_n_estimators": 160,
+    "xgb_max_depth": 2,
+    "xgb_learning_rate": 0.02,
+    "xgb_subsample": 0.78,
+    "xgb_colsample_bytree": 0.68,
+    "xgb_reg_lambda": 48.0,
+    "xgb_min_child_weight": 20,
+    "mc_blend_weight": 0.32,
+    "use_margin_prob_pillar": true,
+    "opt_score_weights": true,
+    "margin_clip_sigma": 2.5,
+    "spread_cal_temp": 0.8,
+    "total_cal_temp": 0.8
+  },
+  "simulation": {
+    "n_sims": 25000
+  }
+}

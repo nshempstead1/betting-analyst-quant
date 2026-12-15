@@ -1,0 +1,72 @@
+{
+  "sport": "NCAAF",
+  "model_version": "openai_ncaaf_r1_v1",
+  "description": "Round 1 research candidate. Double effective XGBoost L2 versus ncaaf_v1 to test whether smaller leaf scores improve out-of-sample calibration.",
+  "features": [
+    "elo_diff_home",
+    "elo_prob_home",
+    "elo_margin_home",
+    "ridge_home_exp",
+    "ridge_away_exp",
+    "ridge_margin_home",
+    "ridge_total_exp",
+    "ridge_net_diff",
+    "home_pts_for_ewma",
+    "home_pts_against_ewma",
+    "home_pts_diff_ewma",
+    "away_pts_for_ewma",
+    "away_pts_against_ewma",
+    "away_pts_diff_ewma",
+    "pts_diff_ewma_edge_home",
+    "home_pts_diff_short",
+    "away_pts_diff_short",
+    "short_diff_edge_home",
+    "home_pyth_luck_pre",
+    "away_pyth_luck_pre",
+    "pyth_luck_diff_home",
+    "home_prior_win_pct",
+    "away_prior_win_pct",
+    "rest_diff_home",
+    "neutral_site",
+    "is_conference_game",
+    "is_postseason"
+  ],
+  "calibration": {
+    "method": "temperature",
+    "min_samples": 180
+  },
+  "ensemble": {
+    "recency_half_life_games": 850,
+    "linear_c_grid": [
+      0.05,
+      0.15,
+      0.4,
+      1.0,
+      2.5
+    ],
+    "xgb_params": {
+      "n_estimators": 220,
+      "max_depth": 3,
+      "learning_rate": 0.035,
+      "subsample": 0.8,
+      "colsample_bytree": 0.75,
+      "reg_lambda": 5.0,
+      "min_child_weight": 10
+    },
+    "weights": {
+      "elo_ridge": 0.25,
+      "linear": 0.35,
+      "xgb": 0.25,
+      "margin_prob": 0.15
+    },
+    "mc_blend_weight": 0.3,
+    "margin_prob_scale": 14.2,
+    "xgb_reg_lambda": 28.0
+  },
+  "simulation": {
+    "team_std_base": 11.8,
+    "score_corr": 0.1,
+    "student_t_df": 7.0,
+    "auto_calibrate_dispersion": true
+  }
+}

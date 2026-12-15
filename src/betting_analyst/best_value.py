@@ -78,14 +78,28 @@ def is_upcoming_play(rec: dict[str, Any], now_utc: datetime | None = None) -> bo
     return True
 
 
+def _active_model_versions() -> dict[str, str]:
+    """Return active production model_version per sport (e.g. {'NFL': 'nfl_v4', ...})."""
+    active = {sp.upper(): Path(p).stem for sp, p in DEFAULT_SPORT_CONFIGS.items()}
+    try:
+        from betting_analyst.pm_us_props import DEFAULT_PROPS_CONFIG
+
+        active["NFL_PROPS"] = Path(DEFAULT_PROPS_CONFIG).stem
+    except Exception:
+        active["NFL_PROPS"] = "nfl_props_v3"
+    return active
+
+
 def _load_all_pending_records(
     ledger_dir: Path = DEFAULT_LEDGER_DIR,
     sports: Sequence[str] | None = None,
+    only_active_versions: bool = True,
 ) -> list[dict[str, Any]]:
     """Load all PENDING paper-ledger records across sports and deduplicate by (market_slug, side)."""
     allowed = {s.strip().upper() for s in sports} if sports else None
     if allowed and "NFL" in allowed:
         allowed.add("NFL_PROPS")
+    active_vers = _active_model_versions() if only_active_versions else {}
     files = sorted(ledger_dir.glob("*_paper_ledger.jsonl")) if ledger_dir.exists() else []
     by_key: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -105,6 +119,11 @@ def _load_all_pending_records(
                 continue
             sp = str(rec.get("sport") or "").upper()
             if allowed and sp not in allowed:
+                continue
+            mv = str(rec.get("model_version") or "").strip()
+            exp_mv = active_vers.get(sp)
+            # Exclude retired historical model versions (e.g. nfl_v1 after nfl_v4 promotion)
+            if only_active_versions and exp_mv and mv and mv != exp_mv:
                 continue
             slug = str(rec.get("market_slug") or "")
             side = str(rec.get("side") or "")

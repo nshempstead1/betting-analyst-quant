@@ -80,6 +80,8 @@ def is_upcoming_play(rec: dict[str, Any], now_utc: datetime | None = None) -> bo
 
 def _active_model_versions() -> dict[str, str]:
     """Return active production model_version per sport (e.g. {'NFL': 'nfl_v4', ...})."""
+    from betting_analyst.pm_us_paper import DEFAULT_SPORT_CONFIGS
+
     active = {sp.upper(): Path(p).stem for sp, p in DEFAULT_SPORT_CONFIGS.items()}
     try:
         from betting_analyst.pm_us_props import DEFAULT_PROPS_CONFIG
@@ -589,12 +591,26 @@ def rank_pure_model_plays(
 
     Filters out >12% market-divergence, CHECK INJURY outliers, and plays whose edge does not
     clear the pillar-dispersion uncertainty hurdle (`edge > edge_floor + 0.5 * sigma`).
+    When active production model records exist for a sport, retired older model versions
+    for that sport are automatically suppressed.
     """
+    active_vers = _active_model_versions()
+    sports_with_active: set[str] = set()
+    for r in records:
+        sp = str(r.get("sport") or "").upper()
+        mv = str(r.get("model_version") or "").strip()
+        if sp and mv and mv == active_vers.get(sp):
+            sports_with_active.add(sp)
+
     scored: list[dict[str, Any]] = []
     for r in records:
         if exclude_started and not is_upcoming_play(r, now_utc=now_utc):
             continue
         if date_filter and str(r.get("event_date") or "")[:10] != date_filter[:10]:
+            continue
+        sp_r = str(r.get("sport") or "").upper()
+        mv_r = str(r.get("model_version") or "").strip()
+        if sp_r in sports_with_active and mv_r and mv_r != active_vers.get(sp_r):
             continue
         if exclude_injury_flagged and str(r.get("confidence_tier") or "") == "CHECK INJURY":
             continue

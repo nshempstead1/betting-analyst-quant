@@ -16,6 +16,7 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
+from scipy.stats import norm as scipy_norm
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression, LogisticRegressionCV, Ridge, RidgeCV
 from sklearn.model_selection import TimeSeriesSplit
@@ -52,10 +53,28 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             )
         if {"home_pace_ewma", "away_pace_ewma"}.issubset(work.columns):
             work["expected_pace"] = 0.5 * (work["home_pace_ewma"] + work["away_pace_ewma"])
+        if {"home_pace_short", "away_pace_short"}.issubset(work.columns):
+            work["expected_pace_short"] = 0.5 * (work["home_pace_short"] + work["away_pace_short"])
         if {"home_opp_3p_pct_ewma", "away_opp_3p_pct_ewma"}.issubset(work.columns):
             work["three_pt_luck_diff"] = work["home_opp_3p_pct_ewma"] - work["away_opp_3p_pct_ewma"]
+        if {"home_fg3_pct_ewma", "away_fg3_pct_ewma"}.issubset(work.columns):
+            work["off_three_pt_luck_diff"] = work["home_fg3_pct_ewma"] - work["away_fg3_pct_ewma"]
         if {"home_net_rtg_short", "away_net_rtg_short"}.issubset(work.columns):
             work["short_form_diff_home"] = work["home_net_rtg_short"] - work["away_net_rtg_short"]
+        if {"home_net_rtg_short", "home_net_rtg_ewma", "away_net_rtg_short", "away_net_rtg_ewma"}.issubset(work.columns):
+            work["momentum_diff_home"] = (work["home_net_rtg_short"] - work["home_net_rtg_ewma"]) - (
+                work["away_net_rtg_short"] - work["away_net_rtg_ewma"]
+            )
+        if {"home_ortg_short", "away_ortg_short"}.issubset(work.columns):
+            work["ortg_short_diff_home"] = work["home_ortg_short"] - work["away_ortg_short"]
+        if {"home_drtg_short", "away_drtg_short"}.issubset(work.columns):
+            work["drtg_short_diff_home"] = work["away_drtg_short"] - work["home_drtg_short"]
+        if {"home_efg_pct_short", "away_efg_pct_short"}.issubset(work.columns):
+            work["efg_short_diff_home"] = work["home_efg_pct_short"] - work["away_efg_pct_short"]
+        if {"home_opp_tov_pct_ewma", "away_opp_tov_pct_ewma"}.issubset(work.columns):
+            work["opp_tov_edge_home"] = work["home_opp_tov_pct_ewma"] - work["away_opp_tov_pct_ewma"]
+        if {"ridge_margin_home", "elo_margin_home"}.issubset(work.columns):
+            work["ridge_vs_elo_gap"] = work["ridge_margin_home"] - work["elo_margin_home"]
         if {"away_is_b2b", "home_is_b2b"}.issubset(work.columns):
             b2b_diff = work["away_is_b2b"] - work["home_is_b2b"]
             if {"away_is_3_in_4", "home_is_3_in_4"}.issubset(work.columns):
@@ -92,6 +111,30 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["pass_epa_net_edge_home"] = (work["home_pass_epa_play_ewma"] - work["home_def_pass_epa_allowed_ewma"]) - (
                 work["away_pass_epa_play_ewma"] - work["away_def_pass_epa_allowed_ewma"]
             )
+        if {"home_rush_epa_play_ewma", "home_def_rush_epa_allowed_ewma", "away_rush_epa_play_ewma", "away_def_rush_epa_allowed_ewma"}.issubset(work.columns):
+            work["rush_epa_net_edge_home"] = (work["home_rush_epa_play_ewma"] - work["home_def_rush_epa_allowed_ewma"]) - (
+                work["away_rush_epa_play_ewma"] - work["away_def_rush_epa_allowed_ewma"]
+            )
+        if {"home_yards_per_play_ewma", "home_def_ypp_allowed_ewma", "away_yards_per_play_ewma", "away_def_ypp_allowed_ewma"}.issubset(work.columns):
+            work["ypp_net_edge_home"] = (work["home_yards_per_play_ewma"] - work["home_def_ypp_allowed_ewma"]) - (
+                work["away_yards_per_play_ewma"] - work["away_def_ypp_allowed_ewma"]
+            )
+        if {"home_success_proxy_ewma", "away_success_proxy_ewma"}.issubset(work.columns):
+            work["success_rate_diff_home"] = work["home_success_proxy_ewma"] - work["away_success_proxy_ewma"]
+        if {"home_off_epa_play_short", "home_def_epa_allowed_short", "away_off_epa_play_short", "away_def_epa_allowed_short"}.issubset(work.columns):
+            work["epa_short_net_edge_home"] = (work["home_off_epa_play_short"] - work["home_def_epa_allowed_short"]) - (
+                work["away_off_epa_play_short"] - work["away_def_epa_allowed_short"]
+            )
+        if {"home_pass_epa_play_short", "away_pass_epa_play_short"}.issubset(work.columns):
+            work["pass_epa_short_diff_home"] = work["home_pass_epa_play_short"] - work["away_pass_epa_play_short"]
+        if {"home_pts_diff_short", "away_pts_diff_short"}.issubset(work.columns):
+            work["pts_diff_short_edge_home"] = work["home_pts_diff_short"] - work["away_pts_diff_short"]
+        if {"home_plays_pg_ewma", "away_plays_pg_ewma"}.issubset(work.columns):
+            work["expected_plays_pg"] = 0.5 * (work["home_plays_pg_ewma"] + work["away_plays_pg_ewma"])
+        if {"is_dome", "wind_mph"}.issubset(work.columns):
+            work["weather_pass_drag"] = (1.0 - work["is_dome"]) * np.maximum(0.0, work["wind_mph"] - 10.0)
+        if {"is_dome", "temp_f"}.issubset(work.columns):
+            work["cold_weather_drag"] = (1.0 - work["is_dome"]) * np.maximum(0.0, 40.0 - work["temp_f"]) / 20.0
         if {"home_def_sack_rate_for_ewma", "away_sack_rate_allowed_ewma", "away_def_sack_rate_for_ewma", "home_sack_rate_allowed_ewma"}.issubset(work.columns):
             work["trench_sack_edge_home"] = (work["home_def_sack_rate_for_ewma"] - work["away_sack_rate_allowed_ewma"]) - (
                 work["away_def_sack_rate_for_ewma"] - work["home_sack_rate_allowed_ewma"]
@@ -107,16 +150,37 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
     elif s == "NHL":
         if {"home_shot_share_ewma", "away_shot_share_ewma"}.issubset(work.columns):
             work["shot_share_diff_home"] = work["home_shot_share_ewma"] - work["away_shot_share_ewma"]
+        if {"home_shot_share_short", "away_shot_share_short"}.issubset(work.columns):
+            work["shot_share_short_diff"] = work["home_shot_share_short"] - work["away_shot_share_short"]
         if {"home_goal_diff_ewma", "away_goal_diff_ewma"}.issubset(work.columns):
             work["goal_diff_edge_home"] = work["home_goal_diff_ewma"] - work["away_goal_diff_ewma"]
+        if {"home_goal_diff_short", "away_goal_diff_short"}.issubset(work.columns):
+            work["goal_diff_short_edge"] = work["home_goal_diff_short"] - work["away_goal_diff_short"]
+        if {"home_sv_pct_short", "away_sv_pct_short"}.issubset(work.columns):
+            work["sv_pct_short_diff"] = work["home_sv_pct_short"] - work["away_sv_pct_short"]
         if {"home_pdo_ewma", "away_pdo_ewma"}.issubset(work.columns):
             work["pdo_luck_diff_home"] = work["home_pdo_ewma"] - work["away_pdo_ewma"]
+        if {"home_pdo_short", "away_pdo_short"}.issubset(work.columns):
+            work["pdo_short_diff"] = work["home_pdo_short"] - work["away_pdo_short"]
+        if {"shots_ridge_home", "shots_ridge_away"}.issubset(work.columns):
+            work["shots_expected_total"] = work["shots_ridge_home"] + work["shots_ridge_away"]
+        if {"home_goals_for_ewma", "away_goals_against_ewma", "away_goals_for_ewma", "home_goals_against_ewma"}.issubset(work.columns):
+            work["goals_matchup_edge"] = (work["home_goals_for_ewma"] + work["away_goals_against_ewma"]) - (
+                work["away_goals_for_ewma"] + work["home_goals_against_ewma"]
+            )
+            work["expected_goals_total_ewma"] = 0.5 * (
+                work["home_goals_for_ewma"]
+                + work["away_goals_against_ewma"]
+                + work["away_goals_for_ewma"]
+                + work["home_goals_against_ewma"]
+            )
         if {"home_pp_pct_ewma", "home_pk_pct_ewma", "away_pp_pct_ewma", "away_pk_pct_ewma"}.issubset(work.columns):
             work["special_teams_edge_home"] = (work["home_pp_pct_ewma"] + work["home_pk_pct_ewma"]) - (
                 work["away_pp_pct_ewma"] + work["away_pk_pct_ewma"]
             )
         if {"away_is_b2b", "home_is_b2b"}.issubset(work.columns):
             b2b_diff = work["away_is_b2b"] - work["home_is_b2b"]
+            work["fatigue_b2b_away_only"] = work["away_is_b2b"] * (1.0 - work["home_is_b2b"])
             if {"away_is_3_in_4", "home_is_3_in_4"}.issubset(work.columns):
                 work["fatigue_edge_home"] = b2b_diff + 0.5 * (work["away_is_3_in_4"] - work["home_is_3_in_4"])
             else:
@@ -125,7 +189,7 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
 
 
 class ConfigurableEnsemble:
-    """Config-driven 3-pillar stacked ensemble (Structural Elo/Ridge + Linear/RidgeCV + XGBoost)."""
+    """Config-driven 3/4-pillar stacked ensemble (Structural Elo/Ridge + Linear/RidgeCV + XGBoost + optional Margin-Implied Prob)."""
 
     def __init__(self, config: dict[str, Any], random_state: int = 42) -> None:
         self.config = config
@@ -136,13 +200,19 @@ class ConfigurableEnsemble:
         ens_cfg = config.get("ensemble", {})
         self.feature_cols: list[str] = []
         self.mc_blend_weight: float = float(ens_cfg.get("mc_blend_weight", 0.35))
-        # 0 = train margin/total regressors on final scores only (legacy). >0 = blend each training
-        # game's target toward its own closing line (a far lower-noise label of true team strength).
+        self.use_margin_prob_pillar: bool = bool(ens_cfg.get("use_margin_prob_pillar", False))
+        self.sample_decay_half_life: float = float(ens_cfg.get("sample_decay_half_life", 0.0))
+        self.margin_clip_sigma: float = float(ens_cfg.get("margin_clip_sigma", 0.0))
+        self.opt_score_weights: bool = bool(ens_cfg.get("opt_score_weights", False))
+        # market_label_weight (0..1): train win/margin/total learners on targets pulled toward the
+        # closing line (denoised labels). score_blend: fixed (structural, ridge, xgb) score weights.
         self.market_label_weight: float = float(np.clip(ens_cfg.get("market_label_weight", 0.0), 0.0, 1.0))
-        sb = [float(v) for v in ens_cfg.get("score_blend", (0.20, 0.55, 0.25))]
-        if len(sb) != 3 or sum(sb) <= 0:
-            raise ValueError("ensemble.score_blend must be 3 non-negative weights (structural, ridge, xgb).")
-        self.score_blend: tuple[float, float, float] = (sb[0] / sum(sb), sb[1] / sum(sb), sb[2] / sum(sb))
+        self.score_blend: tuple[float, float, float] | None = None
+        if ens_cfg.get("score_blend") is not None:
+            sb = [float(v) for v in ens_cfg["score_blend"]]
+            if len(sb) != 3 or min(sb) < 0.0 or sum(sb) <= 0.0:
+                raise ValueError("ensemble.score_blend must be 3 non-negative weights (structural, ridge, xgb).")
+            self.score_blend = (sb[0] / sum(sb), sb[1] / sum(sb), sb[2] / sum(sb))
 
         cs = list(ens_cfg.get("logistic_cs", [0.005, 0.015, 0.04, 0.1, 0.25]))
         alphas = list(ens_cfg.get("ridge_alphas", [30.0, 100.0, 300.0, 750.0]))
@@ -176,7 +246,7 @@ class ConfigurableEnsemble:
                         subsample=float(ens_cfg.get("xgb_subsample", 0.78)),
                         colsample_bytree=float(ens_cfg.get("xgb_colsample_bytree", 0.70)),
                         reg_lambda=float(ens_cfg.get("xgb_reg_lambda", 14.0)),
-                        reg_alpha=1.5,
+                        reg_alpha=float(ens_cfg.get("xgb_reg_alpha", 1.5)),
                         min_child_weight=int(ens_cfg.get("xgb_min_child_weight", 18)),
                         eval_metric="logloss",
                         random_state=random_state,
@@ -204,6 +274,7 @@ class ConfigurableEnsemble:
                         subsample=float(ens_cfg.get("xgb_subsample", 0.78)),
                         colsample_bytree=float(ens_cfg.get("xgb_colsample_bytree", 0.70)),
                         reg_lambda=float(ens_cfg.get("xgb_reg_lambda", 14.0)),
+                        reg_alpha=float(ens_cfg.get("xgb_reg_alpha", 1.5)),
                         min_child_weight=int(ens_cfg.get("xgb_min_child_weight", 18)),
                         random_state=random_state,
                         n_jobs=1,
@@ -230,6 +301,7 @@ class ConfigurableEnsemble:
                         subsample=float(ens_cfg.get("xgb_subsample", 0.78)),
                         colsample_bytree=float(ens_cfg.get("xgb_colsample_bytree", 0.70)),
                         reg_lambda=float(ens_cfg.get("xgb_reg_lambda", 14.0)),
+                        reg_alpha=float(ens_cfg.get("xgb_reg_alpha", 1.5)),
                         min_child_weight=int(ens_cfg.get("xgb_min_child_weight", 18)),
                         random_state=random_state,
                         n_jobs=1,
@@ -237,8 +309,13 @@ class ConfigurableEnsemble:
                 ),
             ]
         )
-        self.prob_weights: tuple[float, float, float] = (0.34, 0.38, 0.28)
-        self.calibrator = TemperatureCalibrator(reg_strength=0.015)
+        self.prob_weights: tuple[float, ...] = (0.25, 0.25, 0.20, 0.30) if self.use_margin_prob_pillar else (0.34, 0.38, 0.28)
+        self.margin_weights: tuple[float, float, float] = (0.20, 0.55, 0.25)
+        self.total_weights: tuple[float, float, float] = (0.20, 0.55, 0.25)
+        if self.score_blend is not None:
+            self.margin_weights = self.score_blend
+            self.total_weights = self.score_blend
+        self.calibrator = TemperatureCalibrator(reg_strength=float(ens_cfg.get("cal_reg_strength", 0.015)))
         self.margin_std: float = float(config.get("simulation", {}).get("team_std_base", 10.6)) * 1.25
 
     def _select_features(self, df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
@@ -253,20 +330,58 @@ class ConfigurableEnsemble:
             raise ValueError(f"None of the configured features for {self.model_version} exist in dataset.")
         return work, cols
 
+    def _compute_sample_weights(self, n_rows: int) -> np.ndarray | None:
+        if self.sample_decay_half_life <= 0.0 or n_rows <= 1:
+            return None
+        ages = np.arange(n_rows - 1, -1, -1, dtype=np.float64)
+        w = np.power(0.5, ages / self.sample_decay_half_life)
+        # Keep mean weight = 1.0 so regularization penalties stay well-scaled
+        return w * (n_rows / np.sum(w))
+
+    def _damp_margin_target(self, y_margin: np.ndarray) -> np.ndarray:
+        if self.margin_clip_sigma <= 0.0:
+            return y_margin
+        sd = float(np.std(y_margin))
+        if not math.isfinite(sd) or sd <= 1e-6:
+            return y_margin
+        cap = self.margin_clip_sigma * sd
+        return cap * np.tanh(y_margin / cap)
+
     @staticmethod
-    def _fit_win_model(model: Pipeline, x: np.ndarray, y: np.ndarray, soft: np.ndarray | None) -> None:
+    def _fit_pipe(pipe: Pipeline, step_name: str, x: np.ndarray, y: np.ndarray, sw: np.ndarray | None) -> None:
+        if sw is None:
+            pipe.fit(x, y)
+        else:
+            pipe.fit(x, y, **{f"{step_name}__sample_weight": sw})
+
+    @classmethod
+    def _fit_win_model(cls, pipe: Pipeline, x: np.ndarray, y: np.ndarray, sw: np.ndarray | None, soft: np.ndarray | None) -> None:
         """Fit a win classifier on hard outcomes, or on soft targets via weighted row duplication.
 
         Row i is emitted as (x_i, 1, weight=q_i) and (x_i, 0, weight=1-q_i), kept in chronological
         order so the inner TimeSeriesSplit stays leak-free. This is exact soft-label cross-entropy.
         """
         if soft is None:
-            model.fit(x, y)
+            cls._fit_pipe(pipe, "clf", x, y, sw)
             return
+        base = np.ones(len(x), dtype=np.float64) if sw is None else np.asarray(sw, dtype=np.float64)
         x2 = np.repeat(x, 2, axis=0)
         y2 = np.tile(np.array([1, 0], dtype=np.int64), len(x))
-        w2 = np.column_stack([soft, 1.0 - soft]).reshape(-1)
-        model.fit(x2, y2, clf__sample_weight=w2)
+        w2 = np.column_stack([soft * base, (1.0 - soft) * base]).reshape(-1)
+        pipe.fit(x2, y2, clf__sample_weight=w2)
+
+    @staticmethod
+    def _optimize_convex_reg(preds_mat: np.ndarray, y_true: np.ndarray, prior: tuple[float, float, float]) -> tuple[float, float, float]:
+        p0 = np.array(prior, dtype=np.float64)
+
+        def loss(w: np.ndarray) -> float:
+            wn = w / np.sum(w)
+            err = preds_mat @ wn - y_true
+            return float(np.mean(err ** 2)) + 0.02 * float(np.var(y_true)) * float(np.sum((wn - p0) ** 2))
+
+        res = minimize(loss, x0=p0, bounds=[(0.0, 0.90)] * 3, method="L-BFGS-B")
+        w_opt = res.x / np.sum(res.x)
+        return (round(float(w_opt[0]), 4), round(float(w_opt[1]), 4), round(float(w_opt[2]), 4))
 
     def fit(self, df_train: pd.DataFrame) -> "ConfigurableEnsemble":
         work, cols = self._select_features(df_train)
@@ -275,7 +390,10 @@ class ConfigurableEnsemble:
         y_win = work["home_win"].to_numpy(dtype=np.int64)
         y_margin = work["margin_home"].to_numpy(dtype=np.float64)
         y_total = work["total_points"].to_numpy(dtype=np.float64)
+        r_margin_struct = work["ridge_margin_home"].to_numpy(dtype=np.float64)
+        r_total_struct = work["ridge_total_exp"].to_numpy(dtype=np.float64)
         y_margin_fit, y_total_fit = y_margin, y_total
+        soft_win: np.ndarray | None = None
         lam = self.market_label_weight
         if lam > 0.0:
             if "market_spread_home" in work.columns:
@@ -284,56 +402,110 @@ class ConfigurableEnsemble:
             if "market_total" in work.columns:
                 mk_total = pd.to_numeric(work["market_total"], errors="coerce").to_numpy(dtype=np.float64)
                 y_total_fit = np.where(np.isfinite(mk_total), (1.0 - lam) * y_total + lam * mk_total, y_total)
-        soft_win: np.ndarray | None = None
-        if lam > 0.0 and "market_fair_prob_home" in work.columns:
-            mk_prob = pd.to_numeric(work["market_fair_prob_home"], errors="coerce").to_numpy(dtype=np.float64)
-            soft_win = np.clip(np.where(np.isfinite(mk_prob), (1.0 - lam) * y_win + lam * mk_prob, y_win.astype(np.float64)), 0.0, 1.0)
+            if "market_fair_prob_home" in work.columns:
+                mk_prob = pd.to_numeric(work["market_fair_prob_home"], errors="coerce").to_numpy(dtype=np.float64)
+                soft_win = np.clip(np.where(np.isfinite(mk_prob), (1.0 - lam) * y_win + lam * mk_prob, y_win.astype(np.float64)), 0.0, 1.0)
+
+        need_reg_oof = self.use_margin_prob_pillar or self.opt_score_weights
+        oof_margin_std: float | None = None
 
         if len(work) >= 160:
             tscv = TimeSeriesSplit(n_splits=3)
             oof_s, oof_l, oof_x, oof_y = [], [], [], []
+            oof_ms, oof_mr, oof_mx, oof_my = [], [], [], []
+            oof_ts, oof_tr, oof_tx, oof_ty = [], [], [], []
             for tr_idx, va_idx in tscv.split(x):
                 if len(tr_idx) < 60 or len(np.unique(y_win[tr_idx])) < 2:
                     continue
+                sw_tr = self._compute_sample_weights(len(tr_idx))
                 soft_tr = soft_win[tr_idx] if soft_win is not None else None
-                self._fit_win_model(self.win_linear, x[tr_idx], y_win[tr_idx], soft_tr)
-                self._fit_win_model(self.win_xgb, x[tr_idx], y_win[tr_idx], soft_tr)
+                self._fit_win_model(self.win_linear, x[tr_idx], y_win[tr_idx], sw_tr, soft_tr)
+                self._fit_win_model(self.win_xgb, x[tr_idx], y_win[tr_idx], sw_tr, soft_tr)
                 oof_s.append(np.clip(work["elo_prob_home"].to_numpy(dtype=np.float64)[va_idx], 0.02, 0.98))
                 oof_l.append(np.clip(self.win_linear.predict_proba(x[va_idx])[:, 1], 0.02, 0.98))
                 oof_x.append(np.clip(self.win_xgb.predict_proba(x[va_idx])[:, 1], 0.02, 0.98))
                 oof_y.append(y_win[va_idx])
+
+                if need_reg_oof:
+                    ym_tr = self._damp_margin_target(y_margin_fit[tr_idx])
+                    self._fit_pipe(self.margin_ridge, "reg", x[tr_idx], ym_tr, sw_tr)
+                    self._fit_pipe(self.margin_xgb, "reg", x[tr_idx], ym_tr, sw_tr)
+                    oof_ms.append(r_margin_struct[va_idx])
+                    oof_mr.append(self.margin_ridge.predict(x[va_idx]))
+                    oof_mx.append(self.margin_xgb.predict(x[va_idx]))
+                    oof_my.append(y_margin[va_idx])
+                    if self.opt_score_weights:
+                        self._fit_pipe(self.total_ridge, "reg", x[tr_idx], y_total_fit[tr_idx], sw_tr)
+                        self._fit_pipe(self.total_xgb, "reg", x[tr_idx], y_total_fit[tr_idx], sw_tr)
+                        oof_ts.append(r_total_struct[va_idx])
+                        oof_tr.append(self.total_ridge.predict(x[va_idx]))
+                        oof_tx.append(self.total_xgb.predict(x[va_idx]))
+                        oof_ty.append(y_total[va_idx])
 
             if oof_y:
                 ps, pl, px = np.concatenate(oof_s), np.concatenate(oof_l), np.concatenate(oof_x)
                 yv = np.concatenate(oof_y).astype(np.float64)
                 ls, ll, lx = _logit(ps), _logit(pl), _logit(px)
 
-                def stack_loss(w: np.ndarray) -> float:
-                    wn = w / np.sum(w)
-                    comb = np.clip(_sigmoid(wn[0] * ls + wn[1] * ll + wn[2] * lx), 1e-6, 1.0 - 1e-6)
-                    nll = -float(np.mean(yv * np.log(comb) + (1.0 - yv) * np.log(1.0 - comb)))
-                    return nll + 0.008 * float(np.sum((wn - np.array([1.0 / 3, 1.0 / 3, 1.0 / 3])) ** 2))
+                if need_reg_oof and oof_my:
+                    m_mat = np.column_stack([np.concatenate(oof_ms), np.concatenate(oof_mr), np.concatenate(oof_mx)])
+                    my_v = np.concatenate(oof_my)
+                    if self.opt_score_weights and self.score_blend is None:
+                        self.margin_weights = self._optimize_convex_reg(m_mat, my_v, (0.20, 0.55, 0.25))
+                    oof_m_pred = m_mat @ np.array(self.margin_weights, dtype=np.float64)
+                    sd_oof = float(np.std(my_v - oof_m_pred))
+                    if math.isfinite(sd_oof) and sd_oof > 1.0:
+                        oof_margin_std = sd_oof
+                    if self.opt_score_weights and self.score_blend is None and oof_ty:
+                        t_mat = np.column_stack([np.concatenate(oof_ts), np.concatenate(oof_tr), np.concatenate(oof_tx)])
+                        self.total_weights = self._optimize_convex_reg(t_mat, np.concatenate(oof_ty), (0.20, 0.55, 0.25))
 
-                res = minimize(stack_loss, x0=np.array([0.34, 0.38, 0.28]), bounds=[(0.05, 0.80)] * 3, method="L-BFGS-B")
-                w_opt = res.x / np.sum(res.x)
-                self.prob_weights = (round(float(w_opt[0]), 4), round(float(w_opt[1]), 4), round(float(w_opt[2]), 4))
-                self.calibrator.fit(_sigmoid(w_opt[0] * ls + w_opt[1] * ll + w_opt[2] * lx), yv.astype(int))
+                if self.use_margin_prob_pillar and oof_my and oof_margin_std is not None:
+                    pm = np.clip(scipy_norm.cdf(oof_m_pred / oof_margin_std), 0.02, 0.98)
+                    lm = _logit(pm)
 
-        self._fit_win_model(self.win_linear, x, y_win, soft_win)
-        self._fit_win_model(self.win_xgb, x, y_win, soft_win)
-        self.margin_ridge.fit(x, y_margin_fit)
-        self.margin_xgb.fit(x, y_margin_fit)
-        self.total_ridge.fit(x, y_total_fit)
-        self.total_xgb.fit(x, y_total_fit)
+                    def stack_loss4(w: np.ndarray) -> float:
+                        wn = w / np.sum(w)
+                        comb = np.clip(_sigmoid(wn[0] * ls + wn[1] * ll + wn[2] * lx + wn[3] * lm), 1e-6, 1.0 - 1e-6)
+                        nll = -float(np.mean(yv * np.log(comb) + (1.0 - yv) * np.log(1.0 - comb)))
+                        return nll + 0.008 * float(np.sum((wn - np.array([0.25, 0.25, 0.20, 0.30])) ** 2))
 
-        _, w_r, w_x = self.score_blend
-        w_rx = max(1e-9, w_r + w_x)
-        pred_m = (w_r / w_rx) * self.margin_ridge.predict(x) + (w_x / w_rx) * self.margin_xgb.predict(x)
-        if self.score_blend == (0.20, 0.55, 0.25):
-            pred_m = 0.60 * self.margin_ridge.predict(x) + 0.40 * self.margin_xgb.predict(x)
-        resid_std = float(np.std(y_margin - pred_m))
-        if math.isfinite(resid_std) and resid_std > 1.0:
-            self.margin_std = resid_std
+                    res = minimize(stack_loss4, x0=np.array([0.25, 0.25, 0.20, 0.30]), bounds=[(0.02, 0.80)] * 4, method="L-BFGS-B")
+                    w_opt = res.x / np.sum(res.x)
+                    self.prob_weights = tuple(round(float(v), 4) for v in w_opt)
+                    self.calibrator.fit(_sigmoid(w_opt[0] * ls + w_opt[1] * ll + w_opt[2] * lx + w_opt[3] * lm), yv.astype(int))
+                else:
+                    def stack_loss(w: np.ndarray) -> float:
+                        wn = w / np.sum(w)
+                        comb = np.clip(_sigmoid(wn[0] * ls + wn[1] * ll + wn[2] * lx), 1e-6, 1.0 - 1e-6)
+                        nll = -float(np.mean(yv * np.log(comb) + (1.0 - yv) * np.log(1.0 - comb)))
+                        return nll + 0.008 * float(np.sum((wn - np.array([1.0 / 3, 1.0 / 3, 1.0 / 3])) ** 2))
+
+                    res = minimize(stack_loss, x0=np.array([0.34, 0.38, 0.28]), bounds=[(0.05, 0.80)] * 3, method="L-BFGS-B")
+                    w_opt = res.x / np.sum(res.x)
+                    self.prob_weights = (round(float(w_opt[0]), 4), round(float(w_opt[1]), 4), round(float(w_opt[2]), 4))
+                    self.calibrator.fit(_sigmoid(w_opt[0] * ls + w_opt[1] * ll + w_opt[2] * lx), yv.astype(int))
+
+        sw_full = self._compute_sample_weights(len(work))
+        ym_full = self._damp_margin_target(y_margin_fit)
+        self._fit_win_model(self.win_linear, x, y_win, sw_full, soft_win)
+        self._fit_win_model(self.win_xgb, x, y_win, sw_full, soft_win)
+        self._fit_pipe(self.margin_ridge, "reg", x, ym_full, sw_full)
+        self._fit_pipe(self.margin_xgb, "reg", x, ym_full, sw_full)
+        self._fit_pipe(self.total_ridge, "reg", x, y_total_fit, sw_full)
+        self._fit_pipe(self.total_xgb, "reg", x, y_total_fit, sw_full)
+
+        if oof_margin_std is not None:
+            self.margin_std = oof_margin_std
+        else:
+            w_r, w_x = (0.60, 0.40)
+            if self.score_blend is not None and (self.score_blend[1] + self.score_blend[2]) > 1e-9:
+                w_r = self.score_blend[1] / (self.score_blend[1] + self.score_blend[2])
+                w_x = 1.0 - w_r
+            pred_m = w_r * self.margin_ridge.predict(x) + w_x * self.margin_xgb.predict(x)
+            resid_std = float(np.std(y_margin - pred_m))
+            if math.isfinite(resid_std) and resid_std > 1.0:
+                self.margin_std = resid_std
         return self
 
     def predict_frame(self, df_eval: pd.DataFrame) -> pd.DataFrame:
@@ -344,15 +516,21 @@ class ConfigurableEnsemble:
         p_lin = np.clip(self.win_linear.predict_proba(x)[:, 1], 0.02, 0.98)
         p_xgb = np.clip(self.win_xgb.predict_proba(x)[:, 1], 0.02, 0.98)
 
-        ws, wl, wx = self.prob_weights
-        raw_prob = np.clip(_sigmoid(ws * _logit(p_struct) + wl * _logit(p_lin) + wx * _logit(p_xgb)), 0.01, 0.99)
-        cal_prob = self.calibrator.transform(raw_prob)
-
-        w_s, w_r, w_x = self.score_blend
-        pred_margin = w_s * work["ridge_margin_home"].to_numpy(dtype=np.float64) + w_r * self.margin_ridge.predict(x) + w_x * self.margin_xgb.predict(x)
-        pred_total = w_s * work["ridge_total_exp"].to_numpy(dtype=np.float64) + w_r * self.total_ridge.predict(x) + w_x * self.total_xgb.predict(x)
+        wm0, wm1, wm2 = self.margin_weights
+        wt0, wt1, wt2 = self.total_weights
+        pred_margin = wm0 * work["ridge_margin_home"].to_numpy(dtype=np.float64) + wm1 * self.margin_ridge.predict(x) + wm2 * self.margin_xgb.predict(x)
+        pred_total = wt0 * work["ridge_total_exp"].to_numpy(dtype=np.float64) + wt1 * self.total_ridge.predict(x) + wt2 * self.total_xgb.predict(x)
         exp_home = 0.5 * (pred_total + pred_margin)
         exp_away = 0.5 * (pred_total - pred_margin)
+
+        if self.use_margin_prob_pillar and len(self.prob_weights) == 4:
+            p_margin = np.clip(scipy_norm.cdf(pred_margin / max(1.0, self.margin_std)), 0.02, 0.98)
+            ws, wl, wx, wm = self.prob_weights
+            raw_prob = np.clip(_sigmoid(ws * _logit(p_struct) + wl * _logit(p_lin) + wx * _logit(p_xgb) + wm * _logit(p_margin)), 0.01, 0.99)
+        else:
+            ws, wl, wx = self.prob_weights[:3]
+            raw_prob = np.clip(_sigmoid(ws * _logit(p_struct) + wl * _logit(p_lin) + wx * _logit(p_xgb)), 0.01, 0.99)
+        cal_prob = self.calibrator.transform(raw_prob)
 
         return pd.DataFrame(
             {

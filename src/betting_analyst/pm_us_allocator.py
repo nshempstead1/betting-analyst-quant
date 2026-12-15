@@ -62,24 +62,28 @@ def allocate_budget_across_plays(
     top_n: int | None = None,
     max_single_pct: float | None = None,
     max_per_game_pct: float | None = None,
-    min_play_usd: float = 5.0,
+    min_play_usd: float = 50.0,
     theta: float = DEFAULT_TAKER_FEE_THETA,
 ) -> list[dict[str, Any]]:
-    """Allocate up to 100% of `total_budget_usd` across highest-EV plays using EV-weighted tier sizing.
+    """Allocate up to 100% of `total_budget_usd` across highest-EV plays using concentrated EV-weighted sizing.
 
-    - `mode="game"` : concentrates budget across top plays on one game (default max_single=35%, max_per_game=100%, top_n=6).
-    - `mode="slate"`: diversifies budget across all games in a slate (default max_single=20%, max_per_game=30%, top_n=12).
+    Enforces `min_play_usd` (default $50) so bankrolls concentrate into meaningful $50-$100+ bets rather
+    than scattering tiny $10-$15 scraps across a dozen games.
+
+    - `mode="game"` : concentrates budget across top plays on one game (default max_single=35%, max_per_game=100%, top_n=5).
+    - `mode="slate"`: focuses budget across top games in a slate (default max_single=25%, max_per_game=35%, top_n=8).
     """
     m = mode.strip().lower()
     if m not in {"game", "slate"}:
         raise ValueError("mode must be 'game' or 'slate'.")
 
-    n_cap = top_n if top_n is not None else (6 if m == "game" else 12)
-    single_cap_pct = max_single_pct if max_single_pct is not None else (35.0 if m == "game" else 20.0)
+    n_cap = top_n if top_n is not None else (5 if m == "game" else 8)
+    single_cap_pct = max_single_pct if max_single_pct is not None else (35.0 if m == "game" else 25.0)
     game_cap_pct = max_per_game_pct if max_per_game_pct is not None else (100.0 if m == "game" else 30.0)
 
     budget = max(0.0, float(total_budget_usd))
-    if budget < min_play_usd:
+    eff_min = min(float(min_play_usd), budget) if budget >= 5.0 else float(min_play_usd)
+    if budget < 5.0 or budget < eff_min:
         return []
 
     # Filter out CHECK INJURY and non-positive EV plays, deduplicate by market_slug
@@ -96,64 +100,77 @@ def allocate_budget_across_plays(
         seen_slugs.add(ms)
         clean.append(p)
 
-    selected = clean[:n_cap]
+    # Cap play count so every chosen play can meet the $50+ minimum floor
+    max_by_min = max(1, int(budget // max(eff_min, 1.0)))
+    selected = clean[: min(n_cap, max_by_min)]
     if not selected:
         return []
 
-    # Score weight = tier_weight * (1 + capped EV% bonus)
-    weights: list[float] = []
-    for p in selected:
-        tw = TIER_WEIGHTS.get(str(p.get("confidence_tier", "B (Lean)")), 1.0)
-        ev_boost = min(2.0, max(0.2, float(p.get("fee_adj_ev_pct", 2.0)) / 5.0))
-        weights.append(tw * ev_boost)
+    def _waterfill(cands: list[dict[str, Any]]) -> list[float]:
+        weights: list[float] = []
+        for p in cands:
+            tw = TIER_WEIGHTS.get(str(p.get("confidence_tier", "B (Lean)")), 1.0)
+            ev_boost = min(2.0, max(0.2, float(p.get("fee_adj_ev_pct", 2.0)) / 5.0))
+            weights.append(tw * ev_boost)
 
-    max_single_usd = budget * (single_cap_pct / 100.0)
-    max_game_usd = budget * (game_cap_pct / 100.0)
+        # Ensure single-play cap allows full budget deployment when concentrated on <=4 plays
+        eff_single_pct = max(single_cap_pct, min(100.0, round(100.0 / max(1, len(cands)) + 10.0, 1))) if len(cands) <= 4 else single_cap_pct
+        max_single_usd = budget * (eff_single_pct / 100.0)
+        max_game_usd = budget * (game_cap_pct / 100.0)
 
-    # Iterative water-filling allocator so 100% of budget is deployed cleanly up to single/game caps
-    alloc = [0.0] * len(selected)
-    remaining = budget
-    for _ in range(12):
-        if remaining <= 0.50:
-            break
-        game_used: dict[str, float] = {}
-        for p, a in zip(selected, alloc):
-            eg = str(p.get("event_slug") or "")
-            game_used[eg] = game_used.get(eg, 0.0) + a
+        alloc_vec = [0.0] * len(cands)
+        rem = budget
+        for _ in range(12):
+            if rem <= 0.50:
+                break
+            game_used: dict[str, float] = {}
+            for p, a in zip(cands, alloc_vec):
+                eg = str(p.get("event_slug") or "")
+                game_used[eg] = game_used.get(eg, 0.0) + a
 
-        elig_idx = []
-        for i, p in enumerate(selected):
-            eg = str(p.get("event_slug") or "")
-            headroom_single = max(0.0, max_single_usd - alloc[i])
-            headroom_game = max(0.0, max_game_usd - game_used.get(eg, 0.0))
-            if min(headroom_single, headroom_game) > 0.25:
-                elig_idx.append(i)
-        if not elig_idx:
-            break
+            elig_idx = []
+            for i, p in enumerate(cands):
+                eg = str(p.get("event_slug") or "")
+                headroom_single = max(0.0, max_single_usd - alloc_vec[i])
+                headroom_game = max(0.0, max_game_usd - game_used.get(eg, 0.0))
+                if min(headroom_single, headroom_game) > 0.25:
+                    elig_idx.append(i)
+            if not elig_idx:
+                break
 
-        w_sum = sum(weights[i] for i in elig_idx)
-        if w_sum <= 0:
+            w_sum = sum(weights[i] for i in elig_idx)
+            if w_sum <= 0:
+                break
+            moved = 0.0
+            for i in elig_idx:
+                eg = str(cands[i].get("event_slug") or "")
+                share = rem * (weights[i] / w_sum)
+                headroom_single = max(0.0, max_single_usd - alloc_vec[i])
+                headroom_game = max(0.0, max_game_usd - game_used.get(eg, 0.0))
+                add = min(share, headroom_single, headroom_game)
+                if add > 0:
+                    alloc_vec[i] += add
+                    game_used[eg] = game_used.get(eg, 0.0) + add
+                    moved += add
+            rem -= moved
+            if moved < 0.25:
+                break
+        return alloc_vec
+
+    # Prune any play that falls below `eff_min` and re-concentrate its dollars onto the stronger plays
+    alloc = _waterfill(selected)
+    while len(selected) > 1:
+        min_idx = min(range(len(alloc)), key=lambda i: alloc[i])
+        if alloc[min_idx] >= eff_min - 0.01:
             break
-        moved = 0.0
-        for i in elig_idx:
-            eg = str(selected[i].get("event_slug") or "")
-            share = remaining * (weights[i] / w_sum)
-            headroom_single = max(0.0, max_single_usd - alloc[i])
-            headroom_game = max(0.0, max_game_usd - game_used.get(eg, 0.0))
-            add = min(share, headroom_single, headroom_game)
-            if add > 0:
-                alloc[i] += add
-                game_used[eg] = game_used.get(eg, 0.0) + add
-                moved += add
-        remaining -= moved
-        if moved < 0.25:
-            break
+        selected = [p for i, p in enumerate(selected) if i != min_idx]
+        alloc = _waterfill(selected)
 
     theta_dec = Decimal(str(theta))
     out: list[dict[str, Any]] = []
     for p, usd_raw in zip(selected, alloc):
         usd_cap = round(usd_raw, 2)
-        if usd_cap < min_play_usd:
+        if usd_cap < eff_min - 0.01:
             continue
         tick = float(p.get("tick") or 0.01)
         min_qty = float(p.get("min_qty") or 0.01)

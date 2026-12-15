@@ -1,7 +1,7 @@
 {
-  "model_version": "nfl_props_v3",
+  "model_version": "nfl_props_v4",
   "sport": "NFL",
-  "description": "Calibrated NFL Player Prop Simulator v3: fast-decay form mixed 50/50 with a slow-decay true-talent baseline, 4% mean deflator for in-game injury/role risk, empirical-Bayes positional prior for rare counts (TD/INT/PASS_TD), lighter tail damping. Structure tuned on 2025 and confirmed on the 2026 holdout with props_lab; the mean deflator was then set to the pooled two-season value.",
+  "description": "Calibrated NFL Player Prop Simulator v4 (challenger to nfl_props_v3): fast-decay form mixed 50/50 with a slow-decay true-talent baseline, 4% mean deflator for in-game injury/role risk, empirical-Bayes positional prior for rare counts (TD/INT/PASS_TD), lighter tail damping. Structure tuned on 2025 and confirmed on the 2026 holdout with props_lab; the mean deflator was then set to the pooled two-season value.",
   "projection": {
     "recent_decay": 0.78,
     "min_games_required": 4,

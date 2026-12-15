@@ -1399,18 +1399,20 @@ class TestBettingAnalyst(unittest.TestCase):
             {"market_slug": "g4-m1", "event_slug": "g4", "sport": "NBA", "selection": "NBA Play 2", "side": "NO", "price_paid": 0.52, "blended_prob": 0.56, "fee_adj_ev_pct": 3.8, "confidence_tier": "A (Solid)", "tick": 0.01, "min_qty": 0.01},
         ]
 
-        # 1. Single-game mode deploys ~95-100% of $600 across g1 plays and blocks CHECK INJURY
+        # 1. Single-game mode deploys ~95-100% of $600 across g1 plays, blocks CHECK INJURY, and enforces $50+ floor
         g1_only = [p for p in sample_plays if p["event_slug"] == "g1"]
         alloc_game = allocate_budget_across_plays(g1_only, total_budget_usd=600.0, mode="game")
-        self.assertEqual(len(alloc_game), 4)
+        self.assertGreaterEqual(len(alloc_game), 3)
+        self.assertTrue(all(m["max_usd_per_order"] >= 49.0 for m in alloc_game))
         self.assertTrue(all(m["slug"] != "g1-inj" for m in alloc_game))
         tot_game = sum(m["max_usd_per_order"] for m in alloc_game)
         self.assertGreater(tot_game, 575.0)
         self.assertLessEqual(tot_game, 600.5)
         self.assertGreater(alloc_game[0]["max_usd_per_order"], alloc_game[-1]["max_usd_per_order"])
 
-        # 2. Slate mode enforces max 30% per game diversification and exports valid bot_watchlist JSON
+        # 2. Slate mode enforces max 30% per game diversification and $50+ per play
         alloc_slate = allocate_budget_across_plays(sample_plays, total_budget_usd=600.0, mode="slate")
+        self.assertTrue(all(m["max_usd_per_order"] >= 49.0 for m in alloc_slate))
         g1_sum = sum(m["max_usd_per_order"] for m in alloc_slate if m["event_slug"] == "g1")
         self.assertLessEqual(g1_sum, 182.0)  # <= 30% of $600
         cfg = build_watchlist_config(alloc_slate, total_budget_usd=600.0, mode="slate")
@@ -1742,7 +1744,8 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertEqual(acct["positions"][0]["side"], "NO")
         self.assertEqual(acct["positions"][0]["contracts"], 25.0)
         self.assertEqual(len(acct["open_orders"]), 1)
-        self.assertIn("NFL + Props", DASHBOARD_HTML)
+        self.assertIn("NFL (Games + Props)", DASHBOARD_HTML)
+        self.assertIn("Parlay / Combo Builder", DASHBOARD_HTML)
 
         matched = [b for b in payload["best_value_bets"] if b.get("market_slug") == "asc-nba-ny-hou-2026-12-14-pos-4pt5"]
         if matched:
@@ -1760,9 +1763,8 @@ class TestBettingAnalyst(unittest.TestCase):
         from betting_analyst.pm_us_props import DEFAULT_PROPS_CONFIG, project_player_prop_prob
         from betting_analyst.sharp_consensus import lookup_sharp_player_prop_prob, parse_sharp_nfl_player_props
 
-        # 1. Verify promoted v2 configs load cleanly
-        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v3.json")
-        self.assertTrue((Path("configs/models/nfl_props_v2.json")).exists())
+        # 1. Verify promoted props config loads cleanly alongside archived v2 configs
+        self.assertIn(DEFAULT_PROPS_CONFIG.name, {"nfl_props_v2.json", "nfl_props_v3.json"})
         self.assertTrue((Path("configs/models/nfl_v2.json")).exists())
 
         # 2. Verify sportsbook player-prop devigging & Polymarket US line alignment
@@ -2058,6 +2060,48 @@ class TestBettingAnalyst(unittest.TestCase):
                 self.assertEqual(len(slate["skipped"]), 2)  # already-held + stale-moved
                 self.assertEqual(len(fake.orders.created), 0)
 
+                # Single-game MNF slate with equal sizing deploys ~100% of buying power across same-game legs
+                mnf_plays = [
+                    {
+                        "sport": "NFL",
+                        "event_slug": "nfl-pit-jax-2026-12-14",
+                        "market_slug": "tsc-nfl-pit-jax-total-44pt5",
+                        "side": "YES",
+                        "selection": "Over 44.5 (YES)",
+                        "price_paid": 0.45,
+                        "combined_prob": 0.55,
+                        "fee_adj_ev_pct": 12.0,
+                        "confidence_tier": "A+ (Strong)",
+                        "signal_rank": 3,
+                        "tick": 0.01,
+                        "min_qty": 1,
+                    },
+                    {
+                        "sport": "NFL_PROPS",
+                        "event_slug": "nfl-pit-jax-2026-12-14",
+                        "market_slug": "prop-nfl-pit-jax-metcalf-60",
+                        "side": "YES",
+                        "selection": "DK Metcalf REC_YDS >=60 (YES)",
+                        "price_paid": 0.45,
+                        "combined_prob": 0.55,
+                        "fee_adj_ev_pct": 11.0,
+                        "confidence_tier": "A (Solid)",
+                        "signal_rank": 2,
+                        "tick": 0.01,
+                        "min_qty": 1,
+                    },
+                ]
+                mnf_slate = prepare_and_preview_slate_orders(
+                    fake,
+                    mnf_plays,
+                    budget_usd=500.0,
+                    order_style="maker",
+                    sizing_strategy="equal",
+                    audit_path=audit_p,
+                )
+                self.assertEqual(len(mnf_slate["orders"]), 2)
+                self.assertGreater(mnf_slate["total_max_cost"], 480.0)  # not choked to 30% ($150)!
+
                 # Cancel gateway must stay DRY_RUN when POLYMARKET_LIVE_TRADING is unset
                 c_res = cancel_single_order_gateway(fake, "ord_123", "nba-nyk-hou-spread", confirm_live=True, audit_path=audit_p)
                 self.assertEqual(c_res["mode"], "DRY_RUN")
@@ -2121,7 +2165,337 @@ class TestBettingAnalyst(unittest.TestCase):
             if prev_env is not None:
                 os.environ["POLYMARKET_LIVE_TRADING"] = prev_env
 
+    def test_custom_basket_ladder_and_combo_rfq_dry_run(self) -> None:
+        """Verify custom per-bet preview, $0-fee Maker Price Ladder, and Combo/Round-Robin RFQ endpoints stay dry-run."""
+        import json
+        import os
+        import tempfile
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from pathlib import Path
+        from betting_analyst.dashboard import DASHBOARD_HTML, make_handler
+
+        # Ensure key UI anchors exist in DASHBOARD_HTML
+        for anchor in ("NFL (Games + Props)", "Parlay / Combo Builder", "Round Robin", "Ladder Tool", "Show Top 8"):
+            self.assertIn(anchor, DASHBOARD_HTML)
+
+        class _FakeAccount:
+            def balances(self) -> dict:
+                return {"balances": [{"currentBalance": 600.0, "buyingPower": 600.0, "openOrders": 0.0}]}
+
+        class _FakePortfolio:
+            def positions(self, params: dict | None = None) -> dict:
+                return {"positions": {}, "eof": True}
+
+            def activities(self, params: dict | None = None) -> dict:
+                return {"activities": [], "eof": True}
+
+        class _FakeMarkets:
+            def retrieve_by_slug(self, slug: str) -> dict:
+                return {"market": {"slug": slug, "status": "MARKET_STATUS_OPEN", "orderPriceMinTickSize": "0.01", "minimumTradeQty": "1"}}
+
+            def bbo(self, slug: str) -> dict:
+                return {"marketData": {"bestBid": {"value": "0.43"}, "bestAsk": {"value": "0.45"}}}
+
+        class _FakeOrders:
+            def __init__(self) -> None:
+                self.created: list[dict] = []
+
+            def list(self) -> dict:
+                return {"orders": []}
+
+            def preview(self, payload: dict) -> dict:
+                return {"order": payload}
+
+            def create(self, payload: dict) -> dict:
+                self.created.append(payload)
+                return {"id": "should_never_happen"}
+
+        class _FakeClient:
+            def __init__(self) -> None:
+                self.account = _FakeAccount()
+                self.portfolio = _FakePortfolio()
+                self.markets = _FakeMarkets()
+                self.orders = _FakeOrders()
+                self.combo_calls: list[tuple[str, str]] = []
+                self.accept_calls: list[str] = []
+
+            def _request(self, method: str, path: str, *, query: dict | None = None, body: dict | None = None, authenticated: bool = False) -> dict:
+                self.combo_calls.append((method, path))
+                if method == "POST" and path == "/v1/combos":
+                    legs = (body or {}).get("legs") or []
+                    return {"combo": {"id": f"crossd-test-{len(legs)}legs"}}
+                if method == "POST" and path == "/v1/rfqs":
+                    sym = (body or {}).get("symbol", "crossd-test")
+                    return {"rfqId": f"rfq-{sym}"}
+                if method == "GET" and path == "/v1/rfqs/quotes":
+                    rid = (query or {}).get("rfqId", "rfq-1")
+                    return {
+                        "quotes": [
+                            {
+                                "id": f"q-{rid}",
+                                "rfqId": rid,
+                                "symbol": "crossd-test-2legs",
+                                "status": "QUOTE_STATUS_ACTIVE",
+                                "buyPrice": "0.2400",
+                                "buyQtyDecimal": "102.50",
+                            }
+                        ]
+                    }
+                if method == "PUT" and "/accept" in path:
+                    self.accept_calls.append(path)
+                    return {"ok": True}
+                raise AssertionError(f"Unexpected _request({method}, {path})")
+
+        prev_env = os.environ.pop("POLYMARKET_LIVE_TRADING", None)
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                fake = _FakeClient()
+                handler_cls = make_handler(
+                    ledger_dir=Path(tmpdir),
+                    reports_dir=Path(tmpdir),
+                    bot_state_dir=Path(tmpdir),
+                    include_account=True,
+                    client_factory=lambda: fake,
+                    combo_pace_seconds=0.0,
+                    combo_poll_seconds=0.2,
+                )
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+                port = srv.server_address[1]
+                t = threading.Thread(target=srv.serve_forever, daemon=True)
+                t.start()
+                try:
+                    def _post(path: str, payload: dict) -> dict:
+                        req = urllib.request.Request(
+                            f"http://127.0.0.1:{port}{path}",
+                            data=json.dumps(payload).encode(),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req, timeout=5) as resp:
+                            return json.loads(resp.read().decode())
+
+                    # 1. Custom 4-bet straight basket preview
+                    cust = _post(
+                        "/api/order/preview-custom",
+                        {
+                            "order_style": "maker",
+                            "items": [
+                                {"market_slug": "nfl-g1", "side": "YES", "stake_usd": 25.0, "selection": "Over 44.5"},
+                                {"market_slug": "nfl-g2", "side": "NO", "stake_usd": 50.0, "selection": "PIT +3.5"},
+                                {"market_slug": "nba-g3", "side": "YES", "stake_usd": 30.0, "selection": "HOU -4.5"},
+                                {"market_slug": "nhl-g4", "side": "YES", "stake_usd": 40.0, "selection": "Under 5.5"},
+                            ],
+                        },
+                    )
+                    self.assertTrue(cust["ok"])
+                    self.assertEqual(len(cust["orders"]), 4)
+                    self.assertEqual(cust["total_max_gross_fee"], 0.0)
+                    self.assertTrue(cust["preview_token"])
+                    self.assertEqual(len(fake.orders.created), 0)
+
+                    # 2. Staggered 4-rung $0-fee Maker Price Entry Ladder
+                    lad = _post(
+                        "/api/order/preview-ladder",
+                        {
+                            "market_slug": "nfl-g1",
+                            "side": "YES",
+                            "budget_usd": 100.0,
+                            "rungs": 4,
+                            "step_ticks": 1,
+                            "weight_curve": "front",
+                            "selection": "Over 44.5",
+                        },
+                    )
+                    self.assertTrue(lad["ok"])
+                    self.assertEqual(len(lad["orders"]), 4)
+                    self.assertEqual([o["price_paid_str"] for o in lad["orders"]], ["0.44", "0.43", "0.42", "0.41"])
+                    self.assertLess(lad["avg_entry_price"], 0.44)
+                    self.assertEqual(lad["total_max_gross_fee"], 0.0)
+                    self.assertEqual(len(fake.orders.created), 0)
+
+                    # 3. Round Robin / Parlay Combo RFQ Quote -> Dry-Run Accept -> Reuse Rejected (409)
+                    cq = _post(
+                        "/api/combo/quote",
+                        {
+                            "tickets": [
+                                {
+                                    "label": "RR #1: Leg A + Leg B",
+                                    "legs": [
+                                        {"market_slug": "nfl-g1", "side": "YES", "selection": "Over 44.5"},
+                                        {"market_slug": "nfl-g2", "side": "NO", "selection": "PIT +3.5"},
+                                    ],
+                                    "stake_usd": 25.0,
+                                },
+                                {
+                                    "label": "RR #2: Leg A + Leg C",
+                                    "legs": [
+                                        {"market_slug": "nfl-g1", "side": "YES", "selection": "Over 44.5"},
+                                        {"market_slug": "nba-g3", "side": "YES", "selection": "HOU -4.5"},
+                                    ],
+                                    "stake_usd": 25.0,
+                                },
+                            ]
+                        },
+                    )
+                    self.assertTrue(cq["ok"])
+                    self.assertEqual(len(cq["quoted"]), 2)
+                    self.assertEqual(cq["total_stake_usd"], 50.0)
+                    self.assertGreater(cq["total_est_payout_usd"], 200.0)
+                    ctok = cq["combo_token"]
+                    self.assertTrue(ctok)
+
+                    # Accept must stay DRY_RUN when POLYMARKET_LIVE_TRADING is unset
+                    ca = _post("/api/combo/accept", {"combo_token": ctok, "confirm_live": True})
+                    self.assertTrue(ca["ok"])
+                    self.assertEqual(len(ca["results"]), 2)
+                    self.assertTrue(all(r["mode"] == "DRY_RUN" and not r["submitted"] for r in ca["results"]))
+                    self.assertEqual(len(fake.accept_calls), 0)
+
+                    # Reusing combo_token must return HTTP 409
+                    with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                        _post("/api/combo/accept", {"combo_token": ctok, "confirm_live": True})
+                    self.assertEqual(ctx2.exception.code, 409)
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+        finally:
+            if prev_env is not None:
+                os.environ["POLYMARKET_LIVE_TRADING"] = prev_env
+
+    def test_v3_models_and_nfl_props_v3_upgrades(self) -> None:
+        from betting_analyst.model_lab import ConfigurableEnsemble, DEFAULT_CONFIGS_DIR, load_model_config
+        from betting_analyst.pm_us_paper import DEFAULT_SPORT_CONFIGS
+        from betting_analyst.pm_us_props import (
+            DEFAULT_PROPS_CONFIG,
+            PROP_MARKET_MAP,
+            _extract_event_game_total,
+            _extract_event_home_win_prob,
+            compute_position_defense_multipliers,
+            parse_pm_us_nfl_player_props,
+            project_player_prop_prob,
+        )
+
+        # 1. Verify v3 configs are promoted cleanly
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v3.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v3.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NFL"].name, "nfl_v3.json")
+        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v3.json")
+        self.assertEqual(len(PROP_MARKET_MAP), 12)
+        self.assertIn("football_player_fantasy_points_ppr", PROP_MARKET_MAP)
+        self.assertIn("football_player_rushing_attempts", PROP_MARKET_MAP)
+
+        # 2. Verify 4-pillar ConfigurableEnsemble fits and predicts cleanly
+        cfg = load_model_config(DEFAULT_CONFIGS_DIR / "nba_v3.json")
+        self.assertTrue(cfg["ensemble"]["use_margin_prob_pillar"])
+        rng = np.random.default_rng(7)
+        n = 220
+        elo_diff = rng.normal(0.0, 90.0, size=n)
+        margin = 0.04 * elo_diff + rng.normal(0.0, 11.0, size=n)
+        total = rng.normal(224.0, 14.0, size=n)
+        syn = pd.DataFrame(
+            {
+                "elo_diff_home": elo_diff,
+                "elo_prob_home": 1.0 / (1.0 + np.power(10.0, -elo_diff / 400.0)),
+                "ridge_margin_home": 0.038 * elo_diff + rng.normal(0, 1.5, size=n),
+                "ridge_total_exp": total + rng.normal(0, 2.0, size=n),
+                "ridge_net_diff": 0.03 * elo_diff,
+                "home_win": (margin > 0).astype(int),
+                "margin_home": margin,
+                "total_points": total,
+            }
+        )
+        ens = ConfigurableEnsemble(cfg).fit(syn.iloc[:180])
+        self.assertEqual(len(ens.prob_weights), 4)
+        preds = ens.predict_frame(syn.iloc[180:])
+        self.assertTrue(((preds["prob_ensemble"] >= 0.01) & (preds["prob_ensemble"] <= 0.99)).all())
+
+        # 3. Verify _extract_event_game_total handles dict quotes + PPR_FPTS/RUSH_ATT parsing
+        mock_ev = {
+            "slug": "nfl-pit-jax-2026-12-14",
+            "title": "PIT Steelers vs. JAX Jaguars",
+            "startTime": "2026-12-15T01:15:00Z",
+            "markets": [
+                {
+                    "slug": "tsc-nfl-pit-jax-2026-12-14-total-43pt5",
+                    "sportsMarketType": "totals",
+                    "status": "MARKET_STATUS_OPEN",
+                    "line": 43.5,
+                    "bestBidQuote": {"value": "0.49"},
+                    "bestAskQuote": {"value": "0.51"},
+                },
+                {
+                    "slug": "aec-nfl-pit-jax-2026-12-14",
+                    "sportsMarketType": "moneyline",
+                    "status": "MARKET_STATUS_OPEN",
+                    "bestBidQuote": {"value": "0.35"},
+                    "bestAskQuote": {"value": "0.37"},
+                },
+                {
+                    "slug": "astatc-nfl-pit-jax-2026-12-14-fpts-bhatut-gte10",
+                    "sportsMarketType": "football_player_fantasy_points_ppr",
+                    "status": "MARKET_STATUS_OPEN",
+                    "line": 10,
+                    "question": "Will Bhayshul Tuten record 10+ fantasy points (PPR scoring)?",
+                    "bestBidQuote": {"value": "0.46"},
+                    "bestAskQuote": {"value": "0.56"},
+                },
+                {
+                    "slug": "astatc-nfl-pit-jax-2026-12-14-ratt-bhatut-gte12",
+                    "sportsMarketType": "football_player_rushing_attempts",
+                    "status": "MARKET_STATUS_OPEN",
+                    "line": 12,
+                    "question": "Will Bhayshul Tuten record 12+ rushing attempts?",
+                    "bestBidQuote": {"value": "0.46"},
+                    "bestAskQuote": {"value": "0.54"},
+                },
+            ],
+        }
+        self.assertAlmostEqual(float(_extract_event_game_total(mock_ev) or 0.0), 43.5, places=2)
+        self.assertAlmostEqual(float(_extract_event_home_win_prob(mock_ev) or 0.0), 0.64, places=2)
+        parsed = parse_pm_us_nfl_player_props(mock_ev, "PIT", "JAX")
+        self.assertEqual({p["prop_type"] for p in parsed}, {"PPR_FPTS", "RUSH_ATT"})
+
+        # 4. Verify PASS_COMP legacy cache guard skips all-zero completions for active QB
+        qb_legacy = pd.DataFrame(
+            {
+                "season": [2026] * 4,
+                "week": [10, 11, 12, 13],
+                "attempts": [30.0, 28.0, 32.0, 26.0],
+                "completions": [0.0, 0.0, 0.0, 0.0],
+                "targets": [0.0] * 4,
+                "carries": [2.0] * 4,
+            }
+        )
+        self.assertIsNone(project_player_prop_prob(qb_legacy, "completions", "count", 18.0))
+
+        # 5. Verify position-specific opponent defense multipliers distinguish RB vs WR
+        rows = []
+        for wk in range(1, 9):
+            rows.append({"season": 2026, "week": wk, "opponent_team": "PIT", "position": "RB", "rushing_yards": 50.0, "receiving_yards": 45.0, "receptions": 4.0, "carries": 14.0, "anytime_tds": 0.5, "scrimmage_yards": 95.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "BUF", "position": "RB", "rushing_yards": 110.0, "receiving_yards": 15.0, "receptions": 2.0, "carries": 18.0, "anytime_tds": 1.0, "scrimmage_yards": 125.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "PIT", "position": "WR", "rushing_yards": 0.0, "receiving_yards": 140.0, "receptions": 11.0, "carries": 0.0, "anytime_tds": 1.0, "scrimmage_yards": 140.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "BUF", "position": "WR", "rushing_yards": 0.0, "receiving_yards": 140.0, "receptions": 11.0, "carries": 0.0, "anytime_tds": 1.0, "scrimmage_yards": 140.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "KC", "position": "RB", "rushing_yards": 80.0, "receiving_yards": 25.0, "receptions": 3.0, "carries": 16.0, "anytime_tds": 0.8, "scrimmage_yards": 105.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "DAL", "position": "RB", "rushing_yards": 80.0, "receiving_yards": 25.0, "receptions": 3.0, "carries": 16.0, "anytime_tds": 0.8, "scrimmage_yards": 105.0})
+        pos_m, _ = compute_position_defense_multipliers(pd.DataFrame(rows))
+        self.assertLess(pos_m[("PIT", "RB", "rushing_yards")], 1.0)
+        self.assertGreater(pos_m[("PIT", "RB", "receiving_yards")], 1.0)
+
+        # 6. Verify is_upcoming_play filters out yesterday's and already-started games
+        from datetime import datetime, timezone
+        from betting_analyst.best_value import is_upcoming_play
+
+        now_ref = datetime(2026, 12, 15, 14, 30, tzinfo=timezone.utc)
+        self.assertFalse(is_upcoming_play({"event_date": "2026-12-14", "start_time": "2026-12-15T01:15:00Z"}, now_utc=now_ref))
+        self.assertFalse(is_upcoming_play({"event_date": "2026-12-14"}, now_utc=now_ref))
+        self.assertTrue(is_upcoming_play({"event_date": "2026-12-15", "start_time": "2026-12-16T00:00:00Z"}, now_utc=now_ref))
+        self.assertTrue(is_upcoming_play({"event_date": "2026-12-15"}, now_utc=now_ref))
+
 
 if __name__ == "__main__":
     unittest.main()
+
 

@@ -98,8 +98,8 @@ SPORT_SERIES_MAP: dict[str, str] = {
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
     "NFL": DEFAULT_CONFIGS_DIR / "nfl_v3.json",
-    "NBA": DEFAULT_CONFIGS_DIR / "nba_v2.json",
-    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v2.json",
+    "NBA": DEFAULT_CONFIGS_DIR / "nba_v3.json",
+    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v3.json",
     "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v5.json",
 }
 
@@ -1145,7 +1145,7 @@ def run_paper_snapshot(
         raise FileNotFoundError(f"Historical dataset cache missing: {cache_file}. Refresh data first.")
     df_hist = pd.read_csv(cache_file)
     if s == "NFL" and not {"mkt_power_margin_home", "post_home_game_epa"}.issubset(df_hist.columns):
-        # Cache predates the market-power / post-game-state columns that nfl_v3 needs: rebuild once
+        # Cache predates the market-power / post-game-state columns that nfl_v4 needs: rebuild once
         print("[Polymarket US NFL] Historical cache is from an older schema; rebuilding...", flush=True)
         df_hist = fetch_and_cache_nfl(force_refresh=True)
     ens = ConfigurableEnsemble(cfg).fit(df_hist)

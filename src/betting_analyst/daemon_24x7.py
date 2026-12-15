@@ -99,12 +99,15 @@ def save_daily_health_report(reports_dir: Path = REPORTS_DIR) -> Path:
 def run_morning_refresh_and_grade() -> dict[str, Any]:
     """Refresh all public historical caches and grade completed paper trades across all sports + NFL props."""
     summary: dict[str, Any] = {"graded_counts": {}, "errors": []}
-    try:
-        fetch_all_sports(force_refresh=True)
-        fetch_and_cache_ncaab(force_refresh=True)
-        fetch_and_cache_nfl_player_weeks(force_refresh=True)
-    except Exception as exc:
-        summary["errors"].append(f"cache_refresh: {exc}")
+    for lbl, fn in (
+        ("sports_cache", lambda: fetch_all_sports(force_refresh=True)),
+        ("ncaab_cache", lambda: fetch_and_cache_ncaab(force_refresh=True)),
+        ("nfl_player_weeks", lambda: fetch_and_cache_nfl_player_weeks(force_refresh=True)),
+    ):
+        try:
+            fn()
+        except Exception as exc:
+            summary["errors"].append(f"{lbl}: {exc}")
 
     for sp in SUPPORTED_SPORTS:
         ldg = default_ledger_path(sp)
@@ -179,8 +182,8 @@ def decide_due_jobs(
     if (et.hour > 9 or (et.hour == 9 and et.minute >= 30)) and state.get("last_morning_grade_date") != today:
         due.append("morning_grade")
 
-    # 2. Pre-slate snapshots at 12:30, 16:30, and 18:30 ET (once per slot per day)
-    for slot_h, slot_m in ((12, 30), (16, 30), (18, 30)):
+    # 2. Pre-slate snapshots at 09:45, 12:30, 16:30, and 18:30 ET (once per slot per day)
+    for slot_h, slot_m in ((9, 45), (12, 30), (16, 30), (18, 30)):
         slot_key = f"{today}_{slot_h:02d}{slot_m:02d}"
         if et.hour == slot_h and et.minute >= slot_m and slot_key not in (state.get("completed_snap_slots") or []):
             due.append(f"snapshot:{slot_key}")

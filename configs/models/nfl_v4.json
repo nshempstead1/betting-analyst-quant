@@ -1,7 +1,7 @@
 {
-  "model_version": "nfl_v3",
+  "model_version": "nfl_v4",
   "sport": "NFL",
-  "description": "Market-informed NFL v3: adds team power ratings implied by PRIOR weeks' closing lines, trains the win/margin/total learners on closing-line-denoised targets, drops the noisy score-Ridge from the score blend, and shrinks to the live market per market type using walk-forward-measured weights (model_lab 'VS CLOSING MARKET' table).",
+  "description": "Market-informed NFL v4 (challenger to nfl_v3): adds team power ratings implied by PRIOR weeks' closing lines, trains the win/margin/total learners on closing-line-denoised targets, drops the noisy score-Ridge from the score blend, and shrinks to the live market per market type using walk-forward-measured weights (model_lab 'VS CLOSING MARKET' table).",
   "elo": {
     "k_factor": 24.0,
     "home_advantage": 48.0,

@@ -9,8 +9,8 @@ happened (log-loss, Brier, calibration slope, reliability by bucket).
 An overconfident projection manufactures phantom "edges" against any market, so a config must win
 here before it is promoted:
 
-    python -m betting_analyst.props_lab --config configs/models/nfl_props_v2.json \
-        --compare configs/models/nfl_props_v3.json
+    python -m betting_analyst.props_lab --config configs/models/nfl_props_v3.json \
+        --compare configs/models/nfl_props_v4.json
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from betting_analyst.pm_us_props import (
     PROP_MARKET_MAP,
     compute_opponent_defense_multipliers,
     compute_population_prop_means,
+    compute_position_defense_multipliers,
     fetch_and_cache_nfl_player_weeks,
     project_player_prop_prob,
 )
@@ -45,8 +46,12 @@ PROP_LADDERS: dict[str, tuple[float, ...]] = {
     "PASS_TD": (1.0, 2.0, 3.0),
     "ANYTIME_TD": (1.0, 2.0),
     "SCRIM_YDS": (40.0, 60.0, 80.0, 100.0, 120.0, 140.0),
+    "RUSH_ATT": (8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0),
+    "PASS_ATT": (26.0, 29.0, 32.0, 35.0, 38.0, 41.0),
+    "PASS_COMP": (16.0, 18.0, 20.0, 22.0, 24.0, 26.0),
+    "PPR_FPTS": (6.0, 8.0, 10.0, 12.0, 15.0, 18.0, 22.0),
 }
-_PASSING_STATS = {"passing_yards", "passing_tds", "interceptions"}
+_PASSING_STATS = {"passing_yards", "passing_tds", "interceptions", "attempts", "completions"}
 
 
 def _game_total_lookup() -> dict[tuple[int, int, str], float]:
@@ -65,6 +70,36 @@ def _game_total_lookup() -> dict[tuple[int, int, str], float]:
     return out
 
 
+def _home_win_prob_lookup() -> dict[tuple[int, int, str], float]:
+    """(season, week, team) -> that team's closing de-vigged win probability (spread-script input)."""
+    path = DEFAULT_CACHE_DIR / "nfl_games.csv"
+    if not path.exists():
+        return {}
+    g = pd.read_csv(path, usecols=lambda c: c in {"season", "week", "home_team", "away_team", "market_fair_prob_home"})
+    if "market_fair_prob_home" not in g.columns:
+        return {}
+    out: dict[tuple[int, int, str], float] = {}
+    for s, w, h, a, p in zip(g["season"], g["week"], g["home_team"], g["away_team"], g["market_fair_prob_home"]):
+        if pd.notna(p):
+            out[(int(s), int(w), str(h))] = float(p)
+            out[(int(s), int(w), str(a))] = 1.0 - float(p)
+    return out
+
+
+def _script_multiplier(prop_type: str, team_wp: float | None, strength: float) -> float:
+    """Same favourite/underdog game-script scaling the live props scan applies."""
+    if team_wp is None or strength <= 0.0 or prop_type == "INT":
+        return 1.0
+    wp_delta = team_wp - 0.50
+    if prop_type in {"RUSH_YDS", "RUSH_ATT"}:
+        return float(np.clip(1.0 + strength * wp_delta, 0.92, 1.08))
+    if prop_type in {"PASS_YDS", "PASS_ATT", "PASS_COMP", "REC", "REC_YDS"}:
+        return float(np.clip(1.0 - 0.5 * strength * wp_delta, 0.94, 1.06))
+    if prop_type in {"ANYTIME_TD", "PASS_TD", "PPR_FPTS"}:
+        return float(np.clip(1.0 + 0.6 * strength * wp_delta, 0.94, 1.06))
+    return 1.0
+
+
 def _eligible(stat_col: str, hist: pd.DataFrame, row: pd.Series) -> bool:
     """Only score props a book would plausibly list for this player this week."""
     if stat_col in _PASSING_STATS:
@@ -72,7 +107,7 @@ def _eligible(stat_col: str, hist: pd.DataFrame, row: pd.Series) -> bool:
     recent = hist.tail(4)
     if stat_col in {"receptions", "receiving_yards"}:
         return float(recent["targets"].mean()) >= 3.5
-    if stat_col == "rushing_yards":
+    if stat_col in {"rushing_yards", "carries"}:
         return float(recent["carries"].mean()) >= 6.0
     return float((recent["targets"] + recent["carries"]).mean()) >= 5.0
 
@@ -87,7 +122,10 @@ def evaluate_props_config(
     """Return one row per (player-week, prop, line) with the walk-forward projected probability."""
     proj_cfg = config.get("projection", {})
     env_strength = float(proj_cfg.get("game_total_scale_strength", 0.0))
+    script_strength = float(proj_cfg.get("spread_script_strength", 0.0))
+    use_pos_def = bool(proj_cfg.get("use_position_defense", False))
     totals = _game_total_lookup()
+    win_probs = _home_win_prob_lookup() if script_strength > 0.0 else {}
     df = df_players[df_players["player_norm"].notna() & (df_players["player_norm"].astype(str).str.len() > 0)]
     df = df.sort_values(["season", "week"]).reset_index(drop=True)
     by_player = {k: v for k, v in df.groupby("player_norm", sort=False)}
@@ -99,12 +137,16 @@ def evaluate_props_config(
             if week < min_week:
                 continue
             past = df[(df["season"] < season) | ((df["season"] == season) & (df["week"] < week))]
-            opp_mults = compute_opponent_defense_multipliers(
-                past,
-                shrinkage=float(proj_cfg.get("opp_defense_shrinkage", 0.45)),
-                clip_min=float(proj_cfg.get("opp_defense_clip_min", 0.80)),
-                clip_max=float(proj_cfg.get("opp_defense_clip_max", 1.25)),
-            )
+            def_kwargs = {
+                "shrinkage": float(proj_cfg.get("opp_defense_shrinkage", 0.45)),
+                "clip_min": float(proj_cfg.get("opp_defense_clip_min", 0.80)),
+                "clip_max": float(proj_cfg.get("opp_defense_clip_max", 1.25)),
+            }
+            pos_mults: dict[tuple[str, str, str], float] = {}
+            if use_pos_def:
+                pos_mults, opp_mults = compute_position_defense_multipliers(past, **def_kwargs)
+            else:
+                opp_mults = compute_opponent_defense_multipliers(past, **def_kwargs)
             pop_means = compute_population_prop_means(past)
             cur = df[(df["season"] == season) & (df["week"] == week)]
             for _, r in cur.iterrows():
@@ -117,6 +159,9 @@ def evaluate_props_config(
                 env = 1.0
                 if tot is not None and env_strength > 0.0:
                     env = float(np.clip(1.0 + env_strength * ((tot - 44.5) / 44.5), 0.88, 1.12))
+                team_wp = win_probs.get((int(season), int(week), str(r["team"])))
+                pos = str(r["position"]).upper()
+                opp = str(r["opponent_team"])
 
                 for _, (prop_type, stat_col, family) in PROP_MARKET_MAP.items():
                     if not _eligible(stat_col, hist, r):
@@ -124,6 +169,10 @@ def evaluate_props_config(
                     p_sub = stint if (len(stint) >= 3 or (stat_col in _PASSING_STATS and len(stint) >= 2)) else hist
                     base = float(hist[stat_col].tail(16).mean())
                     actual = float(r[stat_col])
+                    opp_m = opp_mults.get((opp, stat_col), 1.0)
+                    if use_pos_def and pos in {"QB", "RB", "WR", "TE"}:
+                        opp_m = pos_mults.get((opp, pos, stat_col), opp_m)
+                    prop_env = (1.0 if prop_type == "INT" else env) * _script_multiplier(prop_type, team_wp, script_strength)
                     for line in PROP_LADDERS[prop_type]:
                         # Same rung set for every config: lines within a tradable band of the long-run baseline
                         if family == "count":
@@ -136,9 +185,9 @@ def evaluate_props_config(
                             stat_col=stat_col,
                             dist_family=family,
                             line=line,
-                            opp_multiplier=opp_mults.get((str(r["opponent_team"]), stat_col), 1.0),
+                            opp_multiplier=opp_m,
                             proj_cfg=proj_cfg,
-                            game_env_multiplier=1.0 if prop_type == "INT" else env,
+                            game_env_multiplier=prop_env,
                             population_mean=pop_means.get((str(r["position"]), stat_col)),
                         )
                         if proj is None:

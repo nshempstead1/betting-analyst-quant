@@ -1,4 +1,4 @@
-"""Tests for the NFL v3 audit work: market-power features, market-denoised training, per-market
+"""Tests for the NFL v4 challenger models: market-power features, market-denoised training, per-market
 blend weights, closing-market benchmark, simulator re-centring and the props calibration lab."""
 
 import json
@@ -74,12 +74,15 @@ class NflMarketPowerTests(unittest.TestCase):
         self.assertTrue(35.0 < tot < 55.0)
 
 
-class NflV3ConfigAndBlendTests(unittest.TestCase):
-    def test_promoted_config_and_per_market_weights(self) -> None:
-        cfg_path = DEFAULT_SPORT_CONFIGS["NFL"]
-        self.assertEqual(cfg_path.name, "nfl_v3.json")
-        self.assertTrue(Path("configs/models/nfl_v2.json").exists())
+class NflV4ConfigAndBlendTests(unittest.TestCase):
+    def test_challenger_config_and_per_market_weights(self) -> None:
+        # v4 is a challenger: it must coexist with the default config, never replace it
+        cfg_path = Path("configs/models/nfl_v4.json")
+        self.assertNotEqual(DEFAULT_SPORT_CONFIGS["NFL"].name, cfg_path.name)
+        self.assertTrue(DEFAULT_SPORT_CONFIGS["NFL"].exists())
         cfg = load_model_config(cfg_path)
+        self.assertEqual(cfg["model_version"], "nfl_v4")
+        self.assertEqual(load_model_config("configs/models/nfl_props_v4.json")["model_version"], "nfl_props_v4")
         self.assertIn("mkt_power_margin_home", cfg["features"])
         self.assertGreater(float(cfg["ensemble"]["market_label_weight"]), 0.0)
 

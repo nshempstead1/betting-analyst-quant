@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -33,9 +33,9 @@ from betting_analyst.stage6_calibrate import blend_with_market
 # (remainder goes to Pinnacle/Sharp; automatically tuned over time via Brier/Log-Loss feedback)
 DEFAULT_MODEL_WEIGHT_WITH_SHARP: dict[str, float] = {
     "NCAAB": 0.40,      # ncaab_v5 + KenPom 365
-    "NFL": 0.10,        # nfl_v3 (per-market weights below come from its walk-forward market benchmark)
-    "NBA": 0.35,        # nba_v2
-    "NHL": 0.35,        # nhl_v2
+    "NFL": 0.35,        # nfl_v3
+    "NBA": 0.35,        # nba_v3
+    "NHL": 0.35,        # nhl_v3
     "NFL_PROPS": 0.28,  # nfl_props_v3
 }
 
@@ -59,6 +59,36 @@ def _safe_float(val: Any, default: float | None = None) -> float | None:
         return float(val)
     except (TypeError, ValueError):
         return default
+
+
+def _today_et_str(now_utc: datetime | None = None) -> str:
+    dt = now_utc or datetime.now(timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+
+        return dt.astimezone(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    except Exception:
+        return dt.astimezone(timezone(timedelta(hours=-5))).strftime("%Y-%m-%d")
+
+
+def is_upcoming_play(rec: dict[str, Any], now_utc: datetime | None = None) -> bool:
+    """Return True if a pending play has NOT yet started (and is not from a previous ET day)."""
+    now = now_utc or datetime.now(timezone.utc)
+    st_raw = str(rec.get("start_time") or "").strip()
+    if st_raw:
+        try:
+            st_dt = datetime.fromisoformat(st_raw.replace("Z", "+00:00"))
+            if st_dt.tzinfo is None:
+                st_dt = st_dt.replace(tzinfo=timezone.utc)
+            if st_dt <= now:
+                return False
+        except Exception:
+            pass
+    ev_date = str(rec.get("event_date") or "").strip()[:10]
+    if len(ev_date) == 10 and ev_date[4] == "-" and ev_date[7] == "-":
+        if ev_date < _today_et_str(now):
+            return False
+    return True
 
 
 def _load_all_pending_records(
@@ -189,21 +219,24 @@ def score_best_value_play(
         )
 
     # 4. Unified 0-100 Value Score
-    if is_quarantined or taker_ev_pct <= 0.0:
+    maker_only_spread = bool(rec.get("maker_only_spread", False))
+    if is_quarantined or (taker_ev_pct <= 0.0 and not (maker_only_spread and maker_ev_pct >= 5.0)):
         value_score = 0.0
     else:
-        ev_pts = min(40.0, max(0.0, taker_ev_pct) * 5.0)
+        ev_pts = min(40.0, max(0.0, taker_ev_pct) * 5.0) if not maker_only_spread else min(28.0, max(0.0, maker_ev_pct) * 2.5)
         maker_pts = min(15.0, max(0.0, maker_ev_pct) * 1.0)
         agree_pts = 25.0 if signal == "GOLD: MODEL+SHARP" else (16.0 if signal_rank == 2 else 6.0)
         sharp_bonus = min(12.0, max(0.0, (sharp_edge_c or 0.0) * 3.0)) if has_sharp else 0.0
         kp_bonus = 4.0 if kenpom_used else 0.0
         liq_pts = 5.0 if depth_usd >= 5000 else (3.0 if depth_usd >= 1000 else (1.0 if depth_usd >= 400 else 0.0))
-        spread_pen = max(0.0, (spread_c - 2.0) * 3.0)
+        spread_pen = 0.0 if maker_only_spread else max(0.0, (spread_c - 2.0) * 3.0)
         gap_pen = max(0.0, (raw_vs_sharp_gap - 6.0) * 2.0) if has_sharp else max(0.0, (raw_vs_pm_gap - 9.0) * 1.5)
         value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + agree_pts + sharp_bonus + kp_bonus + liq_pts - spread_pen - gap_pen)), 1)
 
     # Standard 0.25x Kelly unit recommendation (1.0u = 1% bankroll baseline; capped at 3.0u)
-    k_frac = 0.0 if is_quarantined else polymarket_us_kelly(combined_prob, ask, theta=theta, fraction=0.25)
+    k_price = maker_bid if maker_only_spread else ask
+    k_theta = 0.0 if maker_only_spread else theta
+    k_frac = 0.0 if is_quarantined else polymarket_us_kelly(combined_prob, k_price, theta=k_theta, fraction=0.25)
     k_capped = min(0.03, k_frac)
     if is_quarantined:
         rec_units = 0.0
@@ -211,7 +244,7 @@ def score_best_value_play(
         rec_units = 2.0
     elif signal == "GOLD: MODEL+SHARP" or taker_ev_pct >= 5.0:
         rec_units = 1.5
-    elif taker_ev_pct >= 3.0:
+    elif taker_ev_pct >= 3.0 or (maker_only_spread and maker_ev_pct >= 8.0):
         rec_units = 1.0
     else:
         rec_units = 0.5
@@ -221,7 +254,16 @@ def score_best_value_play(
     matchup = f"{away} @ {home}" if away and home else str(rec.get("event_slug") or "")
     sim_a = _safe_float(rec.get("sim_away_score"))
     sim_h = _safe_float(rec.get("sim_home_score"))
-    proj_str = f"{sim_a:.1f}-{sim_h:.1f}" if (sim_a is not None and sim_h is not None) else str(rec.get("proj_str") or "")
+    proj_mean = _safe_float(rec.get("proj_mean"))
+    opp_mult = _safe_float(rec.get("opp_mult"))
+    opp_team = str(rec.get("opp_team") or "")
+    if sim_a is not None and sim_h is not None:
+        proj_str = f"{sim_a:.1f}-{sim_h:.1f}"
+    elif proj_mean is not None:
+        opp_part = f" vs {opp_team} {opp_mult:.2f}x" if (opp_team and opp_mult is not None) else ""
+        proj_str = f"Proj {proj_mean:.1f}{opp_part}"
+    else:
+        proj_str = str(rec.get("proj_str") or "")
 
     return {
         "trade_id": rec.get("trade_id"),
@@ -240,6 +282,7 @@ def score_best_value_play(
         "maker_bid_price": round(maker_bid, 4),
         "effective_cost": round(eff_cost, 4),
         "spread_cents": round(spread_c, 2),
+        "maker_only_spread": maker_only_spread,
         "top3_book_depth_usd": round(depth_usd, 2),
         "raw_model_prob": round(raw_model, 4),
         "sharp_prob": round(float(sharp_prob), 4) if has_sharp else None,
@@ -278,11 +321,15 @@ def rank_best_value_bets(
     include_quarantined: bool = False,
     only_sharp_confirmed: bool = False,
     date_filter: str | None = None,
+    exclude_started: bool = False,
+    now_utc: datetime | None = None,
     top_n: int = 20,
 ) -> list[dict[str, Any]]:
     """Score, filter, size, and rank the best combined Model + Pinnacle value bets across all sports."""
     scored: list[dict[str, Any]] = []
     for r in records:
+        if exclude_started and not is_upcoming_play(r, now_utc=now_utc):
+            continue
         if date_filter and str(r.get("event_date") or "")[:10] != date_filter[:10]:
             continue
         item = score_best_value_play(r)
@@ -290,7 +337,7 @@ def rank_best_value_bets(
             continue
         if only_sharp_confirmed and item["signal_rank"] < 2:
             continue
-        if item["signal"] != "CHECK INJURY" and item["fee_adj_ev_pct"] < min_ev_pct:
+        if item["signal"] != "CHECK INJURY" and item["fee_adj_ev_pct"] < min_ev_pct and not (item.get("maker_only_spread") and item["maker_ev_pct"] >= 5.0):
             continue
         scored.append(item)
 
@@ -420,6 +467,7 @@ def main(argv: list[str] | None = None) -> None:
         include_quarantined=args.include_quarantined,
         only_sharp_confirmed=args.sharp_only,
         date_filter=args.date,
+        exclude_started=(args.date is None),
         top_n=args.top,
     )
     print(format_best_value_board(plays, balance_usd=args.balance, sizing_mode=args.mode, unit_pct=args.unit_pct))

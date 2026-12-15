@@ -754,10 +754,8 @@ def build_dashboard_payload(
                 sp_c = float(b.get("spread_cents") or max(0.0, (ask_px - mkr_px) * 100.0))
                 if mode_kind == "books":
                     fp = float(b.get("book_fair_prob") or b.get("combined_prob") or 0.5)
-                elif mode_kind == "combined":
-                    fp = float(b.get("combined_prob") or b.get("model_prob") or b.get("raw_model_prob") or 0.5)
                 else:
-                    fp = float(b.get("model_prob") or b.get("raw_model_prob") or b.get("combined_prob") or 0.5)
+                    fp = float(b.get("raw_model_prob") or b.get("model_prob") or b.get("combined_prob") or 0.5)
                 ws_bm = ws_live_books.get(slug) or {}
                 obi_val = ws_bm.get("obi")
                 qa_val = ws_bm.get("yes_top_bid_usd") if side_u == "YES" else ws_bm.get("no_top_bid_usd")
@@ -1960,8 +1958,11 @@ function renderBetSlip() {
   const pLegs = selected.slice(0, 6);
   const pStake = Math.max(1, parseFloat(document.getElementById('parlay-stake')?.value) || 50);
   document.getElementById('parlay-leg-badge').textContent = `${pLegs.length} Leg${pLegs.length===1?'':'s'}`;
+  const _legFair = l => l.source === 'book_edge'
+    ? Number(l.book_fair_prob || l.combined_prob || 0.5)
+    : Number(l.raw_model_prob || l.model_prob || l.combined_prob || 0.5);
   document.getElementById('parlay-legs-list').innerHTML = pLegs.length
-    ? pLegs.map((l, i) => `<div class="slip-item" style="padding:7px 9px;"><div class="slip-item-top"><div style="font-size:12px;"><b>${i+1}. ${escHtml(cleanSelection(l.selection))}</b><div style="font-size:10.5px;color:var(--muted);">${l.sport} &bull; Fair ${(l.combined_prob*100).toFixed(0)}%</div></div><button class="slip-rm" onclick="toggleSlip('${l.market_slug}', event)">&times;</button></div></div>`).join('')
+    ? pLegs.map((l, i) => `<div class="slip-item" style="padding:7px 9px;"><div class="slip-item-top"><div style="font-size:12px;"><b>${i+1}. ${escHtml(cleanSelection(l.selection))}</b><div style="font-size:10.5px;color:var(--muted);">${l.sport} &bull; ${l.source==='book_edge'?'Pin':'Model'} ${(_legFair(l)*100).toFixed(1)}%</div></div><button class="slip-rm" onclick="toggleSlip('${l.market_slug}', event)">&times;</button></div></div>`).join('')
     : `<div class="m-box" style="color:var(--muted);">Click <b>+ Bet</b> on 2&ndash;6 picks (or <b>Top 2 / 3 / 4</b> above) to quote a live Polymarket US Parlay.</div>`;
 
   const pMet = document.getElementById('parlay-metrics');
@@ -1969,7 +1970,7 @@ function renderBetSlip() {
   const pRfq = document.getElementById('btn-parlay-rfq');
   const pStr = document.getElementById('btn-parlay-straight');
   if (pLegs.length >= 2) {
-    const fairP = pLegs.reduce((a, l) => a * Math.max(0.02, Math.min(0.98, Number(l.combined_prob || 0.5))), 1);
+    const fairP = pLegs.reduce((a, l) => a * Math.max(0.02, Math.min(0.98, _legFair(l))), 1);
     const impP = pLegs.reduce((a, l) => a * Math.max(0.02, Math.min(0.98, Number(l.price_paid || 0.5))), 1);
     const impDec = 1 / Math.max(0.001, impP);
     const ev = ((fairP / Math.max(0.001, impP)) - 1) * 100;
@@ -2198,14 +2199,12 @@ function renderBestValue() {
     if (pinHdr) pinHdr.textContent = 'Edge ¢';
   } else {
     if (bannerTxt) {
-      bannerTxt.innerHTML = isPureMode
-        ? '<b>Model Plays &mdash; Pure Model Subset</b> &mdash; Unblended model win % vs. Polymarket price. Switch to <b>All Tracked Plays</b> to see all plays grading in Record.'
-        : '<b>Model Plays (Tracked in Record)</b> &mdash; Exact same list that grades in the Record tab. <b>Total Edge = Our Win % &minus; Price</b>.';
+      bannerTxt.innerHTML = '<b>Model Plays (100% Pure Model &mdash; No Sportsbook Blend)</b> &mdash; <b>Model Edge = Pure Model % &minus; Active Bid/Ask Price</b>. Pinnacle Edge is shown separately in Column 5.';
     }
     if (scanBtn) scanBtn.classList.add('hidden');
     if (bestBtn) bestBtn.classList.add('hidden');
     if (titleHdr) titleHdr.innerHTML = `Model Plays (${allPlays.length} Tracked in Record) &bull; Click any play for exact math`;
-    if (fairHdr) fairHdr.textContent = isPureMode ? 'Pure Model %' : 'Our Win %';
+    if (fairHdr) fairHdr.textContent = 'Model %';
     if (pinHdr) pinHdr.textContent = 'Pin Edge';
   }
 
@@ -2257,12 +2256,13 @@ function renderBestValue() {
   document.getElementById('col-px-hdr').textContent = showMaker ? 'Maker Bid ($0)' : (showSplit ? '50/50 Avg' : 'Ask + Net Fee');
   if (edgeHdr) {
     const pxMode = showMaker ? 'vs Bid' : (showSplit ? 'vs Split' : 'vs Ask');
-    edgeHdr.textContent = isBooks ? `Book Edge (${pxMode})` : `Total Edge (${pxMode})`;
+    edgeHdr.textContent = isBooks ? `Book Edge (${pxMode})` : `Model Edge (${pxMode})`;
   }
 
+  // Strictly pure Model % on Model Plays (ZERO sportsbook blending); strictly Book Fair % on Pinnacle Edge
   const _fairFor = p => isBooks
     ? Number(p.book_fair_prob || p.combined_prob || 0.5)
-    : (isPureMode ? Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5) : Number(p.combined_prob || p.model_prob || p.raw_model_prob || 0.5));
+    : Number(p.raw_model_prob || p.model_prob || p.combined_prob || 0.5);
   const _pxFor = p => {
     const ask = Number(p.price_paid || 0.5);
     const net = Number(p.net_effective_cost || p.effective_cost || ask);
@@ -2318,7 +2318,7 @@ function renderBestValue() {
           ? `50% ${(askPx*100).toFixed(1)}c / 50% ${(mkrPx*100).toFixed(1)}c`
           : `Ask ${(askPx*100).toFixed(1)}c + ${netFeeC.toFixed(2)}c${rebPct>0?' net':''}`);
     const fairP = _fairFor(p);
-    // Exact Total Edge = Implied Probability - Active Bid/Take Price (in percentage points / cents per $1 contract)
+    // Exact Model Edge = Pure Model Probability - Active Bid/Take Price (in percentage points / cents per $1 contract)
     const edgeProbPts = (fairP - execPx) * 100;
     const roiPct = execPx > 0 ? ((fairP - execPx) / execPx) * 100 : 0;
     const mkrEdgePts = (fairP - mkrPx) * 100;
@@ -2331,7 +2331,7 @@ function renderBestValue() {
       ? (p.has_pinnacle && p.pinnacle_quote_str
           ? `Pin ${escHtml(p.pinnacle_quote_str)} &bull; Fair ${probToAmerican(fairP)}`
           : `Non-Pin (${escHtml(p.book_label || 'Book')}) &bull; Fair ${probToAmerican(fairP)}`)
-      : `Mod ${(Number(p.raw_model_prob || p.model_prob || fairP)*100).toFixed(1)}%${p.sharp_prob != null ? ` &bull; Shp ${(Number(p.sharp_prob)*100).toFixed(1)}%` : ''}`;
+      : `Pure Model &bull; Fair ${probToAmerican(fairP)}`;
 
     // Column 5: Separate unblended Pinnacle/Sharp Edge = Sharp Implied % - Active Bid/Take Price
     let col5Html = '';
@@ -2430,7 +2430,12 @@ function openPlayModal(slug) {
   const netTkrEv = Number(p.net_taker_ev_pct != null ? p.net_taker_ev_pct : (p.fee_adj_ev_pct || 0));
   const rebPct = Number(p.api_rebate_pct || 0);
   const recStyle = p.exec_style || 'split';
-  const fairP = isBook ? Number(p.book_fair_prob || p.combined_prob || 0.5) : Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5);
+  const fairP = isBook ? Number(p.book_fair_prob || p.combined_prob || 0.5) : Number(p.raw_model_prob || p.model_prob || p.combined_prob || 0.5);
+  const netAskEdgePts = (fairP - netEff) * 100;
+  const netAskRoi = netEff > 0 ? ((fairP - netEff) / netEff) * 100 : 0;
+  const grossAskRoi = eff > 0 ? ((fairP - eff) / eff) * 100 : 0;
+  const mkrEdgePts = (fairP - mkrPx) * 100;
+  const mkrRoi = mkrPx > 0 ? ((fairP - mkrPx) / mkrPx) * 100 : 0;
   const acctOk = Boolean(DATA?.account?.connected);
   const initPx = recStyle === 'ioc' ? askPx : (recStyle === 'split' ? (0.5 * askPx + 0.5 * mkrPx) : mkrPx);
   const qty = Math.max(1, Math.floor(75 / Math.max(0.01, initPx)));
@@ -2467,7 +2472,7 @@ function openPlayModal(slug) {
     : '';
   const pinBox = (!isBook && p.pinnacle_prob != null)
     ? `<div class="m-box" style="border-color:rgba(234,179,8,0.35);"><b>Separate ${escHtml(p.pinnacle_source||'Pinnacle')} Check (Not Blended Into Model EV):</b>
-       <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')}${p.pinnacle_quote_str ? ' Raw <b>' + escHtml(p.pinnacle_quote_str) + '</b> &rarr;' : ''} Fair <b>${(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Taker EV <b class="${(p.pinnacle_taker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_taker_ev_pct)}</b> &bull; Maker ($0) EV <b class="${(p.pinnacle_maker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_maker_ev_pct)}</b></div></div>`
+       <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')}${p.pinnacle_quote_str ? ' Raw <b>' + escHtml(p.pinnacle_quote_str) + '</b> &rarr;' : ''} Fair <b>${(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Pin Edge vs Bid <b class="${((Number(p.pinnacle_prob)-mkrPx)*100)>=0?'pos':'neg'}">${fmtPct((Number(p.pinnacle_prob)-mkrPx)*100)}</b> &bull; vs Ask <b class="${((Number(p.pinnacle_prob)-netEff)*100)>=0?'pos':'neg'}">${fmtPct((Number(p.pinnacle_prob)-netEff)*100)}</b></div></div>`
     : '';
   document.getElementById('m-body').innerHTML = `
     ${execBox}
@@ -2476,9 +2481,9 @@ function openPlayModal(slug) {
     ${pinBox}
     ${!isBook && p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Intel:</b><div style="margin-top:3px;">${escHtml(p.pregame_notes)}</div></div>` : ''}
     <div class="m-grid">
-      <div class="m-box"><div class="kpi-l">${isBook ? 'Pinnacle / Book Fair' : 'Model Fair %'}</div><div class="kpi-v pos" style="font-size:18px;">${(fairP*100).toFixed(1)}%</div><div class="kpi-s">${fairSub} (${probToAmerican(fairP)})</div></div>
-      <div class="m-box"><div class="kpi-l">Ask + Net API Fee (${rebPct}% Rebate)</div><div class="kpi-v" style="font-size:18px;">${(netEff*100).toFixed(2)}c</div><div class="kpi-s">Net EV <b class="${netTkrEv>=0?'pos':'neg'}">${fmtPct(netTkrEv)}</b> (${netFeeC.toFixed(2)}c net / ${feeC.toFixed(2)}c gross &rarr; ${fmtPct(p.fee_adj_ev_pct)})</div></div>
-      <div class="m-box"><div class="kpi-l">Maker Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${(mkrPx*100).toFixed(1)}c</div><div class="kpi-s">Maker Edge <b>${fmtPct(p.maker_ev_pct)}</b></div></div>
+      <div class="m-box"><div class="kpi-l">${isBook ? 'Pinnacle / Book Fair' : 'Pure Model %'}</div><div class="kpi-v pos" style="font-size:18px;">${(fairP*100).toFixed(1)}%</div><div class="kpi-s">${fairSub} (${probToAmerican(fairP)})</div></div>
+      <div class="m-box"><div class="kpi-l">Ask + Net API Fee (${rebPct}% Rebate)</div><div class="kpi-v" style="font-size:18px;">${(netEff*100).toFixed(2)}c</div><div class="kpi-s">Model Edge <b class="${netAskEdgePts>=0?'pos':'neg'}">${fmtPct(netAskEdgePts)}</b> (${fmtPct(netAskRoi)} ROI &bull; ${netFeeC.toFixed(2)}c net / ${feeC.toFixed(2)}c gross &rarr; ${fmtPct(grossAskRoi)} gross ROI)</div></div>
+      <div class="m-box"><div class="kpi-l">Maker Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${(mkrPx*100).toFixed(1)}c</div><div class="kpi-s">Model Edge <b class="${mkrEdgePts>=0?'pos':'neg'}">${fmtPct(mkrEdgePts)}</b> (${fmtPct(mkrRoi)} ROI)</div></div>
       <div class="m-box"><div class="kpi-l">Book Liquidity</div><div class="kpi-v" style="font-size:18px;">$${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div><div class="kpi-s">Spread ${Number(p.spread_cents||0).toFixed(1)}c</div></div>
     </div>
     ${orderBox}`;
@@ -2767,11 +2772,11 @@ function renderRecord(d) {
   const pTbl = document.getElementById('pending-grade-tbl');
   if (pTbl) {
     pTbl.innerHTML = pendList.length
-      ? `<thead><tr><th>Date</th><th>Sport</th><th>Matchup</th><th>Play</th><th class="num">Maker / Ask</th><th class="num">Our Win %</th><th class="num">Edge (vs Bid)</th></tr></thead><tbody>` +
+      ? `<thead><tr><th>Date</th><th>Sport</th><th>Matchup</th><th>Play</th><th class="num">Maker / Ask</th><th class="num">Model %</th><th class="num">Model Edge (vs Bid)</th></tr></thead><tbody>` +
         pendList.map(p => {
           const mkr = Number(p.maker_bid_price || p.price_paid || 0.5);
           const ask = Number(p.price_paid || 0.5);
-          const fair = Number(p.combined_prob || p.raw_model_prob || 0.5);
+          const fair = Number(p.raw_model_prob || p.model_prob || p.combined_prob || 0.5);
           const edgePts = (fair - mkr) * 100;
           return `<tr>
             <td>${escHtml(String(p.event_date || '').slice(5))}</td>

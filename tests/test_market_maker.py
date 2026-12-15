@@ -401,6 +401,148 @@ class TestMarketMakerEngine(unittest.TestCase):
         self.assertEqual(compute_hostile_stress_test(bad_rows)["verdict"], "FAIL")
         self.assertEqual(compute_hostile_stress_test(good_rows[:5])["verdict"], "BUILDING_SAMPLE")
 
+    def test_ws_l2_recorder_queue_depletion_subminute_markouts_and_anti_wall_gate(self) -> None:
+        import json
+
+        from betting_analyst.pm_us_ws_recorder import (
+            WebSocketShadowTracker,
+            load_fresh_ws_books,
+            parse_ws_market_data_to_book_metrics,
+        )
+
+        # 1. Verify pm_us_ws_recorder.py is strictly read-only (zero order or PrivateWebSocket code)
+        ws_src = Path("src/betting_analyst/pm_us_ws_recorder.py").read_text(encoding="utf-8")
+        for forbidden in ("orders.create", "orders.cancel", "PrivateWebSocket(", "POLYMARKET_LIVE_TRADING"):
+            self.assertNotIn(forbidden, ws_src)
+
+        # 2. Anti-Wall Queue Gate blocks 2-sided spread on crowded 2c book ($10k wall) when not jumping to #1
+        crowded = compute_avellaneda_stoikov_quotes(
+            p_fair_yes=0.50,
+            sigma_fair=0.05,
+            yes_bid=0.49,
+            yes_ask=0.51,
+            tick=0.01,
+            has_external_anchor=False,
+            yes_top_bid_usd=10000.0,
+            no_top_bid_usd=10000.0,
+            min_two_sided_capture_cents=1.5,
+        )
+        self.assertTrue(crowded["wall_blocked"])
+        self.assertIsNone(crowded["two_sided"])
+        self.assertIn("CROWDED_WALL", crowded["wall_block_reason"])
+
+        # Uncrowded 4c spread with shallow $400 queue passes as UNCROWDED sweet spot
+        uncrowded = compute_avellaneda_stoikov_quotes(
+            p_fair_yes=0.50,
+            sigma_fair=0.02,
+            yes_bid=0.48,
+            yes_ask=0.52,
+            tick=0.01,
+            has_external_anchor=False,
+            yes_top_bid_usd=400.0,
+            no_top_bid_usd=400.0,
+        )
+        self.assertFalse(uncrowded["wall_blocked"])
+        self.assertIsNotNone(uncrowded["two_sided"])
+        self.assertTrue(uncrowded["two_sided"]["uncrowded_sweet_spot"])
+
+        # 3. WS L2 message parser + conservative queue depletion + +5s/+30s/+5m markouts + picked-off detection
+        with tempfile.TemporaryDirectory() as tmp:
+            mm_dir = Path(tmp)
+            tracker = WebSocketShadowTracker(mm_dir=mm_dir)
+            slug = "asc-nfl-chi-buf-2026-12-19-neg-3pt5"
+            t0 = datetime(2026, 12, 15, 20, 0, 0, tzinfo=timezone.utc)
+
+            # Seed one OPEN shadow quote at 49c behind $500 queue ahead
+            seed_row = {
+                "shadow_id": "mm_ws_test_yes",
+                "pair_id": None,
+                "posted_utc": t0.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "status": "OPEN",
+                "strategy_type": "DIRECTIONAL_MAKER",
+                "universe": "GAMES_ALTS",
+                "sport": "NFL",
+                "market_slug": slug,
+                "side": "YES",
+                "quote_price": 0.49,
+                "contracts": 100.0,
+                "notional_usd": 49.0,
+                "entry_mid_side": 0.505,
+                "is_front_of_queue": False,
+                "queue_ahead_usd": 500.0,
+                "remaining_queue_ahead_usd": 500.0,
+                "traded_through_usd": 0.0,
+            }
+            (mm_dir / "shadow_mm_ledger.jsonl").write_text(json.dumps(seed_row) + "\n", encoding="utf-8")
+
+            # Initial L2 book at t0: 0.51 bid / 0.53 ask (mid 0.52)
+            md0 = {
+                "marketData": {
+                    "marketSlug": slug,
+                    "bids": [{"px": {"value": "0.51"}, "qty": "800"}, {"px": {"value": "0.50"}, "qty": "1200"}],
+                    "offers": [{"px": {"value": "0.53"}, "qty": "600"}, {"px": {"value": "0.54"}, "qty": "1500"}],
+                    "transactTime": t0.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                }
+            }
+            parsed = parse_ws_market_data_to_book_metrics(md0, received_utc=t0.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            self.assertIsNotNone(parsed)
+            self.assertEqual(parsed[1]["book_source"], "WS_L2")
+            self.assertAlmostEqual(parsed[1]["yes_top_bid_usd"], 408.0, places=1)
+            tracker.on_market_data(md0, now_utc=t0)
+
+            # Trade #1 at t0+10s: $294 (600 shares @ 49c) -> NOT enough to clear $500 queue (must stay OPEN!)
+            tr1 = {"trade": {"marketSlug": slug, "price": {"value": "0.49"}, "quantity": {"value": "600"}}}
+            tracker.on_trade(tr1, now_utc=t0 + timedelta(seconds=10))
+            rows1 = [json.loads(x) for x in (mm_dir / "shadow_mm_ledger.jsonl").read_text().splitlines() if x.strip()]
+            self.assertEqual(rows1[0]["status"], "OPEN")
+            self.assertAlmostEqual(rows1[0]["remaining_queue_ahead_usd"], 206.0, places=1)
+
+            # Sudden 2.5c adverse drop in L2 mid at t0+20s (0.49 bid / 0.50 ask -> mid 0.495, down 2.5c from 0.52)
+            md1 = {
+                "marketData": {
+                    "marketSlug": slug,
+                    "bids": [{"px": {"value": "0.49"}, "qty": "500"}],
+                    "offers": [{"px": {"value": "0.50"}, "qty": "500"}],
+                }
+            }
+            tracker.on_market_data(md1, now_utc=t0 + timedelta(seconds=20))
+
+            # Trade #2 at t0+25s: $245 (500 shares @ 49c) -> clears remaining $206 queue -> FILLED & PICKED-OFF!
+            tr2 = {"trade": {"marketSlug": slug, "price": {"value": "0.49"}, "quantity": {"value": "500"}}}
+            t_fill = t0 + timedelta(seconds=25)
+            tracker.on_trade(tr2, now_utc=t_fill)
+            rows2 = [json.loads(x) for x in (mm_dir / "shadow_mm_ledger.jsonl").read_text().splitlines() if x.strip()]
+            self.assertEqual(rows2[0]["status"], "FILLED")
+            self.assertEqual(rows2[0]["fill_reason"], "WS_QUEUE_CLEARED")
+            self.assertTrue(rows2[0]["ws_queue_verified"])
+            self.assertTrue(rows2[0]["preceded_by_price_move"])
+
+            # L2 updates at +6s (mid 0.48), +35s (mid 0.47), +310s (mid 0.51) stamp exact sub-minute markouts!
+            for dt_s, b_px, a_px in ((6, "0.47", "0.49"), (35, "0.46", "0.48"), (310, "0.50", "0.52")):
+                tracker.on_market_data(
+                    {"marketData": {"marketSlug": slug, "bids": [{"px": {"value": b_px}, "qty": "400"}], "offers": [{"px": {"value": a_px}, "qty": "400"}]}},
+                    now_utc=t_fill + timedelta(seconds=dt_s),
+                )
+
+            summary = json.loads((mm_dir / "shadow_mm_summary.json").read_text(encoding="utf-8"))
+            self.assertAlmostEqual(summary["markout_horizons"]["m_5s"], -1.0, places=2)
+            self.assertAlmostEqual(summary["markout_horizons"]["m_30s"], -2.0, places=2)
+            self.assertAlmostEqual(summary["markout_horizons"]["m_5m"], 2.0, places=2)
+            fd = summary["fill_diagnostics"]
+            self.assertEqual(fd["yes_fills"], 1)
+            self.assertEqual(fd["no_fills"], 0)
+            self.assertEqual(fd["ws_queue_verified_fills"], 1)
+            self.assertEqual(fd["preceded_by_move_pct"], 100.0)
+            self.assertAlmostEqual(fd["net_edge_per_contract_cents"], 2.0, places=2)
+
+            # Flush & reload fresh WS L2 books
+            tracker.connected = True
+            tracker.flush_books_to_disk(force=True)
+            fresh, ws_st = load_fresh_ws_books(ws_books_path=mm_dir / "ws_books_latest.json", now_utc=t_fill + timedelta(seconds=320))
+            self.assertIn(slug, fresh)
+            self.assertTrue(ws_st["connected"])
+            self.assertEqual(ws_st["l2_books_live"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

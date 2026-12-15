@@ -445,12 +445,18 @@ def compute_avellaneda_stoikov_quotes(
     min_two_sided_capture_cents: float = 1.5,
     min_directional_ev_pct: float = 2.0,
     min_directional_edge_cents: float = 1.2,
+    max_two_sided_queue_ahead_usd: float = 1500.0,
+    min_uncrowded_two_sided_spread_cents: float = 3.0,
 ) -> dict[str, Any]:
     """Compute Avellaneda-Stoikov reservation price (with correlated factor skew), dynamic half-spread & 2-level Maker ladder.
 
     Formula:
       r_t = clip(p_fair - lambda_I * I_t * sigma - lambda_C * C_t * sigma + k_obi * OBI, 0.02, 0.98)
       h_t = max(tick, h_0 + 0.42 * sigma + 0.015 * tox_norm + 0.30 * book_dispersion)
+
+    Includes Small-Bankroll Anti-Wall Queue Gate: blocks TWO_SIDED_SPREAD on tight 1c–2c books when
+    queue ahead exceeds `max_two_sided_queue_ahead_usd` ($1,500), routing to +EV Directional Maker or
+    uncrowded 3c–6c spreads instead.
     """
     t = normalize_tick(tick)
     t_f = float(t)
@@ -485,8 +491,10 @@ def compute_avellaneda_stoikov_quotes(
     max_yes_post = max(t, floor_to_tick(ya - t, t))
     max_no_post = max(t, floor_to_tick(no_ask_mkt - t, t))
 
-    # --- C. Evaluate TWO_SIDED_SPREAD (Market-Neutral Quoting + 2-Level Ladder) ---
+    # --- C. Evaluate TWO_SIDED_SPREAD (Market-Neutral Quoting + 2-Level Ladder + Anti-Wall Gate) ---
     two_sided: dict[str, Any] | None = None
+    wall_blocked = False
+    wall_block_reason: str | None = None
     if spread_ticks >= 2 and toxicity_score < 70 and 0.06 <= r_yes <= 0.94:
         eff_hs = min(half_spread, max(t_f, 0.45 * spread_f))
         raw_q_yes = min(float(max_yes_post), r_yes - eff_hs)
@@ -520,24 +528,32 @@ def compute_avellaneda_stoikov_quotes(
             no_jumps = q_no > no_bid_mkt
             yes_q_ahead = 0.0 if yes_jumps else (float(yes_top_bid_usd) if yes_top_bid_usd is not None else None)
             no_q_ahead = 0.0 if no_jumps else (float(no_top_bid_usd) if no_top_bid_usd is not None else None)
-            rt_roi_pct = round(((1.0 / combined) - 1.0) * 100.0, 2) if combined > 0 else 0.0
-            two_sided = {
-                "yes_bid_quote": float(q_yes),
-                "yes_bid_str": format_tick_price(q_yes, t),
-                "no_bid_quote": float(q_no),
-                "no_bid_str": format_tick_price(q_no, t),
-                "yes_ladder": _build_two_level_ladder(q_yes, t, r_yes, max_yes_post),
-                "no_ladder": _build_two_level_ladder(q_no, t, r_no, max_no_post),
-                "combined_cost": round(combined, 4),
-                "spread_capture_cents": capture_cents,
-                "round_trip_roi_pct": rt_roi_pct,
-                "yes_queue_priority": "FRONT_OF_QUEUE (#1)" if yes_jumps else "JOIN_TOP_BID",
-                "no_queue_priority": "FRONT_OF_QUEUE (#1)" if no_jumps else "JOIN_TOP_BID",
-                "yes_queue_ahead_usd": round(yes_q_ahead, 2) if yes_q_ahead is not None else None,
-                "no_queue_ahead_usd": round(no_q_ahead, 2) if no_q_ahead is not None else None,
-                "yes_ev_pct": round(((p_fair_yes / float(q_yes)) - 1.0) * 100.0, 2),
-                "no_ev_pct": round((((1.0 - p_fair_yes) / float(q_no)) - 1.0) * 100.0, 2),
-            }
+            max_q_ahead = max(yes_q_ahead or 0.0, no_q_ahead or 0.0)
+
+            if spread_f * 100.0 < float(min_uncrowded_two_sided_spread_cents) and max_q_ahead > float(max_two_sided_queue_ahead_usd):
+                wall_blocked = True
+                wall_block_reason = f"CROWDED_WALL (${max_q_ahead:,.0f} ahead on {spread_f*100.0:.1f}c spread)"
+            else:
+                rt_roi_pct = round(((1.0 / combined) - 1.0) * 100.0, 2) if combined > 0 else 0.0
+                uncrowded = (spread_f * 100.0 >= float(min_uncrowded_two_sided_spread_cents)) and (max_q_ahead <= float(max_two_sided_queue_ahead_usd))
+                two_sided = {
+                    "yes_bid_quote": float(q_yes),
+                    "yes_bid_str": format_tick_price(q_yes, t),
+                    "no_bid_quote": float(q_no),
+                    "no_bid_str": format_tick_price(q_no, t),
+                    "yes_ladder": _build_two_level_ladder(q_yes, t, r_yes, max_yes_post),
+                    "no_ladder": _build_two_level_ladder(q_no, t, r_no, max_no_post),
+                    "combined_cost": round(combined, 4),
+                    "spread_capture_cents": capture_cents,
+                    "round_trip_roi_pct": rt_roi_pct,
+                    "yes_queue_priority": "FRONT_OF_QUEUE (#1)" if yes_jumps else "JOIN_TOP_BID",
+                    "no_queue_priority": "FRONT_OF_QUEUE (#1)" if no_jumps else "JOIN_TOP_BID",
+                    "yes_queue_ahead_usd": round(yes_q_ahead, 2) if yes_q_ahead is not None else None,
+                    "no_queue_ahead_usd": round(no_q_ahead, 2) if no_q_ahead is not None else None,
+                    "uncrowded_sweet_spot": uncrowded,
+                    "yes_ev_pct": round(((p_fair_yes / float(q_yes)) - 1.0) * 100.0, 2),
+                    "no_ev_pct": round((((1.0 - p_fair_yes) / float(q_no)) - 1.0) * 100.0, 2),
+                }
 
     # --- D. Evaluate DIRECTIONAL_MAKER (Skewed +EV Liquidity Provision + 2-Level Ladder) ---
     directional: dict[str, Any] | None = None
@@ -580,6 +596,7 @@ def compute_avellaneda_stoikov_quotes(
                 unc_shrink = 1.0 / (1.0 + (float(sigma_fair) / max(0.01, abs(r_side - q_f))) ** 2)
                 kelly_pct = round(min(12.0, full_k * 0.25 * unc_shrink * 100.0), 2)
                 q_ahead = 0.0 if jumps else (float(top_q_usd) if top_q_usd is not None else None)
+                deep_q_warn = q_ahead is not None and q_ahead > 3500.0
                 cand = {
                     "side": side_lbl,
                     "bid_quote": q_f,
@@ -597,6 +614,7 @@ def compute_avellaneda_stoikov_quotes(
                     "kelly_pct": kelly_pct,
                     "queue_priority": "FRONT_OF_QUEUE (#1)" if jumps else "JOIN_TOP_BID",
                     "queue_ahead_usd": round(q_ahead, 2) if q_ahead is not None else None,
+                    "queue_warning": f"DEEP_QUEUE (${q_ahead:,.0f} ahead)" if deep_q_warn else None,
                 }
                 if best_dir is None or cand["res_ev_pct"] > best_dir["res_ev_pct"]:
                     best_dir = cand
@@ -614,8 +632,10 @@ def compute_avellaneda_stoikov_quotes(
     mm_score = 0.0
     anchor_bonus = 10.0 if has_external_anchor else 0.0
     if two_sided is not None and directional is not None:
-        ts_score = min(99.0, 38.0 + _spread_velocity_bonus(two_sided["spread_capture_cents"], spread_f * 100.0) + anchor_bonus - toxicity_score * 0.45)
-        dm_score = min(99.0, 36.0 + directional["res_ev_pct"] * 4.2 + (8.0 if directional["queue_priority"].startswith("FRONT") else 0.0) - toxicity_score * 0.45)
+        ts_sweet = 6.0 if two_sided.get("uncrowded_sweet_spot") else 0.0
+        ts_score = min(99.0, 38.0 + _spread_velocity_bonus(two_sided["spread_capture_cents"], spread_f * 100.0) + anchor_bonus + ts_sweet - toxicity_score * 0.45)
+        dm_q_adj = 8.0 if directional["queue_priority"].startswith("FRONT") else (-8.0 if directional.get("queue_warning") else 0.0)
+        dm_score = min(99.0, 36.0 + directional["res_ev_pct"] * 4.2 + dm_q_adj - toxicity_score * 0.45)
         if two_sided["spread_capture_cents"] >= 2.0 and spread_f * 100.0 <= 7.0 and ts_score >= dm_score - 3.0:
             strategy_type = "TWO_SIDED_SPREAD"
             mm_score = round(min(99.0, max(ts_score, dm_score) + 5.0), 1)
@@ -623,13 +643,15 @@ def compute_avellaneda_stoikov_quotes(
             strategy_type = "DIRECTIONAL_MAKER"
             mm_score = round(min(99.0, dm_score + 5.0), 1)
     elif two_sided is not None:
+        ts_sweet = 6.0 if two_sided.get("uncrowded_sweet_spot") else 0.0
         strategy_type = "TWO_SIDED_SPREAD"
-        mm_score = round(_clip(36.0 + _spread_velocity_bonus(two_sided["spread_capture_cents"], spread_f * 100.0) + anchor_bonus - toxicity_score * 0.45, 5.0, 99.0), 1)
+        mm_score = round(_clip(36.0 + _spread_velocity_bonus(two_sided["spread_capture_cents"], spread_f * 100.0) + anchor_bonus + ts_sweet - toxicity_score * 0.45, 5.0, 99.0), 1)
     elif directional is not None:
+        dm_q_adj = 8.0 if directional["queue_priority"].startswith("FRONT") else (-8.0 if directional.get("queue_warning") else 0.0)
         strategy_type = "DIRECTIONAL_MAKER"
         mm_score = round(
             _clip(
-                36.0 + directional["res_ev_pct"] * 4.2 + (8.0 if directional["queue_priority"].startswith("FRONT") else 0.0) - toxicity_score * 0.45,
+                36.0 + directional["res_ev_pct"] * 4.2 + dm_q_adj - toxicity_score * 0.45,
                 5.0,
                 99.0,
             ),
@@ -648,6 +670,8 @@ def compute_avellaneda_stoikov_quotes(
         "optimal_half_spread_cents": round(half_spread * 100.0, 2),
         "spread_cents": round(spread_f * 100.0, 2),
         "spread_ticks": spread_ticks,
+        "wall_blocked": wall_blocked,
+        "wall_block_reason": wall_block_reason,
         "two_sided": two_sided,
         "directional": directional,
     }
@@ -1336,8 +1360,8 @@ def _score_candidate_row(
         max_inventory_usd=max_inv,
         book_dispersion=book_disp,
         has_external_anchor=fair_info["has_external_anchor"],
-        yes_top_bid_usd=(book_metrics or {}).get("yes_top_bid_usd"),
-        no_top_bid_usd=(book_metrics or {}).get("no_top_bid_usd"),
+        yes_top_bid_usd=(book_metrics or {}).get("yes_top_bid_usd") if (book_metrics or {}).get("yes_top_bid_usd") is not None else (book_metrics or {}).get("top_bid_usd"),
+        no_top_bid_usd=(book_metrics or {}).get("no_top_bid_usd") if (book_metrics or {}).get("no_top_bid_usd") is not None else (book_metrics or {}).get("top_ask_usd"),
     )
 
     return {
@@ -1347,6 +1371,7 @@ def _score_candidate_row(
         "no_bid": round(1.0 - ya, 4),
         "no_ask": round(1.0 - yb, 4),
         "book_verified": book_metrics is not None,
+        "book_source": (book_metrics or {}).get("book_source") or ("REST_L2" if book_metrics is not None else "EVENT_BBO"),
         "bid_depth_top3_usd": (book_metrics or {}).get("bid_depth_top3_usd"),
         "ask_depth_top3_usd": (book_metrics or {}).get("ask_depth_top3_usd"),
         "total_depth_top3_usd": depth_usd,
@@ -1387,12 +1412,15 @@ def run_mm_scan(
     save: bool = True,
 ) -> dict[str, Any]:
     """Run full read-only Multi-Universe Market-Making Scan + optional Shadow Fill Simulation tick."""
+    from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
+
     now_utc = datetime.now(timezone.utc)
     generated_utc = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     sharp_by_slug, model_by_slug = _load_local_anchors(ledger_dir=ledger_dir, reports_dir=reports_dir, now_utc=now_utc)
     inv_by_slug = _inventory_map_from_positions(account_positions)
     factor_net_map, factor_exposure_summary = compute_correlated_factor_exposure(account_positions)
+    ws_books, ws_status = load_fresh_ws_books(ws_books_path=mm_dir / "ws_books_latest.json", max_age_seconds=300.0, now_utc=now_utc)
 
     candidates = _fetch_universe_candidates(
         sports=sports,
@@ -1402,10 +1430,16 @@ def run_mm_scan(
     )
     futures_coherence_map = compute_futures_coherence_map(candidates)
 
-    # Pass 1: Fast event-BBO scoring across ALL open markets (zero `/book` calls yet)
+    # Pass 1: Fast scoring across ALL open markets (already enriched with live WS L2 where available!)
     scored_pass1: list[dict[str, Any]] = []
     live_bbo_by_slug: dict[str, dict[str, Any]] = {}
+    wall_blocked_count = 0
+    ws_books_used = 0
     for c in candidates:
+        slug = c["market_slug"]
+        ws_bm = ws_books.get(slug)
+        if ws_bm is not None:
+            ws_books_used += 1
         row = _score_candidate_row(
             c,
             sharp_by_slug=sharp_by_slug,
@@ -1413,9 +1447,11 @@ def run_mm_scan(
             inv_by_slug=inv_by_slug,
             factor_net_map=factor_net_map,
             futures_coherence_map=futures_coherence_map,
-            book_metrics=None,
+            book_metrics=ws_bm,
         )
-        live_bbo_by_slug[c["market_slug"]] = {
+        if row.get("wall_blocked"):
+            wall_blocked_count += 1
+        live_bbo_by_slug[slug] = {
             "yes_bid": row["yes_bid"],
             "yes_ask": row["yes_ask"],
             "p_fair_yes": row["p_fair_yes"],
@@ -1425,7 +1461,7 @@ def run_mm_scan(
         if row["strategy_type"] != "NONE":
             scored_pass1.append(row)
 
-    # Select balanced top candidates across all 3 universes for live `/book` depth + OBI verification
+    # Select balanced top unverified candidates across all 3 universes for polite REST `/book` fallback
     scored_pass1.sort(key=lambda r: (-float(r["mm_score"]), r["toxicity_score"], -float(r["spread_cents"])))
     quotas = {"GAMES_ALTS": 10, "NFL_PROPS": 7, "FUTURES_AWARDS": 7}
     to_verify: list[dict[str, Any]] = []
@@ -1433,7 +1469,7 @@ def run_mm_scan(
     for univ, q_lim in quotas.items():
         cnt = 0
         for r in scored_pass1:
-            if r["universe"] == univ and r["market_slug"] not in seen_verify:
+            if r["universe"] == univ and not r.get("book_verified") and r["market_slug"] not in seen_verify:
                 to_verify.append(r)
                 seen_verify.add(r["market_slug"])
                 cnt += 1
@@ -1442,23 +1478,26 @@ def run_mm_scan(
     for r in scored_pass1:
         if len(to_verify) >= int(max_book_checks):
             break
-        if r["market_slug"] not in seen_verify:
+        if not r.get("book_verified") and r["market_slug"] not in seen_verify:
             to_verify.append(r)
             seen_verify.add(r["market_slug"])
 
-    # Pass 2: Polite `/book` enrichment on top candidates (graceful fallback on 429/1015)
+    # Pass 2: Polite REST `/book` fallback ONLY for top candidates missing from live WebSocket L2 stream
     from polymarket_us import PolymarketUS
 
     pub_client = PolymarketUS()
-    book_by_slug: dict[str, dict[str, Any]] = {}
+    book_by_slug: dict[str, dict[str, Any]] = dict(ws_books)
     rate_limited = False
     for idx, r in enumerate(to_verify[: int(max_book_checks)]):
         slug = r["market_slug"]
+        if slug in book_by_slug:
+            continue
         if idx > 0 and book_pause_s > 0:
             time.sleep(book_pause_s)
         try:
             bm = fetch_public_book_metrics(slug, client=pub_client)
             if bm:
+                bm["book_source"] = "REST_L2"
                 book_by_slug[slug] = bm
         except RuntimeError as exc:
             if "RATE_LIMIT" in str(exc):
@@ -1467,13 +1506,13 @@ def run_mm_scan(
         except Exception:
             continue
 
-    # Re-score verified candidates with true `/book` depth, OBI, microprice & queue-ahead size
+    # Re-score REST-verified candidates with true `/book` depth, OBI, microprice & Anti-Wall queue check
     cand_by_slug = {c["market_slug"]: c for c in candidates}
     final_all: list[dict[str, Any]] = []
     for r in scored_pass1:
         slug = r["market_slug"]
         bm = book_by_slug.get(slug)
-        if bm is not None:
+        if bm is not None and not r.get("book_verified"):
             r2 = _score_candidate_row(
                 cand_by_slug[slug],
                 sharp_by_slug=sharp_by_slug,
@@ -1483,6 +1522,8 @@ def run_mm_scan(
                 futures_coherence_map=futures_coherence_map,
                 book_metrics=bm,
             )
+            if r2.get("wall_blocked") and not r.get("wall_blocked"):
+                wall_blocked_count += 1
             live_bbo_by_slug[slug] = {
                 "yes_bid": r2["yes_bid"],
                 "yes_ask": r2["yes_ask"],
@@ -1536,10 +1577,13 @@ def run_mm_scan(
 
     payload = {
         "generated_utc": generated_utc,
-        "mode": "READ_ONLY_MAKER_SCAN_V2",
+        "mode": "READ_ONLY_MAKER_SCAN_V3",
         "candidates_scanned": len(candidates),
-        "books_verified": len(book_by_slug),
+        "books_verified": sum(1 for q in final_quotes if q.get("book_verified")),
+        "ws_books_used": ws_books_used,
+        "wall_blocked_count": wall_blocked_count,
         "rate_limited": rate_limited,
+        "ws_status": ws_status,
         "total_quotes": len(final_quotes),
         "by_universe": by_universe,
         "by_strategy": by_strategy,
@@ -1709,13 +1753,17 @@ def summarize_shadow_mm_ledger(rows: Sequence[Mapping[str, Any]]) -> dict[str, A
     spread_caps = [float(r["spread_captured_cents"]) for r in filled_q if r.get("spread_captured_cents") is not None]
     markouts = [float(r["markout_cents"]) for r in filled_q if r.get("markout_cents") is not None]
 
-    # Multi-horizon post-fill markout averages (+20m, +60m, +4h, terminal)
+    # Multi-horizon post-fill markout averages (+5s, +30s, +5m, +20m, +30m, +60m, +4h, terminal)
     def _avg_h(key: str) -> float | None:
         vals = [float(r[key]) for r in filled_q if r.get(key) is not None]
         return round(sum(vals) / len(vals), 2) if vals else None
 
     markout_horizons = {
+        "m_5s": _avg_h("markout_5s_cents"),
+        "m_30s": _avg_h("markout_30s_cents"),
+        "m_5m": _avg_h("markout_5m_cents"),
         "m_20m": _avg_h("markout_20m_cents"),
+        "m_30m": _avg_h("markout_30m_cents"),
         "m_60m": _avg_h("markout_60m_cents"),
         "m_240m": _avg_h("markout_240m_cents"),
         "terminal": _avg_h("markout_terminal_cents"),
@@ -1742,6 +1790,43 @@ def summarize_shadow_mm_ledger(rows: Sequence[Mapping[str, Any]]) -> dict[str, A
     realized_pnl = sum(float(r.get("settled_pnl_usd") or 0.0) for r in settled_q)
     unrealized_pnl = sum(float(r.get("unrealized_pnl_usd") or 0.0) for r in filled_q if r.get("status") == "FILLED")
     total_pnl = realized_pnl + unrealized_pnl
+
+    # Go/No-Go Fill Diagnostics: Bid/Ask asymmetry, picked-off rate, net edge/ct, WS queue verification
+    yes_fills = sum(1 for r in filled_q if str(r.get("side") or "").upper() == "YES")
+    no_fills = sum(1 for r in filled_q if str(r.get("side") or "").upper() == "NO")
+    total_filled_contracts = sum(float(r.get("contracts") or 0.0) for r in filled_q)
+    net_edge_per_ct = round((total_pnl / total_filled_contracts) * 100.0, 2) if total_filled_contracts > 0 else None
+
+    if len(filled_q) < 4:
+        bal_label = "BUILDING_SAMPLE"
+    else:
+        yes_share = yes_fills / len(filled_q)
+        if yes_share >= 0.72:
+            bal_label = "YES_HEAVY"
+        elif yes_share <= 0.28:
+            bal_label = "NO_HEAVY"
+        else:
+            bal_label = "BALANCED"
+
+    move_tracked = [r for r in filled_q if r.get("preceded_by_price_move") is not None]
+    move_hits = sum(1 for r in move_tracked if bool(r.get("preceded_by_price_move")))
+    move_pct = round((move_hits / len(move_tracked)) * 100.0, 1) if move_tracked else None
+    ws_verified_fills = sum(1 for r in filled_q if bool(r.get("ws_queue_verified")))
+    wait_secs = [float(r["queue_wait_sec"]) for r in filled_q if r.get("queue_wait_sec") is not None]
+    avg_wait_min = round((sum(wait_secs) / len(wait_secs)) / 60.0, 1) if wait_secs else None
+
+    fill_diagnostics = {
+        "yes_fills": yes_fills,
+        "no_fills": no_fills,
+        "bid_ask_balance_label": bal_label,
+        "preceded_by_move_count": move_hits,
+        "preceded_by_move_tracked": len(move_tracked),
+        "preceded_by_move_pct": move_pct,
+        "ws_queue_verified_fills": ws_verified_fills,
+        "net_edge_per_contract_cents": net_edge_per_ct,
+        "total_filled_contracts": round(total_filled_contracts, 1),
+        "avg_queue_wait_min": avg_wait_min,
+    }
 
     by_strategy: dict[str, dict[str, Any]] = {}
     for st in ("TWO_SIDED_SPREAD", "DIRECTIONAL_MAKER"):
@@ -1777,6 +1862,7 @@ def summarize_shadow_mm_ledger(rows: Sequence[Mapping[str, Any]]) -> dict[str, A
         "avg_spread_captured_cents": round(sum(spread_caps) / len(spread_caps), 2) if spread_caps else None,
         "avg_markout_cents": round(sum(markouts) / len(markouts), 2) if markouts else None,
         "markout_horizons": markout_horizons,
+        "fill_diagnostics": fill_diagnostics,
         "hostile_stress": hostile_stress,
         "realized_pnl_usd": round(realized_pnl, 2),
         "unrealized_pnl_usd": round(unrealized_pnl, 2),
@@ -1798,136 +1884,188 @@ def update_shadow_mm_book(
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
     """Advance the strictly read-only Shadow MM book by 1 tick: fills, multi-horizon markouts, hysteresis & toxic pulls."""
+    from betting_analyst.pm_us_ws_recorder import shadow_ledger_lock
+
     now = now_utc or datetime.now(timezone.utc)
     now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = _load_shadow_ledger(ledger_path)
+    lock_path = Path(ledger_path).parent / "shadow_mm.lock"
 
-    # 1. Update existing OPEN and FILLED shadow quotes against current live BBO
-    for r in rows:
-        st = r.get("status")
-        if st not in {"OPEN", "FILLED"}:
-            continue
-        slug = str(r.get("market_slug") or "")
-        side = str(r.get("side") or "YES").upper()
-        q_px = float(r.get("quote_price") or 0.5)
-        contracts = float(r.get("contracts") or 0.0)
+    with shadow_ledger_lock(lock_path):
+        rows = _load_shadow_ledger(ledger_path)
 
-        bbo = live_bbo_by_slug.get(slug)
-        if not bbo:
+        # 1. Update existing OPEN and FILLED shadow quotes against current live BBO
+        for r in rows:
+            st = r.get("status")
+            if st not in {"OPEN", "FILLED"}:
+                continue
+            slug = str(r.get("market_slug") or "")
+            side = str(r.get("side") or "YES").upper()
+            q_px = float(r.get("quote_price") or 0.5)
+            contracts = float(r.get("contracts") or 0.0)
+
+            bbo = live_bbo_by_slug.get(slug)
+            if not bbo:
+                if st == "OPEN":
+                    posted_dt = _parse_iso_utc(r.get("posted_utc"))
+                    if posted_dt and (now - posted_dt).total_seconds() > 36 * 3600:
+                        r["status"] = "EXPIRED"
+                        r["closed_utc"] = now_iso
+                continue
+
+            yb = float(bbo["yes_bid"])
+            ya = float(bbo["yes_ask"])
+            live_mid_side = 0.5 * (yb + ya) if side == "YES" else (1.0 - 0.5 * (yb + ya))
+            live_fair_side = float(bbo.get("p_fair_yes", 0.5)) if side == "YES" else (1.0 - float(bbo.get("p_fair_yes", 0.5)))
+            tox_score = int(bbo.get("toxicity_score") or 0)
+
             if st == "OPEN":
                 posted_dt = _parse_iso_utc(r.get("posted_utc"))
-                if posted_dt and (now - posted_dt).total_seconds() > 36 * 3600:
-                    r["status"] = "EXPIRED"
+                age_min = ((now - posted_dt).total_seconds() / 60.0) if posted_dt else 0.0
+
+                # Auto-pull BEFORE checking fills if Toxicity Shield tripped (>=70)
+                if tox_score >= 70:
+                    r["status"] = "CANCELED_TOXIC"
+                    r["cancel_reason"] = f"Toxicity Shield ({tox_score})"
                     r["closed_utc"] = now_iso
-            continue
+                    continue
 
-        yb = float(bbo["yes_bid"])
-        ya = float(bbo["yes_ask"])
-        live_mid_side = 0.5 * (yb + ya) if side == "YES" else (1.0 - 0.5 * (yb + ya))
-        live_fair_side = float(bbo.get("p_fair_yes", 0.5)) if side == "YES" else (1.0 - float(bbo.get("p_fair_yes", 0.5)))
-        tox_score = int(bbo.get("toxicity_score") or 0)
+                # Queue Hysteresis: hold queue priority for small fair moves (0.5c–2.5c), cancel only if >2.5c underwater
+                if live_fair_side < q_px - 0.025:
+                    r["status"] = "CANCELED_STALE"
+                    r["cancel_reason"] = f"Fair moved to {live_fair_side*100:.1f}c (< bid {q_px*100:.1f}c)"
+                    r["closed_utc"] = now_iso
+                    continue
+                elif live_fair_side < q_px - 0.005:
+                    r["hysteresis_holds"] = int(r.get("hysteresis_holds") or 0) + 1
 
-        if st == "OPEN":
-            posted_dt = _parse_iso_utc(r.get("posted_utc"))
-            age_min = ((now - posted_dt).total_seconds() / 60.0) if posted_dt else 0.0
-
-            # Auto-pull BEFORE checking fills if Toxicity Shield tripped (>=70)
-            if tox_score >= 70:
-                r["status"] = "CANCELED_TOXIC"
-                r["cancel_reason"] = f"Toxicity Shield ({tox_score})"
-                r["closed_utc"] = now_iso
-                continue
-
-            # Queue Hysteresis: hold queue priority for small fair moves (0.5c–2.5c), cancel only if >2.5c underwater
-            if live_fair_side < q_px - 0.025:
-                r["status"] = "CANCELED_STALE"
-                r["cancel_reason"] = f"Fair moved to {live_fair_side*100:.1f}c (< bid {q_px*100:.1f}c)"
-                r["closed_utc"] = now_iso
-                continue
-            elif live_fair_side < q_px - 0.005:
-                r["hysteresis_holds"] = int(r.get("hysteresis_holds") or 0) + 1
-
-            filled, reason = _check_conservative_maker_fill(
-                r,
-                live_yes_bid=yb,
-                live_yes_ask=ya,
-                age_minutes=age_min,
-            )
-            if filled:
+                filled, reason = _check_conservative_maker_fill(
+                    r,
+                    live_yes_bid=yb,
+                    live_yes_ask=ya,
+                    age_minutes=age_min,
+                )
+                if filled:
+                    mk_now = round((live_mid_side - q_px) * 100.0, 2)
+                    wait_sec = round(max(0.0, (now - posted_dt).total_seconds()), 1) if posted_dt else None
+                    r["status"] = "FILLED"
+                    r["filled_utc"] = now_iso
+                    r["fill_reason"] = reason
+                    r["ws_queue_verified"] = bool(r.get("ws_queue_verified", False))
+                    r["fill_mid_side"] = round(live_mid_side, 4)
+                    r["spread_captured_cents"] = round((float(r.get("entry_mid_side") or live_mid_side) - q_px) * 100.0, 2)
+                    r["latest_mid_side"] = round(live_mid_side, 4)
+                    r["markout_cents"] = mk_now
+                    r["unrealized_pnl_usd"] = round(contracts * (live_mid_side - q_px), 2)
+                    r["queue_wait_sec"] = wait_sec
+            elif st == "FILLED":
                 mk_now = round((live_mid_side - q_px) * 100.0, 2)
-                r["status"] = "FILLED"
-                r["filled_utc"] = now_iso
-                r["fill_reason"] = reason
-                r["fill_mid_side"] = round(live_mid_side, 4)
-                r["spread_captured_cents"] = round((float(r.get("entry_mid_side") or live_mid_side) - q_px) * 100.0, 2)
                 r["latest_mid_side"] = round(live_mid_side, 4)
                 r["markout_cents"] = mk_now
                 r["unrealized_pnl_usd"] = round(contracts * (live_mid_side - q_px), 2)
-        elif st == "FILLED":
-            mk_now = round((live_mid_side - q_px) * 100.0, 2)
-            r["latest_mid_side"] = round(live_mid_side, 4)
-            r["markout_cents"] = mk_now
-            r["unrealized_pnl_usd"] = round(contracts * (live_mid_side - q_px), 2)
 
-            # Stamp multi-horizon post-fill markout checkpoints (+20m, +60m, +4h)
-            filled_dt = _parse_iso_utc(r.get("filled_utc"))
-            since_fill_min = ((now - filled_dt).total_seconds() / 60.0) if filled_dt else 0.0
-            if since_fill_min >= 18.0 and r.get("markout_20m_cents") is None:
-                r["markout_20m_cents"] = mk_now
-            if since_fill_min >= 55.0 and r.get("markout_60m_cents") is None:
-                r["markout_60m_cents"] = mk_now
-            if since_fill_min >= 220.0 and r.get("markout_240m_cents") is None:
-                r["markout_240m_cents"] = mk_now
+                # Stamp multi-horizon post-fill markout checkpoints (+20m, +30m, +60m, +4h)
+                filled_dt = _parse_iso_utc(r.get("filled_utc"))
+                since_fill_min = ((now - filled_dt).total_seconds() / 60.0) if filled_dt else 0.0
+                if since_fill_min >= 18.0 and r.get("markout_20m_cents") is None:
+                    r["markout_20m_cents"] = mk_now
+                if since_fill_min >= 28.0 and r.get("markout_30m_cents") is None:
+                    r["markout_30m_cents"] = mk_now
+                if since_fill_min >= 55.0 and r.get("markout_60m_cents") is None:
+                    r["markout_60m_cents"] = mk_now
+                if since_fill_min >= 220.0 and r.get("markout_240m_cents") is None:
+                    r["markout_240m_cents"] = mk_now
 
-            if live_mid_side >= 0.99:
-                r["status"] = "SETTLED"
-                r["settled_utc"] = now_iso
-                r["markout_terminal_cents"] = round((1.0 - q_px) * 100.0, 2)
-                r["settled_pnl_usd"] = round(contracts * (1.0 - q_px), 2)
-                r["unrealized_pnl_usd"] = 0.0
-            elif live_mid_side <= 0.01:
-                r["status"] = "SETTLED"
-                r["settled_utc"] = now_iso
-                r["markout_terminal_cents"] = round(-q_px * 100.0, 2)
-                r["settled_pnl_usd"] = round(-contracts * q_px, 2)
-                r["unrealized_pnl_usd"] = 0.0
+                if live_mid_side >= 0.99:
+                    r["status"] = "SETTLED"
+                    r["settled_utc"] = now_iso
+                    r["markout_terminal_cents"] = round((1.0 - q_px) * 100.0, 2)
+                    r["settled_pnl_usd"] = round(contracts * (1.0 - q_px), 2)
+                    r["unrealized_pnl_usd"] = 0.0
+                elif live_mid_side <= 0.01:
+                    r["status"] = "SETTLED"
+                    r["settled_utc"] = now_iso
+                    r["markout_terminal_cents"] = round(-q_px * 100.0, 2)
+                    r["settled_pnl_usd"] = round(-contracts * q_px, 2)
+                    r["unrealized_pnl_usd"] = 0.0
 
-    # 2. Post new safe virtual resting Maker quotes (strictly read-only shadow ledger)
-    active_keys = {
-        (str(r.get("market_slug")), str(r.get("side")))
-        for r in rows
-        if r.get("status") in {"OPEN", "FILLED"}
-    }
-    cur_open = sum(1 for r in rows if r.get("status") == "OPEN")
-    added = 0
+        # 2. Post new safe virtual resting Maker quotes (strictly read-only shadow ledger)
+        active_keys = {
+            (str(r.get("market_slug")), str(r.get("side")))
+            for r in rows
+            if r.get("status") in {"OPEN", "FILLED"}
+        }
+        cur_open = sum(1 for r in rows if r.get("status") == "OPEN")
+        added = 0
 
-    for q in quotes:
-        if cur_open >= int(max_open_quotes) or added >= int(max_new_per_tick):
-            break
-        if int(q.get("toxicity_score") or 0) >= 60:
-            continue
-        slug = str(q.get("market_slug") or "")
-        st = str(q.get("strategy_type") or "")
-        mid_yes = float(q.get("pm_mid_yes") or 0.5)
-
-        if st == "TWO_SIDED_SPREAD" and q.get("two_sided"):
-            ts = q["two_sided"]
-            if (slug, "YES") in active_keys or (slug, "NO") in active_keys:
+        for q in quotes:
+            if cur_open >= int(max_open_quotes) or added >= int(max_new_per_tick):
+                break
+            if int(q.get("toxicity_score") or 0) >= 60:
                 continue
-            pair_id = f"mm_{uuid.uuid4().hex[:10]}"
-            for side_lbl, px_key, prio_key, qa_key, entry_mid in (
-                ("YES", "yes_bid_quote", "yes_queue_priority", "yes_queue_ahead_usd", mid_yes),
-                ("NO", "no_bid_quote", "no_queue_priority", "no_queue_ahead_usd", 1.0 - mid_yes),
-            ):
-                q_px = float(ts[px_key])
+            slug = str(q.get("market_slug") or "")
+            st = str(q.get("strategy_type") or "")
+            mid_yes = float(q.get("pm_mid_yes") or 0.5)
+
+            if st == "TWO_SIDED_SPREAD" and q.get("two_sided"):
+                ts = q["two_sided"]
+                if (slug, "YES") in active_keys or (slug, "NO") in active_keys:
+                    continue
+                pair_id = f"mm_{uuid.uuid4().hex[:10]}"
+                for side_lbl, px_key, prio_key, qa_key, entry_mid in (
+                    ("YES", "yes_bid_quote", "yes_queue_priority", "yes_queue_ahead_usd", mid_yes),
+                    ("NO", "no_bid_quote", "no_queue_priority", "no_queue_ahead_usd", 1.0 - mid_yes),
+                ):
+                    q_px = float(ts[px_key])
+                    contracts = round(float(notional_per_leg_usd) / max(0.02, q_px), 2)
+                    is_front = str(ts.get(prio_key) or "").startswith("FRONT")
+                    qa_val = ts.get(qa_key)
+                    rem_qa = 0.0 if is_front else (float(qa_val) if qa_val is not None else 500.0)
+                    rows.append(
+                        {
+                            "shadow_id": f"{pair_id}_{side_lbl.lower()}",
+                            "pair_id": pair_id,
+                            "posted_utc": now_iso,
+                            "status": "OPEN",
+                            "strategy_type": "TWO_SIDED_SPREAD",
+                            "universe": q.get("universe"),
+                            "sport": q.get("sport"),
+                            "event_title": q.get("event_title"),
+                            "question": q.get("question"),
+                            "market_slug": slug,
+                            "side": side_lbl,
+                            "quote_price": round(q_px, 4),
+                            "contracts": contracts,
+                            "notional_usd": round(contracts * q_px, 2),
+                            "entry_mid_side": round(entry_mid, 4),
+                            "is_front_of_queue": is_front,
+                            "queue_ahead_usd": qa_val,
+                            "remaining_queue_ahead_usd": round(rem_qa, 2),
+                            "traded_through_usd": 0.0,
+                            "expected_capture_cents": ts.get("spread_capture_cents"),
+                            "reward_eligible": bool(q.get("reward_eligible", False)),
+                        }
+                    )
+                    active_keys.add((slug, side_lbl))
+                    cur_open += 1
+                    added += 1
+            elif st == "DIRECTIONAL_MAKER" and q.get("directional"):
+                dm = q["directional"]
+                side_lbl = str(dm["side"]).upper()
+                if (slug, side_lbl) in active_keys:
+                    continue
+                q_px = float(dm["bid_quote"])
                 contracts = round(float(notional_per_leg_usd) / max(0.02, q_px), 2)
+                entry_mid = mid_yes if side_lbl == "YES" else (1.0 - mid_yes)
+                is_front = str(dm.get("queue_priority") or "").startswith("FRONT")
+                qa_val = dm.get("queue_ahead_usd")
+                rem_qa = 0.0 if is_front else (float(qa_val) if qa_val is not None else 500.0)
                 rows.append(
                     {
-                        "shadow_id": f"{pair_id}_{side_lbl.lower()}",
-                        "pair_id": pair_id,
+                        "shadow_id": f"mm_{uuid.uuid4().hex[:10]}_{side_lbl.lower()}",
+                        "pair_id": None,
                         "posted_utc": now_iso,
                         "status": "OPEN",
-                        "strategy_type": "TWO_SIDED_SPREAD",
+                        "strategy_type": "DIRECTIONAL_MAKER",
                         "universe": q.get("universe"),
                         "sport": q.get("sport"),
                         "event_title": q.get("event_title"),
@@ -1938,59 +2076,27 @@ def update_shadow_mm_book(
                         "contracts": contracts,
                         "notional_usd": round(contracts * q_px, 2),
                         "entry_mid_side": round(entry_mid, 4),
-                        "is_front_of_queue": str(ts.get(prio_key) or "").startswith("FRONT"),
-                        "queue_ahead_usd": ts.get(qa_key),
-                        "expected_capture_cents": ts.get("spread_capture_cents"),
+                        "is_front_of_queue": is_front,
+                        "queue_ahead_usd": qa_val,
+                        "remaining_queue_ahead_usd": round(rem_qa, 2),
+                        "traded_through_usd": 0.0,
+                        "expected_ev_pct": dm.get("maker_ev_pct"),
                         "reward_eligible": bool(q.get("reward_eligible", False)),
                     }
                 )
                 active_keys.add((slug, side_lbl))
                 cur_open += 1
                 added += 1
-        elif st == "DIRECTIONAL_MAKER" and q.get("directional"):
-            dm = q["directional"]
-            side_lbl = str(dm["side"]).upper()
-            if (slug, side_lbl) in active_keys:
-                continue
-            q_px = float(dm["bid_quote"])
-            contracts = round(float(notional_per_leg_usd) / max(0.02, q_px), 2)
-            entry_mid = mid_yes if side_lbl == "YES" else (1.0 - mid_yes)
-            rows.append(
-                {
-                    "shadow_id": f"mm_{uuid.uuid4().hex[:10]}_{side_lbl.lower()}",
-                    "pair_id": None,
-                    "posted_utc": now_iso,
-                    "status": "OPEN",
-                    "strategy_type": "DIRECTIONAL_MAKER",
-                    "universe": q.get("universe"),
-                    "sport": q.get("sport"),
-                    "event_title": q.get("event_title"),
-                    "question": q.get("question"),
-                    "market_slug": slug,
-                    "side": side_lbl,
-                    "quote_price": round(q_px, 4),
-                    "contracts": contracts,
-                    "notional_usd": round(contracts * q_px, 2),
-                    "entry_mid_side": round(entry_mid, 4),
-                    "is_front_of_queue": str(dm.get("queue_priority") or "").startswith("FRONT"),
-                    "queue_ahead_usd": dm.get("queue_ahead_usd"),
-                    "expected_ev_pct": dm.get("maker_ev_pct"),
-                    "reward_eligible": bool(q.get("reward_eligible", False)),
-                }
-            )
-            active_keys.add((slug, side_lbl))
-            cur_open += 1
-            added += 1
 
-    rows = rows[-500:]
-    _save_shadow_ledger(rows, ledger_path)
-    summary = summarize_shadow_mm_ledger(rows)
+        rows = rows[-500:]
+        _save_shadow_ledger(rows, ledger_path)
+        summary = summarize_shadow_mm_ledger(rows)
 
-    summary_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = summary_path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    tmp.replace(summary_path)
-    return summary
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = summary_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        tmp.replace(summary_path)
+        return summary
 
 
 def load_latest_mm_payload(
@@ -1998,13 +2104,19 @@ def load_latest_mm_payload(
     mm_dir: Path = DEFAULT_MM_DIR,
     account_positions: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Load persisted MM quotes & shadow summary (recomputing live direct + correlated factor skew from account positions)."""
+    """Load persisted MM quotes & shadow summary (recomputing live direct + correlated factor skew and WS status)."""
+    from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
+
     q_path = mm_dir / "mm_quotes_latest.json"
     s_path = mm_dir / "shadow_mm_summary.json"
+    _, ws_status = load_fresh_ws_books(ws_books_path=mm_dir / "ws_books_latest.json", max_age_seconds=300.0)
     payload: dict[str, Any] = {
         "generated_utc": None,
         "candidates_scanned": 0,
         "books_verified": 0,
+        "ws_books_used": 0,
+        "wall_blocked_count": 0,
+        "ws_status": ws_status,
         "total_quotes": 0,
         "by_universe": {"GAMES_ALTS": 0, "NFL_PROPS": 0, "FUTURES_AWARDS": 0},
         "by_strategy": {"TWO_SIDED_SPREAD": 0, "DIRECTIONAL_MAKER": 0},
@@ -2022,6 +2134,11 @@ def load_latest_mm_payload(
             payload["shadow_summary"] = json.loads(s_path.read_text(encoding="utf-8"))
         except Exception:
             pass
+    payload["ws_status"] = ws_status
+    if "fill_diagnostics" not in (payload.get("shadow_summary") or {}):
+        ledger_p = mm_dir / "shadow_mm_ledger.jsonl"
+        if ledger_p.exists():
+            payload["shadow_summary"] = summarize_shadow_mm_ledger(_load_shadow_ledger(ledger_p))
 
     # Refresh direct + correlated factor exposure & skew live against current account positions!
     if account_positions:

@@ -2675,15 +2675,21 @@ function renderMarketMaker() {
   if (cntEl) cntEl.textContent = allQuotes.length;
 
   const metaEl = document.getElementById('mm-meta-txt');
+  const ws = mm.ws_status || {};
   if (metaEl) {
+    const wsTxt = ws.connected
+      ? `WS LIVE (${ws.l2_books_live||0} L2 • ${(ws.total_trades_seen||0).toLocaleString()} trades)`
+      : (ws.l2_books_live ? `WS Cached (${ws.l2_books_live} L2)` : 'WS Standby');
+    const wallTxt = (mm.wall_blocked_count || 0) > 0 ? ` • Anti-Wall filtered ${mm.wall_blocked_count}` : '';
     metaEl.textContent = mm.generated_utc
-      ? `Scanned ${(mm.candidates_scanned||0).toLocaleString()} markets • ${mm.books_verified||0} L2 books • ${String(mm.generated_utc).slice(11,16)} UTC`
-      : 'No Maker scan yet — click Scan Maker Books.';
+      ? `${wsTxt} • Scanned ${(mm.candidates_scanned||0).toLocaleString()} mkts • ${mm.books_verified||0} L2 verified${wallTxt} • ${String(mm.generated_utc).slice(11,16)} UTC`
+      : `${wsTxt} • No Maker scan yet — click Scan Maker Books.`;
   }
 
   // 1. Shadow MM Live Scoreboard + Hostile Go/No-Go Stress Test KPIs
   const sh = mm.shadow_summary || {};
   const hs = sh.hostile_stress || {};
+  const fd = sh.fill_diagnostics || {};
   const kpiEl = document.getElementById('mm-shadow-kpis');
   if (kpiEl) {
     const mk = sh.avg_markout_cents;
@@ -2691,13 +2697,14 @@ function renderMarketMaker() {
     const vText = hs.verdict === 'PASS'
       ? `<span class="pos">PASS</span>`
       : (hs.verdict === 'FAIL' ? `<span class="neg">FAIL</span>` : `<span class="warn">WAIT (${hs.n_fills||0}/${hs.min_fills_required||15})</span>`);
+    const wsFillNote = fd.ws_queue_verified_fills ? ` • ${fd.ws_queue_verified_fills} WS-queue` : '';
     kpiEl.innerHTML = [
-      ['Shadow Quotes', `${sh.open_quotes ?? 0} Open`, `${sh.total_posted ?? 0} posted • ${sh.filled_quotes ?? 0} filled (${Number(sh.fill_rate_pct||0).toFixed(1)}%)`],
+      ['Shadow Quotes', `${sh.open_quotes ?? 0} Open`, `${sh.total_posted ?? 0} posted • ${sh.filled_quotes ?? 0} filled (${Number(sh.fill_rate_pct||0).toFixed(1)}%)${wsFillNote}`],
       ['2-Sided Round-Trips', `${sh.matched_round_trips ?? 0} Matched`, `Locked spread ${fmt$(sh.locked_round_trip_pnl_usd ?? 0)}`],
-      ['Spread vs. Markout', `${sc!=null ? '+'+Number(sc).toFixed(1)+'c' : 'n/a'} <span class="sub">/</span> <span class="${cls(mk)}">${mk!=null ? (mk>=0?'+':'')+Number(mk).toFixed(1)+'c' : 'n/a'}</span>`, 'Raw entry discount vs. adverse selection'],
+      ['Spread vs. Markout', `${sc!=null ? '+'+Number(sc).toFixed(1)+'c' : 'n/a'} <span class="sub">/</span> <span class="${cls(mk)}">${mk!=null ? (mk>=0?'+':'')+Number(mk).toFixed(1)+'c' : 'n/a'}</span>`, `Net/ct: ${fd.net_edge_per_contract_cents!=null ? (fd.net_edge_per_contract_cents>=0?'+':'')+Number(fd.net_edge_per_contract_cents).toFixed(2)+'c' : 'n/a'}`],
       ['Raw Shadow PnL', `<span class="${cls(sh.total_shadow_pnl_usd)}">${fmt$(sh.total_shadow_pnl_usd ?? 0)}</span>`, `$0 rewards • Realized ${fmt$(sh.realized_pnl_usd ?? 0)}`],
       ['Hostile Go/No-Go', vText, `2x adverse + -0.5c: ${fmt$(hs.hostile_pnl_usd ?? 0)}`],
-      ['Shield & Hysteresis', `<span class="blue">${sh.toxic_pulls_avoided ?? 0} Pulls</span>`, `${sh.hysteresis_holds ?? 0} queue holds • ${sh.stale_cancels ?? 0} stale`],
+      ['Live Stream & Shield', ws.connected ? `<span class="pos">WS LIVE</span>` : `<span class="blue">${sh.toxic_pulls_avoided ?? 0} Pulls</span>`, `${ws.l2_books_live ?? 0} L2 • ${sh.toxic_pulls_avoided ?? 0} toxic pulls • ${sh.hysteresis_holds ?? 0} holds`],
     ].map(([l,v,s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
   }
 
@@ -2768,7 +2775,12 @@ function renderMarketMaker() {
       const corrBadge = Math.abs(corrUsd) >= 50
         ? `<span class="badge b-inj" title="Correlated factor ${escHtml(q.dominant_factor||'')} skew ${Number(q.correlated_skew_cents||0).toFixed(2)}c">CORR ${escHtml(String(q.dominant_factor||'').replace('TEAM:NFL:',''))} $${Math.round(Math.abs(corrUsd))}</span>`
         : '';
-      const verBadge = q.book_verified ? `<span class="badge b-a" title="Live L2 /book top-5 depth verified">L2</span>` : '';
+      const verBadge = q.book_verified
+        ? `<span class="badge ${q.book_source==='WS_L2'?'b-ap':'b-a'}" title="${q.book_source==='WS_L2'?'Real-time WebSocket L2 depth verified':'Live REST /book L2 depth verified'}">${q.book_source==='WS_L2'?'WS L2':'L2'}</span>`
+        : '';
+      const sweetBadge = (is2 && ts.uncrowded_sweet_spot)
+        ? `<span class="badge b-ap" title="Uncrowded 3c+ spread with <=$1,500 queue ahead — ideal for small bankroll">UNCROWDED</span>`
+        : (q.wall_blocked ? `<span class="badge b-gold" title="${escHtml(q.wall_block_reason||'Crowded wall filtered from 2-sided quoting')}">WALL-SKIP</span>` : '');
       const rewBadge = q.reward_eligible ? `<span class="badge b-mod" title="Polymarket US sports liquidity-reward market family (excluded from raw PnL)">REWARD</span>` : '';
       const cohBadge = (q.event_overround != null)
         ? `<span class="badge b-spt" title="Joint Sum-to-1 overround across ${q.event_outcomes_count||0} outcomes">Sum ${(Number(q.event_overround)*100).toFixed(1)}%</span>`
@@ -2794,11 +2806,12 @@ function renderMarketMaker() {
           <div class="pk-tiny">+${Number(ts.round_trip_roi_pct||0).toFixed(1)}% RT &bull; Fair ${(Number(q.p_fair_yes||0.5)*100).toFixed(1)}%</div>`;
       } else if (dm) {
         const prio = String(dm.queue_priority||'').startsWith('FRONT') ? '#1 Queue ($0 ahead)' : (dm.queue_ahead_usd!=null ? `Join ($${Math.round(dm.queue_ahead_usd).toLocaleString()} ahead)` : 'Join Top Bid');
+        const qWarn = dm.queue_warning ? ` <span class="badge b-gold">${escHtml(dm.queue_warning)}</span>` : '';
         const dL = Array.isArray(dm.ladder) ? dm.ladder : [];
         const ladSub = (use2L && dL.length >= 2)
           ? `L1(25%): ${(dL[0].price*100).toFixed(1)}c &bull; L2(75%): ${(dL[1].price*100).toFixed(1)}c &bull; r=${(Number(dm.r_side_skewed||0)*100).toFixed(1)}%`
           : `r=${(Number(dm.r_side_skewed||0)*100).toFixed(1)}% &bull; Skew ${Number(q.total_skew_cents||0).toFixed(1)}c`;
-        quoteHtml = `<div><b class="blue">${dm.side} @ ${(dm.bid_quote*100).toFixed(1)}c</b> <span class="sub">(${prio})</span></div>
+        quoteHtml = `<div><b class="blue">${dm.side} @ ${(dm.bid_quote*100).toFixed(1)}c</b> <span class="sub">(${prio})</span>${qWarn}</div>
           <div class="pk-tiny">${ladSub}</div>`;
         edgeHtml = `<div class="pk-big pos">+${Number(dm.maker_ev_pct||0).toFixed(1)}%</div>
           <div class="pk-tiny">+${Number(dm.edge_cents||0).toFixed(1)}c vs Fair ${(Number(dm.p_side_fair||0)*100).toFixed(1)}%</div>`;
@@ -2818,7 +2831,7 @@ function renderMarketMaker() {
 
       return `<tr>
         <td>
-          <div style="font-weight:700;color:#fff;">${escHtml(q.question || q.market_slug)} ${verBadge} ${rewBadge} ${invBadge} ${corrBadge} ${cohBadge}</div>
+          <div style="font-weight:700;color:#fff;">${escHtml(q.question || q.market_slug)} ${verBadge} ${sweetBadge} ${rewBadge} ${invBadge} ${corrBadge} ${cohBadge}</div>
           <div class="pk-tiny"><span class="badge b-spt">${escHtml(univTag)}</span> &bull; Score <b>${Number(q.mm_score||0).toFixed(0)}</b>${q.minutes_to_start!=null ? ` &bull; Starts in ${Math.round(q.minutes_to_start/60*10)/10}h` : ''}${pinNote}${dispNote}</div>
         </td>
         <td>${stratBadge}<div class="pk-tiny">${escHtml(q.anchor_source||'')}</div></td>
@@ -2834,35 +2847,58 @@ function renderMarketMaker() {
     }).join('') || `<tr><td colspan="7" style="color:var(--muted);padding:24px;text-align:center;">No Maker quotes match this filter. Click <b>&#8635; Scan Maker Books</b> to scan Games, Alt Lines, NFL Props &amp; Futures.</td></tr>`}</tbody>`;
   }
 
-  // 3. Multi-Horizon Markouts + Hostile Stress Bar & Shadow Activity Log
+  // 3. Multi-Horizon Markouts (+5s/+30s/+5m/+30m/+60m/Final) + Go/No-Go Fill Diagnostics
   const mh = sh.markout_horizons || {};
   const fmtMk = v => v == null ? 'n/a' : `<b class="${cls(v)}">${v>=0?'+':''}${Number(v).toFixed(2)}c</b>`;
   const hBar = document.getElementById('mm-horizons-bar');
   if (hBar) {
+    const balLabel = fd.bid_ask_balance_label || 'WAIT';
+    const balCls = balLabel === 'BALANCED' ? 'pos' : (balLabel === 'BUILDING_SAMPLE' ? 'sub' : 'warn');
+    const pickTxt = fd.preceded_by_move_pct != null
+      ? `<b class="${Number(fd.preceded_by_move_pct)>45?'neg':'pos'}">${Number(fd.preceded_by_move_pct).toFixed(0)}%</b> (${fd.preceded_by_move_count||0}/${fd.preceded_by_move_tracked||0})`
+      : 'tracking via WS';
+    const netCt = fd.net_edge_per_contract_cents != null
+      ? `<b class="${cls(fd.net_edge_per_contract_cents)}">${fd.net_edge_per_contract_cents>=0?'+':''}${Number(fd.net_edge_per_contract_cents).toFixed(2)}c/ct</b>`
+      : 'n/a';
     hBar.innerHTML = `
-      <span class="pill">+20m Markout: ${fmtMk(mh.m_20m)}</span>
-      <span class="pill">+60m Markout: ${fmtMk(mh.m_60m)}</span>
-      <span class="pill">+4h Markout: ${fmtMk(mh.m_240m)}</span>
-      <span class="pill">Terminal: ${fmtMk(mh.terminal)}</span>
-      <span class="pill">Hostile Stress (${escHtml(hs.verdict||'WAIT')}): Base <b>${fmt$(hs.base_pnl_usd??0)}</b> &rarr; Hostile <b class="${cls(hs.hostile_pnl_usd)}">${fmt$(hs.hostile_pnl_usd??0)}</b></span>`;
+      <span class="pill">+5s: ${fmtMk(mh.m_5s)}</span>
+      <span class="pill">+30s: ${fmtMk(mh.m_30s)}</span>
+      <span class="pill">+5m: ${fmtMk(mh.m_5m)}</span>
+      <span class="pill">+30m: ${fmtMk(mh.m_30m ?? mh.m_20m)}</span>
+      <span class="pill">+60m: ${fmtMk(mh.m_60m)}</span>
+      <span class="pill">Final: ${fmtMk(mh.terminal)}</span>
+      <span class="pill">Bid/Ask Fills: <b class="${balCls}">Y ${fd.yes_fills??0} / N ${fd.no_fills??0}</b> (${escHtml(balLabel)})</span>
+      <span class="pill">Picked-Off Rate: ${pickTxt}</span>
+      <span class="pill">Net Edge/Contract: ${netCt}</span>
+      <span class="pill">Hostile Stress (${escHtml(hs.verdict||'WAIT')}): Base <b>${fmt$(hs.base_pnl_usd??0)}</b> &rarr; <b class="${cls(hs.hostile_pnl_usd)}">${fmt$(hs.hostile_pnl_usd??0)}</b></span>`;
   }
 
   const shBadge = document.getElementById('mm-shadow-badge');
-  if (shBadge) shBadge.textContent = `${sh.filled_quotes ?? 0} fills • ${sh.open_quotes ?? 0} open • Stress: ${hs.verdict || 'WAIT'}`;
+  if (shBadge) shBadge.textContent = `${sh.filled_quotes ?? 0} fills (${fd.ws_queue_verified_fills ?? 0} WS-queue) • ${sh.open_quotes ?? 0} open • Stress: ${hs.verdict || 'WAIT'}`;
   const shTbl = document.getElementById('mm-shadow-tbl');
   if (shTbl) {
     const rec = sh.recent_quotes || [];
-    shTbl.innerHTML = `<thead><tr><th>Posted</th><th>Strategy</th><th>Market</th><th>Side @ Quote</th><th>Status</th><th class="num">Spread Cap</th><th class="num">Markout (+20m/+60m)</th><th class="num">Shadow PnL</th></tr></thead>
+    shTbl.innerHTML = `<thead><tr><th>Posted</th><th>Strategy</th><th>Market</th><th>Side @ Quote</th><th>Status</th><th class="num">Spread Cap</th><th class="num">Markout (+5s/+30s/+5m)</th><th class="num">Shadow PnL</th></tr></thead>
       <tbody>${rec.map(r => {
         const stCls = r.status==='FILLED'||r.status==='SETTLED' ? 'b-ap' : (r.status==='OPEN' ? 'b-a' : 'b-inj');
         const pnl = r.status==='SETTLED' ? r.settled_pnl_usd : r.unrealized_pnl_usd;
-        const mSub = (r.markout_20m_cents != null || r.markout_60m_cents != null)
-          ? `<div class="pk-tiny">${r.markout_20m_cents!=null?(r.markout_20m_cents>=0?'+':'')+Number(r.markout_20m_cents).toFixed(1)+'c':'-'} / ${r.markout_60m_cents!=null?(r.markout_60m_cents>=0?'+':'')+Number(r.markout_60m_cents).toFixed(1)+'c':'-'}</div>`
+        const hasSub = r.markout_5s_cents != null || r.markout_30s_cents != null || r.markout_5m_cents != null;
+        const mSub = hasSub
+          ? `<div class="pk-tiny">${r.markout_5s_cents!=null?(r.markout_5s_cents>=0?'+':'')+Number(r.markout_5s_cents).toFixed(1)+'c':'-'} / ${r.markout_30s_cents!=null?(r.markout_30s_cents>=0?'+':'')+Number(r.markout_30s_cents).toFixed(1)+'c':'-'} / ${r.markout_5m_cents!=null?(r.markout_5m_cents>=0?'+':'')+Number(r.markout_5m_cents).toFixed(1)+'c':'-'}</div>`
+          : ((r.markout_20m_cents != null || r.markout_60m_cents != null)
+              ? `<div class="pk-tiny">20m ${r.markout_20m_cents!=null?(r.markout_20m_cents>=0?'+':'')+Number(r.markout_20m_cents).toFixed(1)+'c':'-'} / 60m ${r.markout_60m_cents!=null?(r.markout_60m_cents>=0?'+':'')+Number(r.markout_60m_cents).toFixed(1)+'c':'-'}</div>`
+              : '');
+        const flags = [
+          r.ws_queue_verified ? '<span class="badge b-ap">WS-Q</span>' : '',
+          r.preceded_by_price_move ? '<span class="badge b-inj">PICKED-OFF</span>' : '',
+        ].filter(Boolean).join(' ');
+        const qInfo = r.status === 'OPEN' && r.remaining_queue_ahead_usd != null
+          ? ` • Queue left: $${Math.round(Number(r.remaining_queue_ahead_usd)).toLocaleString()}`
           : '';
         return `<tr>
           <td>${escHtml(String(r.posted_utc||'').slice(5,16).replace('T',' '))}</td>
           <td><span class="badge ${r.strategy_type==='TWO_SIDED_SPREAD'?'b-gold':'b-sharp'}">${r.strategy_type==='TWO_SIDED_SPREAD'?'2-SIDED':'DIR'}</span></td>
-          <td><b>${escHtml(String(r.question||r.market_slug||'').slice(0,48))}</b><div class="pk-tiny">${escHtml(r.fill_reason || r.cancel_reason || (r.is_front_of_queue?'#1 Front-of-Queue':'Joined Top Bid'))}</div></td>
+          <td><b>${escHtml(String(r.question||r.market_slug||'').slice(0,48))}</b> ${flags}<div class="pk-tiny">${escHtml(r.fill_reason || r.cancel_reason || (r.is_front_of_queue?'#1 Front-of-Queue':'Joined Top Bid'))}${qInfo}</div></td>
           <td><b>${r.side} @ ${(Number(r.quote_price||0)*100).toFixed(1)}c</b> <span class="sub">(${Number(r.contracts||0).toFixed(0)} qty)</span></td>
           <td><span class="badge ${stCls}">${escHtml(r.status||'')}</span></td>
           <td class="num">${r.spread_captured_cents!=null ? '+'+Number(r.spread_captured_cents).toFixed(1)+'c' : '-'}</td>
@@ -3717,6 +3753,14 @@ def serve_dashboard(
     open_browser: bool = False,
     include_account: bool = False,
 ) -> None:
+    if include_account:
+        try:
+            from betting_analyst.pm_us_ws_recorder import start_ws_recorder_thread
+
+            if start_ws_recorder_thread():
+                print("[Dashboard] Started read-only Polymarket US WebSocket L2 & Trade Tape recorder.", flush=True)
+        except Exception as exc:
+            print(f"[Dashboard] WebSocket L2 recorder standby ({type(exc).__name__})", flush=True)
     server = ThreadingHTTPServer((host, port), make_handler(include_account=include_account))
     url = f"http://{host}:{port}"
     mode_lbl = "with local read-only Polymarket US account" if include_account else "public market data only"

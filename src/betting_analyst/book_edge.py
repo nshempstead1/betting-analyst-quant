@@ -269,7 +269,28 @@ def scan_book_edge_sport(
             known_teams.add(h)
         ncaab_matcher = None
 
-    events = list(pm_events) if pm_events is not None else fetch_live_pm_us_events(s, max_events=max_events)
+    # Filter Polymarket US fetches strictly to ET game dates present in sportsbook odds (5x faster)
+    sharp_dates: set[str] = set()
+    for rec in sharp_map.values():
+        ct = str(rec.get("commence_time") or "").strip()
+        if ct:
+            try:
+                from datetime import timedelta
+                dt = datetime.fromisoformat(ct.replace("Z", "+00:00"))
+                et_d = (dt - timedelta(hours=5)).strftime("%Y-%m-%d")
+                sharp_dates.add(et_d)
+            except Exception:
+                pass
+
+    events = (
+        list(pm_events)
+        if pm_events is not None
+        else fetch_live_pm_us_events(
+            s,
+            dates_filter=sorted(sharp_dates) if sharp_dates else None,
+            max_events=max_events,
+        )
+    )
     candidates: list[dict[str, Any]] = []
     matched_games = 0
 

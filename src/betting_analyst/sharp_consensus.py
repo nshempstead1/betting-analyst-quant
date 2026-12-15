@@ -171,7 +171,21 @@ def parse_sharp_consensus(
 ) -> dict[tuple[str, str], dict[str, Any]]:
     """Build sharp-weighted devigged consensus probabilities keyed by `(away_team, home_team)`."""
     s = sport.strip().upper()
-    ncaab_matcher = build_team_matcher(known_ncaab_teams) if (s == "NCAAB" and known_ncaab_teams) else None
+    if s == "NCAAB":
+        if known_ncaab_teams:
+            ncaab_matcher = build_team_matcher(known_ncaab_teams)
+        else:
+            ev_teams = sorted(
+                {
+                    str(ev.get(k) or "").strip()
+                    for ev in events
+                    for k in ("home_team", "away_team")
+                    if str(ev.get(k) or "").strip()
+                }
+            )
+            ncaab_matcher = build_team_matcher(ev_teams) if ev_teams else None
+    else:
+        ncaab_matcher = None
     out: dict[tuple[str, str], dict[str, Any]] = {}
 
     for ev in events:

@@ -728,18 +728,19 @@ def build_dashboard_payload(
         recommend_execution_style = None
 
     if recommend_execution_style is not None:
-        for is_bk, coll in ((False, best_value_bets), (False, model_plays), (True, book_edge_plays)):
+        for mode_kind, coll in (("combined", best_value_bets), ("model", model_plays), ("books", book_edge_plays)):
             for b in coll:
                 slug = str(b.get("market_slug") or "")
                 side_u = str(b.get("side") or "YES").upper()
                 ask_px = float(b.get("price_paid") or 0.5)
                 mkr_px = float(b.get("maker_bid_price") or ask_px)
                 sp_c = float(b.get("spread_cents") or max(0.0, (ask_px - mkr_px) * 100.0))
-                fp = float(
-                    (b.get("book_fair_prob") if is_bk else (b.get("model_prob") or b.get("raw_model_prob")))
-                    or b.get("combined_prob")
-                    or 0.5
-                )
+                if mode_kind == "books":
+                    fp = float(b.get("book_fair_prob") or b.get("combined_prob") or 0.5)
+                elif mode_kind == "combined":
+                    fp = float(b.get("combined_prob") or b.get("model_prob") or b.get("raw_model_prob") or 0.5)
+                else:
+                    fp = float(b.get("model_prob") or b.get("raw_model_prob") or b.get("combined_prob") or 0.5)
                 ws_bm = ws_live_books.get(slug) or {}
                 obi_val = ws_bm.get("obi")
                 qa_val = ws_bm.get("yes_top_bid_usd") if side_u == "YES" else ws_bm.get("no_top_bid_usd")
@@ -2220,7 +2221,10 @@ function renderBestValue() {
   const showSplit = (style === 'split');
   document.getElementById('col-px-hdr').textContent = showMaker ? 'Maker ($0)' : (showSplit ? '50/50 Avg' : 'Ask + Net Fee');
   const bookEvPrefix = (!BEST_ONLY && pinOnlyBooks.length) ? 'Pin' : 'Book';
-  if (edgeHdr) edgeHdr.textContent = isBooks ? (showMaker ? `${bookEvPrefix} Mkr EV` : `${bookEvPrefix} Net EV`) : (showMaker ? 'Model Mkr EV' : 'Model Net EV');
+  if (edgeHdr) {
+    const pxMode = showMaker ? 'vs Bid' : (showSplit ? 'vs Split' : 'vs Ask');
+    edgeHdr.textContent = isBooks ? `Book Edge (${pxMode})` : (isCombined ? `Total Edge (${pxMode})` : `Model Edge (${pxMode})`);
+  }
 
   let list = sportFilteredBase;
   if (dateFilter && dateFilter !== 'ALL') {
@@ -2259,21 +2263,25 @@ function renderBestValue() {
     const mkrPx = Number(p.maker_bid_price || askPx);
     const splitPx = 0.5 * mkrPx + 0.5 * netEffPx;
     const rebPct = Number(p.api_rebate_pct || 0);
-    const pxMain = showMaker ? `${(mkrPx*100).toFixed(0)}&cent;` : (showSplit ? `${(splitPx*100).toFixed(1)}&cent;` : `${(netEffPx*100).toFixed(1)}&cent;`);
+    const execPx = showMaker ? mkrPx : (showSplit ? splitPx : netEffPx);
+    const pxMain = showMaker ? `${(mkrPx*100).toFixed(1)}&cent;` : (showSplit ? `${(splitPx*100).toFixed(1)}&cent;` : `${(netEffPx*100).toFixed(1)}&cent;`);
     const pxSub = showMaker
-      ? `Ask ${(askPx*100).toFixed(0)}c (+${netFeeC.toFixed(2)}c net)`
+      ? `Ask ${(askPx*100).toFixed(1)}c (+${netFeeC.toFixed(2)}c net)`
       : (showSplit
-          ? `50% ${(askPx*100).toFixed(0)}c / 50% ${(mkrPx*100).toFixed(0)}c`
-          : `Ask ${(askPx*100).toFixed(0)}c + ${netFeeC.toFixed(2)}c${rebPct>0?' net':''}`);
-    const netTkrEv = Number(p.net_taker_ev_pct != null ? p.net_taker_ev_pct : (p.fee_adj_ev_pct || 0));
-    const mkrEv = Number(p.maker_ev_pct || 0);
-    const evMain = showMaker ? mkrEv : (showSplit ? (0.5 * netTkrEv + 0.5 * mkrEv) : netTkrEv);
-    const evAlt = showMaker
-      ? `Net Tkr ${fmtPct(netTkrEv)}`
-      : `Gross ${fmtPct(p.fee_adj_ev_pct)} &bull; Mkr ${fmtPct(mkrEv)}`;
+          ? `50% ${(askPx*100).toFixed(1)}c / 50% ${(mkrPx*100).toFixed(1)}c`
+          : `Ask ${(askPx*100).toFixed(1)}c + ${netFeeC.toFixed(2)}c${rebPct>0?' net':''}`);
     const fairP = isBooks
       ? Number(p.book_fair_prob || p.combined_prob || 0.5)
       : (isCombined ? Number(p.combined_prob || p.model_prob || p.raw_model_prob || 0.5) : Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5));
+    // Exact Total Edge = Implied Probability - Active Bid/Take Price (in percentage points / cents per $1 contract)
+    const edgeProbPts = (fairP - execPx) * 100;
+    const roiPct = execPx > 0 ? ((fairP - execPx) / execPx) * 100 : 0;
+    const mkrEdgePts = (fairP - mkrPx) * 100;
+    const tkrEdgePts = (fairP - netEffPx) * 100;
+    const evMain = edgeProbPts;
+    const evAlt = showMaker
+      ? `ROI ${fmtPct(roiPct)} &bull; Tkr ${tkrEdgePts>=0?'+':''}${tkrEdgePts.toFixed(1)}%`
+      : `ROI ${fmtPct(roiPct)} &bull; Mkr ${mkrEdgePts>=0?'+':''}${mkrEdgePts.toFixed(1)}%`;
     const uncPct = (!isBooks && p.model_uncertainty != null) ? Number(p.model_uncertainty) * 100 : null;
     const posP = (!isBooks && p.prob_edge_pos != null) ? Number(p.prob_edge_pos) * 100 : null;
     const fairSub = isBooks
@@ -2284,10 +2292,10 @@ function renderBestValue() {
           ? `Mod ${(Number(p.raw_model_prob || fairP)*100).toFixed(1)}%${p.sharp_prob != null ? ` &bull; Shp ${(Number(p.sharp_prob)*100).toFixed(1)}%` : ''}`
           : (uncPct != null ? `&plusmn;${uncPct.toFixed(1)}%${posP != null ? ` &bull; P(+)${posP.toFixed(0)}%` : ''}` : 'Pure Model'));
 
-    // Column 5: Separate unblended Pinnacle Edge on Model Plays, Sharp Edge on Combined, or Cents Edge + Reverse-Line Arb on Pinnacle Edge tab
+    // Column 5: Separate unblended Pinnacle/Sharp Edge = Sharp Implied % - Active Bid/Take Price
     let col5Html = '';
     if (isBooks) {
-      const edgeC = showMaker ? Number(p.maker_edge_cents ?? ((fairP - mkrPx) * 100)) : Number((fairP - netEffPx) * 100);
+      const edgeC = (fairP - execPx) * 100;
       const revArb = showMaker ? p.reverse_maker_arb_cents : p.reverse_arb_edge_cents;
       const revSub = (revArb != null && Number(revArb) > 0)
         ? `<span class="pos">REV ARB +${Number(revArb).toFixed(1)}c</span>`
@@ -2297,19 +2305,19 @@ function renderBestValue() {
         <div class="pk-tiny">${revSub}</div>
       </div>`;
     } else if (p.pinnacle_prob != null) {
-      const pEv = showMaker ? Number(p.pinnacle_maker_ev_pct ?? 0) : Number(p.pinnacle_taker_ev_pct ?? 0);
+      const pinP = Number(p.pinnacle_prob);
+      const pinEdgePts = (pinP - execPx) * 100;
       const pSrc = p.pinnacle_source === 'Pinnacle' ? 'Pin' : 'Shp';
       const pQ = p.pinnacle_quote_str ? ` (${escHtml(p.pinnacle_quote_str)})` : '';
       col5Html = `<div class="pk-cell">
-        <div class="pk-big ${pEv>=0?'pos':'neg'}">${fmtPct(pEv)}</div>
-        <div class="pk-tiny">${pSrc} ${(Number(p.pinnacle_prob)*100).toFixed(1)}%${pQ}</div>
+        <div class="pk-big ${pinEdgePts>=0?'pos':'neg'}">${pinEdgePts>=0?'+':''}${pinEdgePts.toFixed(1)}%</div>
+        <div class="pk-tiny">${pSrc} ${(pinP*100).toFixed(1)}%${pQ}</div>
       </div>`;
     } else if (p.sharp_prob != null) {
       const shpP = Number(p.sharp_prob);
-      const refPx = showMaker ? mkrPx : netEffPx;
-      const sEv = refPx > 0 ? ((shpP - refPx) / refPx) * 100 : 0;
+      const shpEdgePts = (shpP - execPx) * 100;
       col5Html = `<div class="pk-cell">
-        <div class="pk-big ${sEv>=0?'pos':'neg'}">${fmtPct(sEv)}</div>
+        <div class="pk-big ${shpEdgePts>=0?'pos':'neg'}">${shpEdgePts>=0?'+':''}${shpEdgePts.toFixed(1)}%</div>
         <div class="pk-tiny">Shp ${(shpP*100).toFixed(1)}%${p.value_score != null ? ` &bull; Sc ${Number(p.value_score).toFixed(0)}` : ''}</div>
       </div>`;
     } else {

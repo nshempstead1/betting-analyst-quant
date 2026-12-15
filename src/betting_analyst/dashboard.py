@@ -978,12 +978,15 @@ DASHBOARD_HTML = """<!doctype html>
           <div id="sport-hub-tabs" class="sport-pills"></div>
           <div class="ctrl-row">
             <button id="btn-best-only" class="qbtn" onclick="toggleBestOnly()">&#9733; Strong Only</button>
-            <input id="bv-search" type="text" placeholder="Search team or player..." oninput="renderBestValue()" style="width:165px;"/>
+            <select id="bv-date" onchange="renderBestValue()">
+              <option value="ALL">All Days</option>
+            </select>
+            <input id="bv-search" type="text" placeholder="Search team or player..." oninput="renderBestValue()" style="width:155px;"/>
             <select id="bv-sort" onchange="renderBestValue()">
               <option value="taker">Taker EV (After Fee)</option>
               <option value="maker">Maker EV ($0 Fee)</option>
               <option value="pinnacle">Pinnacle Edge</option>
-              <option value="date">Soonest</option>
+              <option value="date">By Day (Soonest)</option>
             </select>
             <select id="bv-limit" onchange="setBoardLimit(this.value)">
               <option value="5">Show Top 5</option>
@@ -2041,6 +2044,35 @@ function renderBestValue() {
     `<button class="sp-btn ${k===CUR_BV_SPORT?'active':''}" onclick="setBvSport('${k}')">${lbl} <span style="opacity:.7;">(${cnt})</span></button>`
   ).join('');
 
+  // Populate Day filter dropdown with Today / Tomorrow / Weekday labels
+  const dateSel = document.getElementById('bv-date');
+  const sportFilteredBase = (isBooks ? [...allPlays] : allPlays.filter(p => !BEST_ONLY || p.signal_rank === 3))
+    .filter(p => _matchesSport(p, CUR_BV_SPORT));
+  if (dateSel) {
+    const prevDate = dateSel.value || 'ALL';
+    const countsByDate = {};
+    sportFilteredBase.forEach(p => {
+      const d = String(p.event_date || '').slice(0, 10);
+      if (d) countsByDate[d] = (countsByDate[d] || 0) + 1;
+    });
+    const dates = Object.keys(countsByDate).sort();
+    const nowEt = new Date(Date.now() - 5 * 3600 * 1000);
+    const todayStr = nowEt.toISOString().slice(0, 10);
+    const tmrwStr = new Date(nowEt.getTime() + 86400 * 1000).toISOString().slice(0, 10);
+    const fmtDayLbl = d => {
+      const dtObj = new Date(d + 'T12:00:00Z');
+      const wd = isNaN(dtObj.getTime()) ? '' : dtObj.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+      const mmdd = d.slice(5).replace('-', '/');
+      if (d === todayStr) return `Today (${mmdd})`;
+      if (d === tmrwStr) return `Tomorrow (${mmdd})`;
+      return `${wd} ${mmdd}`;
+    };
+    dateSel.innerHTML = `<option value="ALL">All Days (${sportFilteredBase.length})</option>` +
+      dates.map(d => `<option value="${d}">${fmtDayLbl(d)} (${countsByDate[d]})</option>`).join('');
+    dateSel.value = (prevDate !== 'ALL' && countsByDate[prevDate]) ? prevDate : 'ALL';
+  }
+  const dateFilter = dateSel ? dateSel.value : 'ALL';
+
   const sortF = document.getElementById('bv-sort')?.value || 'taker';
   const searchQ = (document.getElementById('bv-search')?.value || '').trim().toLowerCase();
   const style = document.getElementById('slate-style')?.value || 'maker';
@@ -2048,8 +2080,10 @@ function renderBestValue() {
   document.getElementById('col-px-hdr').textContent = showMaker ? 'Maker ($0)' : 'Ask + Fee';
   if (edgeHdr) edgeHdr.textContent = isBooks ? (showMaker ? 'Pin Mkr EV' : 'Pin Tkr EV') : (showMaker ? 'Model Mkr EV' : 'Model EV');
 
-  let list = isBooks ? [...allPlays] : allPlays.filter(p => !BEST_ONLY || p.signal_rank === 3);
-  list = list.filter(p => _matchesSport(p, CUR_BV_SPORT));
+  let list = sportFilteredBase;
+  if (dateFilter && dateFilter !== 'ALL') {
+    list = list.filter(p => String(p.event_date || '').slice(0, 10) === dateFilter);
+  }
   if (searchQ) {
     list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.book_label||''} ${p.pregame_notes||''}`.toLowerCase().includes(searchQ));
   }
@@ -2060,7 +2094,13 @@ function renderBestValue() {
       return pb - pa || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
     }
     if (sortF === 'maker') return (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
-    if (sortF === 'date') return String(a.event_date||'9').localeCompare(String(b.event_date||'9')) || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
+    if (sortF === 'date') {
+      const dCmp = String(a.event_date||'9').localeCompare(String(b.event_date||'9'));
+      if (dCmp !== 0) return dCmp;
+      const tCmp = String(a.start_time||'9').localeCompare(String(b.start_time||'9'));
+      if (tCmp !== 0) return tCmp;
+      return (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
+    }
     if (isBooks) return (b.has_pinnacle?1:0) - (a.has_pinnacle?1:0) || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0) || (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
     return (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0) || (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
   });

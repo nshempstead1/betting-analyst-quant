@@ -155,10 +155,11 @@ The first script was run twice and gave the same results both times.
 3. No holdout is sealed by any code path outside the tests. I did not open the holdout directory.
 4. Gemini's Round 1 NFL job failed both attempts, so there is no three-way comparison.
 5. The Claude worker's own Round 1 files are uncommitted on the server.
+6. This server's GitHub token is read-only. Its first attempt to push this branch and open a pull request was refused.
 
 ## Needs Nick's approval
 
-1. **Give this server's token read access to `betting-analyst-quant-claude`,** or confirm PR #1 holds everything that matters.
+1. **Give this server's token write access to this repository** (contents and pull requests), and read access to `betting-analyst-quant-claude`, or confirm PR #1 holds everything that matters.
 2. **Choose a price source** for NBA, NHL and college basketball. A paid feed would be a purchase.
 3. **Approve a holdout range.** I suggest every game from 2026-12-16 onward, because no model has seen those.
 4. **Lower the NFL model weight in the paper-trading config,** currently 0.22. The evidence supports a value near zero against the closing line.

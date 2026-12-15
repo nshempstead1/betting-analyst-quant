@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
@@ -39,6 +39,89 @@ LEDGER_DIR = PROJECT_ROOT / "data" / "paper_trades"
 REPORTS_DIR = PROJECT_ROOT / "data" / "reports"
 BOT_STATE_DIR = PROJECT_ROOT / "data" / "bot_state"
 CONFIGS_DIR = PROJECT_ROOT / "configs" / "models"
+
+_MARKET_SEARCH_LOCK = threading.Lock()
+_MARKET_SEARCH_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_MARKET_SEARCH_TTL_SEC = 45.0
+
+
+def _quote_val(q: Any) -> float | None:
+    if q is None:
+        return None
+    if isinstance(q, dict):
+        q = q.get("value")
+    try:
+        return float(q)
+    except Exception:
+        return None
+
+
+def _search_live_pm_us_markets(query: str, sport_filter: str = "ALL", limit: int = 18) -> dict[str, Any]:
+    """Strictly keyless public search across open Polymarket US sports markets (cached 45s)."""
+    q = str(query or "").strip().lower()
+    sp_req = str(sport_filter or "ALL").strip().upper()
+    now_ts = time.time()
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if len(q) < 2:
+        return {"ok": True, "checked_utc": now_utc, "results": []}
+
+    from betting_analyst.pm_us_paper import fetch_live_pm_us_events
+
+    sports = ("NFL", "NBA", "NHL", "NCAAB") if sp_req in {"ALL", ""} else ((sp_req,) if sp_req in {"NFL", "NBA", "NHL", "NCAAB"} else ("NFL",))
+    matches: list[dict[str, Any]] = []
+
+    for sp in sports:
+        with _MARKET_SEARCH_LOCK:
+            cached = _MARKET_SEARCH_CACHE.get(sp)
+        if cached and (now_ts - cached[0]) < _MARKET_SEARCH_TTL_SEC:
+            events = cached[1]
+        else:
+            try:
+                events = fetch_live_pm_us_events(sp, max_events=12 if sp != "NCAAB" else 20)
+            except Exception:
+                events = []
+            with _MARKET_SEARCH_LOCK:
+                _MARKET_SEARCH_CACHE[sp] = (now_ts, events)
+
+        for ev in events:
+            ev_slug = str(ev.get("slug") or "")
+            ev_title = str(ev.get("title") or ev_slug)
+            ev_date = str(ev.get("startTime") or "")[:10]
+            for m in ev.get("markets") or []:
+                if m.get("status") != "MARKET_STATUS_OPEN":
+                    continue
+                mslug = str(m.get("slug") or "")
+                question = str(m.get("question") or mslug)
+                hay = f"{question} {mslug} {ev_title} {ev_slug}".lower()
+                if not all(tok in hay for tok in q.split()):
+                    continue
+                yes_bid = _quote_val(m.get("bestBidQuote"))
+                yes_ask = _quote_val(m.get("bestAskQuote"))
+                tick = float(m.get("orderPriceMinTickSize") or 0.01)
+                no_ask = round(1.0 - yes_bid, 4) if yes_bid is not None else None
+                no_bid = round(1.0 - yes_ask, 4) if yes_ask is not None else None
+                matches.append(
+                    {
+                        "sport": "NFL_PROPS" if (sp == "NFL" and "player" in str(m.get("sportsMarketType") or "").lower()) else sp,
+                        "event_slug": ev_slug,
+                        "event_date": ev_date,
+                        "matchup": ev_title,
+                        "market_slug": mslug,
+                        "question": question,
+                        "yes_bid": round(yes_bid, 4) if yes_bid is not None else None,
+                        "yes_ask": round(yes_ask, 4) if yes_ask is not None else None,
+                        "no_bid": no_bid,
+                        "no_ask": no_ask,
+                        "tick": tick,
+                        "checked_utc": now_utc,
+                    }
+                )
+                if len(matches) >= limit * 3:
+                    break
+
+    # Prioritize quoted liquid markets first
+    matches.sort(key=lambda x: (0 if (x["yes_bid"] is not None and x["yes_ask"] is not None) else 1, abs((x["yes_ask"] or 0.5) - (x["yes_bid"] or 0.5))))
+    return {"ok": True, "checked_utc": now_utc, "results": matches[:limit]}
 
 
 def is_live_trading_armed(include_account: bool) -> bool:
@@ -788,6 +871,7 @@ DASHBOARD_HTML = """<!doctype html>
       </nav>
     </div>
     <div class="top-right">
+      <button id="btn-refresh-scan" class="qbtn" onclick="triggerRefreshScan()" title="Run live read-only scan across all 4 sports + NFL props">&#8635; Refresh</button>
       <span id="trade-mode-pill" class="pill hidden">DRY-RUN</span>
       <button id="hdr-bal-btn" class="bal-pill hidden" onclick="showTab('account')">
         <span style="color:var(--muted);font-weight:500;">Avail</span>
@@ -853,6 +937,17 @@ DASHBOARD_HTML = """<!doctype html>
             <button class="qbtn" onclick="clearSlip()">Clear (<span id="slip-cnt">0</span>)</button>
           </div>
         </div>
+
+        <details id="mkt-lookup-box" style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:7px 9px;">
+          <summary style="cursor:pointer;font-size:11.5px;font-weight:700;color:var(--blue);list-style:none;">+ Find Any Polymarket Player / Market</summary>
+          <div style="display:grid;gap:6px;margin-top:7px;">
+            <div style="display:flex;gap:5px;">
+              <input id="mkt-q" type="text" placeholder="e.g. Tuten, PPR, Chiefs..." style="flex:1;min-width:0;" onkeydown="if(event.key==='Enter') searchLiveMarkets()"/>
+              <button class="qbtn active" onclick="searchLiveMarkets()">Go</button>
+            </div>
+            <div id="mkt-q-res" style="display:grid;gap:5px;max-height:175px;overflow-y:auto;font-size:11.5px;color:var(--muted);"></div>
+          </div>
+        </details>
 
         <div class="slip-tabs">
           <button id="st-straight" class="slip-tab active" onclick="switchSlipTab('straight')">Straight (<span id="st-straight-cnt">0</span>)</button>
@@ -1129,11 +1224,14 @@ let RR_MODE = '2';
 let LADDER_MODE = 'price';
 let SELECTED_SLUGS = new Set();
 let CUSTOM_STAKES = {};
+let CUSTOM_PLAYS = {};
+let LAST_SEARCH_RESULTS = [];
 let LAST_VISIBLE = [];
 let PROP_LADDER_GROUPS = [];
 let ACCT_BAL_SYNCED = false;
 let CUR_PREVIEW = null;
 let CUR_COMBO_QUOTE = null;
+let REFRESH_POLL_TIMER = null;
 
 const cleanSelection = s => String(s || '').replace(/\\s*\\((YES|NO)\\)\\s*$/i, '').replace(/\\bANYTIME_TD\\s*<1\\b/i, 'No Anytime TD').replace(/\\bANYTIME_TD\\s*>=1\\b/i, 'Anytime TD');
 const escHtml = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -1202,12 +1300,113 @@ function _getMinBetUsd() {
 
 function _getPlayBySlug(slug) {
   const all = [...(DATA?.best_value_bets || []), ...(DATA?.quarantined_plays || [])];
-  return all.find(p => p.market_slug === slug) || null;
+  return all.find(p => p.market_slug === slug) || CUSTOM_PLAYS[slug] || null;
 }
 
 function _getSelectedPlays() {
   const bySlug = Object.fromEntries((DATA?.best_value_bets || []).map(p => [p.market_slug, p]));
-  return [...SELECTED_SLUGS].map(s => bySlug[s]).filter(Boolean);
+  return [...SELECTED_SLUGS].map(s => bySlug[s] || CUSTOM_PLAYS[s]).filter(Boolean);
+}
+
+async function searchLiveMarkets() {
+  if (window.__STATIC_OVERVIEW__) return;
+  const q = (document.getElementById('mkt-q')?.value || '').trim();
+  const resEl = document.getElementById('mkt-q-res');
+  if (q.length < 2) { resEl.innerHTML = 'Type at least 2 characters (e.g. Tuten, PPR, HOU).'; return; }
+  resEl.innerHTML = 'Searching live Polymarket US markets...';
+  try {
+    const r = await fetch(`/api/market/search?q=${encodeURIComponent(q)}&sport=${encodeURIComponent(CUR_BV_SPORT === 'NFL_PROPS' ? 'NFL' : CUR_BV_SPORT)}`);
+    const d = await r.json();
+    if (!r.ok || !d.ok) { resEl.innerHTML = `<span class="neg">${escHtml(d.error || 'Search failed')}</span>`; return; }
+    LAST_SEARCH_RESULTS = d.results || [];
+    if (!LAST_SEARCH_RESULTS.length) { resEl.innerHTML = 'No open Polymarket US markets matched.'; return; }
+    resEl.innerHTML = LAST_SEARCH_RESULTS.map((m, idx) => {
+      const yb = m.yes_bid != null ? (m.yes_bid*100).toFixed(0)+'c' : '-';
+      const ya = m.yes_ask != null ? (m.yes_ask*100).toFixed(0)+'c' : '-';
+      const na = m.no_ask != null ? (m.no_ask*100).toFixed(0)+'c' : '-';
+      return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:6px 8px;display:grid;gap:4px;">
+        <div style="font-weight:700;color:var(--text);">${escHtml(m.question)}</div>
+        <div class="bar-row" style="font-size:11px;">
+          <span>YES ${yb}/${ya} &bull; NO ${na}</span>
+          <div class="qbtns">
+            <button class="qbtn" onclick="addCustomMarketToSlip(${idx},'YES')">+ YES</button>
+            <button class="qbtn" onclick="addCustomMarketToSlip(${idx},'NO')">+ NO</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  } catch (err) { resEl.innerHTML = `<span class="neg">${escHtml(String(err))}</span>`; }
+}
+
+function addCustomMarketToSlip(idx, side) {
+  const m = LAST_SEARCH_RESULTS[idx];
+  if (!m) return;
+  const isYes = side === 'YES';
+  const ask = isYes ? Number(m.yes_ask || m.yes_bid || 0.5) : Number(m.no_ask || m.no_bid || 0.5);
+  const bid = isYes ? Number(m.yes_bid || Math.max(0.01, ask - 0.02)) : Number(m.no_bid || Math.max(0.01, ask - 0.02));
+  const tick = Number(m.tick || 0.01);
+  const mkr = bid + tick < ask ? Number((bid + tick).toFixed(4)) : Number(bid.toFixed(4));
+  const mid = Number(((bid + ask) / 2).toFixed(4));
+  CUSTOM_PLAYS[m.market_slug] = {
+    market_slug: m.market_slug,
+    event_slug: m.event_slug,
+    event_date: m.event_date,
+    sport: m.sport,
+    matchup: m.matchup,
+    side,
+    selection: `${m.question} (${side})`,
+    price_paid: ask,
+    effective_cost: ask,
+    maker_bid_price: mkr,
+    combined_prob: mid,
+    raw_model_prob: mid,
+    value_score: 50,
+    rec_units: 1.0,
+    signal_rank: 1,
+    tick,
+  };
+  SELECTED_SLUGS.add(m.market_slug);
+  if (!CUSTOM_STAKES[m.market_slug]) CUSTOM_STAKES[m.market_slug] = _defaultStakeForNewPick();
+  renderBetSlip();
+}
+
+async function triggerRefreshScan() {
+  if (window.__STATIC_OVERVIEW__) return;
+  const btn = document.getElementById('btn-refresh-scan');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = 'Scanning...';
+  try {
+    const r = await fetch('/api/refresh-scan', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      btn.textContent = d.cooldown_sec ? `Wait ${d.cooldown_sec}s` : 'Refresh Err';
+      setTimeout(() => { btn.disabled = false; btn.innerHTML = '&#8635; Refresh'; }, 2500);
+      return;
+    }
+    if (REFRESH_POLL_TIMER) clearInterval(REFRESH_POLL_TIMER);
+    REFRESH_POLL_TIMER = setInterval(async () => {
+      try {
+        const sr = await fetch('/api/refresh-status');
+        const sd = await sr.json();
+        if (!sd.running) {
+          clearInterval(REFRESH_POLL_TIMER);
+          REFRESH_POLL_TIMER = null;
+          await refresh();
+          btn.disabled = false;
+          btn.innerHTML = '&#8635; Refresh';
+        }
+      } catch (e) {
+        clearInterval(REFRESH_POLL_TIMER);
+        REFRESH_POLL_TIMER = null;
+        btn.disabled = false;
+        btn.innerHTML = '&#8635; Refresh';
+      }
+    }, 3000);
+  } catch (err) {
+    btn.disabled = false;
+    btn.innerHTML = '&#8635; Refresh';
+  }
 }
 
 function renderAccount(acct) {
@@ -1670,13 +1869,15 @@ function renderBestValue() {
     const sharpLbl = p.sharp_has_tier1 ? 'Pin' : ((p.sharp_books||[]).length ? 'Shp' : '');
     const sharpStr = p.sharp_prob != null ? ` · ${sharpLbl} ${(p.sharp_prob*100).toFixed(0)}%` : '';
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
+    const mkrOnlyTag = p.maker_only_spread ? `<span class="badge b-sharp">MAKER</span>` : '';
+    const projTxt = p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
     const btnHtml = p.signal_rank > 0
       ? `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`
       : `<span class="badge b-inj">$0</span>`;
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
       <div class="pk-main">
-        <div class="pk-title">${sigPill(p)} <span>${escHtml(cleanSelection(p.selection))}</span> ${heldTag}</div>
-        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${p.proj_score ? ' &bull; Sim ' + p.proj_score : ''}</div>
+        <div class="pk-title">${sigPill(p)} <span>${escHtml(cleanSelection(p.selection))}</span> ${mkrOnlyTag} ${heldTag}</div>
+        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${projTxt ? ' &bull; ' + escHtml(projTxt) : ''}</div>
         ${p.pregame_notes ? `<div class="pk-intel">${escHtml(p.pregame_notes)}</div>` : ''}
       </div>
       <div class="pk-cell">
@@ -2005,6 +2206,10 @@ function switchBreak(key, btn) {
 }
 
 async function refresh() {
+  if (window.__STATIC_OVERVIEW__) {
+    document.getElementById('btn-refresh-scan')?.classList.add('hidden');
+    document.getElementById('mkt-lookup-box')?.classList.add('hidden');
+  }
   DATA = window.__STATIC_OVERVIEW__ ? window.__STATIC_OVERVIEW__ : await (await fetch('/api/overview')).json();
   document.getElementById('updated-pill').textContent = (DATA.generated_utc || '').slice(11,16) + ' UTC';
   const dp = document.getElementById('daemon-pill');
@@ -2037,8 +2242,31 @@ def make_handler(
     preview_lock = threading.Lock()
     preview_store: dict[str, dict[str, Any]] = {}
     combo_store: dict[str, dict[str, Any]] = {}
+    refresh_lock = threading.Lock()
+    refresh_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     PREVIEW_TTL_SECONDS = 120.0
     COMBO_TTL_SECONDS = 30.0
+    REFRESH_COOLDOWN_SECONDS = 60.0
+
+    def _run_readonly_snapshot_bg() -> None:
+        import subprocess
+        import sys
+
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "betting_analyst.daemon_24x7", "--once", "--job", "snapshot"],
+                cwd=str(PROJECT_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+            err = None if proc.returncode == 0 else (proc.stderr.strip()[-300:] or f"exit {proc.returncode}")
+        except Exception as exc:
+            err = str(exc)
+        with refresh_lock:
+            refresh_state["running"] = False
+            refresh_state["last_finished_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            refresh_state["last_error"] = err
 
     def _get_client() -> Any:
         if client_factory is not None:
@@ -2094,12 +2322,43 @@ def make_handler(
                     include_account=include_account,
                 )
                 self._send_json(200, payload)
+            elif parsed.path == "/api/market/search":
+                qs = parse_qs(parsed.query)
+                q = (qs.get("q") or [""])[0]
+                sp = (qs.get("sport") or ["ALL"])[0]
+                try:
+                    res = _search_live_pm_us_markets(q, sport_filter=sp, limit=18)
+                    self._send_json(200, res)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/refresh-status":
+                with refresh_lock:
+                    st = dict(refresh_state)
+                self._send_json(200, {"ok": True, **st})
             else:
                 self.send_response(404)
                 self.end_headers()
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/api/refresh-scan":
+                now_ts = time.time()
+                with refresh_lock:
+                    if refresh_state["running"]:
+                        self._send_json(200, {"ok": True, "status": "running"})
+                        return
+                    elapsed = now_ts - float(refresh_state.get("last_started_ts") or 0.0)
+                    if elapsed < REFRESH_COOLDOWN_SECONDS:
+                        rem = max(1, int(REFRESH_COOLDOWN_SECONDS - elapsed))
+                        self._send_json(429, {"ok": False, "error": f"Refresh cooldown active ({rem}s).", "cooldown_sec": rem})
+                        return
+                    refresh_state["running"] = True
+                    refresh_state["last_started_ts"] = now_ts
+                    refresh_state["last_error"] = None
+                threading.Thread(target=_run_readonly_snapshot_bg, daemon=True).start()
+                self._send_json(200, {"ok": True, "status": "started"})
+                return
+
             if not include_account:
                 self._send_json(403, {"ok": False, "error": "Order preview/submit endpoints require --with-account mode."})
                 return

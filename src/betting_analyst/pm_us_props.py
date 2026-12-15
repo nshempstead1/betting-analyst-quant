@@ -48,7 +48,7 @@ from betting_analyst.sharp_consensus import (
 from betting_analyst.stage3_ingest import DEFAULT_CACHE_DIR
 from betting_analyst.stage6_calibrate import blend_with_market
 
-DEFAULT_PROPS_CONFIG = DEFAULT_CONFIGS_DIR / "nfl_props_v2.json"
+DEFAULT_PROPS_CONFIG = DEFAULT_CONFIGS_DIR / "nfl_props_v3.json"
 DEFAULT_PROPS_LEDGER = DEFAULT_LEDGER_DIR / "nfl_props_paper_ledger.jsonl"
 DEFAULT_PLAYER_CACHE = DEFAULT_CACHE_DIR / "nfl_player_weeks.csv"
 
@@ -58,10 +58,14 @@ PROP_MARKET_MAP: dict[str, tuple[str, str, str]] = {
     "football_player_receptions": ("REC", "receptions", "count"),
     "football_player_receiving_yards": ("REC_YDS", "receiving_yards", "yardage"),
     "football_player_rushing_yards": ("RUSH_YDS", "rushing_yards", "yardage"),
+    "football_player_rushing_attempts": ("RUSH_ATT", "carries", "count"),
     "football_player_passing_yards": ("PASS_YDS", "passing_yards", "passing_yardage"),
+    "football_player_passing_attempts": ("PASS_ATT", "attempts", "count"),
+    "football_player_passing_completions": ("PASS_COMP", "completions", "count"),
     "football_player_passing_touchdowns": ("PASS_TD", "passing_tds", "count"),
     "football_player_touchdowns": ("ANYTIME_TD", "anytime_tds", "count"),
     "football_player_scrimmage_yards": ("SCRIM_YDS", "scrimmage_yards", "yardage"),
+    "football_player_fantasy_points_ppr": ("PPR_FPTS", "fantasy_points_ppr", "yardage"),
 }
 
 _PLAYER_Q_RE = re.compile(
@@ -78,6 +82,30 @@ def normalize_player_name(name: str) -> str:
     return re.sub(r"\s+", " ", clean).strip()
 
 
+def _attach_derived_player_cols(df: pd.DataFrame) -> pd.DataFrame:
+    """Ensure scrimmage_yards, anytime_tds, completions, and fantasy_points_ppr exist cleanly."""
+    work = df.copy()
+    for col in ("passing_yards", "passing_tds", "interceptions", "attempts", "completions", "receptions", "targets", "receiving_yards", "receiving_tds", "carries", "rushing_yards", "rushing_tds"):
+        if col not in work.columns:
+            work[col] = 0.0
+        work[col] = pd.to_numeric(work[col], errors="coerce").fillna(0.0)
+    if "scrimmage_yards" not in work.columns:
+        work["scrimmage_yards"] = work["rushing_yards"] + work["receiving_yards"]
+    if "anytime_tds" not in work.columns:
+        work["anytime_tds"] = work["rushing_tds"] + work["receiving_tds"]
+    if "fantasy_points_ppr" not in work.columns:
+        work["fantasy_points_ppr"] = (
+            0.04 * work["passing_yards"]
+            + 4.0 * work["passing_tds"]
+            - 2.0 * work["interceptions"]
+            + 0.1 * work["rushing_yards"]
+            + 0.1 * work["receiving_yards"]
+            + 1.0 * work["receptions"]
+            + 6.0 * work["anytime_tds"]
+        ).round(2)
+    return work
+
+
 def fetch_and_cache_nfl_player_weeks(
     seasons: Sequence[int] = (2025, 2026),
     cache_path: Path = DEFAULT_PLAYER_CACHE,
@@ -85,7 +113,7 @@ def fetch_and_cache_nfl_player_weeks(
 ) -> pd.DataFrame:
     """Download and cache multi-season weekly NFL player stats from `nflreadpy`."""
     if cache_path.exists() and not force_refresh:
-        return pd.read_csv(cache_path)
+        return _attach_derived_player_cols(pd.read_csv(cache_path))
 
     import nflreadpy as nfl
 
@@ -117,6 +145,7 @@ def fetch_and_cache_nfl_player_weeks(
             "passing_tds": pd.to_numeric(ps.get("passing_tds", 0), errors="coerce").fillna(0.0),
             "interceptions": pd.to_numeric(ps.get(int_col, 0), errors="coerce").fillna(0.0),
             "attempts": pd.to_numeric(ps.get("attempts", 0), errors="coerce").fillna(0.0),
+            "completions": pd.to_numeric(ps.get("completions", 0), errors="coerce").fillna(0.0),
             "receptions": pd.to_numeric(ps.get("receptions", 0), errors="coerce").fillna(0.0),
             "targets": pd.to_numeric(ps.get("targets", 0), errors="coerce").fillna(0.0),
             "receiving_yards": pd.to_numeric(ps.get("receiving_yards", 0), errors="coerce").fillna(0.0),
@@ -126,9 +155,7 @@ def fetch_and_cache_nfl_player_weeks(
             "rushing_tds": pd.to_numeric(ps.get("rushing_tds", 0), errors="coerce").fillna(0.0),
         }
     )
-    out["scrimmage_yards"] = out["rushing_yards"] + out["receiving_yards"]
-    # Anytime TD counts rushing + receiving TDs (NOT passing TDs)
-    out["anytime_tds"] = out["rushing_tds"] + out["receiving_tds"]
+    out = _attach_derived_player_cols(out)
 
     # Attach game_date from nflreadpy schedules for exact date grading
     try:
@@ -149,6 +176,22 @@ def fetch_and_cache_nfl_player_weeks(
     return out
 
 
+_DEF_STAT_COLS = [
+    "passing_yards",
+    "passing_tds",
+    "interceptions",
+    "attempts",
+    "completions",
+    "receptions",
+    "receiving_yards",
+    "carries",
+    "rushing_yards",
+    "anytime_tds",
+    "scrimmage_yards",
+    "fantasy_points_ppr",
+]
+
+
 def compute_opponent_defense_multipliers(
     df_players: pd.DataFrame,
     shrinkage: float = 0.45,
@@ -158,14 +201,15 @@ def compute_opponent_defense_multipliers(
     """Compute empirical-Bayes shrunk opponent allowance multipliers for each (defense_team, stat_col)."""
     if df_players.empty or "opponent_team" not in df_players.columns:
         return {}
-    cur_season = int(df_players["season"].max())
-    sub = df_players[df_players["season"] == cur_season].copy()
-    if sub.empty:
-        sub = df_players.copy()
+    work = _attach_derived_player_cols(df_players)
+    cur_season = int(work["season"].max())
+    sub = work[work["season"] == cur_season].copy()
+    if len(sub) < 150:
+        sub = work.copy()
 
-    stat_cols = ["passing_yards", "passing_tds", "interceptions", "receptions", "receiving_yards", "rushing_yards", "anytime_tds", "scrimmage_yards"]
-    # Sum team totals allowed per (opponent_team, week)
-    game_totals = sub.groupby(["opponent_team", "week"], as_index=False)[stat_cols].sum()
+    stat_cols = [c for c in _DEF_STAT_COLS if c in sub.columns]
+    # Sum team totals allowed per (opponent_team, season, week)
+    game_totals = sub.groupby(["opponent_team", "season", "week"], as_index=False)[stat_cols].sum()
     team_avg = game_totals.groupby("opponent_team", as_index=True)[stat_cols].mean()
     league_avg = game_totals[stat_cols].mean()
 
@@ -180,6 +224,47 @@ def compute_opponent_defense_multipliers(
             shrunk = 1.0 + shrinkage * (ratio - 1.0)
             mults[(str(opp_team), col)] = round(float(np.clip(shrunk, clip_min, clip_max)), 4)
     return mults
+
+
+def compute_position_defense_multipliers(
+    df_players: pd.DataFrame,
+    shrinkage: float = 0.45,
+    clip_min: float = 0.80,
+    clip_max: float = 1.25,
+) -> tuple[dict[tuple[str, str, str], float], dict[tuple[str, str], float]]:
+    """Compute position-specific Empirical-Bayes opponent defense multipliers (e.g. PIT vs RB Rec vs RB Rush)."""
+    team_mults = compute_opponent_defense_multipliers(df_players, shrinkage=shrinkage, clip_min=clip_min, clip_max=clip_max)
+    if df_players.empty or "opponent_team" not in df_players.columns or "position" not in df_players.columns:
+        return {}, team_mults
+
+    work = _attach_derived_player_cols(df_players)
+    cur_season = int(work["season"].max())
+    sub = work[work["season"] == cur_season].copy()
+    if len(sub) < 150:
+        sub = work.copy()
+    sub["pos_grp"] = sub["position"].astype(str).str.upper().where(sub["position"].astype(str).str.upper().isin(["QB", "RB", "WR", "TE"]), "OTHER")
+    stat_cols = [c for c in _DEF_STAT_COLS if c in sub.columns]
+
+    pgt = sub.groupby(["opponent_team", "pos_grp", "season", "week"], as_index=False)[stat_cols].sum()
+    pos_mults: dict[tuple[str, str, str], float] = {}
+    for pg in ("QB", "RB", "WR", "TE"):
+        psub = pgt[pgt["pos_grp"] == pg]
+        if len(psub) < 24:
+            continue
+        pavg = psub.groupby("opponent_team")[stat_cols].mean()
+        pcnt = psub.groupby("opponent_team")["week"].count()
+        plg = psub[stat_cols].mean()
+        for opp_team, row in pavg.iterrows():
+            n_w = float(pcnt.get(opp_team, 0))
+            eff_sh = shrinkage * (n_w / (n_w + 5.0))
+            for col in stat_cols:
+                lg = float(plg[col])
+                if lg <= 1e-6:
+                    continue
+                ratio = float(row[col]) / lg
+                shrunk = 1.0 + eff_sh * (ratio - 1.0)
+                pos_mults[(str(opp_team), pg, col)] = round(float(np.clip(shrunk, clip_min, clip_max)), 4)
+    return pos_mults, team_mults
 
 
 def parse_pm_us_nfl_player_props(
@@ -295,10 +380,12 @@ def project_player_prop_prob(
 
     work = player_df.sort_values(["season", "week"]).copy()
     # For QB passing props, filter to games where QB threw >= 10 passes (ignore kneel-downs/1-snap relief)
-    if stat_col in {"passing_yards", "passing_tds", "interceptions"} and "attempts" in work.columns:
+    if stat_col in {"passing_yards", "passing_tds", "interceptions", "attempts", "completions"} and "attempts" in work.columns:
         starter_rows = work[work["attempts"] >= 10]
         if len(starter_rows) >= 2:
             work = starter_rows
+        if stat_col == "completions" and float(work["completions"].sum()) <= 0.0 and float(work["attempts"].sum()) > 0.0:
+            return None
         min_games = min(min_games, 2)
     elif min_avg_usage > 0.0 and {"targets", "carries"}.issubset(work.columns):
         # Skip ultra-low-usage backup players whose noisy 0/1-touch games cause extreme overconfidence
@@ -384,6 +471,17 @@ def project_player_prop_prob(
     }
 
 
+def _quote_float(q: Any) -> float | None:
+    if q is None:
+        return None
+    if isinstance(q, dict):
+        q = q.get("value")
+    try:
+        return float(q)
+    except Exception:
+        return None
+
+
 def _extract_event_game_total(event: dict[str, Any]) -> float | None:
     """Estimate implied game total from the closest-to-50c Polymarket US TOTAL market on this event."""
     best_line: float | None = None
@@ -393,12 +491,12 @@ def _extract_event_game_total(event: dict[str, Any]) -> float | None:
         if "total" not in smt or "player" in smt:
             continue
         ln = m.get("line")
-        bid_q = m.get("bestBidQuote")
-        ask_q = m.get("bestAskQuote")
-        if ln is None or bid_q is None or ask_q is None:
+        bid_v = _quote_float(m.get("bestBidQuote"))
+        ask_v = _quote_float(m.get("bestAskQuote"))
+        if ln is None or bid_v is None or ask_v is None:
             continue
         try:
-            mid = 0.5 * (float(bid_q) + float(ask_q))
+            mid = 0.5 * (bid_v + ask_v)
             dist = abs(mid - 0.5)
             if dist < best_dist:
                 best_dist = dist
@@ -406,6 +504,20 @@ def _extract_event_game_total(event: dict[str, Any]) -> float | None:
         except Exception:
             continue
     return best_line
+
+
+def _extract_event_home_win_prob(event: dict[str, Any]) -> float | None:
+    """Extract implied home win probability from the event's Moneyline market for mild game-script scaling."""
+    for m in event.get("markets") or []:
+        smt = str(m.get("sportsMarketType") or "").lower()
+        if "moneyline" not in smt or "player" in smt:
+            continue
+        bid_v = _quote_float(m.get("bestBidQuote"))
+        ask_v = _quote_float(m.get("bestAskQuote"))
+        if bid_v is not None and ask_v is not None and 0.05 <= bid_v < ask_v <= 0.95:
+            # Polymarket US NFL moneyline YES is away team (first team in slug); home = 1 - mid
+            return round(1.0 - 0.5 * (bid_v + ask_v), 4)
+    return None
 
 
 def run_nfl_props_snapshot(
@@ -427,8 +539,10 @@ def run_nfl_props_snapshot(
     sharp_blend_w = float(pt.get("sharp_model_blend_weight", 0.30))
     sharp_gap_pct = float(pt.get("sharp_injury_gap_pct", 12.0))
     min_ev = float(pt.get("min_fee_adj_ev_pct", 2.5))
+    min_maker_ev = float(pt.get("min_maker_ev_pct", 5.0))
     min_edge_c = float(pt.get("min_edge_cents", 2.0))
     max_spread_c = float(pt.get("max_spread_cents", 4.0))
+    max_maker_spread_c = float(pt.get("max_maker_spread_cents", max_spread_c))
     min_px = float(pt.get("min_price", 0.18))
     max_px = float(pt.get("max_price", 0.82))
     min_depth_usd = float(pt.get("min_book_depth_usd", 200.0))
@@ -441,14 +555,25 @@ def run_nfl_props_snapshot(
     max_per_player = int(pt.get("max_props_per_player", 2))
     pause_s = float(pt.get("bbo_pause_seconds", 0.25))
     env_scale_strength = float(proj_cfg.get("game_total_scale_strength", 0.0))
+    spread_script_strength = float(proj_cfg.get("spread_script_strength", 0.0))
+    use_pos_def = bool(proj_cfg.get("use_position_defense", False))
 
     df_players = fetch_and_cache_nfl_player_weeks()
-    opp_mults = compute_opponent_defense_multipliers(
-        df_players,
-        shrinkage=float(proj_cfg.get("opp_defense_shrinkage", 0.45)),
-        clip_min=float(proj_cfg.get("opp_defense_clip_min", 0.80)),
-        clip_max=float(proj_cfg.get("opp_defense_clip_max", 1.25)),
-    )
+    if use_pos_def:
+        pos_opp_mults, opp_mults = compute_position_defense_multipliers(
+            df_players,
+            shrinkage=float(proj_cfg.get("opp_defense_shrinkage", 0.45)),
+            clip_min=float(proj_cfg.get("opp_defense_clip_min", 0.80)),
+            clip_max=float(proj_cfg.get("opp_defense_clip_max", 1.25)),
+        )
+    else:
+        pos_opp_mults = {}
+        opp_mults = compute_opponent_defense_multipliers(
+            df_players,
+            shrinkage=float(proj_cfg.get("opp_defense_shrinkage", 0.45)),
+            clip_min=float(proj_cfg.get("opp_defense_clip_min", 0.80)),
+            clip_max=float(proj_cfg.get("opp_defense_clip_max", 1.25)),
+        )
     known_nfl = set(df_players["team"].dropna().astype(str).unique())
     sharp_props, sharp_src = load_live_sharp_nfl_props()
 
@@ -478,6 +603,7 @@ def run_nfl_props_snapshot(
             continue
 
         ev_total = _extract_event_game_total(ev)
+        ev_home_wp = _extract_event_home_win_prob(ev)
         game_env_m = 1.0
         if ev_total is not None and env_scale_strength > 0.0:
             # Scale offensive volume mildly by game total relative to ~44.5 NFL baseline
@@ -494,23 +620,37 @@ def run_nfl_props_snapshot(
 
         for p in props:
             spread_c = (p["yes_ask"] - p["yes_bid"]) * 100.0
-            if spread_c > max_spread_c:
+            if spread_c > max_maker_spread_c:
                 continue
 
             # Restrict to player rows on one of the two teams playing (handles mid-season trades!)
             p_sub = df_players[(df_players["player_norm"] == p["player_norm"]) & (df_players["team"].isin([away_c, home_c]))]
             if p_sub.empty:
                 continue
-            player_team = str(p_sub.sort_values(["season", "week"]).iloc[-1]["team"])
+            last_row = p_sub.sort_values(["season", "week"]).iloc[-1]
+            player_team = str(last_row["team"])
+            player_pos = str(last_row.get("position") or "").upper()
             # Focus on current team stint if >= 3 games (e.g. Kirk Cousins' 4-game MIN stint!)
             stint_sub = p_sub[p_sub["team"] == player_team]
-            if len(stint_sub) >= 3 or (p["stat_col"] in {"passing_yards", "passing_tds", "interceptions"} and len(stint_sub) >= 2):
+            if len(stint_sub) >= 3 or (p["stat_col"] in {"passing_yards", "passing_tds", "interceptions", "attempts", "completions"} and len(stint_sub) >= 2):
                 p_sub = stint_sub
 
             opp_team = home_c if player_team == away_c else away_c
-            opp_m = opp_mults.get((opp_team, p["stat_col"]), 1.0)
-            # Don't scale INTs upward with high game total (keep INTs at 1.0 game_env)
+            if use_pos_def and player_pos in {"QB", "RB", "WR", "TE"}:
+                opp_m = pos_opp_mults.get((opp_team, player_pos, p["stat_col"]), opp_mults.get((opp_team, p["stat_col"]), 1.0))
+            else:
+                opp_m = opp_mults.get((opp_team, p["stat_col"]), 1.0)
+            # Combine game-total environment with mild team-script adjustment (favorites rush more, underdogs pass more)
             prop_env = 1.0 if p["prop_type"] == "INT" else game_env_m
+            if ev_home_wp is not None and spread_script_strength > 0.0 and p["prop_type"] != "INT":
+                team_wp = ev_home_wp if player_team == home_c else (1.0 - ev_home_wp)
+                wp_delta = team_wp - 0.50  # +favorite, -underdog
+                if p["prop_type"] in {"RUSH_YDS", "RUSH_ATT"}:
+                    prop_env *= float(np.clip(1.0 + spread_script_strength * wp_delta, 0.92, 1.08))
+                elif p["prop_type"] in {"PASS_YDS", "PASS_ATT", "PASS_COMP", "REC", "REC_YDS"}:
+                    prop_env *= float(np.clip(1.0 - 0.5 * spread_script_strength * wp_delta, 0.94, 1.06))
+                elif p["prop_type"] in {"ANYTIME_TD", "PASS_TD", "PPR_FPTS"}:
+                    prop_env *= float(np.clip(1.0 + 0.6 * spread_script_strength * wp_delta, 0.94, 1.06))
             proj = project_player_prop_prob(
                 p_sub,
                 stat_col=p["stat_col"],
@@ -551,11 +691,16 @@ def run_nfl_props_snapshot(
 
                 ev_pct, fee_c = polymarket_us_fee_adj_ev_pct(blended_p, price_paid, theta=theta)
                 edge_c = (blended_p - (price_paid + fee_c)) * 100.0
-                if ev_pct < min_ev or edge_c < min_edge_c:
-                    continue
-
                 maker_bid = _compute_maker_bid(s_bid, price_paid, tick=p["tick"])
                 maker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(blended_p, maker_bid, theta=0.0)
+                maker_edge_c = (blended_p - maker_bid) * 100.0
+                wide_maker_only = spread_c > max_spread_c
+                if wide_maker_only:
+                    if maker_ev_pct < min_maker_ev or maker_edge_c < min_edge_c:
+                        continue
+                else:
+                    if ev_pct < min_ev or edge_c < min_edge_c:
+                        continue
                 raw_gap = abs(raw_p - mid_side) * 100.0
                 raw_sharp_gap = abs(raw_p - sharp_p) * 100.0 if sharp_p is not None else 0.0
                 tier = (
@@ -578,6 +723,7 @@ def run_nfl_props_snapshot(
                     "stat_col": p["stat_col"],
                     "player_name": p["player_raw"],
                     "player_norm": p["player_norm"],
+                    "player_pos": player_pos,
                     "player_team": player_team,
                     "opp_team": opp_team,
                     "away_team": away_c,
@@ -593,6 +739,7 @@ def run_nfl_props_snapshot(
                     "effective_cost": round(price_paid + fee_c, 4),
                     "maker_bid_price": maker_bid,
                     "maker_ev_pct": round(maker_ev_pct, 2),
+                    "maker_only_spread": wide_maker_only,
                     "market_mid_prob": round(mid_side, 4),
                     "raw_model_prob": round(raw_p, 4),
                     "sharp_prob": round(sharp_p, 4) if sharp_p is not None else None,
@@ -612,7 +759,7 @@ def run_nfl_props_snapshot(
                 }
                 k_key = (p["player_norm"], p["prop_type"])
                 prev = best_per_player_prop.get(k_key)
-                if prev is None or cand["fee_adj_ev_pct"] > prev["fee_adj_ev_pct"]:
+                if prev is None or max(cand["fee_adj_ev_pct"], cand["maker_ev_pct"] * 0.6) > max(prev["fee_adj_ev_pct"], prev["maker_ev_pct"] * 0.6):
                     best_per_player_prop[k_key] = cand
 
         # Limit max props per individual player to avoid over-concentrated correlation
@@ -649,19 +796,28 @@ def run_nfl_props_snapshot(
                     c["yes_bid"] = round(bb, 4)
                     c["yes_ask"] = round(ba, 4)
                     live_sp = (ba - bb) * 100.0
-                    if live_sp > max_spread_c:
+                    if live_sp > max_maker_spread_c:
                         skipped_thin += 1
                         continue
                     live_px = ba if c["side"] == "YES" else round(1.0 - bb, 4)
                     live_bid = bb if c["side"] == "YES" else round(1.0 - ba, 4)
                     live_mid = 0.5 * (bb + ba) if c["side"] == "YES" else round(1.0 - 0.5 * (bb + ba), 4)
-                    blended_p = blend_with_market(c["raw_model_prob"], live_mid, model_weight=blend_w)
+                    if c.get("sharp_prob") is not None:
+                        anchor = float(c["sharp_prob"]) if c.get("sharp_has_tier1") else (0.70 * float(c["sharp_prob"]) + 0.30 * live_mid)
+                        blended_p = blend_with_market(c["raw_model_prob"], anchor, model_weight=sharp_blend_w)
+                    else:
+                        blended_p = blend_with_market(c["raw_model_prob"], live_mid, model_weight=blend_w)
                     ev_pct, fee_c = polymarket_us_fee_adj_ev_pct(blended_p, live_px, theta=theta)
                     edge_c = (blended_p - (live_px + fee_c)) * 100.0
-                    if ev_pct < min_ev or edge_c < min_edge_c:
-                        continue
                     maker_bid = _compute_maker_bid(live_bid, live_px, tick=c.get("tick", 0.01))
                     maker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(blended_p, maker_bid, theta=0.0)
+                    maker_edge_c = (blended_p - maker_bid) * 100.0
+                    live_wide = live_sp > max_spread_c
+                    if live_wide:
+                        if maker_ev_pct < min_maker_ev or maker_edge_c < min_edge_c:
+                            continue
+                    elif ev_pct < min_ev or edge_c < min_edge_c:
+                        continue
                     c.update(
                         {
                             "spread_cents": round(live_sp, 2),
@@ -670,6 +826,7 @@ def run_nfl_props_snapshot(
                             "effective_cost": round(live_px + fee_c, 4),
                             "maker_bid_price": maker_bid,
                             "maker_ev_pct": round(maker_ev_pct, 2),
+                            "maker_only_spread": live_wide,
                             "market_mid_prob": round(live_mid, 4),
                             "blended_prob": round(blended_p, 4),
                             "edge_cents": round(edge_c, 2),

@@ -1763,8 +1763,8 @@ class TestBettingAnalyst(unittest.TestCase):
         from betting_analyst.pm_us_props import DEFAULT_PROPS_CONFIG, project_player_prop_prob
         from betting_analyst.sharp_consensus import lookup_sharp_player_prop_prob, parse_sharp_nfl_player_props
 
-        # 1. Verify promoted v2 configs load cleanly
-        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v2.json")
+        # 1. Verify promoted props config loads cleanly alongside archived v2 configs
+        self.assertIn(DEFAULT_PROPS_CONFIG.name, {"nfl_props_v2.json", "nfl_props_v3.json"})
         self.assertTrue((Path("configs/models/nfl_v2.json")).exists())
 
         # 2. Verify sportsbook player-prop devigging & Polymarket US line alignment
@@ -2365,7 +2365,127 @@ class TestBettingAnalyst(unittest.TestCase):
             if prev_env is not None:
                 os.environ["POLYMARKET_LIVE_TRADING"] = prev_env
 
+    def test_v3_models_and_nfl_props_v3_upgrades(self) -> None:
+        from betting_analyst.model_lab import ConfigurableEnsemble, DEFAULT_CONFIGS_DIR, load_model_config
+        from betting_analyst.pm_us_paper import DEFAULT_SPORT_CONFIGS
+        from betting_analyst.pm_us_props import (
+            DEFAULT_PROPS_CONFIG,
+            PROP_MARKET_MAP,
+            _extract_event_game_total,
+            _extract_event_home_win_prob,
+            compute_position_defense_multipliers,
+            parse_pm_us_nfl_player_props,
+            project_player_prop_prob,
+        )
+
+        # 1. Verify v3 configs are promoted cleanly
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v3.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v3.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NFL"].name, "nfl_v3.json")
+        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v3.json")
+        self.assertEqual(len(PROP_MARKET_MAP), 12)
+        self.assertIn("football_player_fantasy_points_ppr", PROP_MARKET_MAP)
+        self.assertIn("football_player_rushing_attempts", PROP_MARKET_MAP)
+
+        # 2. Verify 4-pillar ConfigurableEnsemble fits and predicts cleanly
+        cfg = load_model_config(DEFAULT_CONFIGS_DIR / "nba_v3.json")
+        self.assertTrue(cfg["ensemble"]["use_margin_prob_pillar"])
+        rng = np.random.default_rng(7)
+        n = 220
+        elo_diff = rng.normal(0.0, 90.0, size=n)
+        margin = 0.04 * elo_diff + rng.normal(0.0, 11.0, size=n)
+        total = rng.normal(224.0, 14.0, size=n)
+        syn = pd.DataFrame(
+            {
+                "elo_diff_home": elo_diff,
+                "elo_prob_home": 1.0 / (1.0 + np.power(10.0, -elo_diff / 400.0)),
+                "ridge_margin_home": 0.038 * elo_diff + rng.normal(0, 1.5, size=n),
+                "ridge_total_exp": total + rng.normal(0, 2.0, size=n),
+                "ridge_net_diff": 0.03 * elo_diff,
+                "home_win": (margin > 0).astype(int),
+                "margin_home": margin,
+                "total_points": total,
+            }
+        )
+        ens = ConfigurableEnsemble(cfg).fit(syn.iloc[:180])
+        self.assertEqual(len(ens.prob_weights), 4)
+        preds = ens.predict_frame(syn.iloc[180:])
+        self.assertTrue(((preds["prob_ensemble"] >= 0.01) & (preds["prob_ensemble"] <= 0.99)).all())
+
+        # 3. Verify _extract_event_game_total handles dict quotes + PPR_FPTS/RUSH_ATT parsing
+        mock_ev = {
+            "slug": "nfl-pit-jax-2026-12-14",
+            "title": "PIT Steelers vs. JAX Jaguars",
+            "startTime": "2026-12-15T01:15:00Z",
+            "markets": [
+                {
+                    "slug": "tsc-nfl-pit-jax-2026-12-14-total-43pt5",
+                    "sportsMarketType": "totals",
+                    "status": "MARKET_STATUS_OPEN",
+                    "line": 43.5,
+                    "bestBidQuote": {"value": "0.49"},
+                    "bestAskQuote": {"value": "0.51"},
+                },
+                {
+                    "slug": "aec-nfl-pit-jax-2026-12-14",
+                    "sportsMarketType": "moneyline",
+                    "status": "MARKET_STATUS_OPEN",
+                    "bestBidQuote": {"value": "0.35"},
+                    "bestAskQuote": {"value": "0.37"},
+                },
+                {
+                    "slug": "astatc-nfl-pit-jax-2026-12-14-fpts-bhatut-gte10",
+                    "sportsMarketType": "football_player_fantasy_points_ppr",
+                    "status": "MARKET_STATUS_OPEN",
+                    "line": 10,
+                    "question": "Will Bhayshul Tuten record 10+ fantasy points (PPR scoring)?",
+                    "bestBidQuote": {"value": "0.46"},
+                    "bestAskQuote": {"value": "0.56"},
+                },
+                {
+                    "slug": "astatc-nfl-pit-jax-2026-12-14-ratt-bhatut-gte12",
+                    "sportsMarketType": "football_player_rushing_attempts",
+                    "status": "MARKET_STATUS_OPEN",
+                    "line": 12,
+                    "question": "Will Bhayshul Tuten record 12+ rushing attempts?",
+                    "bestBidQuote": {"value": "0.46"},
+                    "bestAskQuote": {"value": "0.54"},
+                },
+            ],
+        }
+        self.assertAlmostEqual(float(_extract_event_game_total(mock_ev) or 0.0), 43.5, places=2)
+        self.assertAlmostEqual(float(_extract_event_home_win_prob(mock_ev) or 0.0), 0.64, places=2)
+        parsed = parse_pm_us_nfl_player_props(mock_ev, "PIT", "JAX")
+        self.assertEqual({p["prop_type"] for p in parsed}, {"PPR_FPTS", "RUSH_ATT"})
+
+        # 4. Verify PASS_COMP legacy cache guard skips all-zero completions for active QB
+        qb_legacy = pd.DataFrame(
+            {
+                "season": [2026] * 4,
+                "week": [10, 11, 12, 13],
+                "attempts": [30.0, 28.0, 32.0, 26.0],
+                "completions": [0.0, 0.0, 0.0, 0.0],
+                "targets": [0.0] * 4,
+                "carries": [2.0] * 4,
+            }
+        )
+        self.assertIsNone(project_player_prop_prob(qb_legacy, "completions", "count", 18.0))
+
+        # 5. Verify position-specific opponent defense multipliers distinguish RB vs WR
+        rows = []
+        for wk in range(1, 9):
+            rows.append({"season": 2026, "week": wk, "opponent_team": "PIT", "position": "RB", "rushing_yards": 50.0, "receiving_yards": 45.0, "receptions": 4.0, "carries": 14.0, "anytime_tds": 0.5, "scrimmage_yards": 95.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "BUF", "position": "RB", "rushing_yards": 110.0, "receiving_yards": 15.0, "receptions": 2.0, "carries": 18.0, "anytime_tds": 1.0, "scrimmage_yards": 125.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "PIT", "position": "WR", "rushing_yards": 0.0, "receiving_yards": 140.0, "receptions": 11.0, "carries": 0.0, "anytime_tds": 1.0, "scrimmage_yards": 140.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "BUF", "position": "WR", "rushing_yards": 0.0, "receiving_yards": 140.0, "receptions": 11.0, "carries": 0.0, "anytime_tds": 1.0, "scrimmage_yards": 140.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "KC", "position": "RB", "rushing_yards": 80.0, "receiving_yards": 25.0, "receptions": 3.0, "carries": 16.0, "anytime_tds": 0.8, "scrimmage_yards": 105.0})
+            rows.append({"season": 2026, "week": wk, "opponent_team": "DAL", "position": "RB", "rushing_yards": 80.0, "receiving_yards": 25.0, "receptions": 3.0, "carries": 16.0, "anytime_tds": 0.8, "scrimmage_yards": 105.0})
+        pos_m, _ = compute_position_defense_multipliers(pd.DataFrame(rows))
+        self.assertLess(pos_m[("PIT", "RB", "rushing_yards")], 1.0)
+        self.assertGreater(pos_m[("PIT", "RB", "receiving_yards")], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
+
 

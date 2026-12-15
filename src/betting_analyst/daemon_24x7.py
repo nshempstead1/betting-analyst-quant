@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from betting_analyst.book_edge import scan_book_edge_all
 from betting_analyst.dashboard import REPORTS_DIR, build_dashboard_payload, serve_dashboard
 from betting_analyst.ncaab_data import fetch_and_cache_ncaab
 from betting_analyst.pm_us_paper import (
@@ -144,6 +145,12 @@ def run_public_snapshots() -> dict[str, Any]:
     except Exception as exc:
         print(f"[Snapshot WARN] NFL_PROPS failed: {exc}", flush=True)
         summary["errors"].append(f"snap_NFL_PROPS: {exc}")
+    try:
+        be = scan_book_edge_all()
+        summary["book_edge_plays"] = int(be.get("total_plays", 0))
+    except Exception as exc:
+        print(f"[Snapshot WARN] book_edge failed: {exc}", flush=True)
+        summary["errors"].append(f"book_edge: {exc}")
     return summary
 
 
@@ -228,6 +235,10 @@ def run_daemon_tick(status_path: Path = STATUS_FILE, force_job: str | None = Non
             if slot not in slots:
                 slots.append(slot)
             st["completed_snap_slots"] = slots[-12:]
+        elif job == "book_edge":
+            print(f"[{now_iso}] Running standalone Sportsbook vs. Polymarket US scan (zero model)...", flush=True)
+            be = scan_book_edge_all()
+            last_results["book_edge"] = {"total_plays": be.get("total_plays", 0), "by_sport": be.get("by_sport", {})}
         elif job == "clv_capture":
             print(f"[{now_iso}] Capturing closing BBO & CLV for pending paper trades...", flush=True)
             last_results["clv_capture"] = run_clv_capture_pass()
@@ -250,7 +261,7 @@ def run_daemon_tick(status_path: Path = STATUS_FILE, force_job: str | None = Non
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="24/7 Strictly Read-Only Model Accuracy, CLV & Dashboard Daemon")
     parser.add_argument("--once", action="store_true", help="Run a single heartbeat/check tick and exit")
-    parser.add_argument("--job", type=str, default=None, choices=["morning_grade", "snapshot", "clv_capture", "health_only"])
+    parser.add_argument("--job", type=str, default=None, choices=["morning_grade", "snapshot", "book_edge", "clv_capture", "health_only"])
     parser.add_argument("--sleep-seconds", type=int, default=300, help="Seconds between scheduler ticks (default 300s)")
     parser.add_argument("--with-dashboard", action="store_true", help="Also serve the live web dashboard in this process")
     parser.add_argument("--port", type=int, default=8787)

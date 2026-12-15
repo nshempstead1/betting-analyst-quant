@@ -31,7 +31,8 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from betting_analyst.best_value import rank_best_value_bets
+from betting_analyst.best_value import rank_best_value_bets, rank_pure_model_plays
+from betting_analyst.book_edge import load_latest_book_edge, scan_book_edge_all
 from betting_analyst.stage6_calibrate import optimize_blend_weight
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -683,13 +684,30 @@ def build_dashboard_payload(
     for i, b in enumerate(best_value_bets, start=1):
         b["rank"] = i
 
+    model_plays = rank_pure_model_plays(
+        pending_plays,
+        min_taker_ev_pct=1.0,
+        max_pm_gap_pct=18.0,
+        exclude_started=True,
+        dedupe_per_game_market=True,
+        top_n=80,
+    )
+    book_edge_data = load_latest_book_edge(reports_dir=reports_dir, exclude_started=True)
+    book_edge_plays: list[dict[str, Any]] = list(book_edge_data.get("plays") or [])
+    book_edge_meta: dict[str, Any] = {
+        "generated_utc": book_edge_data.get("generated_utc"),
+        "total_plays": len(book_edge_plays),
+        "by_sport": book_edge_data.get("by_sport") or {},
+    }
+
     if account_snap and account_snap.get("connected"):
         pos_by_slug = {p["market_slug"]: p for p in account_snap.get("positions", [])}
         open_order_slugs = {o["market_slug"] for o in account_snap.get("open_orders", []) if o.get("market_slug")}
-        for b in best_value_bets:
-            slug = b.get("market_slug")
-            b["held_position"] = pos_by_slug.get(slug)
-            b["has_open_order"] = slug in open_order_slugs
+        for coll in (best_value_bets, model_plays, book_edge_plays):
+            for b in coll:
+                slug = b.get("market_slug")
+                b["held_position"] = pos_by_slug.get(slug)
+                b["has_open_order"] = slug in open_order_slugs
 
     quarantined_plays = [
         x
@@ -745,6 +763,9 @@ def build_dashboard_payload(
         "model_configs": model_configs,
         "daemon_status": daemon_status,
         "best_value_bets": best_value_bets,
+        "model_plays": model_plays,
+        "book_edge_plays": book_edge_plays,
+        "book_edge_meta": book_edge_meta,
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
         "recent_settled": recent_settled,
@@ -919,13 +940,14 @@ DASHBOARD_HTML = """<!doctype html>
     <div style="display:flex;align-items:center;gap:18px;min-width:0;">
       <div class="brand"><span class="brand-dot"></span>Edge Model</div>
       <nav class="nav-tabs">
-        <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Plays (<span id="bv-cnt">0</span>)</button>
+        <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
+        <button id="nt-books" class="ntab" onclick="showTab('books')">Book Scanner (<span id="be-cnt">0</span>)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Record</button>
       </nav>
     </div>
     <div class="top-right">
-      <button id="btn-refresh-scan" class="qbtn" onclick="triggerRefreshScan()" title="Run live read-only scan across all 4 sports + NFL props">&#8635; Refresh</button>
+      <button id="btn-refresh-scan" class="qbtn" onclick="triggerRefreshScan()" title="Run live read-only scan across all 4 sports + NFL props + sportsbooks">&#8635; Refresh</button>
       <span id="trade-mode-pill" class="pill hidden">DRY-RUN</span>
       <button id="hdr-bal-btn" class="bal-pill hidden" onclick="showTab('account')">
         <span style="color:var(--muted);font-weight:500;">Avail</span>
@@ -937,19 +959,24 @@ DASHBOARD_HTML = """<!doctype html>
 </header>
 
 <div class="wrap">
-  <!-- TAB 1: PLAYS (CLEAN 2-COLUMN TRADING DESK) -->
+  <!-- TAB 1 & 2: TRADING DESK (MODEL PLAYS OR RAW BOOK SCANNER + SHARED BET SLIP) -->
   <section id="tab-picks">
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
+        <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
+          <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Pure prediction model win % vs. Polymarket US Ask + Taker Fee (no sportsbook blend).</span>
+          <button id="btn-scan-books" class="qbtn active hidden" onclick="triggerBookScan()" title="Fast live Sportsbook vs. Polymarket US scan (zero model)">&#8635; Scan Books</button>
+        </div>
+
         <div class="bar">
           <div id="sport-hub-tabs" class="sport-pills"></div>
           <div class="ctrl-row">
-            <button id="btn-best-only" class="qbtn" onclick="toggleBestOnly()">&#9733; Best Only</button>
+            <button id="btn-best-only" class="qbtn" onclick="toggleBestOnly()">&#9733; Strong Only</button>
             <input id="bv-search" type="text" placeholder="Search team or player..." oninput="renderBestValue()" style="width:165px;"/>
             <select id="bv-sort" onchange="renderBestValue()">
-              <option value="score">Best Score</option>
-              <option value="maker">Highest Edge</option>
+              <option value="taker">Taker Edge (After Fee)</option>
+              <option value="maker">Maker Edge ($0 Fee)</option>
               <option value="date">Soonest</option>
             </select>
             <select id="bv-limit" onchange="setBoardLimit(this.value)">
@@ -963,10 +990,10 @@ DASHBOARD_HTML = """<!doctype html>
 
         <div class="board-card">
           <div class="pick-head">
-            <div>Best Value Bets &bull; Click any play for model math</div>
+            <div id="col-title-hdr">Model Plays (Best Value Bets) &bull; Click any play for exact math</div>
             <div style="text-align:right;" id="col-px-hdr">Maker ($0)</div>
-            <div style="text-align:right;">Fair %</div>
-            <div style="text-align:right;">Edge</div>
+            <div style="text-align:right;" id="col-fair-hdr">Model %</div>
+            <div style="text-align:right;" id="col-edge-hdr">Edge</div>
             <div style="text-align:center;">Action</div>
           </div>
           <div id="picks-list"></div>
@@ -974,7 +1001,7 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
 
         <div class="bar" style="font-size:11.5px;color:var(--dim);">
-          <span>Live Polymarket US BBO (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO). Every order requires your Preview &amp; Confirm click. Informational analytics only.</span>
+          <span>Live Polymarket US BBO (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO). Official taker fee: <code>0.0695 &times; p &times; (1&minus;p)</code>; Maker bids: $0 fee. Informational analytics only.</span>
         </div>
       </div>
 
@@ -1216,16 +1243,16 @@ DASHBOARD_HTML = """<!doctype html>
       <summary>How Edge Is Calculated &amp; Active Models <span style="font-size:11.5px;color:var(--blue);">Expand &darr;</span></summary>
       <div style="display:grid;gap:14px;">
         <div class="steps4">
-          <div class="step-box"><b>1. Live Top-of-Book BBO</b>Uses Polymarket US <code>bestAsk</code> (YES) or <code>1 &minus; bestBid</code> (NO). Never stale last trade price.</div>
-          <div class="step-box"><b>2. Model + Sharp Blend</b>Combines independent v3 prediction model (35%&ndash;45%) with devigged Pinnacle/sharp odds (55%&ndash;65%) in log-odds space.</div>
-          <div class="step-box"><b>3. Official Fee Math</b>Resting Maker bids pay $0 fee. Instant IOC orders deduct <code>0.0695 &times; p &times; (1&minus;p)</code>.</div>
+          <div class="step-box"><b>1. Model Plays (Pure Model)</b>Uses ONLY our calibrated prediction model win % vs. Polymarket US Ask + official taker fee <code>0.0695 &times; p &times; (1&minus;p)</code> (or Maker bid at $0 fee). Zero sportsbook blend.</div>
+          <div class="step-box"><b>2. Book Scanner (Zero Model)</b>Compares power-devigged Pinnacle &amp; sharp sportsbook odds directly against Polymarket US live top-of-book (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO) + taker fee.</div>
+          <div class="step-box"><b>3. Official Fee Math</b>Resting Maker bids pay $0 fee. Instant IOC orders pay <code>0.0695 &times; p &times; (1&minus;p)</code>. Every order requires your live Preview &amp; Confirm click.</div>
         </div>
 
         <div class="calc-grid">
           <div class="m-box">
             <div style="font-weight:700;margin-bottom:8px;">Interactive Edge Calculator</div>
-            <div class="slider-row"><div class="bar-row"><span>Model Win%</span><b id="c-mod-v">52.0%</b></div><input id="c-mod" type="range" min="10" max="90" step="0.5" value="52.0" oninput="runCalc()"/></div>
-            <div class="slider-row"><div class="bar-row"><span>Pinnacle Fair%</span><b id="c-shp-v">48.9%</b></div><input id="c-shp" type="range" min="10" max="90" step="0.5" value="48.9" oninput="runCalc()"/></div>
+            <div class="slider-row"><div class="bar-row"><span>Model Win %</span><b id="c-mod-v">55.0%</b></div><input id="c-mod" type="range" min="10" max="90" step="0.5" value="55.0" oninput="runCalc()"/></div>
+            <div class="slider-row"><div class="bar-row"><span>Sportsbook Fair %</span><b id="c-shp-v">50.5%</b></div><input id="c-shp" type="range" min="10" max="90" step="0.5" value="50.5" oninput="runCalc()"/></div>
             <div class="slider-row"><div class="bar-row"><span>Polymarket Ask</span><b id="c-ask-v">45.0c</b></div><input id="c-ask" type="range" min="10" max="90" step="0.5" value="45.0" oninput="runCalc()"/></div>
             <div id="c-res" style="margin-top:8px;font-size:12px;color:var(--muted);"></div>
           </div>
@@ -1271,6 +1298,7 @@ DASHBOARD_HTML = """<!doctype html>
 <script>
 let DATA = null;
 let CUR_TAB = 'picks';
+let CUR_DESK_MODE = 'model'; // 'model' (pure prediction model) | 'books' (raw sportsbook vs Polymarket)
 let CUR_BREAK = 'by_sport_clean';
 let CUR_BV_SPORT = 'ALL';
 let BEST_ONLY = false;
@@ -1288,6 +1316,7 @@ let ACCT_BAL_SYNCED = false;
 let CUR_PREVIEW = null;
 let CUR_COMBO_QUOTE = null;
 let REFRESH_POLL_TIMER = null;
+let BOOK_SCAN_POLL_TIMER = null;
 
 const cleanSelection = s => String(s || '').replace(/\\s*\\((YES|NO)\\)\\s*$/i, '').replace(/\\bANYTIME_TD\\s*<1\\b/i, 'No Anytime TD').replace(/\\bANYTIME_TD\\s*>=1\\b/i, 'Anytime TD');
 const escHtml = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -1316,19 +1345,31 @@ function humanizeSlug(slug) {
 }
 
 const sigPill = p => {
+  if (p.source === 'book_edge') {
+    if (p.signal_rank === 3) return '<span class="badge b-gold">&#9733; Sharp Arb</span>';
+    if (p.signal_rank === 2) return '<span class="badge b-sharp">Book +EV</span>';
+    return '<span class="badge b-mod">Maker +EV</span>';
+  }
   if (p.signal_rank === 3) return '<span class="badge b-gold">&#9733; Strong</span>';
-  if (p.signal_rank === 2) return '<span class="badge b-sharp">Sharp</span>';
-  return '<span class="badge b-mod">Model</span>';
+  if (p.signal_rank === 2) return '<span class="badge b-sharp">Model +EV</span>';
+  return '<span class="badge b-mod">Maker +EV</span>';
 };
 
 function showTab(t) {
   CUR_TAB = t;
-  ['picks','account','record'].forEach(k => {
-    const sec = document.getElementById('tab-' + k);
-    const btn = document.getElementById('nt-' + k);
-    if (sec) sec.classList.toggle('hidden', k !== t);
-    if (btn) btn.classList.toggle('active', k === t);
+  const isDesk = (t === 'picks' || t === 'books');
+  if (isDesk) {
+    CUR_DESK_MODE = (t === 'books') ? 'books' : 'model';
+    BEST_ONLY = false;
+    document.getElementById('btn-best-only')?.classList.remove('active');
+  }
+  document.getElementById('tab-picks')?.classList.toggle('hidden', !isDesk);
+  document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
+  document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
+  ['picks','books','account','record'].forEach(k => {
+    document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
+  if (isDesk) renderBestValue();
 }
 
 function _matchesSport(p, sp) {
@@ -1353,13 +1394,60 @@ function _getMinBetUsd() {
   return (!isNaN(v) && v >= 5) ? v : 50;
 }
 
+function _allKnownPlays() {
+  const primary = CUR_DESK_MODE === 'books'
+    ? [...(DATA?.book_edge_plays || []), ...(DATA?.model_plays || []), ...(DATA?.best_value_bets || [])]
+    : [...(DATA?.model_plays || []), ...(DATA?.book_edge_plays || []), ...(DATA?.best_value_bets || [])];
+  return primary;
+}
+
 function _getPlayBySlug(slug) {
-  return (DATA?.best_value_bets || []).find(p => p.market_slug === slug) || CUSTOM_PLAYS[slug] || null;
+  return _allKnownPlays().find(p => p.market_slug === slug) || CUSTOM_PLAYS[slug] || null;
 }
 
 function _getSelectedPlays() {
-  const bySlug = Object.fromEntries((DATA?.best_value_bets || []).map(p => [p.market_slug, p]));
+  const bySlug = {};
+  _allKnownPlays().forEach(p => { if (!bySlug[p.market_slug]) bySlug[p.market_slug] = p; });
   return [...SELECTED_SLUGS].map(s => bySlug[s] || CUSTOM_PLAYS[s]).filter(Boolean);
+}
+
+async function triggerBookScan() {
+  if (window.__STATIC_OVERVIEW__) return;
+  const btn = document.getElementById('btn-scan-books');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = 'Scanning Books...';
+  try {
+    const r = await fetch('/api/book-edge/scan', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      btn.textContent = d.cooldown_sec ? `Wait ${d.cooldown_sec}s` : 'Scan Err';
+      setTimeout(() => { btn.disabled = false; btn.innerHTML = '&#8635; Scan Books'; }, 2500);
+      return;
+    }
+    if (BOOK_SCAN_POLL_TIMER) clearInterval(BOOK_SCAN_POLL_TIMER);
+    BOOK_SCAN_POLL_TIMER = setInterval(async () => {
+      try {
+        const sr = await fetch('/api/book-edge/status');
+        const sd = await sr.json();
+        if (!sd.running) {
+          clearInterval(BOOK_SCAN_POLL_TIMER);
+          BOOK_SCAN_POLL_TIMER = null;
+          await refresh();
+          btn.disabled = false;
+          btn.innerHTML = '&#8635; Scan Books';
+        }
+      } catch (e) {
+        clearInterval(BOOK_SCAN_POLL_TIMER);
+        BOOK_SCAN_POLL_TIMER = null;
+        btn.disabled = false;
+        btn.innerHTML = '&#8635; Scan Books';
+      }
+    }, 2000);
+  } catch (err) {
+    btn.disabled = false;
+    btn.innerHTML = '&#8635; Scan Books';
+  }
 }
 
 async function searchLiveMarkets() {
@@ -1893,13 +1981,42 @@ function renderPropLadderPane() {
 
 function renderBestValue() {
   if (!DATA) return;
-  const allPlays = DATA.best_value_bets || [];
-  document.getElementById('bv-cnt').textContent = allPlays.length;
+  const modelList = DATA.model_plays || DATA.best_value_bets || [];
+  const bookList = DATA.book_edge_plays || [];
+  document.getElementById('bv-cnt').textContent = modelList.length;
+  const beCnt = document.getElementById('be-cnt');
+  if (beCnt) beCnt.textContent = bookList.length;
+
+  const isBooks = CUR_DESK_MODE === 'books';
+  const allPlays = isBooks ? bookList : modelList;
+
+  // Update mode banner & headers cleanly
+  const bannerTxt = document.getElementById('mode-banner-txt');
+  const scanBtn = document.getElementById('btn-scan-books');
+  const bestBtn = document.getElementById('btn-best-only');
+  const titleHdr = document.getElementById('col-title-hdr');
+  const fairHdr = document.getElementById('col-fair-hdr');
+  const edgeHdr = document.getElementById('col-edge-hdr');
+  if (isBooks) {
+    const meta = DATA.book_edge_meta || {};
+    const tsTxt = meta.generated_utc ? ` &bull; Scanned ${String(meta.generated_utc).slice(11,16)} UTC` : '';
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Book Scanner (No Model)</b> &mdash; Raw Polymarket US pricing vs. devigged Pinnacle &amp; sharp sportsbooks${tsTxt}.`;
+    if (scanBtn) scanBtn.classList.toggle('hidden', Boolean(window.__STATIC_OVERVIEW__));
+    if (bestBtn) bestBtn.innerHTML = '&#9733; Tier-1 Books Only';
+    if (titleHdr) titleHdr.innerHTML = 'Sportsbook vs. Polymarket (No Model) &bull; Click any play for book breakdown';
+    if (fairHdr) fairHdr.textContent = 'Book Fair %';
+  } else {
+    if (bannerTxt) bannerTxt.innerHTML = '<b>Model Plays</b> &mdash; Pure prediction model win % vs. Polymarket US Ask + Taker Fee (no sportsbook blend).';
+    if (scanBtn) scanBtn.classList.add('hidden');
+    if (bestBtn) bestBtn.innerHTML = '&#9733; Strong Only';
+    if (titleHdr) titleHdr.innerHTML = 'Model Plays (Best Value Bets) &bull; Click any play for exact math';
+    if (fairHdr) fairHdr.textContent = 'Model %';
+  }
 
   // Clean single-row Sport Pills
   const sportDefs = [
     ['ALL', 'All', allPlays.length],
-    ['NFL', 'NFL (Games + Props)', allPlays.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
+    ['NFL', isBooks ? 'NFL' : 'NFL (Games + Props)', allPlays.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
     ['NBA', 'NBA', allPlays.filter(p => p.sport === 'NBA').length],
     ['NHL', 'NHL', allPlays.filter(p => p.sport === 'NHL').length],
     ['NCAAB', 'NCAAB', allPlays.filter(p => p.sport === 'NCAAB').length],
@@ -1908,20 +2025,21 @@ function renderBestValue() {
     `<button class="sp-btn ${k===CUR_BV_SPORT?'active':''}" onclick="setBvSport('${k}')">${lbl} <span style="opacity:.7;">(${cnt})</span></button>`
   ).join('');
 
-  const sortF = document.getElementById('bv-sort')?.value || 'score';
+  const sortF = document.getElementById('bv-sort')?.value || 'taker';
   const searchQ = (document.getElementById('bv-search')?.value || '').trim().toLowerCase();
   const style = document.getElementById('slate-style')?.value || 'maker';
-  document.getElementById('col-px-hdr').textContent = style === 'maker' ? 'Maker ($0)' : 'Ask (IOC)';
+  document.getElementById('col-px-hdr').textContent = style === 'maker' ? 'Maker ($0)' : 'Ask + Fee';
+  if (edgeHdr) edgeHdr.textContent = style === 'maker' ? 'Maker Edge' : 'Taker Edge';
 
-  let list = allPlays.filter(p => !BEST_ONLY || p.signal_rank === 3);
+  let list = allPlays.filter(p => !BEST_ONLY || (isBooks ? Boolean(p.sharp_has_tier1) : p.signal_rank === 3));
   list = list.filter(p => _matchesSport(p, CUR_BV_SPORT));
   if (searchQ) {
-    list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.pregame_notes||''}`.toLowerCase().includes(searchQ));
+    list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.book_label||''} ${p.pregame_notes||''}`.toLowerCase().includes(searchQ));
   }
   list.sort((a, b) => {
     if (sortF === 'maker') return (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
-    if (sortF === 'date') return String(a.event_date||'9').localeCompare(String(b.event_date||'9')) || (b.value_score||0) - (a.value_score||0);
-    return (b.value_score||0) - (a.value_score||0) || (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
+    if (sortF === 'date') return String(a.event_date||'9').localeCompare(String(b.event_date||'9')) || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
+    return (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0) || (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
   });
 
   LAST_VISIBLE = list;
@@ -1929,40 +2047,54 @@ function renderBestValue() {
 
   document.getElementById('picks-list').innerHTML = shown.map(p => {
     const inSlip = SELECTED_SLUGS.has(p.market_slug);
-    const px = style === 'maker' ? Number(p.maker_bid_price || p.price_paid || 0.5) : Number(p.price_paid || 0.5);
-    const ev = style === 'maker' ? Number(p.maker_ev_pct || 0) : Number(p.fee_adj_ev_pct || 0);
-    const sharpLbl = p.sharp_has_tier1 ? 'Pin' : ((p.sharp_books||[]).length ? 'Shp' : '');
-    const sharpStr = p.sharp_prob != null ? ` · ${sharpLbl} ${(p.sharp_prob*100).toFixed(0)}%` : '';
+    const askPx = Number(p.price_paid || 0.5);
+    const effPx = Number(p.effective_cost || askPx);
+    const feeC = (effPx - askPx) * 100;
+    const mkrPx = Number(p.maker_bid_price || askPx);
+    const showMaker = (style === 'maker');
+    const pxMain = showMaker ? `${(mkrPx*100).toFixed(0)}&cent;` : `${(effPx*100).toFixed(1)}&cent;`;
+    const pxSub = showMaker ? `Ask ${(askPx*100).toFixed(0)}c (+${feeC.toFixed(1)}c)` : `Ask ${(askPx*100).toFixed(0)}c + ${feeC.toFixed(1)}c fee`;
+    const evMain = showMaker ? Number(p.maker_ev_pct || 0) : Number(p.fee_adj_ev_pct || 0);
+    const evAlt = showMaker ? `Tkr ${fmtPct(p.fee_adj_ev_pct)}` : `Mkr ${fmtPct(p.maker_ev_pct)}`;
+    const fairP = isBooks ? Number(p.book_fair_prob || p.combined_prob || 0.5) : Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5);
+    const fairSub = isBooks
+      ? (p.pinnacle_prob != null ? `Pin ${(p.pinnacle_prob*100).toFixed(1)}%` : escHtml(p.book_label || 'Book'))
+      : 'Pure Model';
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
-    const mkrOnlyTag = p.maker_only_spread ? `<span class="badge b-sharp">MAKER</span>` : '';
-    const projTxt = p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
+    const extraTag = isBooks
+      ? `<span class="badge b-spt">${escHtml(p.book_label || 'Book')}</span>`
+      : (p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : (p.maker_only_spread ? `<span class="badge b-sharp">MAKER</span>` : ''));
+    const projTxt = !isBooks && p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
+    const depthTxt = p.top3_book_depth_usd > 0 ? ` &bull; Depth $${Math.round(p.top3_book_depth_usd).toLocaleString()}` : '';
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
       <div class="pk-main">
-        <div class="pk-title">${sigPill(p)} <span>${escHtml(cleanSelection(p.selection))}</span> ${mkrOnlyTag} ${heldTag}</div>
-        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${projTxt ? ' &bull; ' + escHtml(projTxt) : ''}</div>
-        ${p.pregame_notes ? `<div class="pk-intel">${escHtml(p.pregame_notes)}</div>` : ''}
+        <div class="pk-title">${sigPill(p)} <span>${escHtml(cleanSelection(p.selection))}</span> ${extraTag} ${heldTag}</div>
+        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${projTxt ? ' &bull; ' + escHtml(projTxt) : ''}${isBooks ? depthTxt : ''}</div>
+        ${!isBooks && p.pregame_notes ? `<div class="pk-intel">${escHtml(p.pregame_notes)}</div>` : ''}
       </div>
       <div class="pk-cell">
-        <div class="pk-big blue">${(px*100).toFixed(0)}&cent;</div>
-        <div class="pk-tiny">${style==='maker'?'$0 fee':'instant'}</div>
+        <div class="pk-big blue">${pxMain}</div>
+        <div class="pk-tiny">${pxSub}</div>
       </div>
       <div class="pk-cell">
-        <div class="pk-big">${(p.combined_prob*100).toFixed(0)}%</div>
-        <div class="pk-tiny">Mod ${(p.raw_model_prob*100).toFixed(0)}%${sharpStr}</div>
+        <div class="pk-big">${(fairP*100).toFixed(1)}%</div>
+        <div class="pk-tiny">${fairSub}</div>
       </div>
       <div class="pk-cell">
-        <div class="pk-big ${ev>=0?'pos':'neg'}">${fmtPct(ev)}</div>
-        <div class="pk-tiny">Score ${p.value_score>0?Math.round(p.value_score):0}</div>
+        <div class="pk-big ${evMain>=0?'pos':'neg'}">${fmtPct(evMain)}</div>
+        <div class="pk-tiny">${evAlt}</div>
       </div>
       <div>${btnHtml}</div>
     </div>`;
-  }).join('') || '<div style="padding:28px;text-align:center;color:var(--muted);">No plays match this filter. Try switching to All or clearing search.</div>';
+  }).join('') || (isBooks
+    ? '<div style="padding:28px;text-align:center;color:var(--muted);">No sportsbook vs. Polymarket mispricings found for this filter. Click <b>&#8635; Scan Books</b> above to refresh live lines.</div>'
+    : '<div style="padding:28px;text-align:center;color:var(--muted);">No model plays match this filter. Try switching to All or clearing search.</div>');
 
   const sm = document.getElementById('show-more-bar');
   if (list.length > shown.length) {
     sm.classList.remove('hidden');
-    sm.innerHTML = `<span>Showing top <b>${shown.length}</b> of <b>${list.length}</b> picks</span>
+    sm.innerHTML = `<span>Showing top <b>${shown.length}</b> of <b>${list.length}</b> plays</span>
       <div class="qbtns"><button class="qbtn" onclick="showMorePlays(8)">Show 8 More</button><button class="qbtn" onclick="showMorePlays(999)">Show All (${list.length})</button></div>`;
   } else sm.classList.add('hidden');
 
@@ -1972,12 +2104,15 @@ function renderBestValue() {
 function openPlayModal(slug) {
   const p = _getPlayBySlug(slug);
   if (!p) return;
+  const isBook = p.source === 'book_edge';
   const mkrPx = Number(p.maker_bid_price || p.price_paid || 0.5);
-  const eff = Number(p.effective_cost || p.price_paid || 0.5);
-  const feeC = (eff - Number(p.price_paid||0)) * 100;
+  const askPx = Number(p.price_paid || 0.5);
+  const eff = Number(p.effective_cost || askPx);
+  const feeC = (eff - askPx) * 100;
+  const fairP = isBook ? Number(p.book_fair_prob || p.combined_prob || 0.5) : Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5);
   const acctOk = Boolean(DATA?.account?.connected);
   const qty = Math.max(1, Math.floor(75 / Math.max(0.01, mkrPx)));
-  document.getElementById('m-badges').innerHTML = `${sigPill(p)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>`;
+  document.getElementById('m-badges').innerHTML = `${sigPill(p)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>${isBook ? ' <span class="badge b-sharp">ZERO MODEL</span>' : ' <span class="badge b-mod">PURE MODEL</span>'}`;
   document.getElementById('m-title').textContent = `${cleanSelection(p.selection)} — ${p.matchup}`;
   document.getElementById('m-sub').textContent = `Checked ${p.snapshot_utc||''} • ${p.side==='YES'?'bestAsk (YES)':'1 − bestBid (NO)'} • ${p.market_slug}`;
   const orderBox = acctOk ? `<div class="m-box" style="border-color:rgba(34,197,94,0.4);display:grid;gap:8px;">
@@ -1988,13 +2123,16 @@ function openPlayModal(slug) {
       <select id="so-style"><option value="maker" selected>Maker ($0 fee)</option><option value="ioc">Instant (IOC)</option></select>
       <button class="btn-primary" style="margin-left:auto;padding:7px 12px;" onclick="previewSingleOrder('${p.market_slug}','${p.side}')">Preview &rarr;</button>
     </div></div>` : '';
+  const fairSub = isBook
+    ? `${escHtml((p.sharp_books||[]).join(', ') || p.book_label || 'Sportsbook')}${p.pinnacle_prob!=null ? ' • Pinnacle ' + (p.pinnacle_prob*100).toFixed(1) + '%' : ''}`
+    : `${escHtml(p.model_version || 'Prediction Model')} (no sportsbook blend)`;
   document.getElementById('m-body').innerHTML = `
-    <div class="m-box"><b>Why the model likes this:</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}${p.proj_score?' Sim: '+p.proj_score+'.':''}</div></div>
-    ${p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Intel:</b><div style="margin-top:3px;">${escHtml(p.pregame_notes)}</div></div>` : ''}
+    <div class="m-box"><b>${isBook ? 'Sportsbook vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}${!isBook && p.proj_score?' Sim: '+p.proj_score+'.':''}</div></div>
+    ${!isBook && p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Intel:</b><div style="margin-top:3px;">${escHtml(p.pregame_notes)}</div></div>` : ''}
     <div class="m-grid">
-      <div class="m-box"><div class="kpi-l">Maker Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${(mkrPx*100).toFixed(1)}c</div><div class="kpi-s">Edge ${fmtPct(p.maker_ev_pct)}</div></div>
-      <div class="m-box"><div class="kpi-l">Instant Ask (IOC)</div><div class="kpi-v" style="font-size:18px;">${(p.price_paid*100).toFixed(1)}c</div><div class="kpi-s">+${feeC.toFixed(2)}c fee (${fmtPct(p.fee_adj_ev_pct)})</div></div>
-      <div class="m-box"><div class="kpi-l">Fair Probability</div><div class="kpi-v pos" style="font-size:18px;">${(p.combined_prob*100).toFixed(1)}%</div><div class="kpi-s">Mod ${(p.raw_model_prob*100).toFixed(1)}% / Shp ${p.sharp_prob!=null?(p.sharp_prob*100).toFixed(1)+'%':'n/a'}</div></div>
+      <div class="m-box"><div class="kpi-l">${isBook ? 'Sportsbook Fair %' : 'Model Fair %'}</div><div class="kpi-v pos" style="font-size:18px;">${(fairP*100).toFixed(1)}%</div><div class="kpi-s">${fairSub} (${probToAmerican(fairP)})</div></div>
+      <div class="m-box"><div class="kpi-l">Ask + Official Taker Fee</div><div class="kpi-v" style="font-size:18px;">${(eff*100).toFixed(2)}c</div><div class="kpi-s">Ask ${(askPx*100).toFixed(1)}c + ${feeC.toFixed(2)}c fee &rarr; <b>${fmtPct(p.fee_adj_ev_pct)}</b></div></div>
+      <div class="m-box"><div class="kpi-l">Maker Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${(mkrPx*100).toFixed(1)}c</div><div class="kpi-s">Maker Edge <b>${fmtPct(p.maker_ev_pct)}</b></div></div>
       <div class="m-box"><div class="kpi-l">Book Liquidity</div><div class="kpi-v" style="font-size:18px;">$${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div><div class="kpi-s">Spread ${Number(p.spread_cents||0).toFixed(1)}c</div></div>
     </div>
     ${orderBox}`;
@@ -2204,10 +2342,15 @@ function runCalc() {
   document.getElementById('c-mod-v').textContent = (mod*100).toFixed(1)+'%';
   document.getElementById('c-shp-v').textContent = (shp*100).toFixed(1)+'%';
   document.getElementById('c-ask-v').textContent = (ask*100).toFixed(1)+'c';
-  const cmb = sigmoid(0.35*logit(mod) + 0.65*logit(shp));
-  const eff = Math.min(0.999, ask + 0.0695*ask*(1-ask));
-  const ev = ((cmb/eff)-1)*100, mkrEv = ((cmb/Math.max(0.01,ask-0.01))-1)*100;
-  document.getElementById('c-res').innerHTML = `Blended Fair: <b class="blue">${(cmb*100).toFixed(1)}%</b> &bull; Taker EV: <b class="${ev>=0?'pos':'neg'}">${fmtPct(ev)}</b> &bull; $0-Fee Maker EV: <b class="pos">${fmtPct(mkrEv)}</b>`;
+  const fee = 0.0695 * ask * (1 - ask);
+  const eff = Math.min(0.999, ask + fee);
+  const mkr = Math.max(0.01, ask - 0.01);
+  const modTkr = ((mod / eff) - 1) * 100, modMkr = ((mod / mkr) - 1) * 100;
+  const bkTkr = ((shp / eff) - 1) * 100, bkMkr = ((shp / mkr) - 1) * 100;
+  document.getElementById('c-res').innerHTML =
+    `<div>Effective Ask+Fee: <b>${(eff*100).toFixed(2)}c</b> (+${(fee*100).toFixed(2)}c fee)</div>` +
+    `<div>Model Edge: <b class="${modTkr>=0?'pos':'neg'}">${fmtPct(modTkr)}</b> Taker &bull; <b class="${modMkr>=0?'pos':'neg'}">${fmtPct(modMkr)}</b> Maker ($0)</div>` +
+    `<div>Book Scanner Edge: <b class="${bkTkr>=0?'pos':'neg'}">${fmtPct(bkTkr)}</b> Taker &bull; <b class="${bkMkr>=0?'pos':'neg'}">${fmtPct(bkMkr)}</b> Maker ($0)</div>`;
 }
 
 function renderRecord(d) {
@@ -2373,9 +2516,11 @@ def make_handler(
     combo_store: dict[str, dict[str, Any]] = {}
     refresh_lock = threading.Lock()
     refresh_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
+    book_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     PREVIEW_TTL_SECONDS = 120.0
     COMBO_TTL_SECONDS = 30.0
     REFRESH_COOLDOWN_SECONDS = 60.0
+    BOOK_SCAN_COOLDOWN_SECONDS = 25.0
 
     def _run_readonly_snapshot_bg() -> None:
         import subprocess
@@ -2396,6 +2541,17 @@ def make_handler(
             refresh_state["running"] = False
             refresh_state["last_finished_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             refresh_state["last_error"] = err
+
+    def _run_book_edge_scan_bg() -> None:
+        err: str | None = None
+        try:
+            scan_book_edge_all(save_path=reports_dir / "book_edge_latest.json")
+        except Exception as exc:
+            err = str(exc)
+        with refresh_lock:
+            book_scan_state["running"] = False
+            book_scan_state["last_finished_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            book_scan_state["last_error"] = err
 
     def _get_client() -> Any:
         if client_factory is not None:
@@ -2464,6 +2620,10 @@ def make_handler(
                 with refresh_lock:
                     st = dict(refresh_state)
                 self._send_json(200, {"ok": True, **st})
+            elif parsed.path == "/api/book-edge/status":
+                with refresh_lock:
+                    st = dict(book_scan_state)
+                self._send_json(200, {"ok": True, **st})
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -2485,6 +2645,24 @@ def make_handler(
                     refresh_state["last_started_ts"] = now_ts
                     refresh_state["last_error"] = None
                 threading.Thread(target=_run_readonly_snapshot_bg, daemon=True).start()
+                self._send_json(200, {"ok": True, "status": "started"})
+                return
+
+            if parsed.path == "/api/book-edge/scan":
+                now_ts = time.time()
+                with refresh_lock:
+                    if book_scan_state["running"]:
+                        self._send_json(200, {"ok": True, "status": "running"})
+                        return
+                    elapsed = now_ts - float(book_scan_state.get("last_started_ts") or 0.0)
+                    if elapsed < BOOK_SCAN_COOLDOWN_SECONDS:
+                        rem = max(1, int(BOOK_SCAN_COOLDOWN_SECONDS - elapsed))
+                        self._send_json(429, {"ok": False, "error": f"Book scan cooldown active ({rem}s).", "cooldown_sec": rem})
+                        return
+                    book_scan_state["running"] = True
+                    book_scan_state["last_started_ts"] = now_ts
+                    book_scan_state["last_error"] = None
+                threading.Thread(target=_run_book_edge_scan_bg, daemon=True).start()
                 self._send_json(200, {"ok": True, "status": "started"})
                 return
 

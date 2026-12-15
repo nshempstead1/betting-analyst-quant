@@ -191,6 +191,7 @@ def parse_sharp_consensus(
 
         ml_home_pairs: list[tuple[float, float]] = []
         ml_books: set[str] = set()
+        ml_pin_prob: float | None = None
         spread_by_line: dict[float, list[tuple[float, float, str]]] = {}
         total_by_line: dict[float, list[tuple[float, float, str]]] = {}
 
@@ -211,6 +212,8 @@ def parse_sharp_consensus(
                             p_h, _, _ = remove_vig_power(int(round(float(o_home["price"]))), int(round(float(o_away["price"]))))
                             ml_home_pairs.append((p_h, weight))
                             ml_books.add(bkey)
+                            if bkey == "pinnacle":
+                                ml_pin_prob = p_h
                         except Exception:
                             pass
 
@@ -241,8 +244,10 @@ def parse_sharp_consensus(
             p_avg = _weighted_avg([(p, w) for p, w, _ in rows])
             if p_avg is not None:
                 bks = sorted({b for _, _, b in rows})
+                pin_p = next((p for p, _, b in rows if b == "pinnacle"), None)
                 spread_fair[ln] = {
                     "home_cover_prob": round(p_avg, 5),
+                    "pinnacle_prob": round(pin_p, 5) if pin_p is not None else None,
                     "books": bks,
                     "has_tier1": any(b in TIER1_SHARP_BOOKS for b in bks),
                 }
@@ -252,8 +257,10 @@ def parse_sharp_consensus(
             p_avg = _weighted_avg([(p, w) for p, w, _ in rows])
             if p_avg is not None:
                 bks = sorted({b for _, _, b in rows})
+                pin_p = next((p for p, _, b in rows if b == "pinnacle"), None)
                 total_fair[ln] = {
                     "over_prob": round(p_avg, 5),
+                    "pinnacle_prob": round(pin_p, 5) if pin_p is not None else None,
                     "books": bks,
                     "has_tier1": any(b in TIER1_SHARP_BOOKS for b in bks),
                 }
@@ -265,6 +272,7 @@ def parse_sharp_consensus(
             "home_team": home,
             "commence_time": ev.get("commence_time"),
             "ml_home_prob": round(ml_p, 5) if ml_p is not None else None,
+            "ml_pinnacle_home_prob": round(ml_pin_prob, 5) if ml_pin_prob is not None else None,
             "ml_books": ml_books_sorted,
             "ml_has_tier1": any(b in TIER1_SHARP_BOOKS for b in ml_books_sorted),
             "spreads": spread_fair,
@@ -311,8 +319,14 @@ def lookup_sharp_market_prob(
             return None
         p_yes = float(p_h) if yes_is_home else (1.0 - float(p_h))
         p_side = p_yes if sd == "YES" else (1.0 - p_yes)
+        pin_h = rec.get("ml_pinnacle_home_prob")
+        pin_side = None
+        if pin_h is not None:
+            pin_yes = float(pin_h) if yes_is_home else (1.0 - float(pin_h))
+            pin_side = round(pin_yes if sd == "YES" else (1.0 - pin_yes), 5)
         return {
             "sharp_prob": round(p_side, 5),
+            "pinnacle_prob": pin_side,
             "books": rec.get("ml_books", []),
             "has_tier1": bool(rec.get("ml_has_tier1", False)),
         }
@@ -328,8 +342,14 @@ def lookup_sharp_market_prob(
         p_h = float(info["home_cover_prob"])
         p_yes = p_h if yes_is_home else (1.0 - p_h)
         p_side = p_yes if sd == "YES" else (1.0 - p_yes)
+        pin_h = info.get("pinnacle_prob")
+        pin_side = None
+        if pin_h is not None:
+            pin_yes = float(pin_h) if yes_is_home else (1.0 - float(pin_h))
+            pin_side = round(pin_yes if sd == "YES" else (1.0 - pin_yes), 5)
         return {
             "sharp_prob": round(p_side, 5),
+            "pinnacle_prob": pin_side,
             "books": info.get("books", []),
             "has_tier1": bool(info.get("has_tier1", False)),
         }
@@ -343,8 +363,11 @@ def lookup_sharp_market_prob(
         info = totals[best_ln]
         p_o = float(info["over_prob"])
         p_side = p_o if sd == "YES" else (1.0 - p_o)
+        pin_o = info.get("pinnacle_prob")
+        pin_side = round(float(pin_o) if sd == "YES" else (1.0 - float(pin_o)), 5) if pin_o is not None else None
         return {
             "sharp_prob": round(p_side, 5),
+            "pinnacle_prob": pin_side,
             "books": info.get("books", []),
             "has_tier1": bool(info.get("has_tier1", False)),
         }

@@ -372,6 +372,173 @@ def rank_best_value_bets(
     return ranked
 
 
+def score_pure_model_play(
+    rec: dict[str, Any],
+    *,
+    theta: float = DEFAULT_TAKER_FEE_THETA,
+    lineup_warn_gap_pct: float = 12.0,
+) -> dict[str, Any]:
+    """Score a play using ONLY our independent prediction model probability vs. Polymarket US + taker fee.
+
+    Zero Pinnacle / sportsbook probability is blended into fair value.
+    """
+    sport = str(rec.get("sport") or "").upper()
+    ask = _safe_float(rec.get("price_paid"), 0.5) or 0.5
+    maker_bid = _safe_float(rec.get("maker_bid_price"), ask) or ask
+    pm_mid = _safe_float(rec.get("market_mid_prob"), ask) or ask
+    model_prob = _safe_float(rec.get("raw_model_prob"), _safe_float(rec.get("blended_prob"), pm_mid)) or pm_mid
+    kenpom_used = bool(rec.get("kenpom_used", False))
+    spread_c = _safe_float(rec.get("spread_cents"), 2.0) or 2.0
+    depth_usd = _safe_float(rec.get("top3_book_depth_usd"), 0.0) or 0.0
+    maker_only_spread = bool(rec.get("maker_only_spread", False))
+
+    taker_ev_pct, fee_c = polymarket_us_fee_adj_ev_pct(model_prob, ask, theta=theta)
+    maker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(model_prob, maker_bid, theta=0.0)
+    eff_cost = round(ask + fee_c, 4)
+    taker_edge_c = (model_prob - eff_cost) * 100.0
+    maker_edge_c = (model_prob - maker_bid) * 100.0
+    pm_gap_pct = abs(model_prob - pm_mid) * 100.0
+    lineup_check = pm_gap_pct > lineup_warn_gap_pct
+
+    if taker_ev_pct >= 6.0 and not maker_only_spread:
+        signal = "STRONG MODEL"
+        signal_rank = 3
+    elif taker_ev_pct >= 2.0 and not maker_only_spread:
+        signal = "MODEL +EV"
+        signal_rank = 2
+    else:
+        signal = "MAKER +EV"
+        signal_rank = 1
+
+    ev_pts = min(55.0, max(0.0, taker_ev_pct) * 4.5) if not maker_only_spread else min(40.0, max(0.0, maker_ev_pct) * 2.5)
+    maker_pts = min(20.0, max(0.0, maker_ev_pct) * 1.2)
+    liq_pts = 10.0 if depth_usd >= 5000 else (6.0 if depth_usd >= 1000 else (3.0 if depth_usd >= 400 else 0.0))
+    kp_pts = 5.0 if kenpom_used else 0.0
+    spread_pen = 0.0 if maker_only_spread else max(0.0, (spread_c - 2.0) * 2.5)
+    gap_pen = max(0.0, (pm_gap_pct - lineup_warn_gap_pct) * 2.0)
+    value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + liq_pts + kp_pts - spread_pen - gap_pen)), 1)
+
+    k_price = maker_bid if maker_only_spread else ask
+    k_theta = 0.0 if maker_only_spread else theta
+    k_frac = polymarket_us_kelly(model_prob, k_price, theta=k_theta, fraction=0.25)
+    k_capped = min(0.03, k_frac)
+    rec_units = 2.0 if taker_ev_pct >= 8.0 else (1.5 if taker_ev_pct >= 5.0 else (1.0 if taker_ev_pct >= 2.5 else 0.5))
+
+    away = str(rec.get("away_team") or "")
+    home = str(rec.get("home_team") or "")
+    matchup = f"{away} @ {home}" if away and home else str(rec.get("event_slug") or "")
+    sim_a = _safe_float(rec.get("sim_away_score"))
+    sim_h = _safe_float(rec.get("sim_home_score"))
+    proj_mean = _safe_float(rec.get("proj_mean"))
+    opp_mult = _safe_float(rec.get("opp_mult"))
+    opp_team = str(rec.get("opp_team") or "")
+    if sim_a is not None and sim_h is not None:
+        proj_str = f"{sim_a:.1f}-{sim_h:.1f}"
+    elif proj_mean is not None:
+        opp_part = f" vs {opp_team} {opp_mult:.2f}x" if (opp_team and opp_mult is not None) else ""
+        proj_str = f"Proj {proj_mean:.1f}{opp_part}"
+    else:
+        proj_str = str(rec.get("proj_str") or "")
+
+    reason = (
+        f"Pure model projects {model_prob*100:.1f}% vs PM Ask {ask*100:.1f}c "
+        f"(+{fee_c*100:.2f}c fee = {eff_cost*100:.2f}c) | Maker {maker_bid*100:.1f}c ($0 fee)"
+    )
+
+    return {
+        "source": "pure_model",
+        "trade_id": rec.get("trade_id"),
+        "sport": sport,
+        "model_version": rec.get("model_version"),
+        "event_slug": rec.get("event_slug"),
+        "event_date": str(rec.get("event_date") or ""),
+        "start_time": str(rec.get("start_time") or ""),
+        "market_slug": rec.get("market_slug"),
+        "market_type": rec.get("market_type") or rec.get("prop_type") or "",
+        "matchup": matchup,
+        "away_team": away,
+        "home_team": home,
+        "side": rec.get("side"),
+        "selection": rec.get("selection"),
+        "price_paid": round(ask, 4),
+        "fee_per_contract": round(fee_c, 5),
+        "maker_bid_price": round(maker_bid, 4),
+        "effective_cost": eff_cost,
+        "market_mid_prob": round(pm_mid, 4),
+        "spread_cents": round(spread_c, 2),
+        "maker_only_spread": maker_only_spread,
+        "top3_book_depth_usd": round(depth_usd, 2),
+        "model_prob": round(model_prob, 4),
+        "raw_model_prob": round(model_prob, 4),
+        "combined_prob": round(model_prob, 4),
+        "model_edge_cents": round(taker_edge_c, 2),
+        "maker_edge_cents": round(maker_edge_c, 2),
+        "fee_adj_ev_pct": round(taker_ev_pct, 2),
+        "maker_ev_pct": round(maker_ev_pct, 2),
+        "pm_gap_pct": round(pm_gap_pct, 2),
+        "lineup_check": lineup_check,
+        "kenpom_used": kenpom_used,
+        "anchor_source": str(rec.get("anchor_source") or ("KenPom" if kenpom_used else "")),
+        "pregame_notes": str(rec.get("pregame_notes") or rec.get("override_notes") or ""),
+        "signal": signal,
+        "signal_rank": signal_rank,
+        "value_score": value_score,
+        "kelly_pct": round(k_capped * 100.0, 2),
+        "rec_units": rec_units,
+        "proj_score": proj_str,
+        "reason": reason,
+        "tick": _safe_float(rec.get("tick"), 0.01) or 0.01,
+        "min_qty": _safe_float(rec.get("min_qty"), 0.01) or 0.01,
+        "snapshot_utc": rec.get("snapshot_utc"),
+    }
+
+
+def rank_pure_model_plays(
+    records: Sequence[dict[str, Any]],
+    *,
+    min_taker_ev_pct: float = 1.0,
+    max_pm_gap_pct: float = 18.0,
+    date_filter: str | None = None,
+    exclude_started: bool = True,
+    dedupe_per_game_market: bool = True,
+    now_utc: datetime | None = None,
+    top_n: int = 80,
+) -> list[dict[str, Any]]:
+    """Rank upcoming plays using ONLY our prediction model vs. Polymarket US + taker fee."""
+    scored: list[dict[str, Any]] = []
+    for r in records:
+        if exclude_started and not is_upcoming_play(r, now_utc=now_utc):
+            continue
+        if date_filter and str(r.get("event_date") or "")[:10] != date_filter[:10]:
+            continue
+        item = score_pure_model_play(r)
+        if item["pm_gap_pct"] > max_pm_gap_pct:
+            continue
+        if item["fee_adj_ev_pct"] < min_taker_ev_pct and not (item.get("maker_only_spread") and item["maker_ev_pct"] >= 5.0):
+            continue
+        scored.append(item)
+
+    scored.sort(key=lambda x: (-x["signal_rank"], -x["fee_adj_ev_pct"], -x["value_score"]))
+
+    if dedupe_per_game_market:
+        deduped: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for b in scored:
+            sp = str(b.get("sport") or "").upper()
+            if sp != "NFL_PROPS":
+                gk = (str(b.get("event_slug") or b.get("matchup") or ""), str(b.get("market_type") or ""))
+                if gk[0] and gk[1] and gk in seen:
+                    continue
+                seen.add(gk)
+            deduped.append(b)
+        scored = deduped
+
+    ranked = scored[:top_n]
+    for i, x in enumerate(ranked, start=1):
+        x["rank"] = i
+    return ranked
+
+
 def format_best_value_board(
     plays: Sequence[dict[str, Any]],
     *,

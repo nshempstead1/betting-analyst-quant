@@ -2494,8 +2494,116 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertTrue(is_upcoming_play({"event_date": "2026-12-15", "start_time": "2026-12-16T00:00:00Z"}, now_utc=now_ref))
         self.assertTrue(is_upcoming_play({"event_date": "2026-12-15"}, now_utc=now_ref))
 
+    def test_separated_pure_model_edge_and_book_scanner(self) -> None:
+        from datetime import datetime, timezone
+        from betting_analyst.best_value import rank_pure_model_plays, score_pure_model_play
+        from betting_analyst.book_edge import scan_book_edge_sport
+        from betting_analyst.dashboard import DASHBOARD_HTML
+        from betting_analyst.sharp_consensus import parse_sharp_consensus
+
+        # 1. Pure Model Edge must NEVER blend sharp_prob into fair value
+        rec_a = {
+            "sport": "NBA",
+            "event_slug": "nba-nyk-hou-2026-12-15",
+            "event_date": "2026-12-15",
+            "start_time": "2026-12-16T01:00:00Z",
+            "market_slug": "aec-nba-nyk-hou-2026-12-15",
+            "market_type": "ML",
+            "away_team": "NYK",
+            "home_team": "HOU",
+            "side": "NO",
+            "selection": "HOU ML (NO)",
+            "price_paid": 0.45,
+            "maker_bid_price": 0.44,
+            "market_mid_prob": 0.445,
+            "raw_model_prob": 0.54,
+            "sharp_prob": 0.42,  # deliberately lower — must NOT affect pure model fair prob!
+            "sharp_has_tier1": True,
+            "spread_cents": 1.0,
+            "top3_book_depth_usd": 12000.0,
+        }
+        rec_b = {**rec_a, "sharp_prob": 0.72}
+        out_a = score_pure_model_play(rec_a)
+        out_b = score_pure_model_play(rec_b)
+        self.assertEqual(out_a["model_prob"], 0.54)
+        self.assertEqual(out_a["combined_prob"], 0.54)
+        self.assertEqual(out_a["fee_adj_ev_pct"], out_b["fee_adj_ev_pct"])
+        # Official Polymarket US taker fee at 0.45: 0.0695 * 0.45 * 0.55 = 0.01720125 => eff ~ 0.4672
+        self.assertAlmostEqual(out_a["effective_cost"], 0.4672, places=3)
+        self.assertAlmostEqual(out_a["fee_adj_ev_pct"], ((0.54 / (0.45 + 0.0695 * 0.45 * 0.55)) - 1.0) * 100.0, places=1)
+        self.assertAlmostEqual(out_a["maker_ev_pct"], ((0.54 / 0.44) - 1.0) * 100.0, places=1)
+
+        ranked_m = rank_pure_model_plays([rec_a], now_utc=datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc))
+        self.assertEqual(len(ranked_m), 1)
+        self.assertEqual(ranked_m[0]["source"], "pure_model")
+
+        # 2. Standalone Book Scanner must use ONLY devigged sportsbooks vs PM US + taker fee (zero model!)
+        odds_events = [
+            {
+                "id": "ev_bk1",
+                "commence_time": "2026-12-16T01:00:00Z",
+                "home_team": "Houston Rockets",
+                "away_team": "New York Knicks",
+                "bookmakers": [
+                    {
+                        "key": "pinnacle",
+                        "markets": [
+                            {
+                                "key": "h2h",
+                                "outcomes": [
+                                    {"name": "Houston Rockets", "price": -145},
+                                    {"name": "New York Knicks", "price": 130},
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+        sharp_map = parse_sharp_consensus(odds_events, "NBA")
+        pm_events = [
+            {
+                "slug": "nba-nyk-hou-2026-12-15",
+                "title": "New York Knicks vs. Houston Rockets",
+                "startTime": "2026-12-16T01:00:00Z",
+                "markets": [
+                    {
+                        "slug": "aec-nba-nyk-hou-2026-12-15",
+                        "status": "MARKET_STATUS_OPEN",
+                        "sportsMarketType": "basketball_team_full_game_winner",
+                        "bestBidQuote": {"value": "0.50"},  # NO Ask = 1 - 0.50 = 0.50 vs Pinnacle HOU ~57.2%
+                        "bestAskQuote": {"value": "0.51"},
+                        "orderPriceMinTickSize": 0.01,
+                    }
+                ],
+            }
+        ]
+        be_plays, be_meta = scan_book_edge_sport(
+            "NBA",
+            verify_live_book=False,
+            pm_events=pm_events,
+            sharp_map_override=sharp_map,
+            now_utc=datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(be_meta["matched_games"], 1)
+        self.assertEqual(len(be_plays), 1)
+        p = be_plays[0]
+        self.assertEqual(p["source"], "book_edge")
+        self.assertIsNone(p["raw_model_prob"])
+        self.assertEqual(p["side"], "NO")
+        self.assertIsNotNone(p["pinnacle_prob"])
+        self.assertGreater(p["book_fair_prob"], 0.56)
+        self.assertGreater(p["fee_adj_ev_pct"], 8.0)
+        self.assertGreater(p["maker_ev_pct"], p["fee_adj_ev_pct"])
+        self.assertTrue(p["sharp_has_tier1"])
+
+        # 3. Dashboard UI contains both separated tabs
+        self.assertIn("Model Plays", DASHBOARD_HTML)
+        self.assertIn("Book Scanner", DASHBOARD_HTML)
+
 
 if __name__ == "__main__":
     unittest.main()
+
 
 

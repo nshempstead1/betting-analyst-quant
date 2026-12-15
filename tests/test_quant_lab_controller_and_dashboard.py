@@ -66,7 +66,7 @@ class TestQuantLabControllerAndDashboard(unittest.TestCase):
         # CLI builders produce non-interactive commands
         self.assertIn("-p", ClaudeQuantAdapter().build_command("test", Path("/tmp")))
         self.assertEqual(OpenAIQuantAdapter().build_command("test", Path("/tmp"))[:2], ["codex", "exec"])
-        self.assertIn("--non-interactive", GeminiQuantAdapter().build_command("test", Path("/tmp")))
+        self.assertEqual(GeminiQuantAdapter().build_command("test", Path("/tmp"))[:2], ["gemini", "-p"])
 
     def test_controller_ram_guard_rate_limit_isolation_budget_cap_and_crash_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

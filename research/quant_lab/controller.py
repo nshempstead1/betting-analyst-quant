@@ -284,6 +284,41 @@ class ProviderAdapter:
     def is_cli_installed(self) -> bool:
         return shutil.which(self.cli_binary) is not None
 
+    def _parse_usage(self, stdout: str) -> tuple[int, int, float]:
+        """Best-effort parse of token counts / reported cost from provider JSON stdout."""
+        in_tok = out_tok = 0
+        cost = 0.0
+        txt = stdout.strip()
+        if not txt:
+            return 0, 0, 0.0
+        # Codex streams JSONL lines; Claude & Gemini emit a single JSON document
+        candidates: list[dict[str, Any]] = []
+        try:
+            obj = json.loads(txt)
+            if isinstance(obj, dict):
+                candidates.append(obj)
+        except Exception:
+            for line in txt.splitlines():
+                line = line.strip()
+                if line.startswith("{") and line.endswith("}"):
+                    try:
+                        obj = json.loads(line)
+                        if isinstance(obj, dict):
+                            candidates.append(obj)
+                    except Exception:
+                        pass
+        for obj in candidates:
+            u = obj.get("usage")
+            if isinstance(u, dict):
+                in_tok = max(in_tok, int(u.get("input_tokens") or 0))
+                out_tok = max(out_tok, int(u.get("output_tokens") or 0))
+            if self.auth_mode != "subscription" and obj.get("total_cost_usd") is not None:
+                try:
+                    cost = max(cost, float(obj["total_cost_usd"]))
+                except Exception:
+                    pass
+        return in_tok, out_tok, cost
+
     def run_task(self, *, prompt: str, workspace_dir: Path, provider_home: Path | None = None) -> ProviderRunResult:
         cmd = self.build_command(prompt, workspace_dir)
         env = sanitize_worker_env(
@@ -295,6 +330,7 @@ class ProviderAdapter:
                 cmd,
                 cwd=str(workspace_dir),
                 env=env,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=self.timeout_sec,
@@ -302,6 +338,7 @@ class ProviderAdapter:
             )
             dur = time.monotonic() - t0
             rl = classify_error_rate_limit(proc.returncode, proc.stderr, proc.stdout)
+            in_tok, out_tok, cost = self._parse_usage(proc.stdout)
             return ProviderRunResult(
                 ok=(proc.returncode == 0),
                 exit_code=proc.returncode,
@@ -309,6 +346,9 @@ class ProviderAdapter:
                 summary=(proc.stdout.strip()[:400] if proc.returncode == 0 else proc.stderr.strip()[:400]),
                 stdout=proc.stdout[:4000],
                 stderr=proc.stderr[:2000],
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                estimated_cost_usd=cost,
                 auth_mode=self.auth_mode,
                 rate_limited=rl,
             )
@@ -350,6 +390,7 @@ class OpenAIQuantAdapter(ProviderAdapter):
             "--cd",
             str(workspace_dir),
             "--json",
+            "--skip-git-repo-check",
             prompt,
         ]
 
@@ -361,11 +402,10 @@ class GeminiQuantAdapter(ProviderAdapter):
     def build_command(self, prompt: str, workspace_dir: Path) -> list[str]:
         return [
             "gemini",
-            "--non-interactive",
-            "--output-format",
-            "json",
             "-p",
             prompt,
+            "-o",
+            "json",
         ]
 
 
@@ -431,6 +471,7 @@ class SharedQuantController:
         state_dir: Path,
         *,
         workspaces_dir: Path | None = None,
+        homes_dir: Path | None = None,
         spend_limits: SpendLimits | None = None,
         min_available_ram_mb: float = 1200.0,
         stale_heartbeat_sec: int = 1800,
@@ -441,6 +482,7 @@ class SharedQuantController:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.workspaces_dir = Path(workspaces_dir) if workspaces_dir else (self.state_dir / "workspaces")
+        self.homes_dir = Path(homes_dir) if homes_dir else (self.state_dir.parent / "home")
         self.db_path = self.state_dir / "controller.sqlite3"
         self.lock_path = self.state_dir / "serial_worker.lock"
         self.kill_switch_path = self.state_dir / "STOP"
@@ -461,6 +503,18 @@ class SharedQuantController:
             }
         )
         self._init_db()
+
+    def _detect_provider_auth(self, provider: str) -> tuple[bool, str]:
+        """Check non-secret credential file existence only (NEVER reads secret values)."""
+        p = provider.lower()
+        hdir = self.homes_dir / p
+        if p == "openai" and (hdir / ".codex" / "auth.json").exists():
+            return True, "subscription"
+        if p == "claude" and (hdir / ".claude" / ".credentials.json").exists():
+            return True, "subscription"
+        if p == "gemini" and (hdir / ".gemini" / "gemini-credentials.json").exists():
+            return True, "oauth_google"
+        return False, "awaiting_setup"
 
     def _conn(self) -> sqlite3.Connection:
         con = sqlite3.connect(str(self.db_path))
@@ -683,7 +737,12 @@ class SharedQuantController:
             self._log_event("JOB_STARTED", {"job_id": jid, "provider": prov, "attempt": attempt}, now)
 
             adapter = self.adapters[prov]
-            run_res = adapter.run_task(prompt=job["prompt"], workspace_dir=ws_dir)
+            prov_home = self.homes_dir / prov
+            run_res = adapter.run_task(
+                prompt=job["prompt"],
+                workspace_dir=ws_dir,
+                provider_home=prov_home if prov_home.exists() else None,
+            )
             end_dt = _utc_now(now_utc) if now_utc is not None else _utc_now()
 
             self.spend.record_usage(
@@ -765,9 +824,17 @@ class SharedQuantController:
         for p in PROVIDERS:
             pr = p_rows.get(p, {})
             cli_ok = bool((health.get("cli_detected") or {}).get(p, False))
+            auth_ok, det_auth_mode = self._detect_provider_auth(p)
             raw_st = str(pr.get("status") or "AWAITING_SETUP")
+            eff_auth = pr.get("auth_mode") or "awaiting_setup"
+            if eff_auth == "awaiting_setup" and auth_ok:
+                eff_auth = det_auth_mode
             if raw_st == "AWAITING_SETUP":
-                if cli_ok:
+                if cli_ok and auth_ok:
+                    raw_st = "READY"
+                    label = "Ready / Idle"
+                    running_txt = "(Authenticated)"
+                elif cli_ok:
                     label = "CLI detected"
                     running_txt = "(Not running)"
                 else:
@@ -799,7 +866,7 @@ class SharedQuantController:
                 "status_code": raw_st,
                 "status_label": label,
                 "running_label": running_txt,
-                "auth_mode": pr.get("auth_mode") or "awaiting_setup",
+                "auth_mode": eff_auth,
                 "cooldown_until_utc": pr.get("cooldown_until_utc"),
                 "last_job_id": pr.get("last_job_id"),
                 "last_run_utc": pr.get("last_run_utc"),

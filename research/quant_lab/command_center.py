@@ -110,23 +110,34 @@ def build_command_center_payload(
                 },
             }
 
-    # Registries, Memory, Queue & Incumbent Freeze
-    exp_rows = _read_jsonl_safe(r_root / "research" / "registry" / "experiments.jsonl")
+    # Registries, Memory, Queue & Incumbent Freeze (repo-committed + live runtime shared state)
+    shared_dir = s_dir / "shared"
+    exp_rows = _read_jsonl_safe(r_root / "research" / "registry" / "experiments.jsonl") + _read_jsonl_safe(
+        shared_dir / "experiments.jsonl"
+    )
     latest_exps: dict[str, dict[str, Any]] = {}
     for r in exp_rows:
         if r.get("experiment_id"):
             latest_exps[r["experiment_id"]] = r
 
-    mod_rows = _read_jsonl_safe(r_root / "research" / "registry" / "models.jsonl")
+    mod_rows = _read_jsonl_safe(r_root / "research" / "registry" / "models.jsonl") + _read_jsonl_safe(
+        shared_dir / "models.jsonl"
+    )
     latest_mods: dict[str, dict[str, Any]] = {}
     for r in mod_rows:
         if r.get("model_id"):
             latest_mods[r["model_id"]] = r
 
-    findings = _read_jsonl_safe(r_root / "research" / "memory" / "findings.jsonl")
-    handoffs = _read_jsonl_safe(r_root / "research" / "memory" / "handoffs.jsonl")
+    findings = _read_jsonl_safe(r_root / "research" / "memory" / "findings.jsonl") + _read_jsonl_safe(
+        shared_dir / "findings.jsonl"
+    )
+    handoffs = _read_jsonl_safe(r_root / "research" / "memory" / "handoffs.jsonl") + _read_jsonl_safe(
+        shared_dir / "handoffs.jsonl"
+    )
 
-    task_rows = _read_jsonl_safe(r_root / "research" / "queue" / "tasks.jsonl")
+    task_rows = _read_jsonl_safe(r_root / "research" / "queue" / "tasks.jsonl") + _read_jsonl_safe(
+        shared_dir / "tasks.jsonl"
+    )
     latest_tasks: dict[str, dict[str, Any]] = {}
     for r in task_rows:
         if r.get("task_id"):

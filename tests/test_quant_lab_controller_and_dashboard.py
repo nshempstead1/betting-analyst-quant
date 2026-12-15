@@ -197,6 +197,85 @@ class TestQuantLabControllerAndDashboard(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_report_ingestion_live_leaderboard_and_round1_queue(self) -> None:
+        from research.quant_lab.seed_round1 import enqueue_round1_jobs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdir = root / "state"
+            wdir = root / "workspaces"
+
+            class _WritingAdapter(ProviderAdapter):
+                provider = "openai"
+                cli_binary = "codex"
+
+                def run_task(self, *, prompt: str, workspace_dir: Path, provider_home: Path | None = None) -> ProviderRunResult:
+                    out = workspace_dir / "research" / "providers" / "openai" / "nfl" / "latest_report.json"
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    out.write_text(
+                        json.dumps(
+                            {
+                                "experiment": {
+                                    "experiment_id": "openai-nfl-r1-v1",
+                                    "version": "openai_nfl_r1_v1",
+                                    "split_id": "walk_forward_mc500_snapshot_2026-12-15",
+                                    "status": "CANDIDATE_BEAT_INCUMBENT",
+                                    "dev_metrics": {"scored_count": 1046, "log_loss": 0.61501, "brier": 0.21210, "ece": 0.018},
+                                    "paired_vs_incumbent": {"delta_log_loss": -0.00297, "delta_brier": -0.00110},
+                                },
+                                "finding": {
+                                    "finding_id": "F-R1-OPENAI-NFL",
+                                    "experiment_id": "openai-nfl-r1-v1",
+                                    "verdict": "POSITIVE",
+                                    "summary": "Tighter ridge shrinkage improved NFL OOS LL by -0.00297.",
+                                    "evidence": {"delta_ll": -0.00297},
+                                    "do_not_repeat": False,
+                                    "tags": ["round1", "openai", "nfl"],
+                                },
+                                "handoff": {
+                                    "handoff_id": "H-R1-OPENAI-NFL",
+                                    "experiment_id": "openai-nfl-r1-v1",
+                                    "repro_command": "python -m betting_analyst.model_lab --config configs/models/nfl_v4.json",
+                                    "open_questions": ["Verify on 2026 early-season games."],
+                                },
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    return ProviderRunResult(ok=True, exit_code=0, duration_sec=2.0, summary="done")
+
+            ctrl = SharedQuantController(
+                sdir,
+                workspaces_dir=wdir,
+                adapters={
+                    "openai": _WritingAdapter(),
+                    "claude": _StubAdapter("claude", []),
+                    "gemini": _StubAdapter("gemini", []),
+                },
+                health_probe=lambda: {
+                    "cpu_cores": 4, "mem_total_mb": 7782.0, "mem_available_mb": 3890.0,
+                    "cli_detected": {"openai": True, "claude": True, "gemini": True},
+                    "live_trading": "Disabled",
+                },
+            )
+            enq1 = enqueue_round1_jobs(ctrl, {"NFL": {"log_loss": 0.61798, "brier": 0.21320, "ece": 0.02, "scored_count": 1046}})
+            self.assertEqual(len(enq1), 15)  # 12 challenger + 3 peer-review jobs
+            # Idempotent re-call adds 0 duplicates
+            self.assertEqual(enqueue_round1_jobs(ctrl, {}), [])
+
+            r1 = ctrl.run_next_job(now_utc=T0)
+            self.assertEqual(r1["action"], "COMPLETED")
+            self.assertEqual(r1["ingested"]["experiments"], 1)
+            self.assertEqual(r1["ingested"]["findings"], 1)
+            self.assertEqual(r1["ingested"]["handoffs"], 1)
+            self.assertTrue((sdir / "shared" / "shared_brief.md").exists())
+
+            payload = build_command_center_payload(state_dir=sdir)
+            nfl_lb = payload["leaderboard"]["NFL"]
+            self.assertTrue(any(row["experiment_id"] == "openai-nfl-r1-v1" for row in nfl_lb))
+            self.assertTrue(any(f.get("finding_id") == "F-R1-OPENAI-NFL" for f in payload["discoveries"]))
+            self.assertTrue(any(h.get("handoff_id") == "H-R1-OPENAI-NFL" for h in payload["handoffs"]))
+
 
 if __name__ == "__main__":
     unittest.main()

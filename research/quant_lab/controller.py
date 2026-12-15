@@ -374,8 +374,10 @@ class ClaudeQuantAdapter(ProviderAdapter):
             prompt,
             "--output-format",
             "json",
+            "--permission-mode",
+            "acceptEdits",
             "--allowedTools",
-            "Read,Edit,Write,Bash(python3 *),Bash(git status*),Bash(git diff*),Bash(git add research/providers/claude/*)",
+            "Read,Edit,Write,Glob,Grep,Bash(/opt/quant-lab-v2/venv/bin/python *),Bash(python3 *),Bash(git status*),Bash(git diff*),Bash(git add research/providers/claude/*)",
         ]
 
 
@@ -389,6 +391,8 @@ class OpenAIQuantAdapter(ProviderAdapter):
             "exec",
             "--cd",
             str(workspace_dir),
+            "--sandbox",
+            "workspace-write",
             "--json",
             "--skip-git-repo-check",
             prompt,
@@ -406,6 +410,9 @@ class GeminiQuantAdapter(ProviderAdapter):
             prompt,
             "-o",
             "json",
+            "--approval-mode",
+            "yolo",
+            "--skip-trust",
         ]
 
 
@@ -735,6 +742,7 @@ class SharedQuantController:
                     (jid, _iso(now), prov),
                 )
             self._log_event("JOB_STARTED", {"job_id": jid, "provider": prov, "attempt": attempt}, now)
+            self.write_status_snapshot(now_utc=now, health_override=health)
 
             adapter = self.adapters[prov]
             prov_home = self.homes_dir / prov
@@ -744,6 +752,9 @@ class SharedQuantController:
                 provider_home=prov_home if prov_home.exists() else None,
             )
             end_dt = _utc_now(now_utc) if now_utc is not None else _utc_now()
+
+            reverted = self._enforce_workspace_isolation(prov, ws_dir, end_dt)
+            ingested = self._ingest_provider_reports(prov, job, ws_dir, end_dt) if run_res.ok else {}
 
             self.spend.record_usage(
                 provider=prov,
@@ -793,7 +804,14 @@ class SharedQuantController:
 
             self._log_event(
                 f"JOB_{final_action}",
-                {"job_id": jid, "provider": prov, "attempt": attempt, "cost_usd": run_res.estimated_cost_usd},
+                {
+                    "job_id": jid,
+                    "provider": prov,
+                    "attempt": attempt,
+                    "cost_usd": run_res.estimated_cost_usd,
+                    "reverted_forbidden_paths": reverted,
+                    "ingested": ingested,
+                },
                 end_dt,
             )
             self.write_status_snapshot(now_utc=end_dt, health_override=health)
@@ -804,7 +822,187 @@ class SharedQuantController:
                 "attempt": attempt,
                 "recovered_jobs": recovered,
                 "skipped": skipped,
+                "reverted_forbidden_paths": reverted,
+                "ingested": ingested,
             }
+
+    def _enforce_workspace_isolation(self, provider: str, ws_dir: Path, now: datetime) -> list[str]:
+        """Revert any modified or untracked file outside `research/providers/<provider>/`."""
+        if not (ws_dir / ".git").exists():
+            return []
+        allowed_prefix = f"research/providers/{provider}/"
+        reverted: list[str] = []
+        try:
+            proc = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=str(ws_dir),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if proc.returncode != 0:
+                return []
+            for raw in proc.stdout.splitlines():
+                if len(raw) < 4:
+                    continue
+                code = raw[:2]
+                rel = raw[3:].strip().strip('"')
+                if " -> " in rel:
+                    rel = rel.split(" -> ", 1)[1].strip().strip('"')
+                if rel.startswith(allowed_prefix) or rel.startswith("data/cache/"):
+                    continue
+                target = ws_dir / rel
+                if code == "??":
+                    if target.is_dir():
+                        shutil.rmtree(target, ignore_errors=True)
+                    elif target.exists() or target.is_symlink():
+                        target.unlink(missing_ok=True)
+                else:
+                    subprocess.run(["git", "checkout", "--", rel], cwd=str(ws_dir), capture_output=True, timeout=15)
+                reverted.append(rel)
+            if reverted:
+                self._log_event(
+                    "WORKSPACE_VIOLATION_REVERTED",
+                    {"provider": provider, "reverted_paths": reverted},
+                    now,
+                )
+        except Exception:
+            pass
+        return reverted
+
+    def _append_unique_jsonl(self, path: Path, record: dict[str, Any], id_field: str) -> bool:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        existing_ids: set[str] = set()
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    obj = json.loads(line)
+                    if obj.get(id_field):
+                        existing_ids.add(str(obj[id_field]))
+                except Exception:
+                    pass
+        rec_id = str(record.get(id_field) or "").strip()
+        if not rec_id or rec_id in existing_ids:
+            return False
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, sort_keys=True) + "\n")
+        return True
+
+    def _ingest_provider_reports(
+        self,
+        provider: str,
+        job: Mapping[str, Any],
+        ws_dir: Path,
+        now: datetime,
+    ) -> dict[str, int]:
+        """Ingest structured `latest_report.json` files from `research/providers/<provider>/` into shared runtime state."""
+        shared_dir = self.state_dir / "shared"
+        shared_dir.mkdir(parents=True, exist_ok=True)
+        counts = {"experiments": 0, "findings": 0, "handoffs": 0, "models": 0}
+        prov_root = ws_dir / "research" / "providers" / provider
+        if not prov_root.exists():
+            return counts
+
+        for rpt_path in sorted(prov_root.rglob("latest_report.json")):
+            try:
+                data = json.loads(rpt_path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    continue
+            except Exception:
+                continue
+
+            exp = data.get("experiment")
+            if isinstance(exp, dict):
+                exp.setdefault("provider", provider)
+                exp.setdefault("sport", str(job.get("sport") or "").upper())
+                exp.setdefault("timestamp_utc", _iso(now))
+                if self._append_unique_jsonl(shared_dir / "experiments.jsonl", exp, "experiment_id"):
+                    counts["experiments"] += 1
+
+            finding = data.get("finding")
+            if isinstance(finding, dict):
+                finding.setdefault("provider", provider)
+                finding.setdefault("sport", str(job.get("sport") or "").upper())
+                finding.setdefault("timestamp_utc", _iso(now))
+                if self._append_unique_jsonl(shared_dir / "findings.jsonl", finding, "finding_id"):
+                    counts["findings"] += 1
+
+            handoff = data.get("handoff")
+            if isinstance(handoff, dict):
+                handoff.setdefault("from_provider", provider)
+                handoff.setdefault("to_provider", PROVIDER_ROLES[provider]["peer_reviewer_for"])
+                handoff.setdefault("sport", str(job.get("sport") or "").upper())
+                handoff.setdefault("timestamp_utc", _iso(now))
+                handoff.setdefault("status", "OPEN")
+                if self._append_unique_jsonl(shared_dir / "handoffs.jsonl", handoff, "handoff_id"):
+                    counts["handoffs"] += 1
+
+            model = data.get("model")
+            if isinstance(model, dict):
+                model.setdefault("provider", provider)
+                model.setdefault("sport", str(job.get("sport") or "").upper())
+                model.setdefault("timestamp_utc", _iso(now))
+                if self._append_unique_jsonl(shared_dir / "models.jsonl", model, "model_id"):
+                    counts["models"] += 1
+
+        if any(counts.values()):
+            self.write_shared_brief(now)
+        return counts
+
+    def write_shared_brief(self, now_utc: datetime | None = None) -> Path:
+        """Render a concise markdown brief of latest leaderboard + shared findings for all 3 agents."""
+        shared_dir = self.state_dir / "shared"
+        shared_dir.mkdir(parents=True, exist_ok=True)
+        out = shared_dir / "shared_brief.md"
+        lines = [
+            "# Quant Lab V2 — Shared Live Research Brief",
+            f"_Updated: {_iso(_utc_now(now_utc))}_",
+            "",
+            "## Current Leaderboard (Dev Walk-Forward)",
+        ]
+        exps: list[dict[str, Any]] = []
+        exp_p = shared_dir / "experiments.jsonl"
+        if exp_p.exists():
+            for line in exp_p.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    try:
+                        exps.append(json.loads(line))
+                    except Exception:
+                        pass
+        for sp in SPORTS:
+            sp_rows = [
+                e for e in exps
+                if str(e.get("sport") or "").upper() == sp and isinstance(e.get("dev_metrics"), dict)
+            ]
+            sp_rows.sort(key=lambda e: float(e["dev_metrics"].get("log_loss", 9.9)))
+            if sp_rows:
+                lines.append(f"### {sp}")
+                for e in sp_rows[:8]:
+                    dm = e["dev_metrics"]
+                    lines.append(
+                        f"- `{e.get('experiment_id')}` ({e.get('provider')} / {e.get('version')}): "
+                        f"LL={dm.get('log_loss')} | Brier={dm.get('brier')} | ECE={dm.get('ece')} | "
+                        f"N={dm.get('scored_count')}"
+                    )
+        lines.append("")
+        lines.append("## Shared Discoveries & Do-Not-Repeat Notes")
+        find_p = shared_dir / "findings.jsonl"
+        if find_p.exists():
+            for line in find_p.read_text(encoding="utf-8").splitlines()[-25:]:
+                if line.strip():
+                    try:
+                        f = json.loads(line)
+                        dnr = " [DO_NOT_REPEAT]" if f.get("do_not_repeat") else ""
+                        lines.append(
+                            f"- **{f.get('sport')} / {f.get('provider')} ({f.get('verdict')}{dnr})**: {f.get('summary')}"
+                        )
+                    except Exception:
+                        pass
+        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return out
 
     def write_status_snapshot(
         self,

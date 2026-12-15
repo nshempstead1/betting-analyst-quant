@@ -110,6 +110,93 @@ def _format_books_label(books: Sequence[str], has_tier1: bool) -> str:
     return first if len(bks) == 1 else f"{first} +{len(bks) - 1}"
 
 
+_COLLEGE_ALIASES: dict[str, str] = {
+    "uconn": "uconn",
+    "connecticut": "uconn",
+    "ole miss": "ole miss",
+    "mississippi": "ole miss",
+    "nc st": "nc st",
+    "north carolina st": "nc st",
+    "pitt": "pittsburgh",
+    "pittsburgh": "pittsburgh",
+    "utrgv": "ut rio grande valley",
+    "ut rio grande valley": "ut rio grande valley",
+    "vcu": "vcu",
+    "virginia commonwealth": "vcu",
+    "ucf": "ucf",
+    "central florida": "ucf",
+    "unlv": "unlv",
+    "smu": "smu",
+    "lsu": "lsu",
+    "tcu": "tcu",
+    "byu": "byu",
+    "usc": "usc",
+    "southern california": "usc",
+    "unc": "north carolina",
+    "umass": "massachusetts",
+    "fau": "florida atlantic",
+    "fiu": "florida international",
+    "miami oh": "miami oh",
+    "miami fl": "miami",
+    "st johns": "st johns",
+    "saint johns": "st johns",
+    "st marys": "st marys",
+    "saint marys": "st marys",
+    "st josephs": "st josephs",
+    "saint josephs": "st josephs",
+}
+
+
+def _norm_college(name: str) -> str:
+    import re
+    s = re.sub(r"[^a-z0-9\s]", " ", str(name or "").lower())
+    toks = [t for t in s.split() if t]
+    out: list[str] = []
+    for t in toks:
+        if t in {"state", "saint"}:
+            out.append("st")
+        else:
+            out.append(t)
+    joined = " ".join(out)
+    return _COLLEGE_ALIASES.get(joined, joined)
+
+
+def _match_ncaab_to_sharp_team(pm_name: str, sharp_names: Sequence[str]) -> str | None:
+    """Match a Polymarket US school name ('Morehead State') to an Odds API name ('Morehead St Eagles')."""
+    target = _norm_college(pm_name)
+    if not target:
+        return None
+    target_toks = target.split()
+
+    best_name: str | None = None
+    best_score = -1
+    for cand in sharp_names:
+        cn = _norm_college(cand)
+        if not cn:
+            continue
+        if cn == target:
+            return cand
+        cand_toks = cn.split()
+        # Word-boundary prefix match: 'morehead st' matches 'morehead st eagles' (not 'north carolina' -> 'north carolina st')
+        if len(cand_toks) > len(target_toks) and cand_toks[: len(target_toks)] == target_toks:
+            next_tok = cand_toks[len(target_toks)]
+            # Reject when next token is 'st' or 'state' (e.g. 'North Carolina' must not match 'North Carolina St Wolfpack')
+            if next_tok in {"st", "state", "tech", "am", "central", "southern", "northern", "eastern", "western", "international", "atlantic"}:
+                continue
+            # Prefer fewer trailing mascot words (exact school + 1-2 word mascot)
+            score = 100 - (len(cand_toks) - len(target_toks))
+            if score > best_score:
+                best_score = score
+                best_name = cand
+        # Reverse prefix match in case sharp_names has shorter name
+        elif len(target_toks) > len(cand_toks) and target_toks[: len(cand_toks)] == cand_toks:
+            score = 80 - (len(target_toks) - len(cand_toks))
+            if score > best_score:
+                best_score = score
+                best_name = cand
+    return best_name
+
+
 def evaluate_book_edge_side(
     *,
     market: dict[str, Any],
@@ -122,11 +209,17 @@ def evaluate_book_edge_side(
     theta: float = DEFAULT_TAKER_FEE_THETA,
     depth_usd: float = 0.0,
 ) -> dict[str, Any]:
-    """Compute pure Sportsbook vs. Polymarket US edge (NO prediction model involved)."""
-    book_fair = float(sharp_info["sharp_prob"])
+    """Compute pure Sportsbook vs. Polymarket US edge (NO prediction model involved).
+
+    When Pinnacle posts the line (`pinnacle_prob`), uses pure Pinnacle devigged fair probability
+    directly so softer books never dilute Pinnacle's line.
+    """
+    consensus_fair = float(sharp_info["sharp_prob"])
     pin_prob = sharp_info.get("pinnacle_prob")
+    has_pinnacle = pin_prob is not None
+    book_fair = float(pin_prob) if has_pinnacle else consensus_fair
     books = list(sharp_info.get("books") or [])
-    has_tier1 = bool(sharp_info.get("has_tier1", False)) or any(b in TIER1_SHARP_BOOKS for b in books)
+    has_tier1 = has_pinnacle or bool(sharp_info.get("has_tier1", False)) or any(b in TIER1_SHARP_BOOKS for b in books)
 
     tick = float(market.get("tick") or 0.01)
     maker_bid = _compute_maker_bid(side_bid, price_paid, tick=tick)
@@ -139,10 +232,8 @@ def evaluate_book_edge_side(
     spread_c = round((float(market["yes_ask"]) - float(market["yes_bid"])) * 100.0, 2)
     mid_side = round(0.5 * (side_bid + price_paid), 4)
 
-    pin_taker_ev = None
-    if pin_prob is not None:
-        pin_ev, _ = polymarket_us_fee_adj_ev_pct(float(pin_prob), price_paid, theta=theta)
-        pin_taker_ev = round(pin_ev, 2)
+    pin_taker_ev = round(taker_ev_pct, 2) if has_pinnacle else None
+    pin_maker_ev = round(maker_ev_pct, 2) if has_pinnacle else None
 
     k_frac = polymarket_us_kelly(book_fair, price_paid, theta=theta, fraction=0.25)
     k_maker = polymarket_us_kelly(book_fair, maker_bid, theta=0.0, fraction=0.25)
@@ -151,14 +242,20 @@ def evaluate_book_edge_side(
     away = str(market.get("away_team") or "")
     home = str(market.get("home_team") or "")
     matchup = f"{away} @ {home}" if away and home else str(market.get("event_slug") or "")
-    book_lbl = _format_books_label(books, has_tier1)
+    book_lbl = "Pinnacle" if has_pinnacle else _format_books_label(books, has_tier1)
 
-    if taker_ev_pct >= 2.0 and has_tier1:
-        tier_lbl = "SHARP ARB"
+    if has_pinnacle and taker_ev_pct > 0.0:
+        tier_lbl = "PINNACLE +EV"
         signal_rank = 3
+    elif has_pinnacle:
+        tier_lbl = "PINNACLE MKR"
+        signal_rank = 2
+    elif has_tier1 and taker_ev_pct > 0.0:
+        tier_lbl = "SHARP +EV"
+        signal_rank = 2
     elif taker_ev_pct > 0.0:
         tier_lbl = "BOOK +EV"
-        signal_rank = 2
+        signal_rank = 1
     else:
         tier_lbl = "MAKER +EV"
         signal_rank = 1
@@ -192,8 +289,11 @@ def evaluate_book_edge_side(
         "spread_cents": spread_c,
         "top3_book_depth_usd": round(float(depth_usd), 2),
         "book_fair_prob": round(book_fair, 4),
-        "pinnacle_prob": round(float(pin_prob), 4) if pin_prob is not None else None,
+        "consensus_prob": round(consensus_fair, 4),
+        "has_pinnacle": has_pinnacle,
+        "pinnacle_prob": round(float(pin_prob), 4) if has_pinnacle else None,
         "pinnacle_taker_ev_pct": pin_taker_ev,
+        "pinnacle_maker_ev_pct": pin_maker_ev,
         "sharp_books": books,
         "num_books": len(books),
         "book_label": book_lbl,
@@ -203,10 +303,10 @@ def evaluate_book_edge_side(
         "fee_adj_ev_pct": round(taker_ev_pct, 2),
         "maker_ev_pct": round(maker_ev_pct, 2),
         "kelly_pct": round(k_capped * 100.0, 2),
-        "rec_units": 1.5 if (taker_ev_pct >= 3.0 and has_tier1) else (1.0 if taker_ev_pct >= 1.0 else 0.5),
+        "rec_units": 1.5 if (taker_ev_pct >= 2.0 and has_pinnacle) else (1.0 if taker_ev_pct >= 0.5 else 0.5),
         "signal": tier_lbl,
         "signal_rank": signal_rank,
-        "value_score": round(min(100.0, max(1.0, (max(0.0, taker_ev_pct) * 8.0) + (max(0.0, maker_ev_pct) * 2.5) + (15.0 if has_tier1 else 0.0))), 1),
+        "value_score": round(min(100.0, max(1.0, (max(0.0, taker_ev_pct) * 8.0) + (max(0.0, maker_ev_pct) * 2.5) + (20.0 if has_pinnacle else (10.0 if has_tier1 else 0.0)))), 1),
         "reason": reason,
         "tick": tick,
         "min_qty": float(market.get("min_qty") or 0.01),
@@ -254,19 +354,14 @@ def scan_book_edge_sport(
             "plays_found": 0,
         }
 
-    # Build team matcher from known pro codes OR NCAAB KenPom + sharp_map team universe
+    # Build team matcher from known pro codes OR sharp_map team universe for NCAAB
+    sharp_team_list = sorted({t for pair in sharp_map.keys() for t in pair})
     if s == "NCAAB":
-        all_ncaab = set(ncaab_teams or [])
-        for a, h in sharp_map.keys():
-            all_ncaab.add(a)
-            all_ncaab.add(h)
+        all_ncaab = set(ncaab_teams or []) | set(sharp_team_list)
         known_teams = all_ncaab
         ncaab_matcher = build_team_matcher(sorted(all_ncaab))
     else:
-        known_teams = set(PRO_TEAM_CODES.get(s, set()))
-        for a, h in sharp_map.keys():
-            known_teams.add(a)
-            known_teams.add(h)
+        known_teams = set(PRO_TEAM_CODES.get(s, set())) | set(sharp_team_list)
         ncaab_matcher = None
 
     # Filter Polymarket US fetches strictly to ET game dates present in sportsbook odds (5x faster)
@@ -298,16 +393,18 @@ def scan_book_edge_sport(
         teams = _extract_event_teams(ev)
         if not teams:
             continue
-        if s == "NCAAB" and ncaab_matcher is not None:
-            away_c = resolve_ncaab_team(teams[0], ncaab_matcher) or resolve_pm_us_team(s, teams[0], known_teams, ncaab_matcher=ncaab_matcher)
-            home_c = resolve_ncaab_team(teams[1], ncaab_matcher) or resolve_pm_us_team(s, teams[1], known_teams, ncaab_matcher=ncaab_matcher)
+        if s == "NCAAB":
+            away_c = _match_ncaab_to_sharp_team(teams[0], sharp_team_list) or (resolve_ncaab_team(teams[0], ncaab_matcher) if ncaab_matcher else None)
+            home_c = _match_ncaab_to_sharp_team(teams[1], sharp_team_list) or (resolve_ncaab_team(teams[1], ncaab_matcher) if ncaab_matcher else None)
+            disp_away, disp_home = teams[0], teams[1]
         else:
             away_c = resolve_pm_us_team(s, teams[0], known_teams) or normalize_team_code(s, teams[0])
             home_c = resolve_pm_us_team(s, teams[1], known_teams) or normalize_team_code(s, teams[1])
+            disp_away, disp_home = away_c or teams[0], home_c or teams[1]
         if not away_c or not home_c or away_c == home_c:
             continue
 
-        mkts = parse_pm_us_event_markets(ev, s, away_c, home_c)
+        mkts = parse_pm_us_event_markets(ev, s, disp_away, disp_home)
         if not mkts:
             continue
         if not is_upcoming_play(mkts[0], now_utc=now_dt):
@@ -327,10 +424,10 @@ def scan_book_edge_sport(
 
             line = m["line"]
             if mt == "ML":
-                yes_lbl, no_lbl = f"{away_c} ML (YES)", f"{home_c} ML (NO)"
+                yes_lbl, no_lbl = f"{disp_away} ML (YES)", f"{disp_home} ML (NO)"
             elif mt == "SPREAD" and line is not None:
-                yes_lbl = f"{away_c} {line:+.1f} (YES)"
-                no_lbl = f"{home_c} {-line:+.1f} (NO)"
+                yes_lbl = f"{disp_away} {line:+.1f} (YES)"
+                no_lbl = f"{disp_home} {-line:+.1f} (NO)"
             elif mt == "TOTAL" and line is not None:
                 yes_lbl = f"Over {line:.1f} (YES)"
                 no_lbl = f"Under {line:.1f} (NO)"
@@ -374,7 +471,9 @@ def scan_book_edge_sport(
 
                 if dedupe_per_market_type:
                     prev = best_per_mtype.get(mt)
-                    if prev is None or (item["fee_adj_ev_pct"], item["maker_ev_pct"]) > (prev["fee_adj_ev_pct"], prev["maker_ev_pct"]):
+                    rank_k = (1 if item["has_pinnacle"] else 0, item["fee_adj_ev_pct"], item["maker_ev_pct"])
+                    prev_k = (1 if prev["has_pinnacle"] else 0, prev["fee_adj_ev_pct"], prev["maker_ev_pct"]) if prev else None
+                    if prev is None or rank_k > prev_k:
                         best_per_mtype[mt] = item
                 else:
                     candidates.append(item)
@@ -382,14 +481,14 @@ def scan_book_edge_sport(
         if dedupe_per_market_type:
             candidates.extend(best_per_mtype.values())
 
-    # Polite live BBO + depth verification on filtered +EV candidates only
+    # Polite live BBO + depth verification on top 18 Pinnacle/Sharp candidates per sport
     verified: list[dict[str, Any]] = []
     if verify_live_book and candidates:
         client = PolymarketUS()
-        candidates.sort(key=lambda x: (-x["fee_adj_ev_pct"], -x["maker_ev_pct"]))
-        for idx, item in enumerate(candidates[:40]):
-            if idx > 0 and idx % 8 == 0:
-                time.sleep(0.25)
+        candidates.sort(key=lambda x: (-(1 if x.get("has_pinnacle") else 0), -x["signal_rank"], -x["fee_adj_ev_pct"], -x["maker_ev_pct"]))
+        for idx, item in enumerate(candidates[:18]):
+            if idx > 0 and idx % 6 == 0:
+                time.sleep(0.20)
             try:
                 bb, ba, yes_d, no_d = _fetch_pm_us_bbo_and_depth(client, item["market_slug"])
                 side_depth = yes_d if item["side"] == "YES" else no_d
@@ -411,7 +510,7 @@ def scan_book_edge_sport(
                         side_bid=s_bid,
                         price_paid=s_ask,
                         sharp_info={
-                            "sharp_prob": item["book_fair_prob"],
+                            "sharp_prob": item["consensus_prob"],
                             "pinnacle_prob": item["pinnacle_prob"],
                             "books": item["sharp_books"],
                             "has_tier1": item["sharp_has_tier1"],
@@ -433,7 +532,7 @@ def scan_book_edge_sport(
     else:
         verified = candidates
 
-    verified.sort(key=lambda x: (-x["signal_rank"], -x["fee_adj_ev_pct"], -x["maker_ev_pct"]))
+    verified.sort(key=lambda x: (-(1 if x.get("has_pinnacle") else 0), -x["signal_rank"], -x["fee_adj_ev_pct"], -x["maker_ev_pct"]))
     return verified, {
         "sport": s,
         "source": sharp_src,
@@ -480,7 +579,7 @@ def scan_book_edge_all(
             errors.append(f"{s}: {exc}")
             by_sport_meta[s] = {"sport": s, "source": "error", "events_scanned": 0, "matched_games": 0, "plays_found": 0}
 
-    all_plays.sort(key=lambda x: (-x["signal_rank"], -x["fee_adj_ev_pct"], -x["maker_ev_pct"]))
+    all_plays.sort(key=lambda x: (-(1 if x.get("has_pinnacle") else 0), -x["signal_rank"], -x["fee_adj_ev_pct"], -x["maker_ev_pct"]))
     for i, p in enumerate(all_plays, start=1):
         p["rank"] = i
 
@@ -522,6 +621,89 @@ def load_latest_book_edge(
     data["plays"] = plays
     data["total_plays"] = len(plays)
     return data
+
+
+def enrich_model_plays_with_cached_pinnacle(
+    model_plays: Sequence[dict[str, Any]],
+    *,
+    cache_dir: Path | None = None,
+    theta: float = DEFAULT_TAKER_FEE_THETA,
+) -> None:
+    """Attach unblended Pinnacle Edge onto pure Model Plays from local disk cache (zero API calls).
+
+    NEVER modifies `model_prob`, `fee_adj_ev_pct`, or `maker_ev_pct`.
+    """
+    from betting_analyst.sharp_consensus import parse_sharp_consensus
+    from betting_analyst.stage3_ingest import DEFAULT_CACHE_DIR
+
+    cdir = Path(cache_dir) if cache_dir is not None else Path(DEFAULT_CACHE_DIR)
+    maps_by_sport: dict[str, tuple[dict[tuple[str, str], dict[str, Any]], list[str]]] = {}
+
+    for p in model_plays:
+        sp = str(p.get("sport") or "").upper()
+        if sp not in {"NBA", "NHL", "NFL", "NCAAB"}:
+            continue
+        if sp not in maps_by_sport:
+            cp = cdir / f"sharp_consensus_{sp.lower()}.json"
+            smap: dict[tuple[str, str], dict[str, Any]] = {}
+            if cp.exists():
+                try:
+                    cached = json.loads(cp.read_text(encoding="utf-8"))
+                    evs = cached.get("events") or []
+                    if isinstance(evs, list) and evs:
+                        smap = parse_sharp_consensus(evs, sp)
+                except Exception:
+                    smap = {}
+            maps_by_sport[sp] = (smap, sorted({t for pair in smap.keys() for t in pair}))
+
+        smap, sharp_team_list = maps_by_sport[sp]
+        if not smap:
+            continue
+        away = str(p.get("away_team") or "")
+        home = str(p.get("home_team") or "")
+        if not away or not home:
+            continue
+        if sp == "NCAAB":
+            a_key = _match_ncaab_to_sharp_team(away, sharp_team_list) or away
+            h_key = _match_ncaab_to_sharp_team(home, sharp_team_list) or home
+        else:
+            a_key = away
+            h_key = home
+        mt = str(p.get("market_type") or "").upper()
+        if mt not in {"ML", "SPREAD", "TOTAL"}:
+            continue
+        line = p.get("line")
+        sharp_line = (-float(line) if (mt == "SPREAD" and line is not None) else (float(line) if line is not None else None))
+        s_info = lookup_sharp_market_prob(
+            smap,
+            a_key,
+            h_key,
+            market_type=mt,
+            side=str(p.get("side") or "YES"),
+            line=sharp_line,
+            yes_is_home=False,
+            event_date=str(p.get("event_date") or "") or None,
+        )
+        if not s_info:
+            continue
+        pin_p = s_info.get("pinnacle_prob")
+        if pin_p is not None:
+            prob_use = float(pin_p)
+            src = "Pinnacle"
+        elif s_info.get("has_tier1"):
+            prob_use = float(s_info["sharp_prob"])
+            src = "Sharp"
+        else:
+            continue
+
+        ask = float(p.get("price_paid") or 0.5)
+        mkr = float(p.get("maker_bid_price") or ask)
+        pt_ev, _ = polymarket_us_fee_adj_ev_pct(prob_use, ask, theta=theta)
+        pm_ev, _ = polymarket_us_fee_adj_ev_pct(prob_use, mkr, theta=0.0)
+        p["pinnacle_prob"] = round(prob_use, 4)
+        p["pinnacle_taker_ev_pct"] = round(pt_ev, 2)
+        p["pinnacle_maker_ev_pct"] = round(pm_ev, 2)
+        p["pinnacle_source"] = src
 
 
 def format_book_edge_table(payload: dict[str, Any], top_n: int = 25) -> str:

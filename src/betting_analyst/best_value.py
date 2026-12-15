@@ -445,6 +445,23 @@ def score_pure_model_play(
         f"(+{fee_c*100:.2f}c fee = {eff_cost*100:.2f}c) | Maker {maker_bid*100:.1f}c ($0 fee)"
     )
 
+    # Separate unblended Pinnacle / Tier-1 sharp reference (NEVER mixed into model_prob or Model EV)
+    pin_prob = _safe_float(rec.get("pinnacle_prob"))
+    pin_source: str | None = "Pinnacle" if pin_prob is not None else None
+    if pin_prob is None:
+        shp_p = _safe_float(rec.get("sharp_prob"))
+        bks = [str(b).lower() for b in (rec.get("sharp_books") or [])]
+        if shp_p is not None and ("pinnacle" in bks or bool(rec.get("sharp_has_tier1", False))):
+            pin_prob = shp_p
+            pin_source = "Pinnacle" if "pinnacle" in bks else "Sharp"
+    pin_taker_ev = None
+    pin_maker_ev = None
+    if pin_prob is not None:
+        pt_ev, _ = polymarket_us_fee_adj_ev_pct(pin_prob, ask, theta=theta)
+        pm_ev, _ = polymarket_us_fee_adj_ev_pct(pin_prob, maker_bid, theta=0.0)
+        pin_taker_ev = round(pt_ev, 2)
+        pin_maker_ev = round(pm_ev, 2)
+
     return {
         "source": "pure_model",
         "trade_id": rec.get("trade_id"),
@@ -455,6 +472,7 @@ def score_pure_model_play(
         "start_time": str(rec.get("start_time") or ""),
         "market_slug": rec.get("market_slug"),
         "market_type": rec.get("market_type") or rec.get("prop_type") or "",
+        "line": _safe_float(rec.get("line")),
         "matchup": matchup,
         "away_team": away,
         "home_team": home,
@@ -475,6 +493,10 @@ def score_pure_model_play(
         "maker_edge_cents": round(maker_edge_c, 2),
         "fee_adj_ev_pct": round(taker_ev_pct, 2),
         "maker_ev_pct": round(maker_ev_pct, 2),
+        "pinnacle_prob": round(pin_prob, 4) if pin_prob is not None else None,
+        "pinnacle_taker_ev_pct": pin_taker_ev,
+        "pinnacle_maker_ev_pct": pin_maker_ev,
+        "pinnacle_source": pin_source,
         "pm_gap_pct": round(pm_gap_pct, 2),
         "lineup_check": lineup_check,
         "kenpom_used": kenpom_used,

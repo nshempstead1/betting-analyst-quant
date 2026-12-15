@@ -2597,9 +2597,35 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertGreater(p["maker_ev_pct"], p["fee_adj_ev_pct"])
         self.assertTrue(p["sharp_has_tier1"])
 
-        # 3. Dashboard UI contains both separated tabs
+        # 3. Verify NCAAB school-to-mascot bidirectional matcher (Polymarket -> Odds API)
+        from betting_analyst.book_edge import _match_ncaab_to_sharp_team
+
+        sharp_ncaab = [
+            "Morehead St Eagles",
+            "North Alabama Lions",
+            "North Carolina Tar Heels",
+            "NC State Wolfpack",
+            "North Carolina St Wolfpack",
+            "Ohio State Buckeyes",
+            "Central Connecticut St Blue Devils",
+            "Ole Miss Rebels",
+            "Siena Saints",
+        ]
+        self.assertEqual(_match_ncaab_to_sharp_team("Morehead State", sharp_ncaab), "Morehead St Eagles")
+        self.assertEqual(_match_ncaab_to_sharp_team("North Carolina", sharp_ncaab), "North Carolina Tar Heels")
+        self.assertEqual(_match_ncaab_to_sharp_team("NC State", sharp_ncaab), "NC State Wolfpack")
+        self.assertEqual(_match_ncaab_to_sharp_team("Central Connecticut State", sharp_ncaab), "Central Connecticut St Blue Devils")
+        self.assertEqual(_match_ncaab_to_sharp_team("Ole Miss", sharp_ncaab), "Ole Miss Rebels")
+        self.assertEqual(_match_ncaab_to_sharp_team("Siena", sharp_ncaab), "Siena Saints")
+
+        # 4. Pure Model Play carries unblended Pinnacle Edge separately when Pinnacle is present
+        self.assertIsNotNone(out_a["pinnacle_prob"])
+        self.assertNotEqual(out_a["fee_adj_ev_pct"], out_a["pinnacle_taker_ev_pct"])
+
+        # 5. Dashboard UI contains both Model Plays and Pinnacle Edge tabs + Pin Edge column
         self.assertIn("Model Plays", DASHBOARD_HTML)
-        self.assertIn("Book Scanner", DASHBOARD_HTML)
+        self.assertIn("Pinnacle Edge", DASHBOARD_HTML)
+        self.assertIn("Pin Edge", DASHBOARD_HTML)
 
 
 if __name__ == "__main__":

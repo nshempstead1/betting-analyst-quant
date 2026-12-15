@@ -32,7 +32,11 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from betting_analyst.best_value import rank_best_value_bets, rank_pure_model_plays
-from betting_analyst.book_edge import load_latest_book_edge, scan_book_edge_all
+from betting_analyst.book_edge import (
+    enrich_model_plays_with_cached_pinnacle,
+    load_latest_book_edge,
+    scan_book_edge_all,
+)
 from betting_analyst.stage6_calibrate import optimize_blend_weight
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -692,6 +696,7 @@ def build_dashboard_payload(
         dedupe_per_game_market=True,
         top_n=80,
     )
+    enrich_model_plays_with_cached_pinnacle(model_plays)
     book_edge_data = load_latest_book_edge(reports_dir=reports_dir, exclude_started=True)
     book_edge_plays: list[dict[str, Any]] = list(book_edge_data.get("plays") or [])
     book_edge_meta: dict[str, Any] = {
@@ -830,10 +835,10 @@ DASHBOARD_HTML = """<!doctype html>
   .qbtn:hover { color:var(--txt); border-color:var(--blue); }
   .qbtn.active { background:rgba(56,189,248,0.18); border-color:var(--blue); color:#e0f2fe; }
 
-  /* Clean Ranked Picks Table (4 Clear Columns + Action) */
+  /* Clean Ranked Picks Table (5 Clear Data Columns + Action) */
   .board-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
-  .pick-head { display:grid; grid-template-columns:minmax(0,1fr) 92px 92px 94px 86px; gap:10px; padding:10px 16px; border-bottom:1px solid var(--border); font-size:11px; text-transform:uppercase; letter-spacing:0.6px; color:var(--dim); font-weight:700; }
-  .pick-row { display:grid; grid-template-columns:minmax(0,1fr) 92px 92px 94px 86px; gap:10px; padding:13px 16px; border-bottom:1px solid var(--border-soft); align-items:center; cursor:pointer; transition:background .12s; }
+  .pick-head { display:grid; grid-template-columns:minmax(0,1fr) 84px 76px 84px 84px 78px; gap:10px; padding:10px 16px; border-bottom:1px solid var(--border); font-size:11px; text-transform:uppercase; letter-spacing:0.6px; color:var(--dim); font-weight:700; }
+  .pick-row { display:grid; grid-template-columns:minmax(0,1fr) 84px 76px 84px 84px 78px; gap:10px; padding:13px 16px; border-bottom:1px solid var(--border-soft); align-items:center; cursor:pointer; transition:background .12s; }
   .pick-row:last-child { border-bottom:none; }
   .pick-row:hover { background:var(--hover); }
   .pick-row.selected { background:rgba(37,99,235,0.14); box-shadow:inset 3px 0 0 var(--blue); }
@@ -941,7 +946,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="brand"><span class="brand-dot"></span>Edge Model</div>
       <nav class="nav-tabs">
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
-        <button id="nt-books" class="ntab" onclick="showTab('books')">Book Scanner (<span id="be-cnt">0</span>)</button>
+        <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Record</button>
       </nav>
@@ -959,14 +964,14 @@ DASHBOARD_HTML = """<!doctype html>
 </header>
 
 <div class="wrap">
-  <!-- TAB 1 & 2: TRADING DESK (MODEL PLAYS OR RAW BOOK SCANNER + SHARED BET SLIP) -->
+  <!-- TAB 1 & 2: TRADING DESK (MODEL PLAYS OR PINNACLE EDGE BOOK SCANNER + SHARED BET SLIP) -->
   <section id="tab-picks">
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
-          <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Pure prediction model win % vs. Polymarket US Ask + Taker Fee (no sportsbook blend).</span>
-          <button id="btn-scan-books" class="qbtn active hidden" onclick="triggerBookScan()" title="Fast live Sportsbook vs. Polymarket US scan (zero model)">&#8635; Scan Books</button>
+          <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Pure prediction model win % vs. the Polymarket US price you actually pay. Pinnacle Edge shown separately next to Model EV.</span>
+          <button id="btn-scan-books" class="qbtn active hidden" onclick="triggerBookScan()" title="Fast live Pinnacle / Book Scanner sweep (zero model)">&#8635; Scan Pinnacle</button>
         </div>
 
         <div class="bar">
@@ -975,8 +980,9 @@ DASHBOARD_HTML = """<!doctype html>
             <button id="btn-best-only" class="qbtn" onclick="toggleBestOnly()">&#9733; Strong Only</button>
             <input id="bv-search" type="text" placeholder="Search team or player..." oninput="renderBestValue()" style="width:165px;"/>
             <select id="bv-sort" onchange="renderBestValue()">
-              <option value="taker">Taker Edge (After Fee)</option>
-              <option value="maker">Maker Edge ($0 Fee)</option>
+              <option value="taker">Taker EV (After Fee)</option>
+              <option value="maker">Maker EV ($0 Fee)</option>
+              <option value="pinnacle">Pinnacle Edge</option>
               <option value="date">Soonest</option>
             </select>
             <select id="bv-limit" onchange="setBoardLimit(this.value)">
@@ -993,7 +999,8 @@ DASHBOARD_HTML = """<!doctype html>
             <div id="col-title-hdr">Model Plays (Best Value Bets) &bull; Click any play for exact math</div>
             <div style="text-align:right;" id="col-px-hdr">Maker ($0)</div>
             <div style="text-align:right;" id="col-fair-hdr">Model %</div>
-            <div style="text-align:right;" id="col-edge-hdr">Edge</div>
+            <div style="text-align:right;" id="col-edge-hdr">Model EV</div>
+            <div style="text-align:right;" id="col-pin-hdr">Pin Edge</div>
             <div style="text-align:center;">Action</div>
           </div>
           <div id="picks-list"></div>
@@ -1346,9 +1353,10 @@ function humanizeSlug(slug) {
 
 const sigPill = p => {
   if (p.source === 'book_edge') {
-    if (p.signal_rank === 3) return '<span class="badge b-gold">&#9733; Sharp Arb</span>';
-    if (p.signal_rank === 2) return '<span class="badge b-sharp">Book +EV</span>';
-    return '<span class="badge b-mod">Maker +EV</span>';
+    if (p.has_pinnacle && Number(p.fee_adj_ev_pct || 0) > 0) return '<span class="badge b-gold">&#9733; Pin +EV</span>';
+    if (p.has_pinnacle) return '<span class="badge b-sharp">Pin Mkr</span>';
+    if (p.signal_rank >= 2) return '<span class="badge b-sharp">Sharp +EV</span>';
+    return '<span class="badge b-mod">Book +EV</span>';
   }
   if (p.signal_rank === 3) return '<span class="badge b-gold">&#9733; Strong</span>';
   if (p.signal_rank === 2) return '<span class="badge b-sharp">Model +EV</span>';
@@ -1416,13 +1424,13 @@ async function triggerBookScan() {
   const btn = document.getElementById('btn-scan-books');
   if (!btn || btn.disabled) return;
   btn.disabled = true;
-  btn.textContent = 'Scanning Books...';
+  btn.textContent = 'Scanning Pinnacle...';
   try {
     const r = await fetch('/api/book-edge/scan', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
     const d = await r.json();
     if (!r.ok || !d.ok) {
       btn.textContent = d.cooldown_sec ? `Wait ${d.cooldown_sec}s` : 'Scan Err';
-      setTimeout(() => { btn.disabled = false; btn.innerHTML = '&#8635; Scan Books'; }, 2500);
+      setTimeout(() => { btn.disabled = false; btn.innerHTML = '&#8635; Scan Pinnacle'; }, 2500);
       return;
     }
     if (BOOK_SCAN_POLL_TIMER) clearInterval(BOOK_SCAN_POLL_TIMER);
@@ -1435,18 +1443,18 @@ async function triggerBookScan() {
           BOOK_SCAN_POLL_TIMER = null;
           await refresh();
           btn.disabled = false;
-          btn.innerHTML = '&#8635; Scan Books';
+          btn.innerHTML = '&#8635; Scan Pinnacle';
         }
       } catch (e) {
         clearInterval(BOOK_SCAN_POLL_TIMER);
         BOOK_SCAN_POLL_TIMER = null;
         btn.disabled = false;
-        btn.innerHTML = '&#8635; Scan Books';
+        btn.innerHTML = '&#8635; Scan Pinnacle';
       }
     }, 2000);
   } catch (err) {
     btn.disabled = false;
-    btn.innerHTML = '&#8635; Scan Books';
+    btn.innerHTML = '&#8635; Scan Pinnacle';
   }
 }
 
@@ -1982,13 +1990,17 @@ function renderPropLadderPane() {
 function renderBestValue() {
   if (!DATA) return;
   const modelList = DATA.model_plays || DATA.best_value_bets || [];
-  const bookList = DATA.book_edge_plays || [];
+  const bookListRaw = DATA.book_edge_plays || [];
+  const tier1Books = bookListRaw.filter(p => Boolean(p.has_pinnacle || p.sharp_has_tier1));
+  const pinCount = tier1Books.length || bookListRaw.length;
   document.getElementById('bv-cnt').textContent = modelList.length;
   const beCnt = document.getElementById('be-cnt');
-  if (beCnt) beCnt.textContent = bookList.length;
+  if (beCnt) beCnt.textContent = pinCount;
 
   const isBooks = CUR_DESK_MODE === 'books';
-  const allPlays = isBooks ? bookList : modelList;
+  // On Pinnacle Edge tab: default to Pinnacle / Tier-1 sharp books only (BEST_ONLY acts as "Include Soft Books" toggle)
+  const bookPool = (isBooks && !BEST_ONLY && tier1Books.length) ? tier1Books : bookListRaw;
+  const allPlays = isBooks ? bookPool : modelList;
 
   // Update mode banner & headers cleanly
   const bannerTxt = document.getElementById('mode-banner-txt');
@@ -1997,20 +2009,24 @@ function renderBestValue() {
   const titleHdr = document.getElementById('col-title-hdr');
   const fairHdr = document.getElementById('col-fair-hdr');
   const edgeHdr = document.getElementById('col-edge-hdr');
+  const pinHdr = document.getElementById('col-pin-hdr');
   if (isBooks) {
     const meta = DATA.book_edge_meta || {};
     const tsTxt = meta.generated_utc ? ` &bull; Scanned ${String(meta.generated_utc).slice(11,16)} UTC` : '';
-    if (bannerTxt) bannerTxt.innerHTML = `<b>Book Scanner (No Model)</b> &mdash; Raw Polymarket US pricing vs. devigged Pinnacle &amp; sharp sportsbooks${tsTxt}.`;
+    const scopeTxt = (!BEST_ONLY && tier1Books.length) ? 'Pinnacle &amp; Tier-1 sharp books only' : 'All sportsbooks';
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Pinnacle Edge (No Model)</b> &mdash; ${scopeTxt} vs. Polymarket US price${tsTxt}.`;
     if (scanBtn) scanBtn.classList.toggle('hidden', Boolean(window.__STATIC_OVERVIEW__));
-    if (bestBtn) bestBtn.innerHTML = '&#9733; Tier-1 Books Only';
-    if (titleHdr) titleHdr.innerHTML = 'Sportsbook vs. Polymarket (No Model) &bull; Click any play for book breakdown';
-    if (fairHdr) fairHdr.textContent = 'Book Fair %';
+    if (bestBtn) bestBtn.innerHTML = BEST_ONLY ? '&#10003; Showing All Books' : '+ Include Soft Books';
+    if (titleHdr) titleHdr.innerHTML = 'Pinnacle Edge (Book Scanner &bull; No Model) &bull; Click any play for book breakdown';
+    if (fairHdr) fairHdr.textContent = 'Pin Fair %';
+    if (pinHdr) pinHdr.textContent = 'Edge ¢';
   } else {
-    if (bannerTxt) bannerTxt.innerHTML = '<b>Model Plays</b> &mdash; Pure prediction model win % vs. Polymarket US Ask + Taker Fee (no sportsbook blend).';
+    if (bannerTxt) bannerTxt.innerHTML = '<b>Model Plays</b> &mdash; Pure prediction model win % vs. the Polymarket US price you actually pay. Pinnacle Edge shown separately next to Model EV.';
     if (scanBtn) scanBtn.classList.add('hidden');
     if (bestBtn) bestBtn.innerHTML = '&#9733; Strong Only';
     if (titleHdr) titleHdr.innerHTML = 'Model Plays (Best Value Bets) &bull; Click any play for exact math';
     if (fairHdr) fairHdr.textContent = 'Model %';
+    if (pinHdr) pinHdr.textContent = 'Pin Edge';
   }
 
   // Clean single-row Sport Pills
@@ -2028,17 +2044,24 @@ function renderBestValue() {
   const sortF = document.getElementById('bv-sort')?.value || 'taker';
   const searchQ = (document.getElementById('bv-search')?.value || '').trim().toLowerCase();
   const style = document.getElementById('slate-style')?.value || 'maker';
-  document.getElementById('col-px-hdr').textContent = style === 'maker' ? 'Maker ($0)' : 'Ask + Fee';
-  if (edgeHdr) edgeHdr.textContent = style === 'maker' ? 'Maker Edge' : 'Taker Edge';
+  const showMaker = (style === 'maker');
+  document.getElementById('col-px-hdr').textContent = showMaker ? 'Maker ($0)' : 'Ask + Fee';
+  if (edgeHdr) edgeHdr.textContent = isBooks ? (showMaker ? 'Pin Mkr EV' : 'Pin Tkr EV') : (showMaker ? 'Model Mkr EV' : 'Model EV');
 
-  let list = allPlays.filter(p => !BEST_ONLY || (isBooks ? Boolean(p.sharp_has_tier1) : p.signal_rank === 3));
+  let list = isBooks ? [...allPlays] : allPlays.filter(p => !BEST_ONLY || p.signal_rank === 3);
   list = list.filter(p => _matchesSport(p, CUR_BV_SPORT));
   if (searchQ) {
     list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.book_label||''} ${p.pregame_notes||''}`.toLowerCase().includes(searchQ));
   }
   list.sort((a, b) => {
+    if (sortF === 'pinnacle') {
+      const pa = showMaker ? (a.pinnacle_maker_ev_pct ?? (isBooks ? a.maker_ev_pct : -999)) : (a.pinnacle_taker_ev_pct ?? (isBooks ? a.fee_adj_ev_pct : -999));
+      const pb = showMaker ? (b.pinnacle_maker_ev_pct ?? (isBooks ? b.maker_ev_pct : -999)) : (b.pinnacle_taker_ev_pct ?? (isBooks ? b.fee_adj_ev_pct : -999));
+      return pb - pa || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
+    }
     if (sortF === 'maker') return (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
     if (sortF === 'date') return String(a.event_date||'9').localeCompare(String(b.event_date||'9')) || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0);
+    if (isBooks) return (b.has_pinnacle?1:0) - (a.has_pinnacle?1:0) || (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0) || (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
     return (b.fee_adj_ev_pct||0) - (a.fee_adj_ev_pct||0) || (b.maker_ev_pct||0) - (a.maker_ev_pct||0);
   });
 
@@ -2051,18 +2074,37 @@ function renderBestValue() {
     const effPx = Number(p.effective_cost || askPx);
     const feeC = (effPx - askPx) * 100;
     const mkrPx = Number(p.maker_bid_price || askPx);
-    const showMaker = (style === 'maker');
     const pxMain = showMaker ? `${(mkrPx*100).toFixed(0)}&cent;` : `${(effPx*100).toFixed(1)}&cent;`;
-    const pxSub = showMaker ? `Ask ${(askPx*100).toFixed(0)}c (+${feeC.toFixed(1)}c)` : `Ask ${(askPx*100).toFixed(0)}c + ${feeC.toFixed(1)}c fee`;
+    const pxSub = showMaker ? `Ask ${(askPx*100).toFixed(0)}c (+${feeC.toFixed(1)}c)` : `Ask ${(askPx*100).toFixed(0)}c + ${feeC.toFixed(1)}c`;
     const evMain = showMaker ? Number(p.maker_ev_pct || 0) : Number(p.fee_adj_ev_pct || 0);
     const evAlt = showMaker ? `Tkr ${fmtPct(p.fee_adj_ev_pct)}` : `Mkr ${fmtPct(p.maker_ev_pct)}`;
     const fairP = isBooks ? Number(p.book_fair_prob || p.combined_prob || 0.5) : Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5);
     const fairSub = isBooks
-      ? (p.pinnacle_prob != null ? `Pin ${(p.pinnacle_prob*100).toFixed(1)}%` : escHtml(p.book_label || 'Book'))
+      ? `${probToAmerican(fairP)} &bull; ${escHtml(p.book_label || 'Book')}`
       : 'Pure Model';
+
+    // Column 5: Separate unblended Pinnacle Edge on Model Plays, or exact Cents Edge on Pinnacle Edge tab
+    let col5Html = '';
+    if (isBooks) {
+      const edgeC = showMaker ? Number(p.maker_edge_cents ?? ((fairP - mkrPx) * 100)) : Number(p.taker_edge_cents ?? ((fairP - effPx) * 100));
+      col5Html = `<div class="pk-cell">
+        <div class="pk-big ${edgeC>=0?'pos':'neg'}">${edgeC>=0?'+':''}${edgeC.toFixed(1)}&cent;</div>
+        <div class="pk-tiny">${showMaker?'vs Maker':'vs Ask+Fee'}</div>
+      </div>`;
+    } else if (p.pinnacle_prob != null) {
+      const pEv = showMaker ? Number(p.pinnacle_maker_ev_pct ?? 0) : Number(p.pinnacle_taker_ev_pct ?? 0);
+      const pSrc = p.pinnacle_source === 'Pinnacle' ? 'Pin' : 'Shp';
+      col5Html = `<div class="pk-cell">
+        <div class="pk-big ${pEv>=0?'pos':'neg'}">${fmtPct(pEv)}</div>
+        <div class="pk-tiny">${pSrc} ${(Number(p.pinnacle_prob)*100).toFixed(1)}%</div>
+      </div>`;
+    } else {
+      col5Html = `<div class="pk-cell"><div class="pk-big" style="color:var(--dim);">&mdash;</div><div class="pk-tiny">No Pin line</div></div>`;
+    }
+
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
     const extraTag = isBooks
-      ? `<span class="badge b-spt">${escHtml(p.book_label || 'Book')}</span>`
+      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span>`
       : (p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : (p.maker_only_spread ? `<span class="badge b-sharp">MAKER</span>` : ''));
     const projTxt = !isBooks && p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
     const depthTxt = p.top3_book_depth_usd > 0 ? ` &bull; Depth $${Math.round(p.top3_book_depth_usd).toLocaleString()}` : '';
@@ -2085,10 +2127,11 @@ function renderBestValue() {
         <div class="pk-big ${evMain>=0?'pos':'neg'}">${fmtPct(evMain)}</div>
         <div class="pk-tiny">${evAlt}</div>
       </div>
+      ${col5Html}
       <div>${btnHtml}</div>
     </div>`;
   }).join('') || (isBooks
-    ? '<div style="padding:28px;text-align:center;color:var(--muted);">No sportsbook vs. Polymarket mispricings found for this filter. Click <b>&#8635; Scan Books</b> above to refresh live lines.</div>'
+    ? '<div style="padding:28px;text-align:center;color:var(--muted);">No Pinnacle / sharp mispricings found for this filter. Click <b>&#8635; Scan Pinnacle</b> above to refresh live lines.</div>'
     : '<div style="padding:28px;text-align:center;color:var(--muted);">No model plays match this filter. Try switching to All or clearing search.</div>');
 
   const sm = document.getElementById('show-more-bar');
@@ -2124,13 +2167,18 @@ function openPlayModal(slug) {
       <button class="btn-primary" style="margin-left:auto;padding:7px 12px;" onclick="previewSingleOrder('${p.market_slug}','${p.side}')">Preview &rarr;</button>
     </div></div>` : '';
   const fairSub = isBook
-    ? `${escHtml((p.sharp_books||[]).join(', ') || p.book_label || 'Sportsbook')}${p.pinnacle_prob!=null ? ' • Pinnacle ' + (p.pinnacle_prob*100).toFixed(1) + '%' : ''}`
-    : `${escHtml(p.model_version || 'Prediction Model')} (no sportsbook blend)`;
+    ? `${escHtml(p.book_label || 'Pinnacle')}${p.consensus_prob!=null && p.has_pinnacle ? ' • Consensus ' + (p.consensus_prob*100).toFixed(1) + '%' : ''}`
+    : `${escHtml(p.model_version || 'Prediction Model')} (zero sportsbook blend)`;
+  const pinBox = (!isBook && p.pinnacle_prob != null)
+    ? `<div class="m-box" style="border-color:rgba(234,179,8,0.35);"><b>Separate ${escHtml(p.pinnacle_source||'Pinnacle')} Check (Not Blended Into Model EV):</b>
+       <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')} Fair <b>${(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Taker EV <b class="${(p.pinnacle_taker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_taker_ev_pct)}</b> &bull; Maker ($0) EV <b class="${(p.pinnacle_maker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_maker_ev_pct)}</b></div></div>`
+    : '';
   document.getElementById('m-body').innerHTML = `
-    <div class="m-box"><b>${isBook ? 'Sportsbook vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}${!isBook && p.proj_score?' Sim: '+p.proj_score+'.':''}</div></div>
+    <div class="m-box"><b>${isBook ? 'Pinnacle vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}${!isBook && p.proj_score?' Sim: '+p.proj_score+'.':''}</div></div>
+    ${pinBox}
     ${!isBook && p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Intel:</b><div style="margin-top:3px;">${escHtml(p.pregame_notes)}</div></div>` : ''}
     <div class="m-grid">
-      <div class="m-box"><div class="kpi-l">${isBook ? 'Sportsbook Fair %' : 'Model Fair %'}</div><div class="kpi-v pos" style="font-size:18px;">${(fairP*100).toFixed(1)}%</div><div class="kpi-s">${fairSub} (${probToAmerican(fairP)})</div></div>
+      <div class="m-box"><div class="kpi-l">${isBook ? 'Pinnacle / Book Fair' : 'Model Fair %'}</div><div class="kpi-v pos" style="font-size:18px;">${(fairP*100).toFixed(1)}%</div><div class="kpi-s">${fairSub} (${probToAmerican(fairP)})</div></div>
       <div class="m-box"><div class="kpi-l">Ask + Official Taker Fee</div><div class="kpi-v" style="font-size:18px;">${(eff*100).toFixed(2)}c</div><div class="kpi-s">Ask ${(askPx*100).toFixed(1)}c + ${feeC.toFixed(2)}c fee &rarr; <b>${fmtPct(p.fee_adj_ev_pct)}</b></div></div>
       <div class="m-box"><div class="kpi-l">Maker Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${(mkrPx*100).toFixed(1)}c</div><div class="kpi-s">Maker Edge <b>${fmtPct(p.maker_ev_pct)}</b></div></div>
       <div class="m-box"><div class="kpi-l">Book Liquidity</div><div class="kpi-v" style="font-size:18px;">$${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div><div class="kpi-s">Spread ${Number(p.spread_cents||0).toFixed(1)}c</div></div>

@@ -682,7 +682,11 @@ def build_dashboard_payload(
         )
         if x.get("signal") == "CHECK INJURY"
     ][:30]
-    recent_settled = list(reversed(settled_chrono[-40:]))
+    dedup_settled: dict[tuple[str, str], dict[str, Any]] = {}
+    for t in settled_chrono:
+        k = (str(t.get("market_slug") or t.get("trade_id") or ""), str(t.get("side") or ""))
+        dedup_settled[k] = t
+    recent_settled = list(reversed(list(dedup_settled.values())[-150:]))
 
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1130,6 +1134,20 @@ DASHBOARD_HTML = """<!doctype html>
   <!-- TAB 3: RECORD & TRACK RECORD (WITH COLLAPSIBLE UNDER-THE-HOOD DRAWER) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="kpi-grid" id="kpis"></div>
+
+    <!-- Front-and-center Graded Picks History (default: Clean Picks Only + Latest Graded Date) -->
+    <div class="card">
+      <h2>Graded Picks History
+        <span class="ctrl-row">
+          <select id="gr-date" onchange="renderGradedHistory()"><option value="LATEST">Latest Graded Day</option><option value="ALL">All Dates</option></select>
+          <select id="gr-sport" onchange="renderGradedHistory()"><option value="ALL">All Sports</option><option value="NBA">NBA</option><option value="NHL">NHL</option><option value="NFL">NFL</option><option value="NFL_PROPS">NFL Props</option><option value="NCAAB">NCAAB</option></select>
+          <select id="gr-tier" onchange="renderGradedHistory()"><option value="CLEAN" selected>Clean Picks Only</option><option value="ALL">All (incl. Blocked)</option><option value="BLOCKED">Blocked Only ($0)</option></select>
+        </span>
+      </h2>
+      <div id="gr-summary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;"></div>
+      <div class="scroll" style="max-height:380px;"><table id="graded-hist-tbl"></table></div>
+    </div>
+
     <div class="two-col">
       <div class="card">
         <h2>Cumulative Paper PnL <span style="font-size:11px;font-weight:500;"><span class="blue">&#9632; Clean</span> &nbsp; <span class="pos">&#9632; Maker ($0 fee)</span> &nbsp; <span style="color:var(--dim)">&#9632; All</span></span></h2>
@@ -2186,15 +2204,88 @@ function renderRecord(d) {
     `<div class="rec ${r.severity}"><div class="rec-t">${escHtml(r.title)}</div><div class="rec-d">${escHtml(r.detail)}</div></div>`
   ).join('') || '<div class="sub">All models calibrated cleanly.</div>';
 
+  renderGradedHistory();
   renderBreakdown(CUR_BREAK);
   document.getElementById('cfg-tbl').innerHTML = `<thead><tr><th>Model</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
     <tbody>${(d.model_configs||[]).map(x=>`<tr><td><b>${x.model_version}</b></td><td>${x.sport}</td><td class="num">${x.min_ev_pct??'-'}%</td></tr>`).join('')}</tbody>`;
   document.getElementById('settled-tbl').innerHTML = `<thead><tr><th>Date</th><th>Pick</th><th>Res</th><th class="num">PnL</th></tr></thead>
-    <tbody>${(d.recent_settled||[]).map(t=>`<tr><td>${(t.event_date||'').slice(5)}</td><td>${escHtml(cleanSelection(t.selection))}</td><td class="${t.status==='WON'?'pos':'neg'}"><b>${t.status}</b></td><td class="num ${cls(t.paper_pnl_usd)}">${fmt$(t.paper_pnl_usd)}</td></tr>`).join('')}</tbody>`;
+    <tbody>${(d.recent_settled||[]).slice(0,40).map(t=>`<tr><td>${(t.event_date||'').slice(5)}</td><td>${escHtml(cleanSelection(t.selection))}</td><td class="${t.status==='WON'?'pos':'neg'}"><b>${t.status}</b></td><td class="num ${cls(t.paper_pnl_usd)}">${fmt$(t.paper_pnl_usd)}</td></tr>`).join('')}</tbody>`;
   const pp = d.pending_plays || [];
   document.getElementById('pending-cnt').textContent = pp.length;
   document.getElementById('pending-tbl').innerHTML = `<thead><tr><th>Tier</th><th>Sport</th><th>Raw Model Pick</th><th class="num">Raw EV</th></tr></thead>
     <tbody>${pp.map(p=>`<tr><td>${escHtml(p.confidence_tier||'')}</td><td>${p.sport}</td><td>${escHtml(cleanSelection(p.selection))}</td><td class="num pos">${fmtPct(p.fee_adj_ev_pct)}</td></tr>`).join('')}</tbody>`;
+}
+
+function renderGradedHistory() {
+  const all = (DATA && DATA.recent_settled) ? DATA.recent_settled : [];
+  const dtSel = document.getElementById('gr-date');
+  const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
+  const latestDate = dates[0] || '';
+  if (dtSel) {
+    const prev = dtSel.value || 'LATEST';
+    dtSel.innerHTML = `<option value="LATEST">Latest Day${latestDate ? ' (' + latestDate + ')' : ''}</option><option value="ALL">All Dates (${dates.length})</option>` +
+      dates.map(dt => `<option value="${dt}">${dt}</option>`).join('');
+    if ([...dtSel.options].some(o => o.value === prev)) dtSel.value = prev;
+  }
+  const dtFilter = dtSel ? dtSel.value : 'LATEST';
+  const spFilter = document.getElementById('gr-sport')?.value || 'ALL';
+  const tierFilter = document.getElementById('gr-tier')?.value || 'CLEAN';
+
+  let rows = all.filter(t => {
+    const dt = String(t.event_date || '').slice(0, 10);
+    if (dtFilter === 'LATEST' && latestDate && dt !== latestDate) return false;
+    if (dtFilter !== 'LATEST' && dtFilter !== 'ALL' && dt !== dtFilter) return false;
+    if (spFilter !== 'ALL' && String(t.sport || '').toUpperCase() !== spFilter) return false;
+    return true;
+  });
+
+  const cleanAll = rows.filter(t => t.confidence_tier !== 'CHECK INJURY');
+  const blockedAll = rows.filter(t => t.confidence_tier === 'CHECK INJURY');
+  const shown = tierFilter === 'CLEAN' ? cleanAll : (tierFilter === 'BLOCKED' ? blockedAll : rows);
+
+  const w = shown.filter(t => t.status === 'WON').length;
+  const l = shown.length - w;
+  const wr = shown.length ? (100 * w / shown.length).toFixed(1) : '0.0';
+  const staked = shown.reduce((a, t) => a + Number(t.paper_stake_usd || 0), 0);
+  const tPnl = shown.reduce((a, t) => a + Number(t.paper_pnl_usd || 0), 0);
+  const mPnl = shown.reduce((a, t) => a + Number(t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : (t.paper_pnl_usd || 0)), 0);
+  const mRoi = staked > 0 ? (100 * mPnl / staked) : 0;
+  const bw = blockedAll.filter(t => t.status === 'WON').length;
+  const bl = blockedAll.length - bw;
+
+  const sumEl = document.getElementById('gr-summary');
+  if (sumEl) {
+    sumEl.innerHTML = `
+      <span class="pill ${w>=l?'live':''}"><b>${w}W&ndash;${l}L</b> (${wr}%)</span>
+      <span class="pill">Maker ($0 fee): <b class="${cls(mPnl)}" style="margin-left:4px;">${fmt$(mPnl)} (${fmtPct(mRoi)})</b></span>
+      <span class="pill">Taker: <b class="${cls(tPnl)}" style="margin-left:4px;">${fmt$(tPnl)}</b></span>
+      ${blockedAll.length ? `<span class="pill">Guardrail Blocked ($0): <b style="margin-left:4px;color:var(--amber);">${bw}W&ndash;${bl}L</b></span>` : ''}`;
+  }
+
+  const tbl = document.getElementById('graded-hist-tbl');
+  if (tbl) {
+    tbl.innerHTML = `<thead><tr><th>Date</th><th>Sport</th><th>Matchup</th><th>Pick</th><th class="num">Mkr / Ask</th><th class="num">Fair</th><th>Final</th><th>Result</th><th class="num">Maker PnL</th></tr></thead>
+      <tbody>${shown.map(t => {
+        const matchup = (t.away_team && t.home_team) ? `${t.away_team} @ ${t.home_team}` : (t.event_slug || '');
+        const ask = Number(t.price_paid || 0) * 100;
+        const mkr = Number(t.maker_bid_price != null ? t.maker_bid_price : (t.price_paid || 0)) * 100;
+        const fair = Number(t.blended_prob || 0) * 100;
+        const fin = t.final_score || (t.actual_away_score != null ? `${Math.round(t.actual_away_score)}-${Math.round(t.actual_home_score)}` : (t.actual_stat != null ? `Stat ${t.actual_stat}` : '-'));
+        const mp = t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : t.paper_pnl_usd;
+        const blockedTag = t.confidence_tier === 'CHECK INJURY' ? ' <span class="badge b-inj">BLOCKED</span>' : '';
+        return `<tr>
+          <td>${(t.event_date||'').slice(5)}</td>
+          <td><span class="badge b-spt">${escHtml(t.sport||'')}</span></td>
+          <td>${escHtml(matchup)}</td>
+          <td><b>${escHtml(cleanSelection(t.selection))}</b>${blockedTag}</td>
+          <td class="num"><span class="blue">${mkr.toFixed(0)}c</span> / ${ask.toFixed(0)}c</td>
+          <td class="num">${fair.toFixed(0)}%</td>
+          <td>${escHtml(String(fin))}</td>
+          <td><span class="badge ${t.status==='WON'?'b-ap':'b-inj'}">${t.status}</span></td>
+          <td class="num ${cls(mp)}"><b>${fmt$(mp)}</b></td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="9" style="color:var(--muted);padding:16px;text-align:center;">No graded plays match this filter.</td></tr>'}</tbody>`;
+  }
 }
 
 function renderBreakdown(key) {

@@ -483,7 +483,20 @@ def build_dashboard_payload(
 
     all_trades.sort(key=lambda x: str(x.get("snapshot_utc") or x.get("event_date") or ""))
 
-    clean_trades = [t for t in all_trades if t.get("confidence_tier") != "CHECK INJURY"]
+    raw_clean_trades = [t for t in all_trades if t.get("confidence_tier") != "CHECK INJURY"]
+    dedup_clean: dict[tuple[str, str], dict[str, Any]] = {}
+    for t in raw_clean_trades:
+        k = (str(t.get("market_slug") or t.get("trade_id") or ""), str(t.get("side") or ""))
+        prev = dedup_clean.get(k)
+        # Prefer settled rows over pending, otherwise keep most recent snapshot
+        if prev is None:
+            dedup_clean[k] = t
+        else:
+            prev_s = prev.get("status") in {"WON", "LOST"}
+            cur_s = t.get("status") in {"WON", "LOST"}
+            if (cur_s and not prev_s) or (cur_s == prev_s and str(t.get("snapshot_utc") or "") >= str(prev.get("snapshot_utc") or "")):
+                dedup_clean[k] = t
+    clean_trades = sorted(dedup_clean.values(), key=lambda x: str(x.get("snapshot_utc") or x.get("event_date") or ""))
     quarantined = [t for t in all_trades if t.get("confidence_tier") == "CHECK INJURY"]
 
     overall = _summarize_bucket(all_trades)
@@ -2692,9 +2705,9 @@ function renderRecord(d) {
   const lr = (d.learning_clean && d.learning_clean.ready) ? d.learning_clean : (d.learning || {});
   const w = c.wins ?? 0, l = c.losses ?? 0;
   document.getElementById('kpis').innerHTML = [
-    ['Model Record', `${w}W&ndash;${l}L`, `${c.win_rate_pct ?? 'n/a'}% win (exp ${c.exp_win_rate_pct ?? 'n/a'}%)`],
-    ['Maker ($0 Fee) ROI', `<span class="${cls(c.maker_roi_pct)}">${fmtPct(c.maker_roi_pct)}</span>`, `${fmt$(c.maker_pnl_usd)} across ${c.settled || 0} graded`],
-    ['Instant Fill ROI', `<span class="${cls(c.taker_roi_pct)}">${fmtPct(c.taker_roi_pct)}</span>`, `${fmt$(c.taker_pnl_usd)} after taker fees`],
+    ['All-Time Record (Unique)', `${w}W&ndash;${l}L`, `${c.win_rate_pct ?? 'n/a'}% win (exp ${c.exp_win_rate_pct ?? 'n/a'}%) &bull; ${c.settled || 0} plays`],
+    ['All-Time Maker ($0 Fee) ROI', `<span class="${cls(c.maker_roi_pct)}">${fmtPct(c.maker_roi_pct)}</span>`, `${fmt$(c.maker_pnl_usd)} across ${c.settled || 0} graded`],
+    ['All-Time Instant Fill ROI', `<span class="${cls(c.taker_roi_pct)}">${fmtPct(c.taker_roi_pct)}</span>`, `${fmt$(c.taker_pnl_usd)} after taker fees`],
     ['Closing Line Value', `<span class="${cls(c.mean_clv_cents)}">${c.mean_clv_cents!=null?(c.mean_clv_cents>=0?'+':'')+c.mean_clv_cents.toFixed(2)+'c':'n/a'}</span>`, lr.ready ? `Brier ${lr.model_brier.toFixed(4)} vs ${lr.market_brier.toFixed(4)}` : `Beat close ${c.beat_close_pct ?? 'n/a'}%`],
   ].map(([lbl,v,s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
 
@@ -2759,11 +2772,14 @@ function renderGradedHistory() {
   const mPnl = shown.reduce((a, t) => a + Number(t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : (t.paper_pnl_usd || 0)), 0);
   const mRoi = staked > 0 ? (100 * mPnl / staked) : 0;
   const tRoi = staked > 0 ? (100 * tPnl / staked) : 0;
+  const scopeLabel = dtFilter === 'ALL'
+    ? 'All Dates'
+    : (dtFilter === 'LATEST' ? (latestDate || 'Latest Day') : dtFilter);
 
   const sumEl = document.getElementById('gr-summary');
   if (sumEl) {
     sumEl.innerHTML = `
-      <span class="pill ${w>=l?'live':''}"><b>${w}W&ndash;${l}L</b> (${wr}%)</span>
+      <span class="pill ${w>=l?'live':''}">${escHtml(scopeLabel)}:&nbsp;<b>${w}W&ndash;${l}L</b>&nbsp;(${wr}%)</span>
       <span class="pill">Maker ($0 fee): <b class="${cls(mPnl)}" style="margin-left:4px;">${fmtPct(mRoi)} (${fmt$(mPnl)})</b></span>
       <span class="pill">Instant Fill: <b class="${cls(tPnl)}" style="margin-left:4px;">${fmtPct(tRoi)} (${fmt$(tPnl)})</b></span>`;
   }

@@ -1,0 +1,21 @@
+{
+  "schema_version": "quant_lab_v2.provider_workspace.v1",
+  "provider": "claude",
+  "peer_reviewer": "openai",
+  "sports": [
+    "NFL",
+    "NCAAB",
+    "NBA",
+    "NHL"
+  ],
+  "branch_prefix": "research/claude/",
+  "allowed_write_paths": [
+    "research/providers/claude/",
+    "research/registry/",
+    "research/memory/",
+    "research/queue/",
+    "tests/test_claude_*"
+  ],
+  "live_trading_access": false,
+  "holdout_access": false
+}

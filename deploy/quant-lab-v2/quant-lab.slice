@@ -1,0 +1,13 @@
+# Quant Lab V2 Resource Slice (Template — NOT Deployed)
+# Protects co-hosted Corpus HQ, PostgreSQL, OpenClaw, and live Polymarket dashboard on seeker-02
+# (4 vCPU, 7.6 GiB RAM total, ~3.8 GiB available).
+[Unit]
+Description=Quant Lab V2 Isolated Research Workload Slice
+
+[Slice]
+MemoryAccounting=true
+MemoryHigh=1200M
+MemoryMax=1536M
+CPUAccounting=true
+CPUQuota=150%
+TasksMax=64

@@ -1,0 +1,21 @@
+{
+  "schema_version": "quant_lab_v2.provider_workspace.v1",
+  "provider": "openai",
+  "peer_reviewer": "gemini",
+  "sports": [
+    "NFL",
+    "NCAAB",
+    "NBA",
+    "NHL"
+  ],
+  "branch_prefix": "research/openai/",
+  "allowed_write_paths": [
+    "research/providers/openai/",
+    "research/registry/",
+    "research/memory/",
+    "research/queue/",
+    "tests/test_openai_*"
+  ],
+  "live_trading_access": false,
+  "holdout_access": false
+}

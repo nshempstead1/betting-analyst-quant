@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -32,10 +32,10 @@ from betting_analyst.stage6_calibrate import blend_with_market
 # (remainder goes to Pinnacle/Sharp; automatically tuned over time via Brier/Log-Loss feedback)
 DEFAULT_MODEL_WEIGHT_WITH_SHARP: dict[str, float] = {
     "NCAAB": 0.40,      # ncaab_v5 + KenPom 365
-    "NFL": 0.35,        # nfl_v2
-    "NBA": 0.35,        # nba_v2
-    "NHL": 0.35,        # nhl_v2
-    "NFL_PROPS": 0.28,  # nfl_props_v2
+    "NFL": 0.35,        # nfl_v3
+    "NBA": 0.35,        # nba_v3
+    "NHL": 0.35,        # nhl_v3
+    "NFL_PROPS": 0.28,  # nfl_props_v3
 }
 
 
@@ -46,6 +46,36 @@ def _safe_float(val: Any, default: float | None = None) -> float | None:
         return float(val)
     except (TypeError, ValueError):
         return default
+
+
+def _today_et_str(now_utc: datetime | None = None) -> str:
+    dt = now_utc or datetime.now(timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+
+        return dt.astimezone(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    except Exception:
+        return dt.astimezone(timezone(timedelta(hours=-5))).strftime("%Y-%m-%d")
+
+
+def is_upcoming_play(rec: dict[str, Any], now_utc: datetime | None = None) -> bool:
+    """Return True if a pending play has NOT yet started (and is not from a previous ET day)."""
+    now = now_utc or datetime.now(timezone.utc)
+    st_raw = str(rec.get("start_time") or "").strip()
+    if st_raw:
+        try:
+            st_dt = datetime.fromisoformat(st_raw.replace("Z", "+00:00"))
+            if st_dt.tzinfo is None:
+                st_dt = st_dt.replace(tzinfo=timezone.utc)
+            if st_dt <= now:
+                return False
+        except Exception:
+            pass
+    ev_date = str(rec.get("event_date") or "").strip()[:10]
+    if len(ev_date) == 10 and ev_date[4] == "-" and ev_date[7] == "-":
+        if ev_date < _today_et_str(now):
+            return False
+    return True
 
 
 def _load_all_pending_records(
@@ -277,11 +307,15 @@ def rank_best_value_bets(
     include_quarantined: bool = False,
     only_sharp_confirmed: bool = False,
     date_filter: str | None = None,
+    exclude_started: bool = False,
+    now_utc: datetime | None = None,
     top_n: int = 20,
 ) -> list[dict[str, Any]]:
     """Score, filter, size, and rank the best combined Model + Pinnacle value bets across all sports."""
     scored: list[dict[str, Any]] = []
     for r in records:
+        if exclude_started and not is_upcoming_play(r, now_utc=now_utc):
+            continue
         if date_filter and str(r.get("event_date") or "")[:10] != date_filter[:10]:
             continue
         item = score_best_value_play(r)
@@ -289,7 +323,7 @@ def rank_best_value_bets(
             continue
         if only_sharp_confirmed and item["signal_rank"] < 2:
             continue
-        if item["signal"] != "CHECK INJURY" and item["fee_adj_ev_pct"] < min_ev_pct:
+        if item["signal"] != "CHECK INJURY" and item["fee_adj_ev_pct"] < min_ev_pct and not (item.get("maker_only_spread") and item["maker_ev_pct"] >= 5.0):
             continue
         scored.append(item)
 
@@ -419,6 +453,7 @@ def main(argv: list[str] | None = None) -> None:
         include_quarantined=args.include_quarantined,
         only_sharp_confirmed=args.sharp_only,
         date_filter=args.date,
+        exclude_started=(args.date is None),
         top_n=args.top,
     )
     print(format_best_value_board(plays, balance_usd=args.balance, sizing_mode=args.mode, unit_pct=args.unit_pct))

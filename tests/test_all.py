@@ -2484,6 +2484,16 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertLess(pos_m[("PIT", "RB", "rushing_yards")], 1.0)
         self.assertGreater(pos_m[("PIT", "RB", "receiving_yards")], 1.0)
 
+        # 6. Verify is_upcoming_play filters out yesterday's and already-started games
+        from datetime import datetime, timezone
+        from betting_analyst.best_value import is_upcoming_play
+
+        now_ref = datetime(2026, 12, 15, 14, 30, tzinfo=timezone.utc)
+        self.assertFalse(is_upcoming_play({"event_date": "2026-12-14", "start_time": "2026-12-15T01:15:00Z"}, now_utc=now_ref))
+        self.assertFalse(is_upcoming_play({"event_date": "2026-12-14"}, now_utc=now_ref))
+        self.assertTrue(is_upcoming_play({"event_date": "2026-12-15", "start_time": "2026-12-16T00:00:00Z"}, now_utc=now_ref))
+        self.assertTrue(is_upcoming_play({"event_date": "2026-12-15"}, now_utc=now_ref))
+
 
 if __name__ == "__main__":
     unittest.main()

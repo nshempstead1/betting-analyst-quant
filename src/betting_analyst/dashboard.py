@@ -640,7 +640,15 @@ def build_dashboard_payload(
         else 500.0
     )
 
-    pending_plays = [t for t in all_trades if t.get("status") == "PENDING"]
+    raw_pending = [t for t in all_trades if t.get("status") == "PENDING"]
+    # Keep the most recent snapshot per (market_slug, side) so stale older model runs don't duplicate
+    dedup_pending: dict[tuple[str, str], dict[str, Any]] = {}
+    for t in raw_pending:
+        k = (str(t.get("market_slug") or t.get("trade_id") or ""), str(t.get("side") or ""))
+        prev = dedup_pending.get(k)
+        if prev is None or str(t.get("snapshot_utc") or "") >= str(prev.get("snapshot_utc") or ""):
+            dedup_pending[k] = t
+    pending_plays = list(dedup_pending.values())
     pending_plays.sort(key=lambda x: (0 if x.get("confidence_tier") != "CHECK INJURY" else 1, -float(x.get("fee_adj_ev_pct", 0.0))))
     best_value_bets = rank_best_value_bets(
         pending_plays,
@@ -649,6 +657,7 @@ def build_dashboard_payload(
         unit_pct=2.0,
         min_ev_pct=0.5,
         include_quarantined=False,
+        exclude_started=True,
         top_n=120,
     )
     if account_snap and account_snap.get("connected"):
@@ -668,6 +677,7 @@ def build_dashboard_payload(
             unit_pct=2.0,
             min_ev_pct=0.0,
             include_quarantined=True,
+            exclude_started=True,
             top_n=120,
         )
         if x.get("signal") == "CHECK INJURY"

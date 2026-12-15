@@ -1001,11 +1001,19 @@ def fetch_and_cache_ncaab(
         return pd.read_csv(cache_path)
 
     all_rows: list[dict[str, Any]] = []
-    for s in seasons:
-        all_rows.extend(fetch_raw_ncaab_season(s))
+    try:
+        for s in seasons:
+            all_rows.extend(fetch_raw_ncaab_season(s))
+    except Exception as exc:
+        if cache_path.exists():
+            print(f"[NCAAB Cache Fallback] BartTorvik fetch failed ({exc}); using cached {cache_path.name}.")
+            return pd.read_csv(cache_path)
+        raise
 
     raw = pd.DataFrame(all_rows).drop_duplicates(subset=["game_id"]).sort_values(["game_date", "game_id"]).reset_index(drop=True)
     if raw.empty:
+        if cache_path.exists():
+            return pd.read_csv(cache_path)
         raise RuntimeError("No completed D1 NCAAB games returned.")
 
     for side, opp in (("h", "a"), ("a", "h")):

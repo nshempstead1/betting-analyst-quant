@@ -11,7 +11,7 @@ class QuantLabFoundationTests(unittest.TestCase):
         self.labels = {("synthetic", self.t): 1}
 
     def test_matrix(self):
-        self.assertEqual(len(set(FAMILIES)), 12)
+        self.assertEqual(len(set(FAMILIES)), 15)
 
     def test_manifest(self):
         Experiment("openai", "NFL", "v1", "code", "data", "config", "split", "test")

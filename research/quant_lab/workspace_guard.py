@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 PROVIDERS: tuple[str, ...] = ("gemini", "claude", "openai")
-SPORTS: tuple[str, ...] = ("NFL", "NCAAB", "NBA", "NHL")
+SPORTS: tuple[str, ...] = ("NFL", "NCAAF", "NCAAB", "NBA", "NHL")
 CROSS_REVIEW_MAP: dict[str, str] = {
     "claude": "openai",   # OpenAI reviews Claude
     "gemini": "claude",   # Claude reviews Gemini

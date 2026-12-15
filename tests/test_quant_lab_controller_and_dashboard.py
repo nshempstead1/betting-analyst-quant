@@ -159,7 +159,7 @@ class TestQuantLabControllerAndDashboard(unittest.TestCase):
 
             payload = build_command_center_payload(state_dir=sdir)
             self.assertEqual(payload["kpis"]["research_agents"], 3)
-            self.assertEqual(payload["kpis"]["model_families"], 12)
+            self.assertEqual(payload["kpis"]["model_families"], 15)
             self.assertEqual(payload["kpis"]["shared_servers"], 1)
             self.assertEqual(payload["kpis"]["live_trading"], "Disabled")
             # Initial expected status labels matching actual seeker-02 state!
@@ -259,7 +259,7 @@ class TestQuantLabControllerAndDashboard(unittest.TestCase):
                 },
             )
             enq1 = enqueue_round1_jobs(ctrl, {"NFL": {"log_loss": 0.61798, "brier": 0.21320, "ece": 0.02, "scored_count": 1046}})
-            self.assertEqual(len(enq1), 15)  # 12 challenger + 3 peer-review jobs
+            self.assertEqual(len(enq1), 18)  # 15 challenger + 3 peer-review jobs
             # Idempotent re-call adds 0 duplicates
             self.assertEqual(enqueue_round1_jobs(ctrl, {}), [])
 

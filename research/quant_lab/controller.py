@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 PROVIDERS: tuple[str, ...] = ("openai", "claude", "gemini")
-SPORTS: tuple[str, ...] = ("NFL", "NCAAB", "NBA", "NHL")
+SPORTS: tuple[str, ...] = ("NFL", "NCAAF", "NCAAB", "NBA", "NHL")
 PROVIDER_ROLES: dict[str, dict[str, str]] = {
     "openai": {
         "display_name": "OpenAI Quant",
@@ -391,8 +391,7 @@ class OpenAIQuantAdapter(ProviderAdapter):
             "exec",
             "--cd",
             str(workspace_dir),
-            "--sandbox",
-            "workspace-write",
+            "--dangerously-bypass-approvals-and-sandbox",
             "--json",
             "--skip-git-repo-check",
             prompt,

@@ -7,7 +7,7 @@ from datetime import datetime
 from math import isfinite, log
 
 PROVIDERS = ("openai", "claude", "gemini")
-SPORTS = ("NFL", "NCAAB", "NBA", "NHL")
+SPORTS = ("NFL", "NCAAF", "NCAAB", "NBA", "NHL")
 FAMILIES = tuple((p, s) for p in PROVIDERS for s in SPORTS)
 
 

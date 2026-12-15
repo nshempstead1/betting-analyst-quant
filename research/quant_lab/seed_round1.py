@@ -27,6 +27,7 @@ from research.quant_lab.controller import PROVIDER_ROLES, SharedQuantController
 
 INCUMBENT_MAP: dict[str, tuple[str, str]] = {
     "NFL": ("nfl_v4", "configs/models/nfl_v4.json"),
+    "NCAAF": ("ncaaf_v1", "research/quant_lab/baselines/ncaaf_v1.json"),
     "NBA": ("nba_v4", "configs/models/nba_v4.json"),
     "NHL": ("nhl_v4", "configs/models/nhl_v4.json"),
     "NCAAB": ("ncaab_v6", "configs/models/ncaab_v6.json"),
@@ -40,6 +41,7 @@ PROVIDER_ANGLES: dict[str, str] = {
 
 SPORT_FOCUS: dict[str, str] = {
     "NFL": "QB/efficiency early-down EPA weighting, neutral pass rate, trench sack dynamics, Student-t MC key-number tails, and spread ATS / total O/U calibration",
+    "NCAAF": "FBS opponent-adjusted Ridge blowout damping, neutral-site bowl/CFP HCA=0, conference-game adjustments, Pythagorean luck regression, and high-dispersion Student-t football MC",
     "NBA": "rotation/rest/fatigue weighting, Four Factors efficiency Ridge shrinkage, recency half-life, and calibrated margin/total MC dispersion",
     "NHL": "5v5 Fenwick/Corsi/PDO luck regression, goalie GSAx prior weighting, special teams stability, and overdispersed bivariate Poisson OT/SO tails",
     "NCAAB": "conference & neutral-site HCA scaling, pace x PPP decomposition, blowout Huber damping, recency decay, and calibrated MC variance",
@@ -50,6 +52,9 @@ ROUND1_SCHEDULE: list[tuple[int, str, str, str]] = [
     (1, "QLV2-003", "NFL", "openai"),
     (1, "QLV2-003", "NFL", "claude"),
     (1, "QLV2-003", "NFL", "gemini"),
+    (1, "QLV2-008", "NCAAF", "claude"),
+    (1, "QLV2-008", "NCAAF", "gemini"),
+    (1, "QLV2-008", "NCAAF", "openai"),
     (2, "QLV2-005", "NBA", "claude"),
     (2, "QLV2-005", "NBA", "gemini"),
     (2, "QLV2-005", "NBA", "openai"),
@@ -72,10 +77,11 @@ def seed_incumbent_baselines(
     data_dir: Path,
     repo_root: Path,
     mc_sims: int = 500,
-    sports: tuple[str, ...] = ("NFL", "NBA", "NHL", "NCAAB"),
+    sports: tuple[str, ...] = ("NFL", "NCAAF", "NBA", "NHL", "NCAAB"),
 ) -> dict[str, dict[str, Any]]:
     """Run frozen incumbents deterministically on immutable CSVs and seed shared leaderboard."""
     from betting_analyst.model_lab import evaluate_config_walk_forward, load_model_config
+    from research.quant_lab.ncaaf_lab import evaluate_ncaaf_config
 
     ctrl = SharedQuantController(state_dir)
     shared_dir = state_dir / "shared"
@@ -92,7 +98,10 @@ def seed_incumbent_baselines(
 
         cfg = load_model_config(cfg_path)
         df = pd.read_csv(csv_path)
-        res = evaluate_config_walk_forward(df, cfg, mc_sims_per_game=mc_sims)
+        if sp_u == "NCAAF":
+            res = evaluate_ncaaf_config(df, cfg, mc_sims_per_game=mc_sims)
+        else:
+            res = evaluate_config_walk_forward(df, cfg, mc_sims_per_game=mc_sims)
         hyb = res["models"]["final_ml_plus_mc_hybrid"]
         mb = res.get("market_benchmark") or {}
         spread_ll = (mb.get("spread_ats") or {}).get("log_loss")
@@ -173,8 +182,9 @@ def build_challenger_prompt(
     exp_id = f"{provider}-{sp_l}-r1-v1"
     finding_id = f"F-R1-{provider.upper()}-{sp_u}"
     handoff_id = f"H-R1-{provider.upper()}-{sp_u}"
+    eval_mod = "research.quant_lab.ncaaf_lab" if sp_u == "NCAAF" else "betting_analyst.model_lab"
     repro_cmd = (
-        f"/opt/quant-lab-v2/venv/bin/python -m betting_analyst.model_lab "
+        f"/opt/quant-lab-v2/venv/bin/python -m {eval_mod} "
         f"--config {inc_cfg} --compare {challenger_cfg} --mc-sims {mc_sims}"
     )
 

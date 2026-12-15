@@ -577,6 +577,20 @@ def run_nfl_props_snapshot(
     known_nfl = set(df_players["team"].dropna().astype(str).unique())
     sharp_props, sharp_src = load_live_sharp_nfl_props()
 
+    # Wire live ESPN NFL injury reports so OUT/IR/Doubtful players are never recommended
+    inj_by_player: dict[str, dict[str, Any]] = {}
+    try:
+        from betting_analyst.pregame_intel import _fetch_espn_injuries_cached
+
+        raw_inj = _fetch_espn_injuries_cached("NFL")
+        for _tc, plist in (raw_inj or {}).items():
+            for item in plist:
+                pnorm = normalize_player_name(item.get("name", ""))
+                if pnorm:
+                    inj_by_player[pnorm] = item
+    except Exception:
+        inj_by_player = {}
+
     client = PolymarketUS()  # Keyless public client ONLY
     events: list[dict[str, Any]] = []
     if event_slugs:
@@ -587,11 +601,36 @@ def run_nfl_props_snapshot(
     else:
         events = fetch_live_pm_us_events("NFL", dates_filter=dates_filter, max_events=max_events)
 
+    # Load downstream NFL game-model projections (from latest full-slate snapshot when available)
+    # so player-prop pace/total & script adjustments flow from our own NFL game simulator rather
+    # than relying solely on Polymarket's own Total/ML midpoint.
+    model_nfl_env: dict[tuple[str, str], tuple[float | None, float | None]] = {}
+    try:
+        snap_dir = Path("data/snapshots")
+        if snap_dir.exists():
+            snaps = sorted(snap_dir.glob("slate_snapshots_*.jsonl"))
+            for sf in snaps[-2:]:
+                for ln in sf.read_text(encoding="utf-8").splitlines():
+                    if not ln.strip():
+                        continue
+                    rec = json.loads(ln)
+                    if str(rec.get("sport") or "").upper() != "NFL":
+                        continue
+                    a_t = str(rec.get("away_team") or "").upper()
+                    h_t = str(rec.get("home_team") or "").upper()
+                    if a_t and h_t:
+                        p_tot = float(rec["proj_total"]) if rec.get("proj_total") is not None else None
+                        p_wp = float(rec["model_home_prob"]) if rec.get("model_home_prob") is not None else None
+                        model_nfl_env[(a_t, h_t)] = (p_tot, p_wp)
+    except Exception:
+        model_nfl_env = {}
+
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(f"\n[Polymarket US NFL Props] Model={model_ver} | Loaded {len(events)} NFL events | SharpProps={sharp_src} @ {now_utc}")
+    print(f"\n[Polymarket US NFL Props] Model={model_ver} | Loaded {len(events)} NFL events | SharpProps={sharp_src} | ESPNInj={len(inj_by_player)} | ModelEnvs={len(model_nfl_env)} @ {now_utc}")
 
     candidates: list[dict[str, Any]] = []
     all_inversions: list[dict[str, Any]] = []
+    skipped_injured = 0
 
     for ev in events:
         teams = _extract_event_teams(ev)
@@ -602,8 +641,26 @@ def run_nfl_props_snapshot(
         if not away_c or not home_c:
             continue
 
-        ev_total = _extract_event_game_total(ev)
-        ev_home_wp = _extract_event_home_win_prob(ev)
+        mkt_total = _extract_event_game_total(ev)
+        mkt_home_wp = _extract_event_home_win_prob(ev)
+        mod_tot, mod_wp = model_nfl_env.get((away_c, home_c), (None, None))
+        if mod_tot is not None and mkt_total is not None:
+            ev_total = 0.65 * mod_tot + 0.35 * mkt_total
+            env_src = "model_sim"
+        elif mod_tot is not None:
+            ev_total = mod_tot
+            env_src = "model_sim"
+        else:
+            ev_total = mkt_total
+            env_src = "market_mid"
+
+        if mod_wp is not None and mkt_home_wp is not None:
+            ev_home_wp = 0.65 * mod_wp + 0.35 * mkt_home_wp
+        elif mod_wp is not None:
+            ev_home_wp = mod_wp
+        else:
+            ev_home_wp = mkt_home_wp
+
         game_env_m = 1.0
         if ev_total is not None and env_scale_strength > 0.0:
             # Scale offensive volume mildly by game total relative to ~44.5 NFL baseline
@@ -621,6 +678,11 @@ def run_nfl_props_snapshot(
         for p in props:
             spread_c = (p["yes_ask"] - p["yes_bid"]) * 100.0
             if spread_c > max_maker_spread_c:
+                continue
+
+            inj_rec = inj_by_player.get(p["player_norm"])
+            if inj_rec and float(inj_rec.get("miss_prob", 0.0)) >= 0.70:
+                skipped_injured += 1
                 continue
 
             # Restrict to player rows on one of the two teams playing (handles mid-season trades!)
@@ -710,6 +772,11 @@ def run_nfl_props_snapshot(
                 )
 
                 sel_lbl = f"{p['player_raw']} {p['prop_type']} {'>=' if side == 'YES' else '<'}{p['line']:g} ({side})"
+                inj_mp = float(inj_rec.get("miss_prob", 0.0)) if inj_rec else 0.0
+                inj_note = f"{inj_rec.get('status', 'Q')}: {inj_rec.get('comment', '')}".strip(": ") if (inj_rec and inj_mp >= 0.15) else ""
+                # Sample-size & injury uncertainty (higher when fewer games or Questionable)
+                n_g = max(1, int(proj["n_games"]))
+                prop_unc = round(float(np.clip(0.08 / math.sqrt(n_g) + (0.04 if inj_mp >= 0.15 else 0.0), 0.015, 0.12)), 4)
                 cand = {
                     "trade_id": f"{model_ver}__{p['market_slug']}__{side}",
                     "model_version": model_ver,
@@ -742,10 +809,12 @@ def run_nfl_props_snapshot(
                     "maker_only_spread": wide_maker_only,
                     "market_mid_prob": round(mid_side, 4),
                     "raw_model_prob": round(raw_p, 4),
+                    "model_uncertainty": prop_unc,
                     "sharp_prob": round(sharp_p, 4) if sharp_p is not None else None,
                     "sharp_books": sharp_books,
                     "sharp_has_tier1": sharp_tier1,
                     "blended_prob": round(blended_p, 4),
+                    "pregame_notes": inj_note,
                     "edge_cents": round(edge_c, 2),
                     "fee_adj_ev_pct": round(ev_pct, 2),
                     "proj_mean": proj["proj_mean"],
@@ -770,6 +839,8 @@ def run_nfl_props_snapshot(
             p_list.sort(key=lambda x: -x["fee_adj_ev_pct"])
             candidates.extend(p_list[:max_per_player])
 
+    if skipped_injured:
+        print(f"[Props Injury Filter] Excluded {skipped_injured} props on ESPN OUT/IR/Doubtful players")
     if all_inversions:
         print(f"[Inverted Rungs Detected] {len(all_inversions)} ladder pricing anomalies found:")
         for inv in all_inversions[:5]:

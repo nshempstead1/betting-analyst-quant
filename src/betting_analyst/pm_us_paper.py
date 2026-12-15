@@ -37,6 +37,7 @@ from betting_analyst.model_lab import (
     ConfigurableEnsemble,
     load_model_config,
 )
+from betting_analyst.models import _logit, _sigmoid
 from betting_analyst.ncaab_data import (
     HIGH_ALTITUDE_NCAAB_TEAMS,
     _damp_blowout_pair,
@@ -94,10 +95,10 @@ SPORT_SERIES_MAP: dict[str, str] = {
 }
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
-    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v3.json",
-    "NBA": DEFAULT_CONFIGS_DIR / "nba_v3.json",
-    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v3.json",
-    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v5.json",
+    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v4.json",
+    "NBA": DEFAULT_CONFIGS_DIR / "nba_v4.json",
+    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v4.json",
+    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v6.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {
@@ -452,6 +453,15 @@ def _build_latest_sport_state(
     elo = DynamicEloEngine(s, config_override=elo_override)
 
     score_obs: list[GameScoreObs] = []
+    eff_obs: list[GameScoreObs] = []
+    eff_meta: dict[str, tuple[str, str, str]] = {
+        "NFL": ("raw_game_epa_home", "raw_game_epa_away", "epa"),
+        "NBA": ("raw_game_ortg_home", "raw_game_ortg_away", "ortg"),
+        "NHL": ("raw_game_shots_home", "raw_game_shots_away", "shots"),
+    }
+    eff_cols = eff_meta.get(s)
+    has_raw_eff = bool(eff_cols and eff_cols[0] in work.columns and eff_cols[1] in work.columns)
+
     ncaab_score_hist: list[tuple[int, GameScoreObs]] = []
     ortg_hist: list[tuple[int, GameScoreObs]] = []
     cur_season_ortg_obs: list[GameScoreObs] = []
@@ -524,6 +534,11 @@ def _build_latest_sport_state(
                     ftr_hist.append((season_i, GameScoreObs(h_t, a_t, float(fh) * 100.0, float(fa) * 100.0, neutral_site=neutral)))
         else:
             score_obs.append(GameScoreObs(h_t, a_t, h_s, a_s, neutral_site=neutral))
+            if has_raw_eff and eff_cols is not None:
+                hm = pd.to_numeric(r.get(eff_cols[0]), errors="coerce")
+                am = pd.to_numeric(r.get(eff_cols[1]), errors="coerce")
+                if pd.notna(hm) and pd.notna(am):
+                    eff_obs.append(GameScoreObs(h_t, a_t, float(hm), float(am), neutral_site=neutral))
 
     r_cfg = config.get("ridge", {})
     default_alpha = {"NFL": 12.0, "NBA": 18.0, "NHL": 26.0, "NCAAB": 10.0}[s]
@@ -535,6 +550,8 @@ def _build_latest_sport_state(
     win = int(r_cfg.get("window", default_win))
     prior_sw = float(r_cfg.get("prior_season_weight", 0.22))
 
+    eff_ridge = None
+    eff_prefix = eff_cols[2] if eff_cols is not None else None
     if s == "NCAAB":
         score_ridge = fit_ridge_efficiency(_reweight_by_season(ncaab_score_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl)
         ortg_ridge = fit_ridge_efficiency(_reweight_by_season(ortg_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl) if ortg_hist else None
@@ -547,17 +564,46 @@ def _build_latest_sport_state(
         ftr_ridge = fit_ridge_efficiency(_reweight_by_season(ftr_hist[-win:], max_season, prior_sw), alpha=18.0, decay_half_life=hl) if len(ftr_hist) >= 150 else None
     else:
         score_ridge = fit_ridge_efficiency(score_obs[-win:], alpha=alpha, decay_half_life=hl)
+        if len(eff_obs) >= 24:
+            eff_ridge = fit_ridge_efficiency(eff_obs[-win:], alpha=alpha, decay_half_life=hl)
         ortg_ridge = cur_ortg_ridge = pace_ridge = conf_ridge = None
         efg_ridge = tov_ridge = orb_ridge = ftr_ridge = None
+
+    # Build baseline snapshots from work rows, then update with final-game results so EWMAs aren't 1-game stale
+    ewma_span_map = {"NFL": 10.0, "NBA": 18.0, "NHL": 22.0, "NCAAB": 14.0}
+    short_span_map = {"NFL": 4.0, "NBA": 6.0, "NHL": 7.0, "NCAAB": 5.0}
+    alpha_l = 2.0 / (ewma_span_map.get(s, 14.0) + 1.0)
+    alpha_s = 2.0 / (short_span_map.get(s, 5.0) + 1.0)
 
     latest: dict[str, dict[str, Any]] = {}
     recent_dates: dict[str, list[pd.Timestamp]] = {}
     for _, r in work.iterrows():
         g_dt = pd.to_datetime(r["game_date"])
-        for side in ("home", "away"):
+        h_s = float(r["home_score"])
+        a_s = float(r["away_score"])
+        for side, my_s, opp_s in (("home", h_s, a_s), ("away", a_s, h_s)):
             tm = str(r[f"{side}_team"])
             pref = f"{side}_"
             snap = {k[len(pref) :]: r[k] for k in work.columns if k.startswith(pref)}
+            # Incremental post-game update on score-level EWMAs & win% (eliminates 1-game lag even without JSON)
+            pg = int(snap.get("prior_games", 0) or 0)
+            pwp = float(snap.get("prior_win_pct", 0.5) or 0.5)
+            won_v = 1.0 if my_s > opp_s else 0.0
+            snap["prior_games"] = pg + 1
+            snap["prior_win_pct"] = round((pwp * pg + won_v) / (pg + 1), 6)
+            diff_s = my_s - opp_s
+            for stat_k, obs_v in (
+                ("pts_for", my_s),
+                ("pts_against", opp_s),
+                ("pts_diff", diff_s),
+                ("goals_for", my_s),
+                ("goals_against", opp_s),
+                ("goal_diff", diff_s),
+            ):
+                if f"{stat_k}_ewma" in snap and pd.notna(snap[f"{stat_k}_ewma"]):
+                    snap[f"{stat_k}_ewma"] = round((1.0 - alpha_l) * float(snap[f"{stat_k}_ewma"]) + alpha_l * obs_v, 6)
+                if f"{stat_k}_short" in snap and pd.notna(snap[f"{stat_k}_short"]):
+                    snap[f"{stat_k}_short"] = round((1.0 - alpha_s) * float(snap[f"{stat_k}_short"]) + alpha_s * obs_v, 6)
             for eff_p in ("epa", "ortg", "shots"):
                 col = f"{eff_p}_ridge_{side}"
                 if col in work.columns:
@@ -567,6 +613,21 @@ def _build_latest_sport_state(
                 snap["conf"] = str(r.get(f"{side}_conf", "UNK"))
             latest[tm] = snap
             recent_dates.setdefault(tm, []).append(g_dt)
+
+    # Overlay exact post-final-game snapshots saved by stage3_ingest / ncaab_data (0% drift across ALL stats!)
+    state_json = DEFAULT_CACHE_DIR / f"{s.lower()}_latest_state.json"
+    if state_json.exists() and not work.empty:
+        try:
+            st_payload = json.loads(state_json.read_text(encoding="utf-8"))
+            if (
+                int(st_payload.get("n_games", -1)) == int(len(work))
+                and str(st_payload.get("max_game_date", "")) == str(work["game_date"].max())
+            ):
+                for tm, exact_snap in (st_payload.get("team_snaps") or {}).items():
+                    if tm in latest and isinstance(exact_snap, dict):
+                        latest[tm].update(exact_snap)
+        except Exception:
+            pass
 
     # Optional KenPom CSV hook (auto-loads if user drops data/kenpom_ratings.csv;
     # otherwise falls back automatically to free keyless ESPN BPI 365-team ratings)
@@ -591,6 +652,8 @@ def _build_latest_sport_state(
         "recent_dates": recent_dates,
         "elo": elo,
         "score_ridge": score_ridge,
+        "eff_ridge": eff_ridge,
+        "eff_prefix": eff_prefix,
         "ortg_ridge": ortg_ridge,
         "cur_ortg_ridge": cur_ortg_ridge,
         "pace_ridge": pace_ridge,
@@ -802,12 +865,25 @@ def _project_sport_matchup(
             }
         )
     else:
-        for eff_p in ("epa", "ortg", "shots"):
-            rk = f"{eff_p}_ridge_rating"
-            if rk in h_snap and rk in a_snap:
-                row[f"{eff_p}_ridge_home"] = float(h_snap[rk])
-                row[f"{eff_p}_ridge_away"] = float(a_snap[rk])
-                row[f"{eff_p}_ridge_net_diff"] = float(h_snap[rk]) - float(a_snap[rk])
+        eff_ridge = state.get("eff_ridge")
+        eff_prefix = state.get("eff_prefix")
+        if eff_ridge is not None and eff_prefix:
+            row[f"{eff_prefix}_ridge_home"] = round(
+                eff_ridge.league_avg_score + eff_ridge.offense.get(home, 0.0) + eff_ridge.defense.get(away, 0.0), 4
+            )
+            row[f"{eff_prefix}_ridge_away"] = round(
+                eff_ridge.league_avg_score + eff_ridge.offense.get(away, 0.0) + eff_ridge.defense.get(home, 0.0), 4
+            )
+            row[f"{eff_prefix}_ridge_net_diff"] = round(
+                eff_ridge.net_rating(home) - eff_ridge.net_rating(away), 4
+            )
+        else:
+            for eff_p in ("epa", "ortg", "shots"):
+                rk = f"{eff_p}_ridge_rating"
+                if rk in h_snap and rk in a_snap:
+                    row[f"{eff_p}_ridge_home"] = float(h_snap[rk])
+                    row[f"{eff_p}_ridge_away"] = float(a_snap[rk])
+                    row[f"{eff_p}_ridge_net_diff"] = float(h_snap[rk]) - float(a_snap[rk])
         if s == "NFL":
             dome_teams = {"ARI", "ATL", "DAL", "DET", "HOU", "IND", "LA", "LAC", "LV", "MIN", "NO"}
             ov = game_override or {}
@@ -835,13 +911,86 @@ def _project_sport_matchup(
 
     sim_cfg = config.get("simulation", {})
     n_sims = int(sim_cfg.get("n_sims", 25_000))
-    h_adj = float((game_override or {}).get("home_score_adj_pts", 0.0))
-    a_adj = float((game_override or {}).get("away_score_adj_pts", 0.0))
+    ov_dict = game_override or {}
+    h_adj = float(ov_dict.get("home_score_adj_pts", 0.0))
+    a_adj = float(ov_dict.get("away_score_adj_pts", 0.0))
+    has_score_adj = abs(h_adj) > 1e-6 or abs(a_adj) > 1e-6
+
+    # Use OOS-fitted residual std when ensemble provides it, else config/default
+    fit_team_std = getattr(ens, "sim_team_std", None)
+    fit_corr = getattr(ens, "sim_score_corr", None)
+
+    def _run_sport_sim(eh_v: float, ea_v: float, sp_lines: Sequence[float], tot_lines: Sequence[float], n_s: int, use_stoch: bool) -> dict[str, Any]:
+        if s == "NCAAB":
+            t_std = float(fit_team_std) if fit_team_std else float(sim_cfg.get("team_std_base", 10.6))
+            s_corr = float(fit_corr) if fit_corr is not None else float(sim_cfg.get("score_corr", 0.22))
+            return simulate_ncaab_game(
+                eh_v,
+                ea_v,
+                projected_pace=proj_pace,
+                std_home=t_std,
+                std_away=t_std,
+                pace_std=float(sim_cfg.get("pace_std", 3.4)),
+                corr=s_corr,
+                ot_scale=float(sim_cfg.get("ot_scale", 0.125)),
+                spread_lines_home=sp_lines,
+                total_lines=tot_lines,
+                n_sims=n_s,
+                seed=seed,
+            )
+        if s == "NFL":
+            t_std = float(fit_team_std) if fit_team_std else float(sim_cfg.get("team_std_base", 9.9))
+            s_corr = float(fit_corr) if fit_corr is not None else float(sim_cfg.get("score_corr", 0.12))
+            df_t_val = sim_cfg.get("student_t_df", 8.0)
+            return simulate_nfl_game(
+                eh_v,
+                ea_v,
+                std_home=t_std,
+                std_away=t_std,
+                corr=s_corr,
+                spread_lines_home=sp_lines,
+                total_lines=tot_lines,
+                n_sims=n_s,
+                seed=seed,
+                df_t=float(df_t_val) if df_t_val else None,
+            )
+        if s == "NBA":
+            t_std = float(fit_team_std) if fit_team_std else float(sim_cfg.get("team_std_base", 11.97))
+            s_corr = float(fit_corr) if fit_corr is not None else float(sim_cfg.get("score_corr", 0.26))
+            ex_h = float(ov_dict.get("home_injury_pts_std", 0.0)) if use_stoch else 0.0
+            ex_a = float(ov_dict.get("away_injury_pts_std", 0.0)) if use_stoch else 0.0
+            return simulate_nba_game(
+                eh_v,
+                ea_v,
+                projected_pace=proj_pace,
+                std_home=t_std,
+                std_away=t_std,
+                corr=s_corr,
+                spread_lines_home=sp_lines,
+                total_lines=tot_lines,
+                n_sims=n_s,
+                seed=seed,
+                extra_std_home=ex_h,
+                extra_std_away=ex_a,
+            )
+        # NHL
+        return simulate_nhl_game(
+            max(1.3, eh_v - 0.13),
+            max(1.3, ea_v - 0.13),
+            total_lines=tot_lines,
+            puck_lines_home=sp_lines,
+            n_sims=n_s,
+            seed=seed,
+            shared_log_sigma=float(sim_cfg.get("shared_log_sigma", 0.12)),
+            home_goalie_mixture=ov_dict.get("home_goalie_mixture") if use_stoch else None,
+            away_goalie_mixture=ov_dict.get("away_goalie_mixture") if use_stoch else None,
+        )
 
     kp_proj: dict[str, float] | None = None
+    proj_pace = 99.0 if s == "NBA" else 68.5
     if s == "NCAAB":
-        exp_h = max(38.0, float(pred["exp_home_score"]) + h_adj)
-        exp_a = max(38.0, float(pred["exp_away_score"]) + a_adj)
+        base_h = max(38.0, float(pred["exp_home_score"]))
+        base_a = max(38.0, float(pred["exp_away_score"]))
         proj_pace = 0.5 * (float(row["pace_ridge_home"]) + float(row["pace_ridge_away"]))
 
         # Optional KenPom / ESPN BPI Tempo-Free blend
@@ -858,76 +1007,101 @@ def _project_sport_matchup(
                 kp_w = float(config.get("external_anchors", {}).get("kenpom_blend_weight", 0.45))
                 if kp_src == "ESPN_BPI":
                     kp_w = min(kp_w, 0.35)
-                exp_h = max(38.0, (1.0 - kp_w) * exp_h + kp_w * (kp_proj["kp_exp_home"] + h_adj))
-                exp_a = max(38.0, (1.0 - kp_w) * exp_a + kp_w * (kp_proj["kp_exp_away"] + a_adj))
+                base_h = max(38.0, (1.0 - kp_w) * base_h + kp_w * kp_proj["kp_exp_home"])
+                base_a = max(38.0, (1.0 - kp_w) * base_a + kp_w * kp_proj["kp_exp_away"])
                 proj_pace = (1.0 - kp_w) * proj_pace + kp_w * kp_proj["kp_exp_tempo"]
-
-        sim = simulate_ncaab_game(
-            exp_h,
-            exp_a,
-            projected_pace=proj_pace,
-            std_home=float(sim_cfg.get("team_std_base", 10.6)),
-            std_away=float(sim_cfg.get("team_std_base", 10.6)),
-            pace_std=float(sim_cfg.get("pace_std", 3.4)),
-            corr=float(sim_cfg.get("score_corr", 0.22)),
-            ot_scale=float(sim_cfg.get("ot_scale", 0.125)),
-            spread_lines_home=spread_lines_home,
-            total_lines=total_lines,
-            n_sims=n_sims,
-            seed=seed,
-        )
+        exp_h = max(38.0, base_h + h_adj)
+        exp_a = max(38.0, base_a + a_adj)
     elif s == "NFL":
-        exp_h = max(6.0, float(pred["exp_home_score"]) + h_adj)
-        exp_a = max(6.0, float(pred["exp_away_score"]) + a_adj)
-        sim = simulate_nfl_game(
-            exp_h,
-            exp_a,
-            spread_lines_home=spread_lines_home,
-            total_lines=total_lines,
-            n_sims=n_sims,
-            seed=seed,
-        )
+        base_h = max(6.0, float(pred["exp_home_score"]))
+        base_a = max(6.0, float(pred["exp_away_score"]))
+        exp_h = max(6.0, base_h + h_adj)
+        exp_a = max(6.0, base_a + a_adj)
     elif s == "NBA":
-        exp_h = max(75.0, float(pred["exp_home_score"]) + h_adj)
-        exp_a = max(75.0, float(pred["exp_away_score"]) + a_adj)
+        base_h = max(75.0, float(pred["exp_home_score"]))
+        base_a = max(75.0, float(pred["exp_away_score"]))
         proj_pace = 0.5 * (float(row.get("home_pace_ewma", 99.0)) + float(row.get("away_pace_ewma", 99.0)))
-        sim = simulate_nba_game(
-            exp_h,
-            exp_a,
-            projected_pace=proj_pace,
-            spread_lines_home=spread_lines_home,
-            total_lines=total_lines,
-            n_sims=n_sims,
-            seed=seed,
-        )
+        exp_h = max(75.0, base_h + h_adj)
+        exp_a = max(75.0, base_a + a_adj)
     else:  # NHL
-        exp_h = max(1.4, float(pred["exp_home_score"]) + h_adj)
-        exp_a = max(1.4, float(pred["exp_away_score"]) + a_adj)
-        sim = simulate_nhl_game(
-            max(1.3, exp_h - 0.13),
-            max(1.3, exp_a - 0.13),
-            total_lines=total_lines,
-            puck_lines_home=spread_lines_home,
-            n_sims=n_sims,
-            seed=seed,
+        base_h = max(1.4, float(pred["exp_home_score"]))
+        base_a = max(1.4, float(pred["exp_away_score"]))
+        exp_h = max(1.4, base_h + h_adj)
+        exp_a = max(1.4, base_a + a_adj)
+
+    sim = _run_sport_sim(exp_h, exp_a, spread_lines_home, total_lines, n_sims, use_stoch=True)
+
+    # Apply OOS-calibrated temperature scaling to Spread/Total MC cover probabilities (curbs overconfidence)
+    sp_temp = float(getattr(ens, "spread_cal_temp", float(sim_cfg.get("spread_cal_temp", 1.0))))
+    tot_temp = float(getattr(ens, "total_cal_temp", float(sim_cfg.get("total_cal_temp", 1.0))))
+    if abs(sp_temp - 1.0) > 1e-4 and isinstance(sim.get("spreads"), dict):
+        for sp_k, sp_v in sim["spreads"].items():
+            raw_hc = float(sp_v["home_cover_no_push"])
+            cal_hc = float(_sigmoid(sp_temp * _logit(np.array([raw_hc]))[0]))
+            sp_v["home_cover_no_push"] = round(cal_hc, 5)
+            sp_v["away_cover_no_push"] = round(1.0 - cal_hc, 5)
+    if abs(tot_temp - 1.0) > 1e-4 and isinstance(sim.get("totals"), dict):
+        for tk, tv in sim["totals"].items():
+            raw_ov = float(tv["over_no_push"])
+            cal_ov = float(_sigmoid(tot_temp * _logit(np.array([raw_ov]))[0]))
+            tv["over_no_push"] = round(cal_ov, 5)
+            tv["under_no_push"] = round(1.0 - cal_ov, 5)
+
+    # Always preserve the calibrated ML ensemble (never discard it when h_adj/a_adj fires!)
+    mc_w = float(config.get("ensemble", {}).get("mc_blend_weight", 0.35))
+    base_ens_p = float(pred["prob_ensemble"])
+    if kp_proj is not None:
+        kp_w = float(config.get("external_anchors", {}).get("kenpom_blend_weight", 0.45))
+        if state.get("kenpom_source") == "ESPN_BPI":
+            kp_w = min(kp_w, 0.35)
+        base_ens_p = float(
+            _sigmoid((1.0 - kp_w) * _logit(np.array([base_ens_p]))[0] + kp_w * _logit(np.array([float(kp_proj["kp_prob_home"])]))[0])
         )
 
-    mc_w = float(config.get("ensemble", {}).get("mc_blend_weight", 0.35))
-    if abs(h_adj) > 1e-6 or abs(a_adj) > 1e-6:
-        # When explicit injury/goalie point adjustments are applied, trust the score-adjusted Monte Carlo distribution
-        hybrid_home = round(float(sim["home_win_prob"]), 5)
-    else:
-        base_ens_p = float(pred["prob_ensemble"])
-        if kp_proj is not None:
-            kp_w = float(config.get("external_anchors", {}).get("kenpom_blend_weight", 0.45))
-            if state.get("kenpom_source") == "ESPN_BPI":
-                kp_w = min(kp_w, 0.35)
-            base_ens_p = (1.0 - kp_w) * base_ens_p + kp_w * float(kp_proj["kp_prob_home"])
-        hybrid_home = round((1.0 - mc_w) * base_ens_p + mc_w * float(sim["home_win_prob"]), 5)
+    p_mc_adj = float(np.clip(sim["home_win_prob"], 0.01, 0.99))
+    ens_logit = float(_logit(np.array([base_ens_p]))[0])
+    mc_logit = float(_logit(np.array([p_mc_adj]))[0])
+    if has_score_adj:
+        sim_base = _run_sport_sim(base_h, base_a, (), (), min(6_000, n_sims), use_stoch=False)
+        p_mc_base = float(np.clip(sim_base["home_win_prob"], 0.01, 0.99))
+        delta_logit = mc_logit - float(_logit(np.array([p_mc_base]))[0])
+        ens_logit = ens_logit + delta_logit
+
+    # Log-odds fusion matching model_lab.py:622 (exact train/serve parity)
+    hyb_logit = (1.0 - mc_w) * ens_logit + mc_w * mc_logit
+    hybrid_home = round(float(np.clip(_sigmoid(np.array([hyb_logit]))[0], 0.01, 0.99)), 5)
+
+    # Pillar dispersion uncertainty (std across independent model pillars + GTD/goalie mixture uncertainty)
+    pillars = [
+        float(pred["prob_structural"]),
+        float(pred["prob_linear"]),
+        float(pred["prob_xgb"]),
+        p_mc_adj,
+    ]
+    pillar_std = float(np.std(pillars))
+    gtd_extra = 0.0
+    if s == "NBA":
+        gtd_pts = math.hypot(float(ov_dict.get("home_injury_pts_std", 0.0)), float(ov_dict.get("away_injury_pts_std", 0.0)))
+        gtd_extra = min(0.04, gtd_pts * 0.008)
+    elif s == "NHL":
+        for gm_k in ("home_goalie_mixture", "away_goalie_mixture"):
+            gm = ov_dict.get(gm_k)
+            if isinstance(gm, dict):
+                bp = float(gm.get("backup_prob", 0.0))
+                diff_g = abs(float(gm.get("starter_gsax", 0.0)) - float(gm.get("backup_gsax", 0.0)))
+                gtd_extra += math.sqrt(max(0.0, bp * (1.0 - bp))) * diff_g * 0.08
+    model_uncertainty = round(float(np.clip(math.hypot(pillar_std, gtd_extra), 0.005, 0.15)), 4)
 
     return {
         "hybrid_home_prob": hybrid_home,
         "hybrid_away_prob": round(1.0 - hybrid_home, 5),
+        "model_uncertainty": model_uncertainty,
+        "pillar_probs": {
+            "elo": round(float(pred["prob_structural"]), 4),
+            "linear": round(float(pred["prob_linear"]), 4),
+            "xgb": round(float(pred["prob_xgb"]), 4),
+            "mc": round(p_mc_adj, 4),
+        },
         "exp_home": round(exp_h, 2),
         "exp_away": round(exp_a, 2),
         "proj_margin_home": round(exp_h - exp_a, 2),
@@ -941,7 +1115,7 @@ def _project_sport_matchup(
         "anchor_source": str(state.get("kenpom_source") or "") if kp_proj is not None else "",
         "kp_prob_home": kp_proj["kp_prob_home"] if kp_proj is not None else None,
         "override_applied": bool(game_override),
-        "override_notes": str((game_override or {}).get("notes", "")),
+        "override_notes": str(ov_dict.get("notes", "")),
         "drivers": drivers,
         "simulation": sim,
     }
@@ -1085,7 +1259,21 @@ def run_paper_snapshot(
     anchor_str = f" | Anchors: {', '.join(anchor_tags)}" if anchor_tags else ""
     print(f"\n[Polymarket US {s}] Model={model_ver} | Fetched {len(events)} live upcoming game events @ {now_utc}{anchor_str}")
 
+    def _detect_neutral_event(ev_obj: dict[str, Any], manual_ov_d: dict[str, Any] | None) -> bool:
+        if manual_ov_d and "neutral_site" in manual_ov_d:
+            return bool(manual_ov_d["neutral_site"])
+        if ev_obj.get("neutralSite") or ev_obj.get("isNeutralSite"):
+            return True
+        txt = " ".join(
+            str(ev_obj.get(k) or "") for k in ("title", "description", "slug", "subtitle")
+        ).lower()
+        for kw in ("neutral site", "neutral court", "invitational", "classic", "tournament", "championship", "london", "munich", "madrid", "mexico city", "super bowl"):
+            if kw in txt:
+                return True
+        return False
+
     candidates: list[dict[str, Any]] = []
+    full_slate_archive: list[dict[str, Any]] = []
     matched_games = 0
     unmatched: list[str] = []
 
@@ -1107,6 +1295,7 @@ def run_paper_snapshot(
         tot_lines = sorted({float(m["line"]) for m in mkts if m["market_type"] == "TOTAL" and m["line"] is not None})
 
         manual_ov = _match_game_override(overrides, mkts[0]["event_slug"], away_c, home_c)
+        is_neutral = _detect_neutral_event(ev, manual_ov)
         ev_dt_ts = pd.Timestamp(mkts[0]["event_date"])
         h_rest_est, _, _, _ = _compute_schedule_fatigue(state["recent_dates"].get(home_c, []), ev_dt_ts)
         a_rest_est, _, _, _ = _compute_schedule_fatigue(state["recent_dates"].get(away_c, []), ev_dt_ts)
@@ -1125,7 +1314,7 @@ def run_paper_snapshot(
             away=away_c,
             home=home_c,
             event_date=mkts[0]["event_date"],
-            neutral_site=False,
+            neutral_site=is_neutral,
             df_hist=df_hist,
             ens=ens,
             state=state,
@@ -1137,6 +1326,38 @@ def run_paper_snapshot(
         )
         sim = proj["simulation"]
         drivers_txt = ", ".join(f"{d['feature']}({d['logit_contribution_home']:+.2f})" for d in proj["drivers"][:3])
+
+        # Immutable point-in-time archive row for EVERY matched game (prevents selection bias in future audits)
+        ml_mkt = next((m for m in mkts if m["market_type"] == "ML"), None)
+        ml_sharp = (
+            lookup_sharp_market_prob(
+                sharp_map, away_c, home_c, market_type="ML", side="NO", line=None, yes_is_home=False, event_date=mkts[0]["event_date"]
+            )
+            if sharp_map
+            else None
+        )
+        full_slate_archive.append(
+            {
+                "as_of_utc": now_utc,
+                "sport": s,
+                "model_version": model_ver,
+                "event_slug": mkts[0]["event_slug"],
+                "event_date": mkts[0]["event_date"],
+                "start_time": mkts[0].get("start_time"),
+                "away_team": away_c,
+                "home_team": home_c,
+                "neutral_site": is_neutral,
+                "model_home_prob": proj["hybrid_home_prob"],
+                "model_uncertainty": proj.get("model_uncertainty"),
+                "pillar_probs": proj.get("pillar_probs"),
+                "exp_home": proj["exp_home"],
+                "exp_away": proj["exp_away"],
+                "pm_ml_yes_bid": ml_mkt["yes_bid"] if ml_mkt else None,
+                "pm_ml_yes_ask": ml_mkt["yes_ask"] if ml_mkt else None,
+                "sharp_home_prob": round(float(ml_sharp["sharp_prob"]), 4) if ml_sharp else None,
+                "pregame_notes": proj.get("override_notes", ""),
+            }
+        )
 
         # Keep at most the single best main-line candidate per (game, market_type)
         best_per_game_mtype: dict[str, dict[str, Any]] = {}
@@ -1243,6 +1464,7 @@ def run_paper_snapshot(
                     "line": line,
                     "away_team": away_c,
                     "home_team": home_c,
+                    "neutral_site": is_neutral,
                     "side": side,
                     "selection": sel_lbl,
                     "yes_bid": m["yes_bid"],
@@ -1255,6 +1477,8 @@ def run_paper_snapshot(
                     "maker_ev_pct": round(maker_ev_pct, 2),
                     "market_mid_prob": round(mid_side, 4),
                     "raw_model_prob": round(raw_p, 4),
+                    "model_uncertainty": proj.get("model_uncertainty", 0.02),
+                    "pillar_probs": proj.get("pillar_probs"),
                     "blended_prob": round(blended_p, 4),
                     "sharp_prob": round(sharp_prob, 4) if sharp_prob is not None else None,
                     "sharp_books": sharp_info["books"] if sharp_info else [],
@@ -1282,6 +1506,18 @@ def run_paper_snapshot(
                     best_per_game_mtype[mt] = cand
 
         candidates.extend(best_per_game_mtype.values())
+
+    # Persist append-only full-slate point-in-time archive (all games, including non-bets)
+    if full_slate_archive:
+        try:
+            snap_dir = PROJECT_ROOT / "data" / "snapshots"
+            snap_dir.mkdir(parents=True, exist_ok=True)
+            snap_file = snap_dir / f"slate_snapshots_{now_utc[:10]}.jsonl"
+            with snap_file.open("a", encoding="utf-8") as fh:
+                for rec_s in full_slate_archive:
+                    fh.write(json.dumps(rec_s) + "\n")
+        except Exception:
+            pass
 
     print(
         f"[Polymarket US {s}] Matched {matched_games}/{len(events)} games to cache"

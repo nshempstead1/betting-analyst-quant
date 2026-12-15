@@ -128,11 +128,18 @@ def simulate_nfl_game(
     total_lines: Sequence[float] = (38.5, 41.5, 44.5, 47.5, 50.5),
     n_sims: int = 25_000,
     seed: int = 42,
+    df_t: float | None = 8.0,
 ) -> dict[str, object]:
-    """Vectorized key-number-aware NFL Monte Carlo simulator with OT resolution."""
+    """Vectorized key-number-aware NFL Monte Carlo simulator with optional Student-t tails & OT resolution."""
     rng = np.random.default_rng(seed)
     z1 = rng.standard_normal(n_sims)
     z2 = corr * z1 + ((1.0 - corr ** 2) ** 0.5) * rng.standard_normal(n_sims)
+    if df_t is not None and df_t > 2.5:
+        # Correlated bivariate Student-t with exact unit variance via chi-square scaling
+        chi2 = rng.chisquare(df_t, size=n_sims)
+        scale_t = np.sqrt((df_t - 2.0) / np.maximum(1e-6, chi2))
+        z1 = z1 * scale_t
+        z2 = z2 * scale_t
 
     raw_h = mean_home + std_home * z1
     raw_a = mean_away + std_away * z2
@@ -182,26 +189,32 @@ def simulate_nba_game(
     mean_home: float,
     mean_away: float,
     projected_pace: float = 99.0,
-    std_home: float = 11.4,
-    std_away: float = 11.4,
+    std_home: float = 11.97,
+    std_away: float = 11.97,
     corr: float = 0.26,
     spread_lines_home: Sequence[float] = (-10.5, -7.5, -4.5, -2.5, 2.5, 4.5, 7.5, 10.5),
     total_lines: Sequence[float] = (210.5, 218.5, 224.5, 230.5, 238.5),
     n_sims: int = 25_000,
     seed: int = 42,
+    extra_std_home: float = 0.0,
+    extra_std_away: float = 0.0,
 ) -> dict[str, object]:
-    """Vectorized pace-and-efficiency NBA Monte Carlo simulator with OT & 4Q blowout metrics."""
+    """Vectorized pace-and-efficiency NBA Monte Carlo simulator with OT, calibrated OOS variance & GTD uncertainty."""
     rng = np.random.default_rng(seed)
     # Shared pace shock (~3.6 possessions std) creates natural positive score correlation
     pace_draw = np.clip(rng.normal(projected_pace, 3.6, size=n_sims), 82.0, 118.0)
     pace_ratio = pace_draw / max(1.0, projected_pace)
 
+    # Combine base team scoring std with any stochastic Questionable-player availability std
+    tot_std_h = (std_home ** 2 + max(0.0, extra_std_home) ** 2) ** 0.5
+    tot_std_a = (std_away ** 2 + max(0.0, extra_std_away) ** 2) ** 0.5
+
     # Residual efficiency noise after accounting for pace variance
-    # Variance from pace ≈ (mean * 3.6 / pace)^2; keep total team std aligned with std_home/std_away
+    # Variance from pace ≈ (mean * 3.6 / pace)^2; keep total team std aligned with tot_std_h/tot_std_a
     pace_std_h = mean_home * (3.6 / max(1.0, projected_pace))
     pace_std_a = mean_away * (3.6 / max(1.0, projected_pace))
-    eff_std_h = max(4.0, (max(0.0, std_home ** 2 - pace_std_h ** 2)) ** 0.5)
-    eff_std_a = max(4.0, (max(0.0, std_away ** 2 - pace_std_a ** 2)) ** 0.5)
+    eff_std_h = max(4.0, (max(0.0, tot_std_h ** 2 - pace_std_h ** 2)) ** 0.5)
+    eff_std_a = max(4.0, (max(0.0, tot_std_a ** 2 - pace_std_a ** 2)) ** 0.5)
 
     # Mild residual correlation for officiating/foul environment
     res_corr = max(0.0, min(0.5, corr - 0.14))
@@ -324,8 +337,11 @@ def simulate_nhl_game(
     puck_lines_home: Sequence[float] = (-2.5, -1.5, -0.5, 0.5, 1.5, 2.5),
     n_sims: int = 25_000,
     seed: int = 42,
+    shared_log_sigma: float = 0.12,
+    home_goalie_mixture: dict[str, float] | None = None,
+    away_goalie_mixture: dict[str, float] | None = None,
 ) -> dict[str, object]:
-    """Vectorized Bivariate Poisson NHL simulator with Empty-Net Goals (ENG) & 3v3 OT/SO.
+    """Vectorized Overdispersed Bivariate Poisson NHL simulator with Goalie Mixture, ENG & 3v3 OT/SO.
 
     Accurately prices Moneyline, 60-min Regulation 3-way (Home/Draw/Away),
     Puck Lines (-1.5 / +1.5), and Totals (5.5 / 6.0 / 6.5).
@@ -334,12 +350,40 @@ def simulate_nhl_game(
     lam0 = max(0.0, min(shared_pace_lambda, 0.45 * min(lambda_home_reg, lambda_away_reg)))
     # Strip ~0.22 expected empty-net goals from regulation core before re-adding conditionally
     eng_offset = 0.11
-    lam_h_ind = max(0.25, lambda_home_reg - lam0 - eng_offset)
-    lam_a_ind = max(0.25, lambda_away_reg - lam0 - eng_offset)
+    lam_h_base = max(0.25, lambda_home_reg - lam0 - eng_offset)
+    lam_a_base = max(0.25, lambda_away_reg - lam0 - eng_offset)
+
+    # Zero-mean goalie starter/backup mixture perturbation when starter is unconfirmed
+    # (mean shift is already reflected in lambda_home_reg / lambda_away_reg; mixture widens tails)
+    lam_h_vec = np.full(n_sims, lam_h_base, dtype=np.float64)
+    lam_a_vec = np.full(n_sims, lam_a_base, dtype=np.float64)
+    if away_goalie_mixture:
+        st_g = float(away_goalie_mixture.get("starter_gsax", 0.0))
+        bk_g = float(away_goalie_mixture.get("backup_gsax", 0.0))
+        bk_p = float(np.clip(away_goalie_mixture.get("backup_prob", 0.0), 0.0, 1.0))
+        if abs(st_g - bk_g) > 1e-4 and 0.0 < bk_p < 1.0:
+            g_mean = (1.0 - bk_p) * st_g + bk_p * bk_g
+            g_draw = np.where(rng.random(n_sims) < bk_p, bk_g, st_g)
+            lam_h_vec = np.maximum(0.20, lam_h_vec - (g_draw - g_mean))
+    if home_goalie_mixture:
+        st_g = float(home_goalie_mixture.get("starter_gsax", 0.0))
+        bk_g = float(home_goalie_mixture.get("backup_gsax", 0.0))
+        bk_p = float(np.clip(home_goalie_mixture.get("backup_prob", 0.0), 0.0, 1.0))
+        if abs(st_g - bk_g) > 1e-4 and 0.0 < bk_p < 1.0:
+            g_mean = (1.0 - bk_p) * st_g + bk_p * bk_g
+            g_draw = np.where(rng.random(n_sims) < bk_p, bk_g, st_g)
+            lam_a_vec = np.maximum(0.20, lam_a_vec - (g_draw - g_mean))
+
+    # Shared log-normal latent game-environment intensity (mean-preserving E[exp(u)] = 1)
+    if shared_log_sigma > 1e-4:
+        u_g = rng.normal(-0.5 * (shared_log_sigma ** 2), shared_log_sigma, size=n_sims)
+        env_mult = np.exp(np.clip(u_g, -0.75, 0.75))
+        lam_h_vec = np.maximum(0.20, lam_h_vec * env_mult)
+        lam_a_vec = np.maximum(0.20, lam_a_vec * env_mult)
 
     shared = rng.poisson(lam0, size=n_sims)
-    h_reg = shared + rng.poisson(lam_h_ind, size=n_sims)
-    a_reg = shared + rng.poisson(lam_a_ind, size=n_sims)
+    h_reg = shared + rng.poisson(lam_h_vec)
+    a_reg = shared + rng.poisson(lam_a_vec)
 
     # Empty-Net Goal (ENG) modeling when leading by 1 or 2 goals in final ~2 minutes:
     # Leading team scores ENG ~31% when up by 1, ~18% when up by 2; trailing team scores 6v5 ~10%

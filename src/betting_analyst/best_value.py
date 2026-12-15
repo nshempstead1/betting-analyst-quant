@@ -407,6 +407,8 @@ def score_pure_model_play(
         price_ts = c_ts
 
     model_prob = _safe_float(rec.get("raw_model_prob"), _safe_float(rec.get("blended_prob"), pm_mid)) or pm_mid
+    model_unc = _safe_float(rec.get("model_uncertainty"), 0.025) or 0.025
+    model_unc = max(0.005, min(0.15, float(model_unc)))
     kenpom_used = bool(rec.get("kenpom_used", False))
     depth_usd = _safe_float(rec.get("top3_book_depth_usd"), 0.0) or 0.0
     maker_only_spread = bool(rec.get("maker_only_spread", False))
@@ -419,10 +421,20 @@ def score_pure_model_play(
     pm_gap_pct = abs(model_prob - pm_mid) * 100.0
     lineup_check = pm_gap_pct > lineup_warn_gap_pct
 
-    if taker_ev_pct >= 6.0 and not maker_only_spread:
+    # Uncertainty-adjusted probability of positive edge: P(p > eff_cost | model_prob, model_unc)
+    import math as _math
+
+    eval_cost = maker_bid if maker_only_spread else eff_cost
+    z_edge = (model_prob - eval_cost) / max(0.005, model_unc)
+    prob_edge_pos = round(0.5 * (1.0 + _math.erf(z_edge / _math.sqrt(2.0))), 4)
+    # Uncertainty hurdle (deep-research-report_(1).md: edge > edge_floor + uncertainty_k * sigma)
+    unc_hurdle_c = round(0.50 * model_unc * 100.0, 2)
+    edge_net_unc_c = round((maker_edge_c if maker_only_spread else taker_edge_c) - unc_hurdle_c, 2)
+
+    if taker_ev_pct >= 6.0 and prob_edge_pos >= 0.72 and not maker_only_spread:
         signal = "STRONG MODEL"
         signal_rank = 3
-    elif taker_ev_pct >= 2.0 and not maker_only_spread:
+    elif taker_ev_pct >= 2.0 and prob_edge_pos >= 0.60 and not maker_only_spread:
         signal = "MODEL +EV"
         signal_rank = 2
     else:
@@ -435,13 +447,16 @@ def score_pure_model_play(
     kp_pts = 5.0 if kenpom_used else 0.0
     spread_pen = 0.0 if maker_only_spread else max(0.0, (spread_c - 2.0) * 2.5)
     gap_pen = max(0.0, (pm_gap_pct - lineup_warn_gap_pct) * 2.0)
-    value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + liq_pts + kp_pts - spread_pen - gap_pen)), 1)
+    unc_pen = max(0.0, (model_unc - 0.025) * 250.0)
+    value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + liq_pts + kp_pts - spread_pen - gap_pen - unc_pen)), 1)
 
+    # Uncertainty-shrunk fractional Kelly (shrinks stake smoothly as pillar dispersion rises)
     k_price = maker_bid if maker_only_spread else ask
     k_theta = 0.0 if maker_only_spread else theta
-    k_frac = polymarket_us_kelly(model_prob, k_price, theta=k_theta, fraction=0.25)
+    k_unc_mult = 1.0 / (1.0 + (model_unc / 0.035) ** 2)
+    k_frac = polymarket_us_kelly(model_prob, k_price, theta=k_theta, fraction=0.25 * k_unc_mult)
     k_capped = min(0.03, k_frac)
-    rec_units = 2.0 if taker_ev_pct >= 8.0 else (1.5 if taker_ev_pct >= 5.0 else (1.0 if taker_ev_pct >= 2.5 else 0.5))
+    rec_units = 2.0 if (taker_ev_pct >= 8.0 and prob_edge_pos >= 0.78) else (1.5 if (taker_ev_pct >= 5.0 and prob_edge_pos >= 0.68) else (1.0 if taker_ev_pct >= 2.5 else 0.5))
 
     away = str(rec.get("away_team") or "")
     home = str(rec.get("home_team") or "")
@@ -460,8 +475,8 @@ def score_pure_model_play(
         proj_str = str(rec.get("proj_str") or "")
 
     reason = (
-        f"Pure model projects {model_prob*100:.1f}% vs PM Ask {ask*100:.1f}c "
-        f"(+{fee_c*100:.2f}c fee = {eff_cost*100:.2f}c) | Maker {maker_bid*100:.1f}c ($0 fee)"
+        f"Pure model {model_prob*100:.1f}% (±{model_unc*100:.1f}% | P(+edge)={prob_edge_pos*100:.0f}%) "
+        f"vs PM Ask {ask*100:.1f}c (+{fee_c*100:.2f}c fee = {eff_cost*100:.2f}c) | Maker {maker_bid*100:.1f}c ($0 fee)"
     )
 
     # Separate unblended Pinnacle / Tier-1 sharp reference (NEVER mixed into model_prob or Model EV)
@@ -507,6 +522,10 @@ def score_pure_model_play(
         "top3_book_depth_usd": round(depth_usd, 2),
         "model_prob": round(model_prob, 4),
         "raw_model_prob": round(model_prob, 4),
+        "model_uncertainty": round(model_unc, 4),
+        "prob_edge_pos": prob_edge_pos,
+        "edge_net_unc_cents": edge_net_unc_c,
+        "pillar_probs": rec.get("pillar_probs"),
         "combined_prob": round(model_prob, 4),
         "model_edge_cents": round(taker_edge_c, 2),
         "maker_edge_cents": round(maker_edge_c, 2),
@@ -539,6 +558,7 @@ def rank_pure_model_plays(
     *,
     min_taker_ev_pct: float = 1.0,
     max_pm_gap_pct: float = 12.0,
+    min_edge_net_unc_cents: float = 0.0,
     exclude_injury_flagged: bool = True,
     date_filter: str | None = None,
     exclude_started: bool = True,
@@ -548,7 +568,8 @@ def rank_pure_model_plays(
 ) -> list[dict[str, Any]]:
     """Rank upcoming plays using ONLY our prediction model vs. Polymarket US + taker fee.
 
-    Filters out >12% market-divergence and CHECK INJURY outliers (unmodeled injuries/stale lines).
+    Filters out >12% market-divergence, CHECK INJURY outliers, and plays whose edge does not
+    clear the pillar-dispersion uncertainty hurdle (`edge > edge_floor + 0.5 * sigma`).
     """
     scored: list[dict[str, Any]] = []
     for r in records:
@@ -560,6 +581,8 @@ def rank_pure_model_plays(
             continue
         item = score_pure_model_play(r)
         if item["pm_gap_pct"] > max_pm_gap_pct:
+            continue
+        if item["edge_net_unc_cents"] < min_edge_net_unc_cents:
             continue
         if item["fee_adj_ev_pct"] < min_taker_ev_pct and not (item.get("maker_only_spread") and item["maker_ev_pct"] >= 5.0):
             continue

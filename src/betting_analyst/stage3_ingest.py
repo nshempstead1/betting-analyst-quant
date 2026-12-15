@@ -365,7 +365,18 @@ def _compute_team_ewma_features(
     min_prior_games: int = 1,
 ) -> pd.DataFrame:
     """Compute strictly pre-game (shift(1)) multi-horizon EWMA and season rolling averages per team."""
-    df = team_logs.sort_values(["team", "game_date", "game_id"]).copy()
+    # Compute strictly past-only expanding league mean in chronological order (zero future leakage)
+    chrono = team_logs.sort_values(["game_date", "game_id", "team"]).copy()
+    past_league_means: dict[str, pd.Series] = {}
+    for col in stat_cols:
+        if col not in chrono.columns:
+            continue
+        s_num = pd.to_numeric(chrono[col], errors="coerce")
+        chrono[col] = s_num
+        # Strictly prior dates/games only via shift(1) on chronologically sorted logs
+        past_league_means[col] = s_num.shift(1).expanding(min_periods=1).mean().fillna(0.0)
+
+    df = chrono.sort_values(["team", "game_date", "game_id"]).copy()
     g = df.groupby("team", sort=False)
 
     df["prior_games"] = g.cumcount()
@@ -376,22 +387,20 @@ def _compute_team_ewma_features(
     for col in stat_cols:
         if col not in df.columns:
             continue
-        series_num = pd.to_numeric(df[col], errors="coerce")
-        df[col] = series_num
-        league_mean = float(series_num.mean()) if series_num.notna().any() else 0.0
+        lg_past = past_league_means[col].reindex(df.index).fillna(0.0)
         ewma_pre = g[col].transform(
             lambda s: s.shift(1).ewm(span=ewma_span, min_periods=min_prior_games).mean()
         )
         season_pre = df.groupby(["team", "season"], sort=False)[col].transform(
             lambda s: s.shift(1).expanding(min_periods=1).mean()
         )
-        df[f"{col}_ewma"] = ewma_pre.fillna(season_pre).fillna(league_mean)
-        df[f"{col}_avg"] = season_pre.fillna(ewma_pre).fillna(league_mean)
+        df[f"{col}_ewma"] = ewma_pre.fillna(season_pre).fillna(lg_past)
+        df[f"{col}_avg"] = season_pre.fillna(ewma_pre).fillna(lg_past)
         if short_span is not None:
             short_pre = g[col].transform(
                 lambda s: s.shift(1).ewm(span=short_span, min_periods=min_prior_games).mean()
             )
-            df[f"{col}_short"] = short_pre.fillna(df[f"{col}_ewma"]).fillna(league_mean)
+            df[f"{col}_short"] = short_pre.fillna(df[f"{col}_ewma"]).fillna(lg_past)
 
     # Rest days & schedule density computed strictly from prior game date
     df["game_dt"] = pd.to_datetime(df["game_date"])
@@ -404,6 +413,78 @@ def _compute_team_ewma_features(
     df["is_3_in_4"] = ((df["game_dt"] - prev_2_dt).dt.days.fillna(10) <= 3).astype(int)
     df["is_4_in_6"] = ((df["game_dt"] - prev_3_dt).dt.days.fillna(14) <= 5).astype(int)
     return df.drop(columns=["game_dt"])
+
+
+def _compute_post_final_team_snapshots(
+    team_logs: pd.DataFrame,
+    stat_cols: Sequence[str],
+    ewma_span: int = 8,
+    short_span: int | None = None,
+    extra_per_team: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Compute exact post-final-game rolling EWMA/avg/short/win_pct snapshots (NO shift(1) lag).
+
+    Used by live serving (`_build_latest_sport_state`) so every team's most recent completed
+    game is reflected in EWMA, short-horizon form, Four Factors, and win% with 0% train/serve drift.
+    """
+    if team_logs.empty:
+        return {}
+    df = team_logs.sort_values(["team", "game_date", "game_id"]).copy()
+    max_season = int(df["season"].max()) if "season" in df.columns else 0
+    lg_means: dict[str, float] = {}
+    for col in stat_cols:
+        if col in df.columns:
+            s_num = pd.to_numeric(df[col], errors="coerce")
+            df[col] = s_num
+            lg_means[col] = float(s_num.mean()) if s_num.notna().any() else 0.0
+
+    snaps: dict[str, dict[str, Any]] = {}
+    for team, grp in df.groupby("team", sort=False):
+        tc = str(team)
+        snap: dict[str, Any] = {
+            "prior_games": int(len(grp)),
+            "prior_win_pct": round(float(pd.to_numeric(grp["won"], errors="coerce").mean()), 6) if "won" in grp.columns else 0.5,
+            "last_game_date": str(grp["game_date"].iloc[-1]),
+        }
+        cur_s = grp[grp["season"] == max_season] if "season" in grp.columns else grp
+        for col in stat_cols:
+            if col not in grp.columns:
+                continue
+            s_all = grp[col].dropna()
+            s_cur = cur_s[col].dropna()
+            lg = lg_means.get(col, 0.0)
+            ewma_v = float(s_all.ewm(span=ewma_span, min_periods=1).mean().iloc[-1]) if not s_all.empty else lg
+            avg_v = float(s_cur.mean()) if not s_cur.empty else ewma_v
+            snap[f"{col}_ewma"] = round(ewma_v, 6)
+            snap[f"{col}_avg"] = round(avg_v, 6)
+            if short_span is not None:
+                sh_v = float(s_all.ewm(span=short_span, min_periods=1).mean().iloc[-1]) if not s_all.empty else ewma_v
+                snap[f"{col}_short"] = round(sh_v, 6)
+        if extra_per_team and tc in extra_per_team:
+            snap.update(extra_per_team[tc])
+        snaps[tc] = snap
+    return snaps
+
+
+def _save_latest_state_json(
+    sport: str,
+    cache_dir: str | Path,
+    games: pd.DataFrame,
+    team_snaps: dict[str, dict[str, Any]],
+) -> None:
+    """Persist exact post-final-game team snapshots alongside <sport>_games.csv."""
+    import json
+
+    if games.empty or not team_snaps:
+        return
+    p = Path(cache_dir) / f"{sport.lower()}_latest_state.json"
+    payload = {
+        "sport": sport.upper(),
+        "n_games": int(len(games)),
+        "max_game_date": str(games["game_date"].max()),
+        "team_snaps": team_snaps,
+    }
+    p.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def _merge_home_away_features(
@@ -493,6 +574,7 @@ def _attach_nfl_qb_value_features(
 
     has_qb_ids = "home_qb_id" in work.columns and "away_qb_id" in work.columns
 
+    team_last_qb: dict[str, str] = {}
     for _, r in work.iterrows():
         s = int(r["season"])
         w = int(r["week"])
@@ -528,6 +610,8 @@ def _attach_nfl_qb_value_features(
         # Update team QB baseline & individual QB career trackers AFTER pre-game snapshot
         team_qb_ewma[h_team] = 0.72 * h_team_avg + 0.28 * hv
         team_qb_ewma[a_team] = 0.72 * a_team_avg + 0.28 * av
+        team_last_qb[h_team] = h_qb
+        team_last_qb[a_team] = a_qb
 
         for qid in (h_qb, a_qb):
             perf = qb_game_perf.get((s, w, qid))
@@ -542,7 +626,125 @@ def _attach_nfl_qb_value_features(
     work["home_qb_injury_delta"] = home_qb_delta
     work["away_qb_injury_delta"] = away_qb_delta
     work["qb_elo_adj_home"] = qb_elo_adj_home
+    work.attrs["latest_team_qb_val"] = {
+        tm: round(
+            (qb_cum_epa.get(qid, 0.0) + prior_epa_per_play * prior_plays)
+            / (qb_cum_plays.get(qid, 0.0) + prior_plays),
+            5,
+        )
+        for tm, qid in team_last_qb.items()
+    }
     return work
+
+
+def _build_nfl_pbp_team_features(seasons: Sequence[int]) -> pd.DataFrame:
+    """Aggregate NFL play-by-play per (season, week, team) strictly in Polars (zero pyarrow dependency).
+
+    Produces per-game offensive, defensive, red-zone, tempo/script, and special-teams stats
+    that are then fed into strictly pre-game `.shift(1)` EWMA calculations.
+    """
+    try:
+        import nflreadpy as nfl
+        import polars as pl
+    except Exception:
+        return pd.DataFrame()
+
+    frames: list[pd.DataFrame] = []
+    for s in seasons:
+        try:
+            pbp = nfl.load_pbp(seasons=[int(s)])
+        except Exception:
+            continue
+        if pbp is None or len(pbp) == 0:
+            continue
+
+        needed = [
+            "season", "week", "posteam", "defteam", "down", "pass", "rush", "epa",
+            "success", "yards_gained", "yardline_100", "touchdown", "drive", "wp",
+            "qtr", "special_teams_play", "qb_kneel", "qb_spike",
+        ]
+        avail = [c for c in needed if c in pbp.columns]
+        if not {"season", "week", "posteam", "defteam", "epa"}.issubset(avail):
+            continue
+        sub = pbp.select(avail)
+
+        # Clean scrimmage plays (no kneels, no spikes, non-null EPA)
+        scrim = sub.filter(
+            ((pl.col("pass").fill_null(0) == 1) | (pl.col("rush").fill_null(0) == 1))
+            & (pl.col("qb_kneel").fill_null(0) == 0)
+            & (pl.col("qb_spike").fill_null(0) == 0)
+            & pl.col("epa").is_not_null()
+            & pl.col("posteam").is_not_null()
+            & pl.col("defteam").is_not_null()
+        ).with_columns(
+            (
+                ((pl.col("pass").fill_null(0) == 1) & (pl.col("yards_gained").fill_null(0) >= 15))
+                | ((pl.col("rush").fill_null(0) == 1) & (pl.col("yards_gained").fill_null(0) >= 10))
+            )
+            .cast(pl.Float64)
+            .alias("_explosive"),
+            pl.col("down").fill_null(0).cast(pl.Int32).is_in([1, 2]).alias("_early"),
+            (
+                pl.col("down").fill_null(0).cast(pl.Int32).is_in([1, 2])
+                & pl.col("wp").cast(pl.Float64).is_between(0.20, 0.80)
+                & (pl.col("qtr").fill_null(4).cast(pl.Int32) <= 3)
+            ).alias("_neutral"),
+        )
+
+        off_agg = scrim.group_by(["season", "week", "posteam"]).agg(
+            pl.col("epa").filter(pl.col("_early")).mean().alias("early_down_epa"),
+            pl.col("success").cast(pl.Float64).mean().alias("pbp_success_rate"),
+            pl.col("_explosive").mean().alias("explosive_rate"),
+            pl.col("pass").cast(pl.Float64).filter(pl.col("_neutral")).mean().alias("neutral_pass_rate"),
+        ).rename({"posteam": "team"})
+
+        def_agg = scrim.group_by(["season", "week", "defteam"]).agg(
+            pl.col("epa").filter(pl.col("_early")).mean().alias("def_early_down_epa"),
+            pl.col("success").cast(pl.Float64).mean().alias("def_pbp_success_rate"),
+            pl.col("_explosive").mean().alias("def_explosive_rate"),
+        ).rename({"defteam": "team"})
+
+        # Red-zone drive TD conversion rate (drives reaching yardline_100 <= 20)
+        rz_drives = (
+            scrim.filter(pl.col("drive").is_not_null() & pl.col("yardline_100").is_not_null())
+            .group_by(["season", "week", "posteam", "drive"])
+            .agg(
+                (pl.col("yardline_100").min() <= 20).alias("_in_rz"),
+                (pl.col("touchdown").fill_null(0).max() >= 1).cast(pl.Float64).alias("_drive_td"),
+            )
+            .filter(pl.col("_in_rz"))
+            .group_by(["season", "week", "posteam"])
+            .agg(pl.col("_drive_td").mean().alias("rz_td_rate"))
+            .rename({"posteam": "team"})
+        )
+
+        # Special teams EPA per game (clipped to avoid one freak punt-return TD dominating)
+        st_agg = (
+            sub.filter(
+                (pl.col("special_teams_play").fill_null(0) == 1)
+                & pl.col("epa").is_not_null()
+                & pl.col("posteam").is_not_null()
+            )
+            .group_by(["season", "week", "posteam"])
+            .agg(pl.col("epa").sum().clip(-6.0, 6.0).alias("st_epa_game"))
+            .rename({"posteam": "team"})
+        )
+
+        joined = (
+            off_agg.join(def_agg, on=["season", "week", "team"], how="left")
+            .join(rz_drives, on=["season", "week", "team"], how="left")
+            .join(st_agg, on=["season", "week", "team"], how="left")
+        )
+        pdf = pd.DataFrame(joined.to_dict(as_series=False))
+        if not pdf.empty:
+            pdf["season"] = pdf["season"].astype(int)
+            pdf["week"] = pdf["week"].astype(int)
+            pdf["team"] = pdf["team"].astype(str)
+            frames.append(pdf)
+
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True).drop_duplicates(subset=["season", "week", "team"])
 
 
 def fetch_and_cache_nfl(
@@ -738,10 +940,27 @@ def fetch_and_cache_nfl(
             ]
         )
 
+    # Wire real play-by-play features via nflreadpy.load_pbp (Polars-native, zero pyarrow dependency)
+    pbp_team_df = _build_nfl_pbp_team_features(season_list)
+    if not pbp_team_df.empty:
+        team_logs = team_logs.merge(pbp_team_df, on=["season", "week", "team"], how="left")
+        pbp_cols = [
+            "early_down_epa",
+            "def_early_down_epa",
+            "pbp_success_rate",
+            "def_pbp_success_rate",
+            "explosive_rate",
+            "def_explosive_rate",
+            "rz_td_rate",
+            "neutral_pass_rate",
+            "st_epa_game",
+        ]
+        stat_cols.extend([c for c in pbp_cols if c in team_logs.columns])
+
     team_feats = _compute_team_ewma_features(team_logs, stat_cols=stat_cols, ewma_span=10, short_span=4)
     feat_names = (
         [f"{c}_ewma" for c in stat_cols]
-        + [f"{c}_short" for c in ("off_epa_play", "pass_epa_play", "def_epa_allowed", "pts_diff") if f"{c}_short" in team_feats.columns]
+        + [f"{c}_short" for c in ("off_epa_play", "pass_epa_play", "def_epa_allowed", "early_down_epa", "pts_diff") if f"{c}_short" in team_feats.columns]
         + [f"{c}_avg" for c in ("pts_for", "pts_against", "pts_diff")]
     )
 
@@ -803,8 +1022,13 @@ def fetch_and_cache_nfl(
         extra_home_elo_col="qb_elo_adj_home",
         metric_ridge_cols=("_home_game_epa", "_away_game_epa", "epa"),
     )
-    games = games.drop(columns=["_home_game_epa", "_away_game_epa"], errors="ignore")
+    games = games.rename(columns={"_home_game_epa": "raw_game_epa_home", "_away_game_epa": "raw_game_epa_away"})
     games.to_csv(cache_path, index=False)
+    latest_qb_map = {tm: {"qb_value_pre": v} for tm, v in (sched.attrs.get("latest_team_qb_val") or {}).items()}
+    post_snaps = _compute_post_final_team_snapshots(
+        team_logs, stat_cols=stat_cols, ewma_span=10, short_span=4, extra_per_team=latest_qb_map
+    )
+    _save_latest_state_json("NFL", cache_dir, games, post_snaps)
     return games
 
 
@@ -1028,6 +1252,16 @@ def fetch_and_cache_nba(
         }
     )
     games = _merge_home_away_features(games_base, team_feats, feat_names)
+
+    # Attach strictly pre-game historical NBA player-rotation & missing-player impact features
+    rot_df, latest_rot = _build_nba_rotation_features(seasons)
+    if not rot_df.empty:
+        rot_cols = ["rot_gmsc_pre", "rot_missed_pts_pre", "rot_continuity_pre", "rot_top2_gmsc_pre"]
+        h_rot = rot_df.rename(columns={"team": "home_team", **{c: f"home_{c}" for c in rot_cols}})
+        a_rot = rot_df.rename(columns={"team": "away_team", **{c: f"away_{c}" for c in rot_cols}})
+        games = games.merge(h_rot[["game_id", "home_team"] + [f"home_{c}" for c in rot_cols]], on=["game_id", "home_team"], how="left")
+        games = games.merge(a_rot[["game_id", "away_team"] + [f"away_{c}" for c in rot_cols]], on=["game_id", "away_team"], how="left")
+
     games = _attach_elo_and_ridge_features(
         games,
         sport="NBA",
@@ -1037,9 +1271,179 @@ def fetch_and_cache_nba(
         ridge_window=650,
         metric_ridge_cols=("_home_game_ortg", "_away_game_ortg", "ortg"),
     )
-    games = games.drop(columns=["_home_game_ortg", "_away_game_ortg"], errors="ignore")
+    games = games.rename(columns={"_home_game_ortg": "raw_game_ortg_home", "_away_game_ortg": "raw_game_ortg_away"})
     games.to_csv(cache_path, index=False)
+    post_snaps = _compute_post_final_team_snapshots(
+        team_logs, stat_cols=stat_cols, ewma_span=18, short_span=6, extra_per_team=latest_rot
+    )
+    _save_latest_state_json("NBA", cache_dir, games, post_snaps)
     return games
+
+
+def _build_nba_rotation_features(
+    seasons: Sequence[str],
+) -> tuple[pd.DataFrame, dict[str, dict[str, float]]]:
+    """Build strictly pre-game (zero-leakage) NBA rotation impact & missing-player features.
+
+    For each team game g, uses ONLY boxscores from games strictly < g:
+      - rot_gmsc_pre: sum of prior shrunk GmSc of players who played in game g-1
+      - rot_missed_pts_pre: shrunk point-spread value of regular rotation players (mpg>=16, gp>=4)
+        who missed game g-1 (captures ongoing multi-game injuries faster than 18g EWMA)
+      - rot_continuity_pre: share of prior rotation minutes active in game g-1
+      - rot_top2_gmsc_pre: shrunk GmSc of top 2 active players from game g-1
+    """
+    import io
+    import polars as pl
+    import requests
+
+    frames: list[pd.DataFrame] = []
+    for s_str in seasons:
+        season_int = int(s_str.split("-")[0])
+        sdv_year = season_int + 1
+        url = f"https://github.com/sportsdataverse/sportsdataverse-data/releases/download/espn_nba_player_boxscores/player_box_{sdv_year}.parquet"
+        try:
+            resp = requests.get(url, timeout=25)
+            if resp.status_code != 200:
+                continue
+            pl_df = pl.read_parquet(io.BytesIO(resp.content)).filter(pl.col("season_type") == 2)
+            want = [
+                c for c in (
+                    "game_id", "game_date", "team_abbreviation", "athlete_id", "minutes",
+                    "points", "rebounds", "assists", "steals", "blocks", "turnovers",
+                    "field_goals_made", "field_goals_attempted",
+                )
+                if c in pl_df.columns
+            ]
+            pdf = pd.DataFrame(pl_df.select(want).to_dict(as_series=False))
+            if pdf.empty:
+                continue
+            pdf["season"] = season_int
+            frames.append(pdf)
+        except Exception:
+            continue
+
+    if not frames:
+        return pd.DataFrame(), {}
+
+    raw = pd.concat(frames, ignore_index=True)
+    raw["team"] = raw["team_abbreviation"].astype(str).str.upper().map(lambda x: _ESPN_NBA_TO_CANON.get(x, x))
+    raw = raw[raw["team"].isin(_CANON_NBA_TEAMS)].copy()
+    raw["game_id"] = raw["game_id"].astype(str)
+    raw["game_date"] = pd.to_datetime(raw["game_date"]).dt.strftime("%Y-%m-%d")
+    raw["athlete_id"] = raw["athlete_id"].astype(str)
+    for c in ("minutes", "points", "rebounds", "assists", "steals", "blocks", "turnovers", "field_goals_made", "field_goals_attempted"):
+        raw[c] = pd.to_numeric(raw.get(c, 0.0), errors="coerce").fillna(0.0)
+    raw["gmsc"] = (
+        raw["points"]
+        + 0.7 * raw["rebounds"]
+        + 0.7 * raw["assists"]
+        + raw["steals"]
+        + 0.7 * raw["blocks"]
+        - 0.7 * raw["turnovers"]
+        - 0.4 * np.maximum(0.0, raw["field_goals_attempted"] - raw["field_goals_made"])
+    )
+
+    # Strictly chronological per-team loop: record features BEFORE updating with game g!
+    out_rows: list[dict[str, Any]] = []
+    latest_per_team: dict[str, dict[str, float]] = {}
+
+    # Global player career/rolling trackers (decayed per appearance)
+    p_gmsc_ema: dict[str, float] = {}
+    p_min_ema: dict[str, float] = {}
+    p_gp: dict[str, int] = {}
+    # Per-team recent roster map: team -> {athlete_id: last_game_idx}
+    team_roster_last_seen: dict[str, dict[str, int]] = {}
+    team_last_active: dict[str, set[str]] = {}
+    team_game_idx: dict[str, int] = {}
+    team_cur_season: dict[str, int] = {}
+
+    def _compute_team_rot_snapshot(tm: str) -> dict[str, float]:
+        cur_idx = team_game_idx.get(tm, 0)
+        last_act = team_last_active.get(tm, set())
+        roster = team_roster_last_seen.get(tm, {})
+        if cur_idx == 0 or not last_act:
+            return {
+                "rot_gmsc_pre": 78.0,
+                "rot_missed_pts_pre": 0.0,
+                "rot_continuity_pre": 0.85,
+                "rot_top2_gmsc_pre": 32.0,
+            }
+        # Shrunk GmSc (prior = 8.0 over 6 games)
+        active_vals: list[float] = []
+        active_mins = 0.0
+        for aid in last_act:
+            gp = p_gp.get(aid, 0)
+            g_shrunk = (p_gmsc_ema.get(aid, 8.0) * gp + 8.0 * 6.0) / (gp + 6.0)
+            active_vals.append(g_shrunk)
+            active_mins += p_min_ema.get(aid, 15.0)
+        active_vals.sort(reverse=True)
+        rot_gmsc = float(sum(active_vals[:9]))
+        top2 = float(sum(active_vals[:2])) if len(active_vals) >= 2 else (active_vals[0] if active_vals else 16.0)
+
+        # Missing regular rotation players (played in last 10 team games, NOT in game g-1)
+        missed_pts = 0.0
+        missed_mins = 0.0
+        for aid, last_seen in roster.items():
+            gap = cur_idx - last_seen
+            if 1 <= gap <= 8 and aid not in last_act:
+                gp = p_gp.get(aid, 0)
+                mpg = p_min_ema.get(aid, 0.0)
+                if gp >= 4 and mpg >= 16.0:
+                    g_shrunk = (p_gmsc_ema.get(aid, 8.0) * gp + 8.0 * 6.0) / (gp + 6.0)
+                    pts_val = min(4.5, max(0.0, (g_shrunk - 7.5) * 0.21 + max(0.0, mpg - 18.0) * 0.055))
+                    # Decay freshness if player has already been out >3 games (team EWMA absorbs it)
+                    fresh = 1.0 if gap <= 2 else (0.55 if gap <= 4 else 0.25)
+                    missed_pts += pts_val * fresh
+                    missed_mins += mpg
+
+        cont = active_mins / max(1.0, active_mins + missed_mins)
+        return {
+            "rot_gmsc_pre": round(rot_gmsc, 3),
+            "rot_missed_pts_pre": round(min(7.5, missed_pts), 3),
+            "rot_continuity_pre": round(float(np.clip(cont, 0.3, 1.0)), 4),
+            "rot_top2_gmsc_pre": round(top2, 3),
+        }
+
+    # Iterate strictly chronologically by (game_date, game_id, team)
+    for (g_date, gid, tm, season_i), grp in raw.groupby(["game_date", "game_id", "team", "season"], sort=True):
+        tm_s = str(tm)
+        s_i = int(season_i)
+        if team_cur_season.get(tm_s) is not None and team_cur_season[tm_s] != s_i:
+            # Reset team roster tracking at season boundary
+            team_roster_last_seen[tm_s] = {}
+            team_last_active[tm_s] = set()
+            team_game_idx[tm_s] = 0
+        team_cur_season[tm_s] = s_i
+
+        # 1. Record strictly PRE-GAME rotation snapshot BEFORE seeing game g's minutes/boxscore!
+        snap = _compute_team_rot_snapshot(tm_s)
+        out_rows.append({"game_id": str(gid), "team": tm_s, **snap})
+
+        # 2. Update trackers AFTER recording pre-game features
+        new_idx = team_game_idx.get(tm_s, 0) + 1
+        team_game_idx[tm_s] = new_idx
+        played_grp = grp[grp["minutes"] > 0.0]
+        act_set: set[str] = set()
+        roster = team_roster_last_seen.setdefault(tm_s, {})
+        for aid, mn, gs in zip(played_grp["athlete_id"], played_grp["minutes"], played_grp["gmsc"]):
+            aid_s = str(aid)
+            act_set.add(aid_s)
+            roster[aid_s] = new_idx
+            prev_gp = p_gp.get(aid_s, 0)
+            if prev_gp == 0:
+                p_gmsc_ema[aid_s] = float(gs)
+                p_min_ema[aid_s] = float(mn)
+            else:
+                alpha_p = 0.14
+                p_gmsc_ema[aid_s] = (1.0 - alpha_p) * p_gmsc_ema[aid_s] + alpha_p * float(gs)
+                p_min_ema[aid_s] = (1.0 - alpha_p) * p_min_ema[aid_s] + alpha_p * float(mn)
+            p_gp[aid_s] = prev_gp + 1
+        team_last_active[tm_s] = act_set
+
+    for tm_s in team_game_idx:
+        latest_per_team[tm_s] = _compute_team_rot_snapshot(tm_s)
+
+    return pd.DataFrame(out_rows), latest_per_team
 
 
 # ---------------------------------------------------------------------------
@@ -1047,24 +1451,18 @@ def fetch_and_cache_nba(
 # ---------------------------------------------------------------------------
 
 
-def fetch_and_cache_nhl(
-    seasons: Sequence[int] = (20222023, 20232024, 20242025, 20252026, 20262027),
-    cache_dir: str | Path = DEFAULT_CACHE_DIR,
-    force_refresh: bool = False,
-) -> pd.DataFrame:
-    """Download/cache multi-season NHL game stats + Opponent-Adjusted Shot-Share (Corsi) Ridge."""
-    cache_path = Path(cache_dir) / "nhl_games.csv"
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    if cache_path.exists() and not force_refresh:
-        return pd.read_csv(cache_path)
-
+def _fetch_nhl_api_paginated(
+    endpoint: str,
+    seasons: Sequence[int],
+    page_size: int = 500,
+) -> list[dict[str, Any]]:
+    """Fetch paginated per-game records from the official NHL Stats REST API."""
     import requests
 
-    all_rows: list[dict[str, Any]] = []
-    base_url = "https://api.nhle.com/stats/rest/en/team/summary"
+    rows: list[dict[str, Any]] = []
+    base_url = f"https://api.nhle.com/stats/rest/en/{endpoint}"
     for season_id in seasons:
         start = 0
-        page_size = 500
         while True:
             resp = requests.get(
                 base_url,
@@ -1083,15 +1481,135 @@ def fetch_and_cache_nhl(
             chunk = payload.get("data", [])
             if not chunk:
                 break
+            s_int = int(str(season_id)[:4])
             for row in chunk:
-                row["season"] = int(str(season_id)[:4])
-                all_rows.append(row)
+                row["season"] = s_int
+                rows.append(row)
             total = int(payload.get("total", len(chunk)))
             start += len(chunk)
             if start >= total:
                 break
-            time.sleep(0.15)
+            time.sleep(0.10)
+    return rows
 
+
+def _build_nhl_advanced_and_goalie_features(
+    seasons: Sequence[int],
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, dict[str, float]]]:
+    """Fetch NHL 5v5 Fenwick/Corsi-Close/PDO (`team/percentages`) & strictly pre-game Goalie GSAx (`goalie/summary`).
+
+    Returns:
+      - pct_df: columns [game_id, is_home, fenwick_share, corsi_close, pdo_5v5]
+      - goalie_df: columns [game_id, home_goalie_gsax_pre, away_goalie_gsax_pre]
+      - latest_goalie_by_team: {team_abbr: {"goalie_gsax_pre": float}} for live serving parity
+    """
+    pct_df = pd.DataFrame()
+    try:
+        pct_rows = _fetch_nhl_api_paginated("team/percentages", seasons)
+        if pct_rows:
+            p = pd.DataFrame(pct_rows)
+            p["game_id"] = p["gameId"].astype(str)
+            p["is_home"] = p["homeRoad"].astype(str).str.upper() == "H"
+            p["fenwick_share"] = pd.to_numeric(p.get("usatPct"), errors="coerce") * 100.0
+            p["corsi_close"] = pd.to_numeric(p.get("satPctClose"), errors="coerce") * 100.0
+            p["pdo_5v5"] = pd.to_numeric(p.get("shootingPlusSavePct5v5"), errors="coerce") * 100.0
+            pct_df = p[["game_id", "is_home", "fenwick_share", "corsi_close", "pdo_5v5"]].drop_duplicates(
+                subset=["game_id", "is_home"]
+            )
+    except Exception:
+        pct_df = pd.DataFrame()
+
+    goalie_df = pd.DataFrame()
+    latest_goalie: dict[str, dict[str, float]] = {}
+    try:
+        g_rows = _fetch_nhl_api_paginated("goalie/summary", seasons)
+        if g_rows:
+            g = pd.DataFrame(g_rows)
+            g["game_id"] = g["gameId"].astype(str)
+            g["game_date"] = pd.to_datetime(g["gameDate"]).dt.strftime("%Y-%m-%d")
+            g["is_home"] = g["homeRoad"].astype(str).str.upper() == "H"
+            g["started"] = (pd.to_numeric(g.get("gamesStarted", 0), errors="coerce").fillna(0) >= 1)
+            g["pid"] = g["playerId"].astype(str)
+            g["team"] = g["teamAbbrev"].astype(str).str.upper()
+            g["saves"] = pd.to_numeric(g.get("saves", 0.0), errors="coerce").fillna(0.0)
+            g["sa"] = pd.to_numeric(g.get("shotsAgainst", 0.0), errors="coerce").fillna(0.0)
+            g["season"] = g["season"].astype(int)
+
+            # Strictly chronological loop: record starter's prior GSAx BEFORE updating with game g!
+            g_cum_sv: dict[str, float] = {}
+            g_cum_sa: dict[str, float] = {}
+            lg_cum_sv = 0.0
+            lg_cum_sa = 0.0
+            team_season_starts: dict[tuple[int, str], dict[str, int]] = {}
+            max_season = int(g["season"].max())
+
+            def _goalie_gsax(pid_s: str, lg_sv: float) -> float:
+                sa_v = g_cum_sa.get(pid_s, 0.0)
+                if sa_v <= 0.0:
+                    return 0.0
+                sv_v = g_cum_sv.get(pid_s, 0.0)
+                raw_gsax = ((sv_v / sa_v) - lg_sv) * 30.0 * (sa_v / (sa_v + 600.0))
+                return round(float(np.clip(raw_gsax, -0.60, 0.60)), 4)
+
+            game_out: list[dict[str, Any]] = []
+            for (_gdate, gid), grp in g.groupby(["game_date", "game_id"], sort=True):
+                lg_sv = (lg_cum_sv / lg_cum_sa) if lg_cum_sa > 1000.0 else 0.905
+                h_gsax = 0.0
+                a_gsax = 0.0
+                starters = grp[grp["started"]]
+                for _, sr in starters.iterrows():
+                    val = _goalie_gsax(str(sr["pid"]), lg_sv)
+                    if bool(sr["is_home"]):
+                        h_gsax = val
+                    else:
+                        a_gsax = val
+                game_out.append(
+                    {
+                        "game_id": str(gid),
+                        "home_goalie_gsax_pre": h_gsax,
+                        "away_goalie_gsax_pre": a_gsax,
+                    }
+                )
+                # Update goalie & league trackers AFTER recording pre-game starter ratings
+                for _, r in grp.iterrows():
+                    pid_s = str(r["pid"])
+                    sv_i = float(r["saves"])
+                    sa_i = float(r["sa"])
+                    if sa_i > 0.0:
+                        g_cum_sv[pid_s] = g_cum_sv.get(pid_s, 0.0) * 0.992 + sv_i
+                        g_cum_sa[pid_s] = g_cum_sa.get(pid_s, 0.0) * 0.992 + sa_i
+                        lg_cum_sv += sv_i
+                        lg_cum_sa += sa_i
+                    if bool(r["started"]):
+                        key = (int(r["season"]), str(r["team"]))
+                        d_tm = team_season_starts.setdefault(key, {})
+                        d_tm[pid_s] = d_tm.get(pid_s, 0) + 1
+
+            goalie_df = pd.DataFrame(game_out).drop_duplicates(subset=["game_id"])
+            lg_sv_final = (lg_cum_sv / lg_cum_sa) if lg_cum_sa > 1000.0 else 0.905
+            for (s_i, tm_s), counts in team_season_starts.items():
+                if s_i == max_season and counts:
+                    top_pid = max(counts.items(), key=lambda kv: kv[1])[0]
+                    latest_goalie[tm_s] = {"goalie_gsax_pre": _goalie_gsax(top_pid, lg_sv_final)}
+    except Exception:
+        goalie_df = pd.DataFrame()
+        latest_goalie = {}
+
+    return pct_df, goalie_df, latest_goalie
+
+
+def fetch_and_cache_nhl(
+    seasons: Sequence[int] = (20222023, 20232024, 20242025, 20252026, 20262027),
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    force_refresh: bool = False,
+) -> pd.DataFrame:
+    """Download/cache multi-season NHL game stats + 5v5 Fenwick/Corsi-Close/PDO + Goalie GSAx + Shot-Share Ridge."""
+    cache_path = Path(cache_dir) / "nhl_games.csv"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    if cache_path.exists() and not force_refresh:
+        return pd.read_csv(cache_path)
+
+    all_rows = _fetch_nhl_api_paginated("team/summary", seasons)
     raw = pd.DataFrame(all_rows)
     if raw.empty:
         raise RuntimeError("No NHL game records returned from NHL stats API.")
@@ -1126,6 +1644,11 @@ def fetch_and_cache_nhl(
     raw["pdo"] = raw["sh_pct"] + raw["sv_pct"]
     raw["goal_diff"] = raw["goals_for"] - raw["goals_against"]
 
+    pct_df, goalie_df, latest_goalie = _build_nhl_advanced_and_goalie_features(seasons)
+    has_pct = not pct_df.empty
+    if has_pct:
+        raw = raw.merge(pct_df, on=["game_id", "is_home"], how="left")
+
     home_raw = raw[raw["is_home"]].drop_duplicates(subset=["game_id"]).copy()
     away_raw = raw[~raw["is_home"]].drop_duplicates(subset=["game_id"]).copy()
     paired = home_raw.merge(away_raw, on=["game_id", "season"], suffixes=("_h", "_a"))
@@ -1134,29 +1657,30 @@ def fetch_and_cache_nhl(
 
     t_rows: list[pd.DataFrame] = []
     for side, abbr_col in (("h", "home_abbr"), ("a", "away_abbr")):
-        t_rows.append(
-            pd.DataFrame(
-                {
-                    "game_id": paired["game_id"],
-                    "season": paired["season"].astype(int),
-                    "game_date": paired[f"game_date_{side}"],
-                    "team": paired[abbr_col],
-                    "goals_for": paired[f"goals_for_{side}"],
-                    "goals_against": paired[f"goals_against_{side}"],
-                    "goal_diff": paired[f"goal_diff_{side}"],
-                    "won": paired[f"won_{side}"],
-                    "shots_for": paired[f"shots_for_{side}"],
-                    "shots_against": paired[f"shots_against_{side}"],
-                    "shot_share": paired[f"shot_share_{side}"],
-                    "sh_pct": paired[f"sh_pct_{side}"],
-                    "sv_pct": paired[f"sv_pct_{side}"],
-                    "pdo": paired[f"pdo_{side}"],
-                    "pp_pct": paired[f"pp_pct_{side}"],
-                    "pk_pct": paired[f"pk_pct_{side}"],
-                    "faceoff_pct": paired[f"faceoff_pct_{side}"],
-                }
-            )
-        )
+        rec: dict[str, Any] = {
+            "game_id": paired["game_id"],
+            "season": paired["season"].astype(int),
+            "game_date": paired[f"game_date_{side}"],
+            "team": paired[abbr_col],
+            "goals_for": paired[f"goals_for_{side}"],
+            "goals_against": paired[f"goals_against_{side}"],
+            "goal_diff": paired[f"goal_diff_{side}"],
+            "won": paired[f"won_{side}"],
+            "shots_for": paired[f"shots_for_{side}"],
+            "shots_against": paired[f"shots_against_{side}"],
+            "shot_share": paired[f"shot_share_{side}"],
+            "sh_pct": paired[f"sh_pct_{side}"],
+            "sv_pct": paired[f"sv_pct_{side}"],
+            "pdo": paired[f"pdo_{side}"],
+            "pp_pct": paired[f"pp_pct_{side}"],
+            "pk_pct": paired[f"pk_pct_{side}"],
+            "faceoff_pct": paired[f"faceoff_pct_{side}"],
+        }
+        if has_pct:
+            rec["fenwick_share"] = paired[f"fenwick_share_{side}"]
+            rec["corsi_close"] = paired[f"corsi_close_{side}"]
+            rec["pdo_5v5"] = paired[f"pdo_5v5_{side}"]
+        t_rows.append(pd.DataFrame(rec))
     team_logs = pd.concat(t_rows, ignore_index=True)
 
     stat_cols = [
@@ -1173,10 +1697,13 @@ def fetch_and_cache_nhl(
         "pk_pct",
         "faceoff_pct",
     ]
+    if has_pct:
+        stat_cols.extend(["fenwick_share", "corsi_close", "pdo_5v5"])
+
     team_feats = _compute_team_ewma_features(team_logs, stat_cols=stat_cols, ewma_span=22, short_span=7)
     feat_names = (
         [f"{c}_ewma" for c in stat_cols]
-        + [f"{c}_short" for c in ("shot_share", "goal_diff", "sv_pct", "pdo") if f"{c}_short" in team_feats.columns]
+        + [f"{c}_short" for c in ("shot_share", "fenwick_share", "goal_diff", "sv_pct", "pdo") if f"{c}_short" in team_feats.columns]
         + [f"{c}_avg" for c in ("goals_for", "goals_against", "goal_diff")]
     )
 
@@ -1199,6 +1726,10 @@ def fetch_and_cache_nhl(
         }
     )
     games = _merge_home_away_features(games_base, team_feats, feat_names)
+    if not goalie_df.empty:
+        games = games.merge(goalie_df, on="game_id", how="left")
+        games["home_goalie_gsax_pre"] = games["home_goalie_gsax_pre"].fillna(0.0)
+        games["away_goalie_gsax_pre"] = games["away_goalie_gsax_pre"].fillna(0.0)
     games = _attach_elo_and_ridge_features(
         games,
         sport="NHL",
@@ -1208,8 +1739,12 @@ def fetch_and_cache_nhl(
         ridge_window=700,
         metric_ridge_cols=("_home_game_shots", "_away_game_shots", "shots"),
     )
-    games = games.drop(columns=["_home_game_shots", "_away_game_shots"], errors="ignore")
+    games = games.rename(columns={"_home_game_shots": "raw_game_shots_home", "_away_game_shots": "raw_game_shots_away"})
     games.to_csv(cache_path, index=False)
+    post_snaps = _compute_post_final_team_snapshots(
+        team_logs, stat_cols=stat_cols, ewma_span=22, short_span=7, extra_per_team=latest_goalie
+    )
+    _save_latest_state_json("NHL", cache_dir, games, post_snaps)
     return games
 
 

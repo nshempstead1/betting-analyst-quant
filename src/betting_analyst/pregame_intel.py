@@ -399,6 +399,7 @@ def fetch_nba_injury_impacts(
     for tc, plist in injuries.items():
         team_imp = impacts.get(tc) or {}
         total_loss = 0.0
+        q_var = 0.0
         notes: list[str] = []
         for p in plist:
             mp = float(p.get("miss_prob", 0.0))
@@ -407,19 +408,24 @@ def fetch_nba_injury_impacts(
             stat = team_imp.get(p.get("norm_name", ""))
             if not stat:
                 continue
-            loss = float(stat["pts_value"]) * mp * float(stat["freshness"])
+            eff_val = float(stat["pts_value"]) * float(stat["freshness"])
+            loss = eff_val * mp
             if loss < 0.20:
                 continue
             total_loss += loss
+            if 0.05 < mp < 0.95:
+                # Bernoulli variance of play/sit outcome widens score distribution
+                q_var += mp * (1.0 - mp) * (eff_val ** 2)
             tag = "Out" if mp >= 0.9 else ("Dbt" if mp >= 0.65 else "Q")
             notes.append(f"{p['name']} ({tag}, -{loss:.1f})")
 
         total_loss = round(min(7.0, total_loss), 2)
-        if total_loss >= 0.30:
+        if total_loss >= 0.30 or q_var > 0.04:
             out[tc] = {
                 "net_loss_pts": total_loss,
                 "off_adj_pts": round(-0.65 * total_loss, 2),
                 "def_allow_pts": round(0.35 * total_loss, 2),
+                "questionable_pts_std": round(float(np.sqrt(q_var)), 3),
                 "notes": "; ".join(notes[:3]),
             }
     return out
@@ -679,15 +685,15 @@ def build_auto_game_override(
         a_adj = 0.0
         if h_inj:
             if abs(float(h_inj.get("qb_injury_delta", 0.0))) > 1e-4:
+                # Feeds directly into trained NFL features (`home_qb_injury_delta` + `qb_elo_adj_home`)
+                # Do NOT also add score_adj_pts here (would double-count QB injury!)
                 auto["home_qb_injury_delta"] = float(h_inj["qb_injury_delta"])
-                h_adj += float(h_inj["qb_injury_delta"]) * 24.0  # ~-2.6 pts for starter QB out
             h_adj -= float(h_inj.get("skill_loss_pts", 0.0))
             if h_inj.get("notes"):
                 note_parts.append(f"{home_team} Inj: {h_inj['notes']}")
         if a_inj:
             if abs(float(a_inj.get("qb_injury_delta", 0.0))) > 1e-4:
                 auto["away_qb_injury_delta"] = float(a_inj["qb_injury_delta"])
-                a_adj += float(a_inj["qb_injury_delta"]) * 24.0
             a_adj -= float(a_inj.get("skill_loss_pts", 0.0))
             if a_inj.get("notes"):
                 note_parts.append(f"{away_team} Inj: {a_inj['notes']}")
@@ -706,6 +712,13 @@ def build_auto_game_override(
             auto["home_score_adj_pts"] = round(h_adj, 2)
         if abs(a_adj) >= 0.25:
             auto["away_score_adj_pts"] = round(a_adj, 2)
+        # Pass questionable-player uncertainty variance for stochastic MC (widens distribution when stars are GTD)
+        q_std_h = float(h_inj.get("questionable_pts_std", 0.0))
+        q_std_a = float(a_inj.get("questionable_pts_std", 0.0))
+        if q_std_h > 0.0:
+            auto["home_injury_pts_std"] = round(q_std_h, 3)
+        if q_std_a > 0.0:
+            auto["away_injury_pts_std"] = round(q_std_a, 3)
         if h_inj.get("notes"):
             note_parts.append(f"{home_team} Inj: {h_inj['notes']}")
         if a_inj.get("notes"):
@@ -717,12 +730,17 @@ def build_auto_game_override(
         ag_info = nhl_g.get(away_team)
         g_notes: list[str] = []
         if hg_info:
+            st_g = float(hg_info["starter"]["gsax_pg"])
+            bk_g = float(hg_info["backup"]["gsax_pg"])
             if home_rest <= 1.0:
-                h_gsax = 0.80 * float(hg_info["backup"]["gsax_pg"]) + 0.20 * float(hg_info["starter"]["gsax_pg"])
+                bk_prob = 0.80
+                h_gsax = bk_prob * bk_g + (1.0 - bk_prob) * st_g
                 g_label = f"{hg_info['backup']['name']} (B2B)"
             else:
-                h_gsax = float(hg_info["starter"]["gsax_pg"])
+                bk_prob = 0.0
+                h_gsax = st_g
                 g_label = str(hg_info["starter"]["name"])
+            auto["home_goalie_mixture"] = {"starter_gsax": round(st_g, 3), "backup_gsax": round(bk_g, 3), "backup_prob": bk_prob}
             if abs(h_gsax) >= 0.03:
                 # Positive home goalie GSAx lowers away expected goals
                 auto["away_score_adj_pts"] = round(float(np.clip(-h_gsax, -0.38, 0.38)), 3)
@@ -730,12 +748,17 @@ def build_auto_game_override(
             if hg_info.get("top_goalie_out"):
                 g_notes.append(f"{home_team} #1G {hg_info['top_goalie_out']} OUT")
         if ag_info:
+            st_g = float(ag_info["starter"]["gsax_pg"])
+            bk_g = float(ag_info["backup"]["gsax_pg"])
             if away_rest <= 1.0:
-                a_gsax = 0.80 * float(ag_info["backup"]["gsax_pg"]) + 0.20 * float(ag_info["starter"]["gsax_pg"])
+                bk_prob = 0.80
+                a_gsax = bk_prob * bk_g + (1.0 - bk_prob) * st_g
                 g_label = f"{ag_info['backup']['name']} (B2B)"
             else:
-                a_gsax = float(ag_info["starter"]["gsax_pg"])
+                bk_prob = 0.0
+                a_gsax = st_g
                 g_label = str(ag_info["starter"]["name"])
+            auto["away_goalie_mixture"] = {"starter_gsax": round(st_g, 3), "backup_gsax": round(bk_g, 3), "backup_prob": bk_prob}
             if abs(a_gsax) >= 0.03:
                 # Positive away goalie GSAx lowers home expected goals
                 auto["home_score_adj_pts"] = round(float(np.clip(-a_gsax, -0.38, 0.38)), 3)

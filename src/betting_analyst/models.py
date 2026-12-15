@@ -267,12 +267,18 @@ def engineer_matchup_features(df: pd.DataFrame, sport: str) -> tuple[pd.DataFram
 
 
 class TemperatureCalibrator:
-    """Low-variance 1-parameter temperature scaling on log-odds with mild shrinkage toward 1.0."""
+    """Low-variance temperature scaling on log-odds with shrinkage toward 1.0.
 
-    def __init__(self, reg_strength: float = 0.015) -> None:
+    Defaults to pure 1-parameter temperature scaling (`fit_bias=False`) so chronological
+    calibration folds (e.g. Jan/Feb vs Nov/Dec NCAAB) calibrate probability sharpness
+    without injecting seasonal home-win-rate intercept drift.
+    """
+
+    def __init__(self, reg_strength: float = 0.015, fit_bias: bool = False) -> None:
         self.temperature: float = 1.0
         self.bias: float = 0.0
         self.reg_strength = reg_strength
+        self.fit_bias = fit_bias
         self.is_fitted: bool = False
 
     def fit(self, probs: Sequence[float], outcomes: Sequence[int]) -> "TemperatureCalibrator":
@@ -282,6 +288,19 @@ class TemperatureCalibrator:
             self.temperature, self.bias, self.is_fitted = 1.0, 0.0, False
             return self
         logits = _logit(p)
+
+        if not self.fit_bias:
+            def loss_1p(params: np.ndarray) -> float:
+                scale = float(params[0])
+                q = np.clip(_sigmoid(scale * logits), 1e-6, 1.0 - 1e-6)
+                nll = -float(np.mean(y * np.log(q) + (1.0 - y) * np.log(1.0 - q)))
+                return nll + self.reg_strength * ((scale - 1.0) ** 2)
+
+            res = minimize(loss_1p, x0=np.array([1.0]), bounds=[(0.65, 1.35)], method="L-BFGS-B")
+            self.temperature = float(res.x[0])
+            self.bias = 0.0
+            self.is_fitted = True
+            return self
 
         def loss_fn(params: np.ndarray) -> float:
             scale, b = float(params[0]), float(params[1])

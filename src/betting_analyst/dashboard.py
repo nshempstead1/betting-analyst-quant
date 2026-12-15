@@ -2120,9 +2120,11 @@ function renderBestValue() {
     const evMain = showMaker ? Number(p.maker_ev_pct || 0) : Number(p.fee_adj_ev_pct || 0);
     const evAlt = showMaker ? `Tkr ${fmtPct(p.fee_adj_ev_pct)}` : `Mkr ${fmtPct(p.maker_ev_pct)}`;
     const fairP = isBooks ? Number(p.book_fair_prob || p.combined_prob || 0.5) : Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5);
+    const uncPct = (!isBooks && p.model_uncertainty != null) ? Number(p.model_uncertainty) * 100 : null;
+    const posP = (!isBooks && p.prob_edge_pos != null) ? Number(p.prob_edge_pos) * 100 : null;
     const fairSub = isBooks
       ? `${probToAmerican(fairP)} &bull; ${escHtml(p.book_label || 'Book')}`
-      : 'Pure Model';
+      : (uncPct != null ? `&plusmn;${uncPct.toFixed(1)}%${posP != null ? ` &bull; P(+)${posP.toFixed(0)}%` : ''}` : 'Pure Model');
 
     // Column 5: Separate unblended Pinnacle Edge on Model Plays, or exact Cents Edge on Pinnacle Edge tab
     let col5Html = '';
@@ -2207,9 +2209,12 @@ function openPlayModal(slug) {
       <select id="so-style"><option value="maker" selected>Maker ($0 fee)</option><option value="ioc">Instant (IOC)</option></select>
       <button class="btn-primary" style="margin-left:auto;padding:7px 12px;" onclick="previewSingleOrder('${p.market_slug}','${p.side}')">Preview &rarr;</button>
     </div></div>` : '';
+  const uncTxt = (!isBook && p.model_uncertainty != null)
+    ? ` &bull; &plusmn;${(Number(p.model_uncertainty)*100).toFixed(1)}%${p.prob_edge_pos != null ? ` (P(+edge) ${(Number(p.prob_edge_pos)*100).toFixed(0)}%)` : ''}`
+    : '';
   const fairSub = isBook
     ? `${escHtml(p.book_label || 'Pinnacle')}${p.consensus_prob!=null && p.has_pinnacle ? ' • Consensus ' + (p.consensus_prob*100).toFixed(1) + '%' : ''}`
-    : `${escHtml(p.model_version || 'Prediction Model')} (zero sportsbook blend)`;
+    : `${escHtml(p.model_version || 'Prediction Model')}${uncTxt}`;
   const pinBox = (!isBook && p.pinnacle_prob != null)
     ? `<div class="m-box" style="border-color:rgba(234,179,8,0.35);"><b>Separate ${escHtml(p.pinnacle_source||'Pinnacle')} Check (Not Blended Into Model EV):</b>
        <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')} Fair <b>${(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Taker EV <b class="${(p.pinnacle_taker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_taker_ev_pct)}</b> &bull; Maker ($0) EV <b class="${(p.pinnacle_maker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_maker_ev_pct)}</b></div></div>`

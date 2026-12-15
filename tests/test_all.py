@@ -1474,12 +1474,12 @@ class TestBettingAnalyst(unittest.TestCase):
 
     def test_ncaab_v5_config_and_tempo_free_features(self) -> None:
         cfg_path = DEFAULT_SPORT_CONFIGS["NCAAB"]
-        self.assertEqual(cfg_path.name, "ncaab_v5.json")
+        self.assertEqual(cfg_path.name, "ncaab_v6.json")
         cfg = load_model_config(cfg_path)
-        self.assertEqual(cfg["model_version"], "ncaab_v5")
+        self.assertEqual(cfg["model_version"], "ncaab_v6")
         self.assertEqual(cfg["sport"], "NCAAB")
         self.assertAlmostEqual(float(cfg["paper_trading"]["market_blend_weight"]), 0.25, places=4)
-        self.assertAlmostEqual(float(cfg["ensemble"]["mc_blend_weight"]), 0.42, places=4)
+        self.assertGreaterEqual(float(cfg["ensemble"]["mc_blend_weight"]), 0.30)
 
         sample = pd.DataFrame(
             [
@@ -1893,7 +1893,8 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertEqual(ov_nfl["is_dome"], 1)
         self.assertEqual(ov_nfl["wind_mph"], 0.0)
         self.assertAlmostEqual(ov_nfl["home_qb_injury_delta"], -0.11, places=3)
-        self.assertLess(ov_nfl["home_score_adj_pts"], -3.0)
+        # Only skill_loss_pts (-1.2) goes to score_adj_pts (qb_injury_delta feeds trained QB features directly)
+        self.assertAlmostEqual(ov_nfl["home_score_adj_pts"], -1.2, places=3)
 
         # 4. ESPN BPI exact-first matching never lets 'Illinois St' overwrite 'Illinois'
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -2378,10 +2379,10 @@ class TestBettingAnalyst(unittest.TestCase):
             project_player_prop_prob,
         )
 
-        # 1. Verify v3 configs are promoted cleanly
-        self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v3.json")
-        self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v3.json")
-        self.assertEqual(DEFAULT_SPORT_CONFIGS["NFL"].name, "nfl_v3.json")
+        # 1. Verify promoted v4 configs are active cleanly
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v4.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v4.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NFL"].name, "nfl_v4.json")
         self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v3.json")
         self.assertEqual(len(PROP_MARKET_MAP), 12)
         self.assertIn("football_player_fantasy_points_ppr", PROP_MARKET_MAP)

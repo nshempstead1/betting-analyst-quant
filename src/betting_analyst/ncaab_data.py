@@ -31,8 +31,10 @@ import requests
 
 from betting_analyst.stage3_ingest import (
     DEFAULT_CACHE_DIR,
+    _compute_post_final_team_snapshots,
     _compute_team_ewma_features,
     _merge_home_away_features,
+    _save_latest_state_json,
 )
 from betting_analyst.stage4_sports.ratings import (
     DynamicEloEngine,
@@ -368,6 +370,42 @@ def fetch_raw_ncaab_season_sdv(season: int, timeout: int = 35) -> list[dict[str,
         except (TypeError, ValueError):
             return default
 
+    # Download matching ESPN schedule parquet for real neutral_site flags & all 33 D1 conference IDs!
+    sched_meta: dict[str, tuple[int, str, str]] = {}
+    team_conf_fallback: dict[str, str] = {}
+    try:
+        sched_url = (
+            "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
+            f"espn_mens_college_basketball_schedules/mbb_schedule_{season}.parquet"
+        )
+        s_resp = requests.get(sched_url, headers={"User-Agent": "betting-analyst-quant/1.0"}, timeout=timeout)
+        if s_resp.status_code == 200:
+            sdf = pl.read_parquet(io.BytesIO(s_resp.content))
+            keep_c = [c for c in ("game_id", "neutral_site", "home_conference_id", "away_conference_id", "home_location", "away_location") if c in sdf.columns]
+
+            def _safe_conf(raw_v: Any) -> str:
+                if raw_v is None:
+                    return ""
+                try:
+                    fv = float(raw_v)
+                    return f"CONF_{int(fv)}" if math.isfinite(fv) else ""
+                except (TypeError, ValueError):
+                    return ""
+
+            for srow in sdf.select(keep_c).to_dicts():
+                gid_s = str(srow.get("game_id") or "")
+                ns_v = 1 if bool(srow.get("neutral_site", False)) else 0
+                hc_s = _safe_conf(srow.get("home_conference_id"))
+                ac_s = _safe_conf(srow.get("away_conference_id"))
+                if gid_s:
+                    sched_meta[gid_s] = (ns_v, hc_s, ac_s)
+                if hc_s and srow.get("home_location"):
+                    team_conf_fallback[_canonicalize_sdv_team(str(srow["home_location"]))] = hc_s
+                if ac_s and srow.get("away_location"):
+                    team_conf_fallback[_canonicalize_sdv_team(str(srow["away_location"]))] = ac_s
+    except Exception:
+        pass
+
     games: list[dict[str, Any]] = []
     for row in merged.to_dict("records"):
         home_team = str(row.get("canon_team_h") or "").strip()
@@ -420,22 +458,27 @@ def fetch_raw_ncaab_season_sdv(season: int, timeout: int = 35) -> list[dict[str,
                 poss_vals.append(sc_v)
         tempo = float(np.mean(poss_vals)) if poss_vals else 68.0
 
+        raw_gid = str(row["game_id"])
+        ns_flag, hc_id, ac_id = sched_meta.get(raw_gid, (0, "", ""))
+        home_conf = hc_id or team_conf_fallback.get(home_team, "D1")
+        away_conf = ac_id or team_conf_fallback.get(away_team, "D1")
+
         games.append(
             {
-                "game_id": f"{season}_espn_{row['game_id']}",
+                "game_id": f"{season}_espn_{raw_gid}",
                 "season": season,
                 "game_date": iso_date,
                 "away_team": away_team,
                 "home_team": home_team,
-                "away_conf": "D1",
-                "home_conf": "D1",
+                "away_conf": away_conf,
+                "home_conf": home_conf,
                 "away_score": away_score,
                 "home_score": home_score,
                 "home_win": int(home_score > away_score),
                 "margin_home": home_score - away_score,
                 "total_points": home_score + away_score,
                 "actual_pace": round(tempo, 2),
-                "neutral_site": 0,
+                "neutral_site": ns_flag,
                 "bt_public_home_prob": np.nan,
                 "a_fgm": a_fgm, "a_fga": a_fga, "a_3pm": a_3pm, "a_3pa": a_3pa,
                 "a_ftm": a_ftm, "a_fta": a_fta, "a_orb": a_orb, "a_drb": a_drb, "a_tov": a_tov,
@@ -1232,6 +1275,10 @@ def fetch_and_cache_ncaab(
         ridge_half_life=ridge_half_life,
     )
     games.to_csv(cache_path, index=False)
+    post_snaps = _compute_post_final_team_snapshots(
+        team_logs, stat_cols=stat_cols, ewma_span=long_span, short_span=short_span
+    )
+    _save_latest_state_json("NCAAB", cache_dir, games, post_snaps)
     return games
 
 

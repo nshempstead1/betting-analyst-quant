@@ -621,6 +621,181 @@ class TestMarketMakerEngine(unittest.TestCase):
             self.assertGreater(res["total_max_gross_fee"], 0.0)
             self.assertLess(res["est_net_fee_after_rebate"], res["total_max_gross_fee"])
 
+    def test_direct_pinnacle_arcadia_merge_and_mm_no_flip(self) -> None:
+        import json
+
+        from betting_analyst.book_edge import evaluate_book_edge_side
+        from betting_analyst.pm_us_mm import _load_local_anchors
+        from betting_analyst.sharp_consensus import (
+            lookup_sharp_market_prob,
+            merge_direct_pinnacle_into_consensus,
+            parse_pinnacle_direct_to_consensus,
+        )
+
+        # 1. Direct Pinnacle Arcadia parser: -100 -> +100, alt lines included, isLive/parentId/team-totals excluded
+        matchups = [
+            {
+                "id": 1001,
+                "type": "matchup",
+                "parentId": None,
+                "isLive": False,
+                "startTime": "2026-12-16T01:10:00Z",
+                "participants": [
+                    {"alignment": "home", "name": "Cleveland Cavaliers"},
+                    {"alignment": "away", "name": "San Antonio Spurs"},
+                ],
+            },
+            # Live matchup must be excluded
+            {
+                "id": 1002,
+                "type": "matchup",
+                "parentId": None,
+                "isLive": True,
+                "startTime": "2026-12-15T20:00:00Z",
+                "participants": [
+                    {"alignment": "home", "name": "Boston Celtics"},
+                    {"alignment": "away", "name": "Miami Heat"},
+                ],
+            },
+            # Child prop/special matchup (parentId != None) must be excluded
+            {
+                "id": 1003,
+                "type": "matchup",
+                "parentId": 1001,
+                "isLive": False,
+                "startTime": "2026-12-16T01:10:00Z",
+                "participants": [
+                    {"alignment": "home", "name": "Cleveland Cavaliers"},
+                    {"alignment": "away", "name": "San Antonio Spurs"},
+                ],
+            },
+        ]
+        markets = [
+            # Full-game ML
+            {"matchupId": 1001, "period": 0, "status": "open", "type": "moneyline", "side": None, "isAlternate": False,
+             "prices": [{"designation": "home", "price": 185}, {"designation": "away", "price": -214}]},
+            # Main spread
+            {"matchupId": 1001, "period": 0, "status": "open", "type": "spread", "side": None, "isAlternate": False,
+             "prices": [{"designation": "home", "points": 5.5, "price": -108}, {"designation": "away", "points": -5.5, "price": -105}]},
+            # Alternate spread
+            {"matchupId": 1001, "period": 0, "status": "open", "type": "spread", "side": None, "isAlternate": True,
+             "prices": [{"designation": "home", "points": 4.5, "price": 105}, {"designation": "away", "points": -4.5, "price": -120}]},
+            # Total with Pinnacle -100 even-money quirk -> must normalize to +100!
+            {"matchupId": 1001, "period": 0, "status": "open", "type": "total", "side": None, "isAlternate": False,
+             "prices": [{"designation": "over", "points": 223.5, "price": -100}, {"designation": "under", "points": 223.5, "price": -114}]},
+            # Team total (side != None) -> MUST be excluded!
+            {"matchupId": 1001, "period": 0, "status": "open", "type": "total", "side": "home", "isAlternate": False,
+             "prices": [{"designation": "over", "points": 110.5, "price": -110}, {"designation": "under", "points": 110.5, "price": -110}]},
+            # 1st half (period != 0) -> MUST be excluded!
+            {"matchupId": 1001, "period": 1, "status": "open", "type": "total", "side": None, "isAlternate": False,
+             "prices": [{"designation": "over", "points": 112.5, "price": -110}, {"designation": "under", "points": 112.5, "price": -110}]},
+        ]
+        direct_map = parse_pinnacle_direct_to_consensus(matchups, markets, sport="NBA", fetched_utc="2026-12-15T20:10:00Z")
+        self.assertEqual(list(direct_map.keys()), [("SAS", "CLE")])
+        rec = direct_map[("SAS", "CLE")]
+        self.assertEqual(rec["ml_pinnacle_away_odds"], -214)
+        self.assertEqual(rec["ml_pinnacle_home_odds"], 185)
+        self.assertIn(5.5, rec["spreads"])
+        self.assertIn(4.5, rec["spreads"])  # alt spread captured!
+        self.assertIn(223.5, rec["totals"])
+        self.assertNotIn(110.5, rec["totals"])  # team total excluded!
+        self.assertNotIn(112.5, rec["totals"])  # 1H total excluded!
+        self.assertEqual(rec["totals"][223.5]["pinnacle_over_odds"], 100)  # -100 normalized to +100!
+        self.assertEqual(rec["totals"][223.5]["pinnacle_under_odds"], -114)
+
+        # 2. Merge direct Pinnacle over stale Odds API cache -> fresh direct Pinnacle overrides & keeps dispersion
+        stale_base = {
+            ("SAS", "CLE"): {
+                "away_team": "SAS",
+                "home_team": "CLE",
+                "commence_time": "2026-12-16T01:10:00Z",
+                "ml_home_prob": 0.40,
+                "ml_pinnacle_home_prob": 0.40,
+                "ml_pinnacle_home_odds": 145,
+                "ml_pinnacle_away_odds": -165,
+                "ml_book_dispersion": 0.015,
+                "ml_books": ["onexbet", "pinnacle"],
+                "ml_has_tier1": True,
+                "spreads": {},
+                "totals": {
+                    223.5: {
+                        "over_prob": 0.505,
+                        "pinnacle_prob": 0.509,
+                        "pinnacle_over_odds": -109,
+                        "pinnacle_under_odds": -105,
+                        "book_dispersion": 0.012,
+                        "line_gap_vs_consensus": 0.0,
+                        "consensus_median_line": 223.5,
+                        "books": ["onexbet", "pinnacle"],
+                        "has_tier1": True,
+                    }
+                },
+            }
+        }
+        merged = merge_direct_pinnacle_into_consensus(stale_base, direct_map)
+        lu = lookup_sharp_market_prob(merged, "SAS", "CLE", "TOTAL", "YES", line=223.5, yes_is_home=False)
+        self.assertIsNotNone(lu)
+        self.assertTrue(lu["pinnacle_direct"])
+        self.assertEqual(lu["pinnacle_side_odds"], 100)  # fresh Over +100 replaced stale -109!
+        self.assertEqual(lu["pinnacle_opp_odds"], -114)
+        self.assertAlmostEqual(lu["book_dispersion"], 0.012, places=4)  # dispersion preserved!
+        # Alt spread +4.5 also available via merged map!
+        lu_alt = lookup_sharp_market_prob(merged, "SAS", "CLE", "SPREAD", "YES", line=4.5, yes_is_home=False)
+        self.assertIsNotNone(lu_alt)
+        self.assertEqual(lu_alt["pinnacle_side_odds"], -120)
+
+        # 3. Stale non-Pinnacle half-point soft book MUST be flagged stale; direct Pinnacle alt MUST NOT
+        base_mkt = {
+            "sport": "NCAAB", "event_slug": "cbb-test", "event_date": "2026-12-15", "market_slug": "asc-cbb-test",
+            "market_type": "SPREAD", "line": 18.5, "away_team": "Stony Brook", "home_team": "Ohio State",
+            "yes_bid": 0.48, "yes_ask": 0.50, "tick": 0.01, "min_qty": 0.01,
+        }
+        soft_ev = evaluate_book_edge_side(
+            market=base_mkt, side="YES", selection="Stony Brook +18.5 (YES)", side_bid=0.48, price_paid=0.50,
+            sharp_info={"sharp_prob": 0.53, "pinnacle_prob": None, "books": ["sport888", "onexbet"], "has_tier1": False, "line_gap_vs_consensus": 0.5, "consensus_median_line": 19.0},
+            snapshot_utc="2026-12-15T20:10:00Z",
+        )
+        self.assertTrue(soft_ev["stale_line_flag"])
+        pin_ev = evaluate_book_edge_side(
+            market=base_mkt, side="YES", selection="Stony Brook +18.5 (YES)", side_bid=0.48, price_paid=0.50,
+            sharp_info={"sharp_prob": 0.53, "pinnacle_prob": 0.53, "pinnacle_direct": True, "pinnacle_side_odds": -115, "pinnacle_opp_odds": -101, "books": ["pinnacle"], "has_tier1": True, "line_gap_vs_consensus": 0.5, "consensus_median_line": 19.0},
+            snapshot_utc="2026-12-15T20:10:00Z",
+        )
+        self.assertFalse(pin_ev["stale_line_flag"])
+
+        # 4. Market Maker _load_local_anchors MUST flip pinnacle_side_odds <-> pinnacle_opp_odds when side == NO!
+        with tempfile.TemporaryDirectory() as tmp:
+            rdir = Path(tmp) / "reports"
+            ldir = Path(tmp) / "ledgers"
+            rdir.mkdir()
+            ldir.mkdir()
+            # Book edge play is on CLE ML (NO side: +185, Opp SAS YES: -214), book_fair_prob for NO = 0.338
+            (rdir / "book_edge_latest.json").write_text(
+                json.dumps({
+                    "generated_utc": "2026-12-15T20:10:00Z",
+                    "plays": [{
+                        "market_slug": "aec-nba-sa-cle-2026-12-15",
+                        "side": "NO",
+                        "selection": "CLE ML (NO)",
+                        "book_fair_prob": 0.338,
+                        "has_pinnacle": True,
+                        "pinnacle_direct": True,
+                        "pinnacle_fetched_utc": "2026-12-15T20:09:30Z",
+                        "pinnacle_side_odds": 185,
+                        "pinnacle_opp_odds": -214,
+                        "pinnacle_quote_str": "+185 / Opp -214",
+                        "book_label": "Pinnacle",
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            sharp_by_slug, _ = _load_local_anchors(ledger_dir=ldir, reports_dir=rdir, now_utc=datetime(2026, 12, 15, 20, 10, 0, tzinfo=timezone.utc))
+            anc = sharp_by_slug["aec-nba-sa-cle-2026-12-15"]
+            # YES is SAS (favorite -214, 66.2%) -> PinRaw MUST be "-214 / Opp +185", NEVER "+185 / Opp -214"!
+            self.assertAlmostEqual(anc["sharp_prob_yes"], 0.662, places=3)
+            self.assertEqual(anc["pinnacle_quote_str"], "-214 / Opp +185")
+            self.assertAlmostEqual(anc["feed_age_min"], 0.5, places=1)
+
 
 if __name__ == "__main__":
     unittest.main()

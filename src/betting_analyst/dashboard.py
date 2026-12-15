@@ -2115,15 +2115,15 @@ function renderBestValue() {
   if (!DATA) return;
   const modelList = DATA.model_plays || DATA.best_value_bets || [];
   const bookListRaw = DATA.book_edge_plays || [];
-  const tier1Books = bookListRaw.filter(p => Boolean(p.has_pinnacle || p.sharp_has_tier1));
-  const pinCount = tier1Books.length || bookListRaw.length;
+  const pinOnlyBooks = bookListRaw.filter(p => Boolean(p.has_pinnacle));
+  const pinCount = pinOnlyBooks.length || bookListRaw.length;
   document.getElementById('bv-cnt').textContent = modelList.length;
   const beCnt = document.getElementById('be-cnt');
   if (beCnt) beCnt.textContent = pinCount;
 
   const isBooks = CUR_DESK_MODE === 'books';
-  // On Pinnacle Edge tab: default to Pinnacle / Tier-1 sharp books only (BEST_ONLY acts as "Include Soft Books" toggle)
-  const bookPool = (isBooks && !BEST_ONLY && tier1Books.length) ? tier1Books : bookListRaw;
+  // On Pinnacle Edge tab: default STRICTLY to verified Pinnacle lines (BEST_ONLY acts as "+ Include Other Books" toggle)
+  const bookPool = (isBooks && !BEST_ONLY && pinOnlyBooks.length) ? pinOnlyBooks : bookListRaw;
   const allPlays = isBooks ? bookPool : modelList;
 
   // Update mode banner & headers cleanly
@@ -2136,13 +2136,17 @@ function renderBestValue() {
   const pinHdr = document.getElementById('col-pin-hdr');
   if (isBooks) {
     const meta = DATA.book_edge_meta || {};
-    const tsTxt = meta.generated_utc ? ` &bull; Scanned ${String(meta.generated_utc).slice(11,16)} UTC` : '';
-    const scopeTxt = (!BEST_ONLY && tier1Books.length) ? 'Pinnacle &amp; Tier-1 sharp books only' : 'All sportsbooks';
+    const byS = meta.by_sport || {};
+    const hasDirect = Object.values(byS).some(v => v && (Number(v.pinnacle_direct_plays || 0) > 0 || String(v.source || '').includes('pinnacle_direct')));
+    const pinTsList = Object.values(byS).map(v => v && v.pinnacle_fetched_utc).filter(Boolean).sort();
+    const latestPinTs = pinTsList.length ? pinTsList[pinTsList.length - 1] : meta.generated_utc;
+    const tsTxt = latestPinTs ? ` &bull; ${hasDirect ? 'Direct Pinnacle Live' : 'Scanned'} ${String(latestPinTs).slice(11,16)} UTC` : '';
+    const scopeTxt = (!BEST_ONLY && pinOnlyBooks.length) ? `Direct Pinnacle only (${pinOnlyBooks.length} lines incl. alts)` : `All sportsbooks (${pinOnlyBooks.length} Pinnacle + ${Math.max(0, bookListRaw.length - pinOnlyBooks.length)} other)`;
     if (bannerTxt) bannerTxt.innerHTML = `<b>Pinnacle Edge (No Model)</b> &mdash; ${scopeTxt} vs. Polymarket US price${tsTxt}.`;
     if (scanBtn) scanBtn.classList.toggle('hidden', Boolean(window.__STATIC_OVERVIEW__));
-    if (bestBtn) bestBtn.innerHTML = BEST_ONLY ? '&#10003; Showing All Books' : '+ Include Soft Books';
-    if (titleHdr) titleHdr.innerHTML = 'Pinnacle Edge (Book Scanner &bull; No Model) &bull; Click any play for book breakdown';
-    if (fairHdr) fairHdr.textContent = 'Pin Fair %';
+    if (bestBtn) bestBtn.innerHTML = BEST_ONLY ? '&#10003; Showing All Books' : '+ Include Other Books';
+    if (titleHdr) titleHdr.innerHTML = 'Pinnacle Edge (Direct Live Pinnacle &bull; No Model) &bull; Click any play for book breakdown';
+    if (fairHdr) fairHdr.textContent = (!BEST_ONLY && pinOnlyBooks.length) ? 'Pin Fair %' : 'Book Fair %';
     if (pinHdr) pinHdr.textContent = 'Edge ¢';
   } else {
     if (bannerTxt) bannerTxt.innerHTML = '<b>Model Plays</b> &mdash; Pure prediction model win % vs. the Polymarket US price you actually pay. Pinnacle Edge shown separately next to Model EV.';
@@ -2200,7 +2204,8 @@ function renderBestValue() {
   const showMaker = (style === 'maker');
   const showSplit = (style === 'split');
   document.getElementById('col-px-hdr').textContent = showMaker ? 'Maker ($0)' : (showSplit ? '50/50 Avg' : 'Ask + Net Fee');
-  if (edgeHdr) edgeHdr.textContent = isBooks ? (showMaker ? 'Pin Mkr EV' : 'Pin Net EV') : (showMaker ? 'Model Mkr EV' : 'Model Net EV');
+  const bookEvPrefix = (!BEST_ONLY && pinOnlyBooks.length) ? 'Pin' : 'Book';
+  if (edgeHdr) edgeHdr.textContent = isBooks ? (showMaker ? `${bookEvPrefix} Mkr EV` : `${bookEvPrefix} Net EV`) : (showMaker ? 'Model Mkr EV' : 'Model Net EV');
 
   let list = sportFilteredBase;
   if (dateFilter && dateFilter !== 'ALL') {
@@ -2255,9 +2260,9 @@ function renderBestValue() {
     const uncPct = (!isBooks && p.model_uncertainty != null) ? Number(p.model_uncertainty) * 100 : null;
     const posP = (!isBooks && p.prob_edge_pos != null) ? Number(p.prob_edge_pos) * 100 : null;
     const fairSub = isBooks
-      ? (p.pinnacle_quote_str
+      ? (p.has_pinnacle && p.pinnacle_quote_str
           ? `Pin ${escHtml(p.pinnacle_quote_str)} &bull; Fair ${probToAmerican(fairP)}`
-          : `Fair ${probToAmerican(fairP)} &bull; ${escHtml(p.book_label || 'Book')}`)
+          : `Non-Pin (${escHtml(p.book_label || 'Book')}) &bull; Fair ${probToAmerican(fairP)}`)
       : (uncPct != null ? `&plusmn;${uncPct.toFixed(1)}%${posP != null ? ` &bull; P(+)${posP.toFixed(0)}%` : ''}` : 'Pure Model');
 
     // Column 5: Separate unblended Pinnacle Edge on Model Plays, or exact Cents Edge + Reverse-Line Arb on Pinnacle Edge tab

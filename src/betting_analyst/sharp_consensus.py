@@ -32,6 +32,15 @@ ODDS_API_SPORT_KEYS: dict[str, str] = {
     "NCAAB": "basketball_ncaab",
 }
 
+# Direct read-only Pinnacle Arcadia guest API (real-time main + alt spreads/totals, 0 credits)
+PINNACLE_ARCADIA_BASE_URL = "https://guest.api.arcadia.pinnacle.com/0.1"
+PINNACLE_LEAGUE_IDS: dict[str, int] = {
+    "NFL": 889,
+    "NBA": 487,
+    "NHL": 1456,
+    "NCAAB": 493,
+}
+
 # Higher weight on true market-making / sharp books
 SHARP_BOOK_WEIGHTS: dict[str, float] = {
     "pinnacle": 3.5,
@@ -81,6 +90,21 @@ def _get_odds_api_key() -> str | None:
     if not key or key.lower() in {"your_api_key_here", "placeholder", "none", "changeme"}:
         return None
     return key
+
+
+def _normalize_american_odds(odds: Any) -> int | None:
+    """Normalize American integer odds; Pinnacle Arcadia encodes even money as -100 -> +100."""
+    if odds is None:
+        return None
+    try:
+        o = int(round(float(odds)))
+    except Exception:
+        return None
+    if o == -100:
+        return 100
+    if abs(o) < 100:
+        return None
+    return o
 
 
 def _american_implied_prob(odds: int | float | None) -> float | None:
@@ -439,6 +463,8 @@ def lookup_sharp_market_prob(
         return {
             "sharp_prob": round(p_side, 5),
             "pinnacle_prob": pin_side,
+            "pinnacle_direct": bool(rec.get("ml_pinnacle_direct", rec.get("pinnacle_direct", False))) and pin_side is not None,
+            "pinnacle_fetched_utc": rec.get("pinnacle_fetched_utc"),
             "book_dispersion": float(rec.get("ml_book_dispersion") or 0.0),
             "line_gap_vs_consensus": 0.0,
             "books": rec.get("ml_books", []),
@@ -462,6 +488,8 @@ def lookup_sharp_market_prob(
         return {
             "sharp_prob": round(p_side, 5),
             "pinnacle_prob": pin_side,
+            "pinnacle_direct": bool(info.get("pinnacle_direct", False)) and pin_side is not None,
+            "pinnacle_fetched_utc": info.get("pinnacle_fetched_utc") or rec.get("pinnacle_fetched_utc"),
             "book_dispersion": float(info.get("book_dispersion") or 0.0),
             "line_gap_vs_consensus": float(info.get("line_gap_vs_consensus") or 0.0),
             "consensus_median_line": info.get("consensus_median_line"),
@@ -485,6 +513,8 @@ def lookup_sharp_market_prob(
         return {
             "sharp_prob": round(p_side, 5),
             "pinnacle_prob": pin_side,
+            "pinnacle_direct": bool(info.get("pinnacle_direct", False)) and pin_side is not None,
+            "pinnacle_fetched_utc": info.get("pinnacle_fetched_utc") or rec.get("pinnacle_fetched_utc"),
             "book_dispersion": float(info.get("book_dispersion") or 0.0),
             "line_gap_vs_consensus": float(info.get("line_gap_vs_consensus") or 0.0),
             "consensus_median_line": info.get("consensus_median_line"),
@@ -686,6 +716,409 @@ def fetch_espn_scoreboard_odds_cached(
     return [], "no_api_key"
 
 
+def fetch_pinnacle_direct_cached(
+    sport: str,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int | None = None,
+    timeout: int = 10,
+    force_refresh: bool = False,
+) -> tuple[dict[str, Any] | None, str]:
+    """Fetch real-time pregame Pinnacle matchups & straight markets (main + ALL alternates) from Arcadia guest API.
+
+    Strictly read-only public GET requests (zero API key, zero Odds API credits).
+    Caches locally with short default TTL (120s) so prices match Pinnacle.com in real time.
+    """
+    s = sport.strip().upper()
+    league_id = PINNACLE_LEAGUE_IDS.get(s)
+    if league_id is None:
+        return None, "unsupported_sport"
+
+    eff_ttl = int(
+        ttl_seconds
+        if ttl_seconds is not None
+        else (_get_user_env_setting("PINNACLE_DIRECT_CACHE_TTL_SECONDS", "120") or "120")
+    )
+    cache_path = Path(cache_dir) / f"pinnacle_direct_{s.lower()}.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    now_ts = time.time()
+
+    cached_obj: dict[str, Any] | None = None
+    cached_age: float | None = None
+    if cache_path.exists():
+        try:
+            raw = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("matchups"), list) and isinstance(raw.get("markets"), list):
+                cached_obj = raw
+                cached_age = max(0.0, now_ts - float(raw.get("fetched_epoch", 0.0)))
+                if not force_refresh and cached_age <= eff_ttl:
+                    return cached_obj, f"pinnacle_direct_cache {int(cached_age)}s old"
+        except Exception:
+            cached_obj = None
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; betting-analyst-quant/1.0)",
+        "Accept": "application/json",
+    }
+    try:
+        r_match = requests.get(
+            f"{PINNACLE_ARCADIA_BASE_URL}/leagues/{league_id}/matchups",
+            headers=headers,
+            timeout=timeout,
+        )
+        r_match.raise_for_status()
+        matchups = r_match.json()
+
+        r_mkts = requests.get(
+            f"{PINNACLE_ARCADIA_BASE_URL}/leagues/{league_id}/markets/straight",
+            headers=headers,
+            timeout=timeout,
+        )
+        r_mkts.raise_for_status()
+        markets = r_mkts.json()
+
+        if not isinstance(matchups, list) or not isinstance(markets, list):
+            raise ValueError("unexpected Pinnacle Arcadia payload")
+
+        fetched_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        payload = {
+            "sport": s,
+            "league_id": league_id,
+            "fetched_epoch": now_ts,
+            "fetched_utc": fetched_utc,
+            "matchups": matchups,
+            "markets": markets,
+        }
+        tmp = cache_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.replace(cache_path)
+        return payload, "pinnacle_direct_live"
+    except Exception:
+        # Graceful fallback to recent disk cache (up to 15 minutes old) if transient network error
+        if cached_obj is not None and cached_age is not None and cached_age <= 900.0:
+            return cached_obj, f"pinnacle_direct_fallback_cache {int(cached_age)}s old"
+        return None, "pinnacle_direct_error"
+
+
+def parse_pinnacle_direct_to_consensus(
+    matchups: Sequence[dict[str, Any]],
+    markets: Sequence[dict[str, Any]],
+    sport: str,
+    known_ncaab_teams: Sequence[str] | None = None,
+    fetched_utc: str | None = None,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Parse Pinnacle Arcadia pregame matchups & period-0 straight markets into canonical consensus schema.
+
+    Handles:
+      - Strict pregame 2-team parent matchups (`type == 'matchup'`, `parentId is None`, `not isLive`).
+      - Strict full-game open 2-way markets (`period == 0`, `status == 'open'`, `side is None`).
+      - Pinnacle even-money `-100` -> `+100` normalization.
+      - ALL main + alternate spreads and totals (e.g. NHL 5.5/6.0/6.5, NFL/NBA/NCAAB alt lines).
+    """
+    s = sport.strip().upper()
+    ncaab_matcher = build_team_matcher(known_ncaab_teams) if (s == "NCAAB" and known_ncaab_teams) else None
+
+    matchup_info: dict[int, tuple[str, str, str | None]] = {}
+    for m in matchups or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("type") != "matchup" or m.get("parentId") is not None or bool(m.get("isLive")):
+            continue
+        parts = m.get("participants") or []
+        if len(parts) != 2:
+            continue
+        raw_home = next((str(p.get("name") or "").strip() for p in parts if str(p.get("alignment") or "").lower() == "home"), "")
+        raw_away = next((str(p.get("name") or "").strip() for p in parts if str(p.get("alignment") or "").lower() == "away"), "")
+        if not raw_home or not raw_away:
+            continue
+        if s == "NCAAB":
+            home = (resolve_ncaab_team(raw_home, ncaab_matcher) if ncaab_matcher is not None else None) or raw_home
+            away = (resolve_ncaab_team(raw_away, ncaab_matcher) if ncaab_matcher is not None else None) or raw_away
+        else:
+            home = normalize_team_code(s, raw_home)
+            away = normalize_team_code(s, raw_away)
+        if not home or not away or home == away:
+            continue
+        try:
+            mid = int(m["id"])
+        except Exception:
+            continue
+        matchup_info[mid] = (away, home, m.get("startTime"))
+
+    if not matchup_info:
+        return {}
+
+    grouped_ml: dict[int, tuple[float, int, int]] = {}
+    grouped_spreads: dict[int, dict[float, tuple[float, int, int, bool]]] = {}
+    grouped_totals: dict[int, dict[float, tuple[float, int, int, bool]]] = {}
+    main_spread_line: dict[int, float] = {}
+    main_total_line: dict[int, float] = {}
+
+    for mk in markets or []:
+        if not isinstance(mk, dict):
+            continue
+        try:
+            mid = int(mk.get("matchupId"))
+        except Exception:
+            continue
+        if mid not in matchup_info:
+            continue
+        if mk.get("period") != 0 or str(mk.get("status") or "").lower() != "open" or mk.get("side") is not None:
+            continue
+        mtype = str(mk.get("type") or "").lower()
+        if mtype not in {"moneyline", "spread", "total"}:
+            continue
+        prices = mk.get("prices") or []
+        if len(prices) != 2:
+            continue
+        is_alt = bool(mk.get("isAlternate", False))
+
+        if mtype == "moneyline":
+            p_home = next((p for p in prices if str(p.get("designation") or "").lower() == "home"), None)
+            p_away = next((p for p in prices if str(p.get("designation") or "").lower() == "away"), None)
+            if not p_home or not p_away:
+                continue
+            ho = _normalize_american_odds(p_home.get("price"))
+            ao = _normalize_american_odds(p_away.get("price"))
+            if ho is None or ao is None:
+                continue
+            try:
+                prob_h, _, _ = remove_vig_power(ho, ao)
+            except Exception:
+                continue
+            if (mid not in grouped_ml) or (not is_alt):
+                grouped_ml[mid] = (prob_h, ho, ao)
+
+        elif mtype == "spread":
+            p_home = next((p for p in prices if str(p.get("designation") or "").lower() == "home"), None)
+            p_away = next((p for p in prices if str(p.get("designation") or "").lower() == "away"), None)
+            if not p_home or not p_away or p_home.get("points") is None:
+                continue
+            ho = _normalize_american_odds(p_home.get("price"))
+            ao = _normalize_american_odds(p_away.get("price"))
+            if ho is None or ao is None:
+                continue
+            try:
+                ln_h = round(float(p_home["points"]), 2)
+                prob_h, _, _ = remove_vig_power(ho, ao)
+            except Exception:
+                continue
+            sp_map = grouped_spreads.setdefault(mid, {})
+            if (ln_h not in sp_map) or (not is_alt):
+                sp_map[ln_h] = (prob_h, ho, ao, not is_alt)
+            if not is_alt:
+                main_spread_line[mid] = ln_h
+
+        elif mtype == "total":
+            p_ov = next((p for p in prices if str(p.get("designation") or "").lower() == "over"), None)
+            p_un = next((p for p in prices if str(p.get("designation") or "").lower() == "under"), None)
+            if not p_ov or not p_un or p_ov.get("points") is None:
+                continue
+            oo = _normalize_american_odds(p_ov.get("price"))
+            uo = _normalize_american_odds(p_un.get("price"))
+            if oo is None or uo is None:
+                continue
+            try:
+                ln_t = round(float(p_ov["points"]), 2)
+                prob_o, _, _ = remove_vig_power(oo, uo)
+            except Exception:
+                continue
+            tot_map = grouped_totals.setdefault(mid, {})
+            if (ln_t not in tot_map) or (not is_alt):
+                tot_map[ln_t] = (prob_o, oo, uo, not is_alt)
+            if not is_alt:
+                main_total_line[mid] = ln_t
+
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for mid, (away, home, start_time) in matchup_info.items():
+        ml_tup = grouped_ml.get(mid)
+        sp_rows = grouped_spreads.get(mid) or {}
+        tot_rows = grouped_totals.get(mid) or {}
+        if ml_tup is None and not sp_rows and not tot_rows:
+            continue
+
+        med_sp = main_spread_line.get(mid)
+        if med_sp is None and sp_rows:
+            med_sp = _median_float(list(sp_rows.keys()))
+        med_tot = main_total_line.get(mid)
+        if med_tot is None and tot_rows:
+            med_tot = _median_float(list(tot_rows.keys()))
+
+        spread_fair: dict[float, dict[str, Any]] = {}
+        for ln, (p_h, ho, ao, is_main) in sp_rows.items():
+            spread_fair[ln] = {
+                "home_cover_prob": round(p_h, 5),
+                "pinnacle_prob": round(p_h, 5),
+                "pinnacle_home_odds": int(ho),
+                "pinnacle_away_odds": int(ao),
+                "pinnacle_direct": True,
+                "pinnacle_fetched_utc": fetched_utc,
+                "pinnacle_is_main": bool(is_main),
+                "book_dispersion": 0.0,
+                "line_gap_vs_consensus": 0.0,
+                "consensus_median_line": round(med_sp, 2) if med_sp is not None else ln,
+                "books": ["pinnacle"],
+                "has_tier1": True,
+            }
+
+        total_fair: dict[float, dict[str, Any]] = {}
+        for ln, (p_o, oo, uo, is_main) in tot_rows.items():
+            total_fair[ln] = {
+                "over_prob": round(p_o, 5),
+                "pinnacle_prob": round(p_o, 5),
+                "pinnacle_over_odds": int(oo),
+                "pinnacle_under_odds": int(uo),
+                "pinnacle_direct": True,
+                "pinnacle_fetched_utc": fetched_utc,
+                "pinnacle_is_main": bool(is_main),
+                "book_dispersion": 0.0,
+                "line_gap_vs_consensus": 0.0,
+                "consensus_median_line": round(med_tot, 2) if med_tot is not None else ln,
+                "books": ["pinnacle"],
+                "has_tier1": True,
+            }
+
+        out[(away, home)] = {
+            "away_team": away,
+            "home_team": home,
+            "commence_time": start_time,
+            "pinnacle_direct": True,
+            "pinnacle_fetched_utc": fetched_utc,
+            "ml_home_prob": round(ml_tup[0], 5) if ml_tup is not None else None,
+            "ml_pinnacle_home_prob": round(ml_tup[0], 5) if ml_tup is not None else None,
+            "ml_pinnacle_home_odds": int(ml_tup[1]) if ml_tup is not None else None,
+            "ml_pinnacle_away_odds": int(ml_tup[2]) if ml_tup is not None else None,
+            "ml_pinnacle_direct": ml_tup is not None,
+            "ml_book_dispersion": 0.0,
+            "ml_books": ["pinnacle"] if ml_tup is not None else [],
+            "ml_has_tier1": ml_tup is not None,
+            "spreads": spread_fair,
+            "totals": total_fair,
+        }
+    return out
+
+
+def merge_direct_pinnacle_into_consensus(
+    base_map: dict[tuple[str, str], dict[str, Any]],
+    direct_pin_map: dict[tuple[str, str], dict[str, Any]],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Overlay direct real-time Pinnacle quotes onto a multi-book consensus map.
+
+    - Direct Pinnacle ALWAYS overrides stale/cached Pinnacle probabilities and raw American odds.
+    - Direct Pinnacle alternate spreads & totals are added in full.
+    - Preserves multi-book dispersion and book lists from `base_map` where both exist.
+    - Handles swapped neutral-site `(home, away)` keys cleanly without inverting odds or spreads.
+    """
+    if not direct_pin_map:
+        return dict(base_map)
+    if not base_map:
+        return dict(direct_pin_map)
+
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for k, rec in base_map.items():
+        merged[k] = {
+            **rec,
+            "ml_books": list(rec.get("ml_books") or []),
+            "spreads": {ln: {**info, "books": list(info.get("books") or [])} for ln, info in (rec.get("spreads") or {}).items()},
+            "totals": {ln: {**info, "books": list(info.get("books") or [])} for ln, info in (rec.get("totals") or {}).items()},
+        }
+
+    for (d_away, d_home), drec in direct_pin_map.items():
+        target_key: tuple[str, str] | None = None
+        swapped = False
+        if (d_away, d_home) in merged:
+            target_key = (d_away, d_home)
+        elif (d_home, d_away) in merged:
+            target_key = (d_home, d_away)
+            swapped = True
+
+        if target_key is None:
+            merged[(d_away, d_home)] = drec
+            continue
+
+        trec = merged[target_key]
+        trec["pinnacle_direct"] = True
+        if drec.get("pinnacle_fetched_utc"):
+            trec["pinnacle_fetched_utc"] = drec["pinnacle_fetched_utc"]
+        if not trec.get("commence_time") and drec.get("commence_time"):
+            trec["commence_time"] = drec["commence_time"]
+
+        # Moneyline override
+        if drec.get("ml_pinnacle_home_prob") is not None:
+            dp = float(drec["ml_pinnacle_home_prob"])
+            d_ho = drec.get("ml_pinnacle_home_odds")
+            d_ao = drec.get("ml_pinnacle_away_odds")
+            if swapped:
+                dp = round(1.0 - dp, 5)
+                d_ho, d_ao = d_ao, d_ho
+            trec["ml_pinnacle_home_prob"] = round(dp, 5)
+            trec["ml_pinnacle_home_odds"] = d_ho
+            trec["ml_pinnacle_away_odds"] = d_ao
+            trec["ml_pinnacle_direct"] = True
+            if trec.get("ml_home_prob") is None:
+                trec["ml_home_prob"] = round(dp, 5)
+            bks = set(trec.get("ml_books") or [])
+            bks.add("pinnacle")
+            trec["ml_books"] = sorted(bks)
+            trec["ml_has_tier1"] = True
+
+        # Spreads override + add all direct Pinnacle alternate spreads
+        t_spreads = trec.setdefault("spreads", {})
+        for ln, dinfo in (drec.get("spreads") or {}).items():
+            eff_ln = round(-float(ln) if swapped else float(ln), 2)
+            dp = float(dinfo["pinnacle_prob"])
+            d_ho = dinfo.get("pinnacle_home_odds")
+            d_ao = dinfo.get("pinnacle_away_odds")
+            if swapped:
+                dp = round(1.0 - dp, 5)
+                d_ho, d_ao = d_ao, d_ho
+            existing = t_spreads.get(eff_ln)
+            if existing is not None:
+                bks = set(existing.get("books") or [])
+                bks.add("pinnacle")
+                existing["pinnacle_prob"] = round(dp, 5)
+                existing["pinnacle_home_odds"] = d_ho
+                existing["pinnacle_away_odds"] = d_ao
+                existing["pinnacle_direct"] = True
+                existing["pinnacle_fetched_utc"] = dinfo.get("pinnacle_fetched_utc")
+                existing["books"] = sorted(bks)
+                existing["has_tier1"] = True
+                existing["line_gap_vs_consensus"] = 0.0
+            else:
+                t_spreads[eff_ln] = {
+                    **dinfo,
+                    "home_cover_prob": round(dp, 5),
+                    "pinnacle_prob": round(dp, 5),
+                    "pinnacle_home_odds": d_ho,
+                    "pinnacle_away_odds": d_ao,
+                    "books": ["pinnacle"],
+                    "has_tier1": True,
+                }
+
+        # Totals override + add all direct Pinnacle alternate totals
+        t_totals = trec.setdefault("totals", {})
+        for ln, dinfo in (drec.get("totals") or {}).items():
+            existing = t_totals.get(ln)
+            if existing is not None:
+                bks = set(existing.get("books") or [])
+                bks.add("pinnacle")
+                existing["pinnacle_prob"] = dinfo["pinnacle_prob"]
+                existing["pinnacle_over_odds"] = dinfo.get("pinnacle_over_odds")
+                existing["pinnacle_under_odds"] = dinfo.get("pinnacle_under_odds")
+                existing["pinnacle_direct"] = True
+                existing["pinnacle_fetched_utc"] = dinfo.get("pinnacle_fetched_utc")
+                existing["books"] = sorted(bks)
+                existing["has_tier1"] = True
+                existing["line_gap_vs_consensus"] = 0.0
+            else:
+                t_totals[ln] = {
+                    **dinfo,
+                    "books": ["pinnacle"],
+                    "has_tier1": True,
+                }
+
+    return merged
+
+
 def load_live_sharp_consensus(
     sport: str,
     known_ncaab_teams: Sequence[str] | None = None,
@@ -693,27 +1126,55 @@ def load_live_sharp_consensus(
     ttl_seconds: int | None = None,
     allow_espn_fallback: bool = True,
     force_refresh: bool = False,
+    allow_direct_pinnacle: bool = True,
 ) -> tuple[dict[tuple[str, str], dict[str, Any]], str]:
-    """Convenience helper: fetch (with TTL cache) & parse sharp consensus for a sport.
+    """Fetch (with TTL cache) & parse real-time sharp consensus for a sport.
 
-    Uses Pinnacle/Circa via The Odds API v4 when `THE_ODDS_API_KEY` is configured, and
-    gracefully falls back to keyless ESPN DraftKings scoreboard lines when no key is set.
+    Source hierarchy:
+      1. Direct real-time Pinnacle Arcadia guest API (0 credits, 120s TTL, ALL main + alt lines).
+      2. The Odds API v4 multi-book consensus overlay (for cross-book dispersion & fallback).
+      3. Keyless ESPN DraftKings scoreboard fallback only when both (1) and (2) are empty.
     """
-    events, source = fetch_odds_api_events_cached(
+    direct_map: dict[tuple[str, str], dict[str, Any]] = {}
+    direct_src = ""
+    if allow_direct_pinnacle:
+        pin_payload, direct_src = fetch_pinnacle_direct_cached(
+            sport=sport,
+            cache_dir=cache_dir,
+            force_refresh=force_refresh,
+        )
+        if pin_payload is not None:
+            direct_map = parse_pinnacle_direct_to_consensus(
+                pin_payload.get("matchups") or [],
+                pin_payload.get("markets") or [],
+                sport=sport,
+                known_ncaab_teams=known_ncaab_teams,
+                fetched_utc=pin_payload.get("fetched_utc"),
+            )
+
+    # When direct Pinnacle succeeded, use cached Odds API overlay without burning extra credits on manual refresh
+    events, odds_src = fetch_odds_api_events_cached(
         sport=sport,
         cache_dir=cache_dir,
         ttl_seconds=ttl_seconds,
-        force_refresh=force_refresh,
+        force_refresh=(force_refresh and not bool(direct_map)),
     )
-    if not events and allow_espn_fallback and source in {"no_api_key", "fetch_error"}:
-        events, source = fetch_espn_scoreboard_odds_cached(
+    if not events and not direct_map and allow_espn_fallback and odds_src in {"no_api_key", "fetch_error"}:
+        events, odds_src = fetch_espn_scoreboard_odds_cached(
             sport=sport,
             cache_dir=cache_dir,
             ttl_seconds=min(900, ttl_seconds) if ttl_seconds is not None else 900,
         )
-    if not events:
-        return {}, source
-    return parse_sharp_consensus(events, sport=sport, known_ncaab_teams=known_ncaab_teams), source
+
+    base_map = parse_sharp_consensus(events, sport=sport, known_ncaab_teams=known_ncaab_teams) if events else {}
+
+    if direct_map and base_map:
+        return merge_direct_pinnacle_into_consensus(base_map, direct_map), f"{direct_src} + {odds_src}"
+    if direct_map:
+        return direct_map, direct_src
+    if base_map:
+        return base_map, odds_src
+    return {}, odds_src or direct_src
 
 
 # Polymarket US NFL prop_type -> The Odds API v4 player-prop market key

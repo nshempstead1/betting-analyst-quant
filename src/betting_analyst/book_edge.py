@@ -144,6 +144,14 @@ _COLLEGE_ALIASES: dict[str, str] = {
     "saint marys": "st marys",
     "st josephs": "st josephs",
     "saint josephs": "st josephs",
+    "wisc milwaukee": "milwaukee",
+    "wisconsin milwaukee": "milwaukee",
+    "arkansas little rock": "little rock",
+    "charlotte u": "charlotte",
+    "seattle u": "seattle",
+    "cal poly slo": "cal poly",
+    "nc greensboro": "unc greensboro",
+    "middle tennessee st": "middle tennessee",
 }
 
 
@@ -267,7 +275,14 @@ def evaluate_book_edge_side(
     book_disp = float(sharp_info.get("book_dispersion") or 0.0)
     line_gap = float(sharp_info.get("line_gap_vs_consensus") or 0.0)
     cons_med_line = sharp_info.get("consensus_median_line")
-    stale_line_flag = bool(len(books) == 1 and line_gap >= 1.0)
+    pin_direct = bool(sharp_info.get("pinnacle_direct", False)) and has_pinnacle
+    pin_fetched_utc = sharp_info.get("pinnacle_fetched_utc")
+    # Reject non-Pinnacle books >=0.5 pts off consensus OR non-direct single-book cached outliers >=1.0 pt off.
+    # Direct real-time Pinnacle alt lines are live two-way sharp markets, never stale lines.
+    stale_line_flag = bool(
+        (not pin_direct)
+        and (((not has_pinnacle) and line_gap >= 0.5) or (len(books) == 1 and line_gap >= 1.0))
+    )
     rev_arb_edge_c = round((float(pin_rev_ceil) - eff_cost) * 100.0, 2) if pin_rev_ceil is not None else None
     rev_maker_arb_c = round((float(pin_rev_ceil) - maker_bid) * 100.0, 2) if pin_rev_ceil is not None else None
 
@@ -289,7 +304,7 @@ def evaluate_book_edge_side(
     if rev_arb_edge_c is not None and rev_arb_edge_c > 0:
         reason += f" | BEATS REVERSE LINE (+{rev_arb_edge_c:.1f}c pure cross-book arb vs Opp {_fmt_am(pin_opp_odds)})"
     if stale_line_flag:
-        reason += f" | [STALE LINE: single book off consensus {cons_med_line} by {line_gap:.1f} pts]"
+        reason += f" | [STALE LINE: non-Pinnacle book off consensus {cons_med_line} by {line_gap:.1f} pts]"
 
     return {
         "source": "book_edge",
@@ -317,6 +332,8 @@ def evaluate_book_edge_side(
         "book_fair_prob": round(book_fair, 4),
         "consensus_prob": round(consensus_fair, 4),
         "has_pinnacle": has_pinnacle,
+        "pinnacle_direct": pin_direct,
+        "pinnacle_fetched_utc": pin_fetched_utc,
         "pinnacle_prob": round(float(pin_prob), 4) if has_pinnacle else None,
         "pinnacle_side_odds": int(pin_side_odds) if pin_side_odds is not None else None,
         "pinnacle_opp_odds": int(pin_opp_odds) if pin_opp_odds is not None else None,
@@ -428,6 +445,15 @@ def scan_book_edge_sport(
             max_events=max_events,
         )
     )
+    ws_live_books: dict[str, dict[str, Any]] = {}
+    if pm_events is None:
+        try:
+            from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
+
+            ws_live_books, _ = load_fresh_ws_books(max_age_seconds=300.0, now_utc=now_dt)
+        except Exception:
+            ws_live_books = {}
+
     candidates: list[dict[str, Any]] = []
     matched_games = 0
 
@@ -451,7 +477,7 @@ def scan_book_edge_sport(
             continue
         if not is_upcoming_play(mkts[0], now_utc=now_dt):
             continue
-        if (away_c, home_c) not in sharp_map:
+        if (away_c, home_c) not in sharp_map and (home_c, away_c) not in sharp_map:
             continue
         matched_games += 1
 
@@ -460,6 +486,16 @@ def scan_book_edge_sport(
             mt = m["market_type"]
             if mt not in {"ML", "SPREAD", "TOTAL"}:
                 continue
+            ws_b = ws_live_books.get(str(m.get("market_slug") or ""))
+            ws_yes_depth = 0.0
+            ws_no_depth = 0.0
+            if ws_b is not None:
+                wb = ws_b.get("yes_bid")
+                wa = ws_b.get("yes_ask")
+                if wb is not None and wa is not None and 0.02 <= float(wb) < float(wa) <= 0.98:
+                    m = {**m, "yes_bid": round(float(wb), 4), "yes_ask": round(float(wa), 4)}
+                    ws_yes_depth = float(ws_b.get("yes_depth_top3_usd") or ws_b.get("yes_depth_usd") or 0.0)
+                    ws_no_depth = float(ws_b.get("no_depth_top3_usd") or ws_b.get("no_depth_usd") or 0.0)
             spread_c = (m["yes_ask"] - m["yes_bid"]) * 100.0
             if spread_c > max_spread_cents:
                 continue
@@ -495,6 +531,7 @@ def scan_book_edge_sport(
                 )
                 if not s_info:
                     continue
+                side_ws_depth = ws_yes_depth if side == "YES" else ws_no_depth
                 item = evaluate_book_edge_side(
                     market=m,
                     side=side,
@@ -504,8 +541,9 @@ def scan_book_edge_sport(
                     sharp_info=s_info,
                     snapshot_utc=snapshot_utc,
                     theta=theta,
+                    depth_usd=side_ws_depth,
                 )
-                # Reject stale single-book outlier lines (e.g., 1 book still at 142.5 after market moved to 145.0)
+                # Reject stale non-Pinnacle outlier lines (>=0.5 pts off consensus)
                 if item.get("stale_line_flag"):
                     continue
                 # Keep if either Taker beats ask+fee OR $0-fee Maker has clean positive edge
@@ -557,6 +595,8 @@ def scan_book_edge_sport(
                         sharp_info={
                             "sharp_prob": item["consensus_prob"],
                             "pinnacle_prob": item["pinnacle_prob"],
+                            "pinnacle_direct": item.get("pinnacle_direct", False),
+                            "pinnacle_fetched_utc": item.get("pinnacle_fetched_utc"),
                             "pinnacle_side_odds": item.get("pinnacle_side_odds"),
                             "pinnacle_opp_odds": item.get("pinnacle_opp_odds"),
                             "pinnacle_reverse_mirror_odds": item.get("pinnacle_reverse_mirror_odds"),
@@ -585,12 +625,16 @@ def scan_book_edge_sport(
         verified = candidates
 
     verified.sort(key=lambda x: (-(1 if x.get("has_pinnacle") else 0), -x["signal_rank"], -x["fee_adj_ev_pct"], -x["maker_ev_pct"]))
+    pin_direct_cnt = sum(1 for x in verified if x.get("pinnacle_direct"))
+    pin_ts = next((x.get("pinnacle_fetched_utc") for x in verified if x.get("pinnacle_fetched_utc")), None)
     return verified, {
         "sport": s,
         "source": sharp_src,
         "events_scanned": len(events),
         "matched_games": matched_games,
         "plays_found": len(verified),
+        "pinnacle_direct_plays": pin_direct_cnt,
+        "pinnacle_fetched_utc": pin_ts,
     }
 
 
@@ -685,12 +729,18 @@ def enrich_model_plays_with_cached_pinnacle(
 ) -> None:
     """Attach unblended Pinnacle Edge & raw two-way Pinnacle odds onto pure Model Plays from local disk cache.
 
-    NEVER modifies `model_prob`, `fee_adj_ev_pct`, or `maker_ev_pct`.
+    Prioritizes direct Pinnacle Arcadia cache (`pinnacle_direct_{sport}.json`, main + ALL alternates)
+    merged over `sharp_consensus_{sport}.json`. NEVER modifies `model_prob`, `fee_adj_ev_pct`, or `maker_ev_pct`.
     """
-    from betting_analyst.sharp_consensus import parse_sharp_consensus
+    from betting_analyst.sharp_consensus import (
+        merge_direct_pinnacle_into_consensus,
+        parse_pinnacle_direct_to_consensus,
+        parse_sharp_consensus,
+    )
     from betting_analyst.stage3_ingest import DEFAULT_CACHE_DIR
 
     cdir = Path(cache_dir) if cache_dir is not None else Path(DEFAULT_CACHE_DIR)
+    ncaab_universe = _load_ncaab_team_universe()
     maps_by_sport: dict[str, tuple[dict[tuple[str, str], dict[str, Any]], list[str]]] = {}
 
     for p in model_plays:
@@ -698,16 +748,38 @@ def enrich_model_plays_with_cached_pinnacle(
         if sp not in {"NBA", "NHL", "NFL", "NCAAB"}:
             continue
         if sp not in maps_by_sport:
+            known_t = ncaab_universe if sp == "NCAAB" else None
+            base_map: dict[tuple[str, str], dict[str, Any]] = {}
             cp = cdir / f"sharp_consensus_{sp.lower()}.json"
-            smap: dict[tuple[str, str], dict[str, Any]] = {}
             if cp.exists():
                 try:
                     cached = json.loads(cp.read_text(encoding="utf-8"))
                     evs = cached.get("events") or []
                     if isinstance(evs, list) and evs:
-                        smap = parse_sharp_consensus(evs, sp)
+                        base_map = parse_sharp_consensus(evs, sp, known_ncaab_teams=known_t)
                 except Exception:
-                    smap = {}
+                    base_map = {}
+
+            direct_map: dict[tuple[str, str], dict[str, Any]] = {}
+            dp_path = cdir / f"pinnacle_direct_{sp.lower()}.json"
+            if dp_path.exists():
+                try:
+                    dp_raw = json.loads(dp_path.read_text(encoding="utf-8"))
+                    if isinstance(dp_raw, dict):
+                        direct_map = parse_pinnacle_direct_to_consensus(
+                            dp_raw.get("matchups") or [],
+                            dp_raw.get("markets") or [],
+                            sport=sp,
+                            known_ncaab_teams=known_t,
+                            fetched_utc=dp_raw.get("fetched_utc"),
+                        )
+                except Exception:
+                    direct_map = {}
+
+            if direct_map and base_map:
+                smap = merge_direct_pinnacle_into_consensus(base_map, direct_map)
+            else:
+                smap = direct_map or base_map
             maps_by_sport[sp] = (smap, sorted({t for pair in smap.keys() for t in pair}))
 
         smap, sharp_team_list = maps_by_sport[sp]
@@ -740,10 +812,10 @@ def enrich_model_plays_with_cached_pinnacle(
         )
         if not s_info:
             continue
-        # Skip single-book stale outlier lines
-        if len(s_info.get("books") or []) == 1 and float(s_info.get("line_gap_vs_consensus") or 0.0) >= 1.0:
-            continue
         pin_p = s_info.get("pinnacle_prob")
+        # Skip non-Pinnacle stale outlier lines (>=0.5 pts off consensus)
+        if pin_p is None and float(s_info.get("line_gap_vs_consensus") or 0.0) >= 0.5:
+            continue
         if pin_p is not None:
             prob_use = float(pin_p)
             src = "Pinnacle"
@@ -763,6 +835,8 @@ def enrich_model_plays_with_cached_pinnacle(
         p["pinnacle_taker_ev_pct"] = round(pt_ev, 2)
         p["pinnacle_maker_ev_pct"] = round(pm_ev, 2)
         p["pinnacle_source"] = src
+        p["pinnacle_direct"] = bool(s_info.get("pinnacle_direct", False)) and pin_p is not None
+        p["pinnacle_fetched_utc"] = s_info.get("pinnacle_fetched_utc")
         p["pinnacle_side_odds"] = int(so) if so is not None else None
         p["pinnacle_opp_odds"] = int(oo) if oo is not None else None
         p["pinnacle_quote_str"] = f"{int(so):+d} / Opp {int(oo):+d}" if (so is not None and oo is not None) else ""

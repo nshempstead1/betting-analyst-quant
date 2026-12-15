@@ -908,16 +908,27 @@ def _load_local_anchors(
                 side = str(p.get("side") or "YES").upper()
                 p_yes = float(bf) if side == "YES" else (1.0 - float(bf))
                 has_pin = bool(p.get("has_pinnacle"))
+                # Always orient raw two-way Pinnacle odds to YES (matching sharp_prob_yes & yes_bid/yes_ask)
+                so = p.get("pinnacle_side_odds")
+                oo = p.get("pinnacle_opp_odds")
+                if so is not None and oo is not None:
+                    yes_o, no_o = (int(so), int(oo)) if side == "YES" else (int(oo), int(so))
+                    yes_pin_quote = f"{yes_o:+d} / Opp {no_o:+d}"
+                else:
+                    yes_pin_quote = str(p.get("pinnacle_quote_str") or "") if side == "YES" else ""
+                pin_dt = _parse_iso_utc(p.get("pinnacle_fetched_utc"))
+                row_age_min = max(0.0, (now - pin_dt).total_seconds() / 60.0) if pin_dt else feed_age_min
                 prev = sharp_by_slug.get(slug)
                 if prev is None or (has_pin and not prev.get("has_pinnacle")):
                     sharp_by_slug[slug] = {
                         "sharp_prob_yes": _clip(p_yes, 0.01, 0.99),
                         "has_pinnacle": has_pin,
+                        "pinnacle_direct": bool(p.get("pinnacle_direct", False)),
                         "book_label": str(p.get("book_label") or "Sportsbook"),
-                        "pinnacle_quote_str": str(p.get("pinnacle_quote_str") or ""),
+                        "pinnacle_quote_str": yes_pin_quote,
                         "book_dispersion": float(p.get("book_dispersion_pct") or 0.0) / 100.0,
                         "line_gap_vs_consensus": float(p.get("line_gap_vs_consensus") or 0.0),
-                        "feed_age_min": round(feed_age_min, 1) if feed_age_min is not None else None,
+                        "feed_age_min": round(row_age_min, 1) if row_age_min is not None else None,
                         "selection": str(p.get("selection") or ""),
                     }
         except Exception:

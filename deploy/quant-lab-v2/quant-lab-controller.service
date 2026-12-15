@@ -1,0 +1,37 @@
+# Quant Lab V2 Shared Quant Controller Service (Template — NOT Deployed)
+# Runs serialized multi-provider research cycles under unprivileged `quant-lab` UID.
+[Unit]
+Description=Quant Lab V2 Shared Quant Controller (Serialized Multi-Provider Research)
+After=network-online.target
+
+[Service]
+Type=simple
+Slice=quant-lab.slice
+User=quant-lab
+Group=quant-lab
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+Restart=on-failure
+RestartSec=30
+Environment=PYTHONPATH=.:src
+Environment=POLYMARKET_LIVE_TRADING=0
+Environment=OMP_NUM_THREADS=2
+Environment=OPENBLAS_NUM_THREADS=2
+Environment=MKL_NUM_THREADS=2
+EnvironmentFile=-/etc/quant-lab-v2/controller.env
+
+# Strict OS sandboxing: zero access to trading secrets, root, or holdout vault
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadOnlyPaths=/opt/quant-lab-v2/data/immutable
+ReadWritePaths=/opt/quant-lab-v2/workspaces /opt/quant-lab-v2/home /opt/quant-lab-v2/data/artifacts /opt/quant-lab-v2/state
+InaccessiblePaths=/etc/polymarket-quant-account.env /etc/polymarket-quant-odds.env /root /opt/quant-lab-v2/data/holdout /srv
+
+WorkingDirectory=/opt/quant-lab-v2/workspaces/gemini
+ExecStart=/opt/quant-lab-v2/venv/bin/python -c "import time; from pathlib import Path; from research.quant_lab.controller import SharedQuantController; c=SharedQuantController(Path('/opt/quant-lab-v2/state'), workspaces_dir=Path('/opt/quant-lab-v2/workspaces')); [ (c.run_next_job(), time.sleep(60)) for _ in iter(int, 1) ]"
+
+[Install]
+WantedBy=multi-user.target

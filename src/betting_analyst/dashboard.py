@@ -134,6 +134,7 @@ _ACTIVITY_TIER_CACHE: dict[str, Any] = {
     "taker_vol_30d": None,
     "maker_vol_30d": None,
     "est_app_tier": None,
+    "recent_trades": [],
 }
 
 
@@ -225,11 +226,13 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
         taker_vol_30d: float | None = None
         maker_vol_30d: float | None = None
         est_app_tier: str | None = None
+        recent_trades: list[dict[str, Any]] = []
         now_ep = time.time()
         if use_tier_cache and _ACTIVITY_TIER_CACHE["fetched_epoch"] and (now_ep - float(_ACTIVITY_TIER_CACHE["fetched_epoch"])) < 600.0:
             taker_vol_30d = _ACTIVITY_TIER_CACHE["taker_vol_30d"]
             maker_vol_30d = _ACTIVITY_TIER_CACHE["maker_vol_30d"]
             est_app_tier = _ACTIVITY_TIER_CACHE["est_app_tier"]
+            recent_trades = list(_ACTIVITY_TIER_CACHE.get("recent_trades") or [])
         elif hasattr(client.portfolio, "activities"):
             try:
                 cutoff = datetime.now(timezone.utc) - timedelta(days=30)
@@ -241,7 +244,8 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
                         if a.get("type") != "ACTIVITY_TYPE_TRADE":
                             continue
                         t = a.get("trade") or {}
-                        ts_raw = str(t.get("createTime") or "").replace("Z", "+00:00")
+                        ts_iso = str(t.get("createTime") or "")
+                        ts_raw = ts_iso.replace("Z", "+00:00")
                         if ts_raw:
                             try:
                                 if datetime.fromisoformat(ts_raw) < cutoff:
@@ -251,10 +255,23 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
                         px_v = float(((t.get("price") or {}).get("value")) or 0.0)
                         qty_v = float(t.get("qtyDecimal") or t.get("qty") or 0.0)
                         notional = px_v * qty_v
-                        if t.get("isAggressor"):
+                        is_agg = bool(t.get("isAggressor"))
+                        if is_agg:
                             tv += notional
                         else:
                             mv += notional
+                        if len(recent_trades) < 30:
+                            recent_trades.append(
+                                {
+                                    "time_utc": ts_iso[:19].replace("T", " "),
+                                    "market_slug": str(t.get("marketSlug") or t.get("market_slug") or ""),
+                                    "side": str(t.get("side") or t.get("intent") or "").replace("ORDER_INTENT_", "").replace("BUY_", ""),
+                                    "price": round(px_v, 4),
+                                    "qty": round(qty_v, 2),
+                                    "cost_usd": round(notional, 2),
+                                    "role": "Taker" if is_agg else "Maker ($0)",
+                                }
+                            )
                     if act_resp.get("eof", True) or not act_resp.get("nextCursor"):
                         break
                     act_cursor = str(act_resp["nextCursor"])
@@ -272,6 +289,7 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
                             "taker_vol_30d": taker_vol_30d,
                             "maker_vol_30d": maker_vol_30d,
                             "est_app_tier": est_app_tier,
+                            "recent_trades": recent_trades,
                         }
                     )
             except Exception:
@@ -289,6 +307,7 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
             "est_app_tier": est_app_tier,
             "positions": active_positions,
             "open_orders": open_orders,
+            "recent_trades": recent_trades,
         }
     except Exception as exc:
         return {
@@ -490,6 +509,7 @@ def build_dashboard_payload(
     cum_taker = 0.0
     cum_maker = 0.0
     cum_clean_taker = 0.0
+    cum_clean_maker = 0.0
     cum_units = 0.0
     for idx, t in enumerate(settled_chrono, 1):
         tp = float(t.get("paper_pnl_usd", 0.0))
@@ -498,6 +518,7 @@ def build_dashboard_payload(
         cum_maker += mp
         if t.get("confidence_tier") != "CHECK INJURY":
             cum_clean_taker += tp
+            cum_clean_maker += mp
             u = float(t.get("unit_size", 0.0))
             eff_cost = float(t.get("effective_cost") or t.get("price_paid") or 0.5)
             cum_units += (u * ((1.0 / max(0.02, eff_cost)) - 1.0)) if t.get("status") == "WON" else (-u)
@@ -509,47 +530,35 @@ def build_dashboard_payload(
                 "taker_cum": round(cum_taker, 2),
                 "maker_cum": round(cum_maker, 2),
                 "clean_taker_cum": round(cum_clean_taker, 2),
+                "clean_maker_cum": round(cum_clean_maker, 2),
                 "clean_units_cum": round(cum_units, 2),
             }
         )
 
     recommendations: list[dict[str, str]] = []
-    if learning["ready"]:
-        opt_w = learning["optimal_blend_weight"]
-        bsk = learning["brier_skill_vs_market"]
+    lr_active = learning_clean if learning_clean.get("ready") else learning
+    if lr_active["ready"]:
+        opt_w = lr_active["optimal_blend_weight"]
+        bsk = lr_active["brier_skill_vs_market"]
         sev = "good" if (bsk is not None and bsk >= 0) else "warn"
         recommendations.append(
             {
                 "severity": sev,
-                "title": f"Empirical Optimal Blend Weight = {opt_w:.2f} (N={learning['n_usable']} settled)",
+                "title": f"Optimal Model Blend Weight = {opt_w:.2f} (N={lr_active['n_usable']} graded)",
                 "detail": (
-                    f"Blended Brier {learning['model_brier']:.4f} vs Market Mid {learning['market_brier']:.4f} "
-                    f"(Skill {bsk:+.4f}). Clean-tier optimal blend = {learning_clean.get('optimal_blend_weight')}. "
-                    "Edit `market_blend_weight` in configs/models/*.json and A/B test with `model_lab.py`."
+                    f"Model Brier {lr_active['model_brier']:.4f} vs Market Mid {lr_active['market_brier']:.4f} "
+                    f"(Skill {bsk:+.4f})."
                 ),
             }
         )
-    if overall["settled"] < 50:
+    if clean_summary["settled"] < 50:
         recommendations.append(
             {
                 "severity": "info",
-                "title": f"Sample-Size Promotion Gate ({overall['settled']}/50 settled trades)",
-                "detail": "Keep running the 24/7 read-only loop until >=50 settled trades per sport confirm positive CLV and Brier skill.",
+                "title": f"Sample Size Building ({clean_summary['settled']}/50 graded plays)",
+                "detail": "Calibration metrics tighten automatically as more games finish each night.",
             }
         )
-    if clean_summary["settled"] > 0 and quarantine_summary["settled"] > 0:
-        if quarantine_summary["taker_pnl_usd"] < clean_summary["taker_pnl_usd"]:
-            recommendations.append(
-                {
-                    "severity": "good",
-                    "title": "CHECK INJURY Quarantine Protecting Edge",
-                    "detail": (
-                        f"Clean A+/A/B tiers: ${clean_summary['taker_pnl_usd']:+.2f} "
-                        f"({clean_summary['taker_roi_pct']:+.1f}% ROI | {clean_summary['units_net']:+.2f}u) vs "
-                        f"CHECK INJURY: ${quarantine_summary['taker_pnl_usd']:+.2f}."
-                    ),
-                }
-            )
     for sp, stat in by_sport.items():
         if stat["settled"] >= 10 and stat["calibration_gap_pct"] is not None:
             if stat["calibration_gap_pct"] < -3.5:
@@ -650,7 +659,7 @@ def build_dashboard_payload(
             dedup_pending[k] = t
     pending_plays = list(dedup_pending.values())
     pending_plays.sort(key=lambda x: (0 if x.get("confidence_tier") != "CHECK INJURY" else 1, -float(x.get("fee_adj_ev_pct", 0.0))))
-    best_value_bets = rank_best_value_bets(
+    raw_ranked = rank_best_value_bets(
         pending_plays,
         balance_usd=sizing_balance,
         sizing_mode="units",
@@ -660,6 +669,20 @@ def build_dashboard_payload(
         exclude_started=True,
         top_n=120,
     )
+    # Keep at most 1 best line per (event_slug, market_type) on team games (no duplicate alt-totals/spreads)
+    best_value_bets: list[dict[str, Any]] = []
+    seen_game_mkt: set[tuple[str, str]] = set()
+    for b in raw_ranked:
+        sp = str(b.get("sport") or "").upper()
+        if sp != "NFL_PROPS":
+            gk = (str(b.get("event_slug") or b.get("matchup") or ""), str(b.get("market_type") or ""))
+            if gk[0] and gk[1] and gk in seen_game_mkt:
+                continue
+            seen_game_mkt.add(gk)
+        best_value_bets.append(b)
+    for i, b in enumerate(best_value_bets, start=1):
+        b["rank"] = i
+
     if account_snap and account_snap.get("connected"):
         pos_by_slug = {p["market_slug"]: p for p in account_snap.get("positions", [])}
         open_order_slugs = {o["market_slug"] for o in account_snap.get("open_orders", []) if o.get("market_slug")}
@@ -687,6 +710,19 @@ def build_dashboard_payload(
         k = (str(t.get("market_slug") or t.get("trade_id") or ""), str(t.get("side") or ""))
         dedup_settled[k] = t
     recent_settled = list(reversed(list(dedup_settled.values())[-150:]))
+    clean_settled_unique = [t for t in recent_settled if t.get("confidence_tier") != "CHECK INJURY"]
+    by_sport_clean = {
+        sp: _summarize_bucket([t for t in clean_trades if str(t.get("sport", "UNK")).upper() == sp])
+        for sp in sorted({str(t.get("sport", "UNK")).upper() for t in clean_trades})
+    }
+    by_market_clean = {
+        mt: _summarize_bucket([t for t in clean_trades if str(t.get("market_type", "UNK")).upper() == mt])
+        for mt in sorted({str(t.get("market_type", "UNK")).upper() for t in clean_trades})
+    }
+    by_model_clean = {
+        mv: _summarize_bucket([t for t in clean_trades if str(t.get("model_version", "UNK")) == mv])
+        for mv in sorted({str(t.get("model_version", "UNK")) for t in clean_trades})
+    }
 
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -701,6 +737,9 @@ def build_dashboard_payload(
         "by_model": by_model,
         "by_market": by_market,
         "by_tier": by_tier,
+        "by_sport_clean": by_sport_clean,
+        "by_market_clean": by_market_clean,
+        "by_model_clean": by_model_clean,
         "equity_curve": eq_curve,
         "recommendations": recommendations,
         "model_configs": model_configs,
@@ -709,6 +748,7 @@ def build_dashboard_payload(
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
         "recent_settled": recent_settled,
+        "graded_plays": clean_settled_unique,
         "bot_spend": bot_spend,
         "bot_audit_tail": bot_audit_tail,
     }
@@ -879,7 +919,7 @@ DASHBOARD_HTML = """<!doctype html>
     <div style="display:flex;align-items:center;gap:18px;min-width:0;">
       <div class="brand"><span class="brand-dot"></span>Edge Model</div>
       <nav class="nav-tabs">
-        <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Today&apos;s Picks (<span id="bv-cnt">0</span>)</button>
+        <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Plays (<span id="bv-cnt">0</span>)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Record</button>
       </nav>
@@ -897,10 +937,10 @@ DASHBOARD_HTML = """<!doctype html>
 </header>
 
 <div class="wrap">
-  <!-- TAB 1: TODAY'S PICKS (CLEAN 2-COLUMN TRADING DESK) -->
+  <!-- TAB 1: PLAYS (CLEAN 2-COLUMN TRADING DESK) -->
   <section id="tab-picks">
     <div class="desk-grid">
-      <!-- LEFT: CLEAN RANKED PICKS -->
+      <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
         <div class="bar">
           <div id="sport-hub-tabs" class="sport-pills"></div>
@@ -923,7 +963,7 @@ DASHBOARD_HTML = """<!doctype html>
 
         <div class="board-card">
           <div class="pick-head">
-            <div>Best Value Bets &bull; Click any pick for model math</div>
+            <div>Best Value Bets &bull; Click any play for model math</div>
             <div style="text-align:right;" id="col-px-hdr">Maker ($0)</div>
             <div style="text-align:right;">Fair %</div>
             <div style="text-align:right;">Edge</div>
@@ -934,8 +974,7 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
 
         <div class="bar" style="font-size:11.5px;color:var(--dim);">
-          <span>Quotes from Polymarket US BBO (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO). Informational analytics only &mdash; not investment advice.</span>
-          <button id="btn-toggle-blocked" class="qbtn" style="font-size:11px;" onclick="toggleBlockedView()">Blocked (<span id="blocked-cnt">0</span>)</button>
+          <span>Live Polymarket US BBO (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO). Every order requires your Preview &amp; Confirm click. Informational analytics only.</span>
         </div>
       </div>
 
@@ -1116,7 +1155,7 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
-  <!-- TAB 2: MY ACCOUNT (CLEAN POSITIONS & OPEN ORDERS) -->
+  <!-- TAB 2: MY ACCOUNT (REAL POSITIONS, OPEN ORDERS & RECENT FILLS) -->
   <section id="tab-account" class="hidden" style="display:grid;gap:14px;">
     <div id="acct-kpis" class="kpi-grid"></div>
     <div class="two-col">
@@ -1129,19 +1168,22 @@ DASHBOARD_HTML = """<!doctype html>
         <div class="scroll"><table id="acct-ord-tbl"></table></div>
       </div>
     </div>
+    <div class="card">
+      <h2>Recent Executed Bets <span class="sub">Real Polymarket US fills (last 30d)</span></h2>
+      <div class="scroll" style="max-height:320px;"><table id="acct-trades-tbl"></table></div>
+    </div>
   </section>
 
-  <!-- TAB 3: RECORD & TRACK RECORD (WITH COLLAPSIBLE UNDER-THE-HOOD DRAWER) -->
+  <!-- TAB 3: MODEL RECORD (CLEAN GRADED PLAYS ONLY) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="kpi-grid" id="kpis"></div>
 
-    <!-- Front-and-center Graded Picks History (default: Clean Picks Only + Latest Graded Date) -->
+    <!-- Front-and-center Graded Plays (Date + Sport filters only) -->
     <div class="card">
-      <h2>Graded Picks History
+      <h2>Graded Plays
         <span class="ctrl-row">
-          <select id="gr-date" onchange="renderGradedHistory()"><option value="LATEST">Latest Graded Day</option><option value="ALL">All Dates</option></select>
+          <select id="gr-date" onchange="renderGradedHistory()"><option value="LATEST">Latest Day</option><option value="ALL">All Dates</option></select>
           <select id="gr-sport" onchange="renderGradedHistory()"><option value="ALL">All Sports</option><option value="NBA">NBA</option><option value="NHL">NHL</option><option value="NFL">NFL</option><option value="NFL_PROPS">NFL Props</option><option value="NCAAB">NCAAB</option></select>
-          <select id="gr-tier" onchange="renderGradedHistory()"><option value="CLEAN" selected>Clean Picks Only</option><option value="ALL">All (incl. Blocked)</option><option value="BLOCKED">Blocked Only ($0)</option></select>
         </span>
       </h2>
       <div id="gr-summary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;"></div>
@@ -1150,35 +1192,33 @@ DASHBOARD_HTML = """<!doctype html>
 
     <div class="two-col">
       <div class="card">
-        <h2>Cumulative Paper PnL <span style="font-size:11px;font-weight:500;"><span class="blue">&#9632; Clean</span> &nbsp; <span class="pos">&#9632; Maker ($0 fee)</span> &nbsp; <span style="color:var(--dim)">&#9632; All</span></span></h2>
+        <h2>Model Return Curve <span style="font-size:11px;font-weight:500;"><span class="pos">&#9632; Maker ($0 fee)</span> &nbsp; <span class="blue">&#9632; Instant Fill</span></span></h2>
         <svg id="eq-chart" class="chart" viewBox="0 0 700 220"></svg>
       </div>
       <div class="card">
-        <h2>Calibration &amp; Model Health <span id="daemon-pill" class="pill"></span></h2>
+        <h2>Model Health <span id="daemon-pill" class="pill"></span></h2>
         <div id="recs"></div>
       </div>
     </div>
     <div class="card">
-      <h2>Performance Breakdown
+      <h2>Breakdown
         <span class="qbtns">
-          <button class="qbtn active" onclick="switchBreak('by_sport', this)">By Sport</button>
-          <button class="qbtn" onclick="switchBreak('by_tier', this)">By Tier</button>
-          <button class="qbtn" onclick="switchBreak('by_market', this)">By Market</button>
-          <button class="qbtn" onclick="switchBreak('by_model', this)">By Model</button>
+          <button class="qbtn active" onclick="switchBreak('by_sport_clean', this)">By Sport</button>
+          <button class="qbtn" onclick="switchBreak('by_market_clean', this)">By Market</button>
+          <button class="qbtn" onclick="switchBreak('by_model_clean', this)">By Model</button>
         </span>
       </h2>
       <div class="scroll"><table id="break-tbl"></table></div>
     </div>
 
-    <!-- Collapsible Under-the-Hood Drawer (keeps main screen clutter-free) -->
+    <!-- Compact How Edge Works & Calculator Drawer -->
     <details class="hood">
-      <summary>Under the Hood: How Edge Is Calculated, Live Sizing Simulator &amp; Raw Paper Audit Log <span style="font-size:11.5px;color:var(--blue);">Expand &darr;</span></summary>
+      <summary>How Edge Is Calculated &amp; Active Models <span style="font-size:11.5px;color:var(--blue);">Expand &darr;</span></summary>
       <div style="display:grid;gap:14px;">
         <div class="steps4">
           <div class="step-box"><b>1. Live Top-of-Book BBO</b>Uses Polymarket US <code>bestAsk</code> (YES) or <code>1 &minus; bestBid</code> (NO). Never stale last trade price.</div>
-          <div class="step-box"><b>2. Model + Sharp Blend</b>Combines independent model (35%&ndash;45%) with devigged Pinnacle/sharp odds (55%&ndash;65%) in log-odds space.</div>
-          <div class="step-box"><b>3. Official Fee Math</b>Deducts <code>0.0695 &times; p &times; (1&minus;p)</code> for taker orders. Resting Maker bids pay $0 fee.</div>
-          <div class="step-box"><b class="warn">4. Injury Guardrail</b>Disagreements &gt;12% vs Pinnacle (or &gt;15% vs PM mid) are auto-blocked at $0.</div>
+          <div class="step-box"><b>2. Model + Sharp Blend</b>Combines independent v3 prediction model (35%&ndash;45%) with devigged Pinnacle/sharp odds (55%&ndash;65%) in log-odds space.</div>
+          <div class="step-box"><b>3. Official Fee Math</b>Resting Maker bids pay $0 fee. Instant IOC orders deduct <code>0.0695 &times; p &times; (1&minus;p)</code>.</div>
         </div>
 
         <div class="calc-grid">
@@ -1196,17 +1236,6 @@ DASHBOARD_HTML = """<!doctype html>
               <label style="color:var(--muted);">1.0u = % <input id="inp-upct" type="number" value="2.0" step="0.5" style="width:62px;" oninput="renderBestValue()"/></label>
             </div>
             <div class="scroll" style="max-height:175px;"><table id="cfg-tbl"></table></div>
-          </div>
-        </div>
-
-        <div class="two-col">
-          <div class="m-box">
-            <div style="font-weight:700;margin-bottom:8px;">Recent Settled Paper Grades</div>
-            <div class="scroll" style="max-height:240px;"><table id="settled-tbl"></table></div>
-          </div>
-          <div class="m-box">
-            <div style="font-weight:700;margin-bottom:8px;">Raw Paper Audit Log (<span id="pending-cnt">0</span> unfiltered)</div>
-            <div class="scroll" style="max-height:240px;"><table id="pending-tbl"></table></div>
           </div>
         </div>
       </div>
@@ -1242,10 +1271,9 @@ DASHBOARD_HTML = """<!doctype html>
 <script>
 let DATA = null;
 let CUR_TAB = 'picks';
-let CUR_BREAK = 'by_sport';
+let CUR_BREAK = 'by_sport_clean';
 let CUR_BV_SPORT = 'ALL';
 let BEST_ONLY = false;
-let SHOW_BLOCKED = false;
 let CUR_SLIP_TAB = 'straight';
 let BOARD_LIMIT = 8;
 let RR_MODE = '2';
@@ -1290,7 +1318,6 @@ function humanizeSlug(slug) {
 const sigPill = p => {
   if (p.signal_rank === 3) return '<span class="badge b-gold">&#9733; Strong</span>';
   if (p.signal_rank === 2) return '<span class="badge b-sharp">Sharp</span>';
-  if (p.signal_rank === 0) return '<span class="badge b-inj">Blocked</span>';
   return '<span class="badge b-mod">Model</span>';
 };
 
@@ -1327,8 +1354,7 @@ function _getMinBetUsd() {
 }
 
 function _getPlayBySlug(slug) {
-  const all = [...(DATA?.best_value_bets || []), ...(DATA?.quarantined_plays || [])];
-  return all.find(p => p.market_slug === slug) || CUSTOM_PLAYS[slug] || null;
+  return (DATA?.best_value_bets || []).find(p => p.market_slug === slug) || CUSTOM_PLAYS[slug] || null;
 }
 
 function _getSelectedPlays() {
@@ -1498,11 +1524,24 @@ function renderAccount(acct) {
       <td class="num">${o.leaves_quantity ?? o.quantity ?? '-'}</td>
       <td class="num">${o.id && o.market_slug ? `<button class="btn-danger" onclick="cancelOpenOrder('${o.id}','${o.market_slug}')">Cancel</button>` : ''}</td>
     </tr>`).join('') || '<tr><td colspan="5" style="color:var(--muted);">No resting open orders.</td></tr>'}</tbody>`;
+
+  const trTbl = document.getElementById('acct-trades-tbl');
+  if (trTbl) {
+    trTbl.innerHTML = `<thead><tr><th>Time (UTC)</th><th>Market</th><th>Side</th><th>Type</th><th class="num">Price</th><th class="num">Qty</th><th class="num">Cost</th></tr></thead>
+      <tbody>${(acct.recent_trades||[]).map(t => `<tr>
+        <td style="white-space:nowrap;color:var(--muted);">${escHtml(String(t.time_utc||'').replace('T',' ').slice(5,16))}</td>
+        <td><b>${escHtml(humanizeSlug(t.market_slug||''))}</b><div style="font-size:10.5px;color:var(--dim);">${escHtml(t.market_slug||'')}</div></td>
+        <td><span class="badge ${t.side==='YES'?'b-ap':'b-a'}">${escHtml(t.side||'')}</span></td>
+        <td><span class="badge ${t.role==='Maker'?'b-sharp':'b-mod'}">${escHtml(t.role||'')}</span></td>
+        <td class="num">${t.price!=null?(Number(t.price)*100).toFixed(1)+'c':'-'}</td>
+        <td class="num">${t.qty!=null?Number(t.qty).toFixed(1):'-'}</td>
+        <td class="num"><b>${t.cost_usd!=null?'$'+Number(t.cost_usd).toFixed(2):'-'}</b></td>
+      </tr>`).join('') || '<tr><td colspan="7" style="color:var(--muted);">No recent fills found in the last 30 days.</td></tr>'}</tbody>`;
+  }
 }
 
 function setBvSport(sp) { CUR_BV_SPORT = sp; renderBestValue(); }
-function toggleBestOnly() { BEST_ONLY = !BEST_ONLY; SHOW_BLOCKED = false; document.getElementById('btn-best-only').classList.toggle('active', BEST_ONLY); renderBestValue(); }
-function toggleBlockedView() { SHOW_BLOCKED = !SHOW_BLOCKED; document.getElementById('btn-toggle-blocked').classList.toggle('active', SHOW_BLOCKED); renderBestValue(); }
+function toggleBestOnly() { BEST_ONLY = !BEST_ONLY; document.getElementById('btn-best-only').classList.toggle('active', BEST_ONLY); renderBestValue(); }
 function setBoardLimit(v) { BOARD_LIMIT = Math.max(1, parseInt(v, 10) || 8); renderBestValue(); }
 function showMorePlays(n) { BOARD_LIMIT = n >= 999 ? 999 : BOARD_LIMIT + n; if (BOARD_LIMIT >= 999) document.getElementById('bv-limit').value = '999'; renderBestValue(); }
 
@@ -1854,18 +1893,16 @@ function renderPropLadderPane() {
 
 function renderBestValue() {
   if (!DATA) return;
-  const allClean = DATA.best_value_bets || [];
-  const quarList = DATA.quarantined_plays || [];
-  document.getElementById('bv-cnt').textContent = allClean.length;
-  document.getElementById('blocked-cnt').textContent = quarList.length;
+  const allPlays = DATA.best_value_bets || [];
+  document.getElementById('bv-cnt').textContent = allPlays.length;
 
   // Clean single-row Sport Pills
   const sportDefs = [
-    ['ALL', 'All', allClean.length],
-    ['NFL', 'NFL (Games + Props)', allClean.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
-    ['NBA', 'NBA', allClean.filter(p => p.sport === 'NBA').length],
-    ['NHL', 'NHL', allClean.filter(p => p.sport === 'NHL').length],
-    ['NCAAB', 'NCAAB', allClean.filter(p => p.sport === 'NCAAB').length],
+    ['ALL', 'All', allPlays.length],
+    ['NFL', 'NFL (Games + Props)', allPlays.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
+    ['NBA', 'NBA', allPlays.filter(p => p.sport === 'NBA').length],
+    ['NHL', 'NHL', allPlays.filter(p => p.sport === 'NHL').length],
+    ['NCAAB', 'NCAAB', allPlays.filter(p => p.sport === 'NCAAB').length],
   ];
   document.getElementById('sport-hub-tabs').innerHTML = sportDefs.map(([k, lbl, cnt]) =>
     `<button class="sp-btn ${k===CUR_BV_SPORT?'active':''}" onclick="setBvSport('${k}')">${lbl} <span style="opacity:.7;">(${cnt})</span></button>`
@@ -1876,7 +1913,7 @@ function renderBestValue() {
   const style = document.getElementById('slate-style')?.value || 'maker';
   document.getElementById('col-px-hdr').textContent = style === 'maker' ? 'Maker ($0)' : 'Ask (IOC)';
 
-  let list = SHOW_BLOCKED ? [...quarList] : allClean.filter(p => !BEST_ONLY || p.signal_rank === 3);
+  let list = allPlays.filter(p => !BEST_ONLY || p.signal_rank === 3);
   list = list.filter(p => _matchesSport(p, CUR_BV_SPORT));
   if (searchQ) {
     list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.pregame_notes||''}`.toLowerCase().includes(searchQ));
@@ -1899,9 +1936,7 @@ function renderBestValue() {
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
     const mkrOnlyTag = p.maker_only_spread ? `<span class="badge b-sharp">MAKER</span>` : '';
     const projTxt = p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
-    const btnHtml = p.signal_rank > 0
-      ? `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`
-      : `<span class="badge b-inj">$0</span>`;
+    const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
       <div class="pk-main">
         <div class="pk-title">${sigPill(p)} <span>${escHtml(cleanSelection(p.selection))}</span> ${mkrOnlyTag} ${heldTag}</div>
@@ -2176,28 +2211,30 @@ function runCalc() {
 }
 
 function renderRecord(d) {
-  const o = d.overall, c = d.clean_tiers, lr = d.learning || {};
+  const c = d.clean_tiers || d.overall || {};
+  const lr = (d.learning_clean && d.learning_clean.ready) ? d.learning_clean : (d.learning || {});
+  const w = c.wins ?? 0, l = c.losses ?? 0;
   document.getElementById('kpis').innerHTML = [
-    ['Clean Record PnL', `<span class="${cls(c.taker_pnl_usd)}">${fmt$(c.taker_pnl_usd)}</span>`, `${fmtPct(c.taker_roi_pct)} ROI • ${c.settled} graded`],
-    ['Win Rate vs Exp', `${c.win_rate_pct ?? 'n/a'}%`, `Expected ${c.exp_win_rate_pct ?? 'n/a'}%`],
-    ['Mean CLV', `<span class="${cls(o.mean_clv_cents)}">${o.mean_clv_cents!=null?(o.mean_clv_cents>=0?'+':'')+o.mean_clv_cents.toFixed(2)+'c':'n/a'}</span>`, `Beat close ${o.beat_close_pct ?? 'n/a'}%`],
-    ['Model Brier', `${o.brier!=null?o.brier.toFixed(4):'n/a'}`, lr.ready ? `Market ${lr.market_brier.toFixed(4)}` : 'Calibrating'],
-  ].map(([l,v,s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+    ['Model Record', `${w}W&ndash;${l}L`, `${c.win_rate_pct ?? 'n/a'}% win (exp ${c.exp_win_rate_pct ?? 'n/a'}%)`],
+    ['Maker ($0 Fee) ROI', `<span class="${cls(c.maker_roi_pct)}">${fmtPct(c.maker_roi_pct)}</span>`, `${fmt$(c.maker_pnl_usd)} across ${c.settled || 0} graded`],
+    ['Instant Fill ROI', `<span class="${cls(c.taker_roi_pct)}">${fmtPct(c.taker_roi_pct)}</span>`, `${fmt$(c.taker_pnl_usd)} after taker fees`],
+    ['Closing Line Value', `<span class="${cls(c.mean_clv_cents)}">${c.mean_clv_cents!=null?(c.mean_clv_cents>=0?'+':'')+c.mean_clv_cents.toFixed(2)+'c':'n/a'}</span>`, lr.ready ? `Brier ${lr.model_brier.toFixed(4)} vs ${lr.market_brier.toFixed(4)}` : `Beat close ${c.beat_close_pct ?? 'n/a'}%`],
+  ].map(([lbl,v,s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
 
   const curve = d.equity_curve || [];
   const svg = document.getElementById('eq-chart');
   if (curve.length < 2) {
-    svg.innerHTML = `<text x="350" y="115" text-anchor="middle" fill="#94a3b8" font-size="13">Waiting for settled trades...</text>`;
+    svg.innerHTML = `<text x="350" y="115" text-anchor="middle" fill="#94a3b8" font-size="13">Waiting for graded plays...</text>`;
   } else {
-    const vals = curve.flatMap(p => [p.taker_cum, p.maker_cum, p.clean_taker_cum, 0]);
+    const mKey = curve[0].clean_maker_cum != null ? 'clean_maker_cum' : 'maker_cum';
+    const vals = curve.flatMap(p => [p[mKey], p.clean_taker_cum, 0]);
     const mn = Math.min(...vals)-5, mx = Math.max(...vals)+5, W=700, H=220, pad=34;
     const x = i => pad + (i/(curve.length-1))*(W-2*pad);
     const y = v => H - pad - ((v-mn)/Math.max(1,mx-mn))*(H-2*pad);
     const path = k => curve.map((p,i)=>`${i===0?'M':'L'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join(' ');
     svg.innerHTML = `<line x1="${pad}" y1="${y(0).toFixed(1)}" x2="${W-pad}" y2="${y(0).toFixed(1)}" stroke="#334155" stroke-dasharray="4 4"/>
-      <path d="${path('taker_cum')}" fill="none" stroke="#64748b" stroke-width="1.6"/>
-      <path d="${path('maker_cum')}" fill="none" stroke="#22c55e" stroke-width="2.2"/>
-      <path d="${path('clean_taker_cum')}" fill="none" stroke="#38bdf8" stroke-width="2.5"/>`;
+      <path d="${path(mKey)}" fill="none" stroke="#22c55e" stroke-width="2.4"/>
+      <path d="${path('clean_taker_cum')}" fill="none" stroke="#38bdf8" stroke-width="2.2"/>`;
   }
 
   document.getElementById('recs').innerHTML = (d.recommendations||[]).map(r =>
@@ -2206,18 +2243,17 @@ function renderRecord(d) {
 
   renderGradedHistory();
   renderBreakdown(CUR_BREAK);
-  document.getElementById('cfg-tbl').innerHTML = `<thead><tr><th>Model</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
-    <tbody>${(d.model_configs||[]).map(x=>`<tr><td><b>${x.model_version}</b></td><td>${x.sport}</td><td class="num">${x.min_ev_pct??'-'}%</td></tr>`).join('')}</tbody>`;
-  document.getElementById('settled-tbl').innerHTML = `<thead><tr><th>Date</th><th>Pick</th><th>Res</th><th class="num">PnL</th></tr></thead>
-    <tbody>${(d.recent_settled||[]).slice(0,40).map(t=>`<tr><td>${(t.event_date||'').slice(5)}</td><td>${escHtml(cleanSelection(t.selection))}</td><td class="${t.status==='WON'?'pos':'neg'}"><b>${t.status}</b></td><td class="num ${cls(t.paper_pnl_usd)}">${fmt$(t.paper_pnl_usd)}</td></tr>`).join('')}</tbody>`;
-  const pp = d.pending_plays || [];
-  document.getElementById('pending-cnt').textContent = pp.length;
-  document.getElementById('pending-tbl').innerHTML = `<thead><tr><th>Tier</th><th>Sport</th><th>Raw Model Pick</th><th class="num">Raw EV</th></tr></thead>
-    <tbody>${pp.map(p=>`<tr><td>${escHtml(p.confidence_tier||'')}</td><td>${p.sport}</td><td>${escHtml(cleanSelection(p.selection))}</td><td class="num pos">${fmtPct(p.fee_adj_ev_pct)}</td></tr>`).join('')}</tbody>`;
+  const cfgTbl = document.getElementById('cfg-tbl');
+  if (cfgTbl) {
+    cfgTbl.innerHTML = `<thead><tr><th>Model</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
+      <tbody>${(d.model_configs||[]).map(x=>`<tr><td><b>${x.model_version}</b></td><td>${x.sport}</td><td class="num">${x.min_ev_pct??'-'}%</td></tr>`).join('')}</tbody>`;
+  }
 }
 
 function renderGradedHistory() {
-  const all = (DATA && DATA.recent_settled) ? DATA.recent_settled : [];
+  const all = (DATA && DATA.graded_plays)
+    ? DATA.graded_plays
+    : ((DATA && DATA.recent_settled) ? DATA.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
   const dtSel = document.getElementById('gr-date');
   const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
   const latestDate = dates[0] || '';
@@ -2229,19 +2265,14 @@ function renderGradedHistory() {
   }
   const dtFilter = dtSel ? dtSel.value : 'LATEST';
   const spFilter = document.getElementById('gr-sport')?.value || 'ALL';
-  const tierFilter = document.getElementById('gr-tier')?.value || 'CLEAN';
 
-  let rows = all.filter(t => {
+  const shown = all.filter(t => {
     const dt = String(t.event_date || '').slice(0, 10);
     if (dtFilter === 'LATEST' && latestDate && dt !== latestDate) return false;
     if (dtFilter !== 'LATEST' && dtFilter !== 'ALL' && dt !== dtFilter) return false;
     if (spFilter !== 'ALL' && String(t.sport || '').toUpperCase() !== spFilter) return false;
     return true;
   });
-
-  const cleanAll = rows.filter(t => t.confidence_tier !== 'CHECK INJURY');
-  const blockedAll = rows.filter(t => t.confidence_tier === 'CHECK INJURY');
-  const shown = tierFilter === 'CLEAN' ? cleanAll : (tierFilter === 'BLOCKED' ? blockedAll : rows);
 
   const w = shown.filter(t => t.status === 'WON').length;
   const l = shown.length - w;
@@ -2250,21 +2281,19 @@ function renderGradedHistory() {
   const tPnl = shown.reduce((a, t) => a + Number(t.paper_pnl_usd || 0), 0);
   const mPnl = shown.reduce((a, t) => a + Number(t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : (t.paper_pnl_usd || 0)), 0);
   const mRoi = staked > 0 ? (100 * mPnl / staked) : 0;
-  const bw = blockedAll.filter(t => t.status === 'WON').length;
-  const bl = blockedAll.length - bw;
+  const tRoi = staked > 0 ? (100 * tPnl / staked) : 0;
 
   const sumEl = document.getElementById('gr-summary');
   if (sumEl) {
     sumEl.innerHTML = `
       <span class="pill ${w>=l?'live':''}"><b>${w}W&ndash;${l}L</b> (${wr}%)</span>
-      <span class="pill">Maker ($0 fee): <b class="${cls(mPnl)}" style="margin-left:4px;">${fmt$(mPnl)} (${fmtPct(mRoi)})</b></span>
-      <span class="pill">Taker: <b class="${cls(tPnl)}" style="margin-left:4px;">${fmt$(tPnl)}</b></span>
-      ${blockedAll.length ? `<span class="pill">Guardrail Blocked ($0): <b style="margin-left:4px;color:var(--amber);">${bw}W&ndash;${bl}L</b></span>` : ''}`;
+      <span class="pill">Maker ($0 fee): <b class="${cls(mPnl)}" style="margin-left:4px;">${fmtPct(mRoi)} (${fmt$(mPnl)})</b></span>
+      <span class="pill">Instant Fill: <b class="${cls(tPnl)}" style="margin-left:4px;">${fmtPct(tRoi)} (${fmt$(tPnl)})</b></span>`;
   }
 
   const tbl = document.getElementById('graded-hist-tbl');
   if (tbl) {
-    tbl.innerHTML = `<thead><tr><th>Date</th><th>Sport</th><th>Matchup</th><th>Pick</th><th class="num">Mkr / Ask</th><th class="num">Fair</th><th>Final</th><th>Result</th><th class="num">Maker PnL</th></tr></thead>
+    tbl.innerHTML = `<thead><tr><th>Date</th><th>Sport</th><th>Matchup</th><th>Play</th><th class="num">Mkr / Ask</th><th class="num">Fair</th><th>Final</th><th>Result</th><th class="num">Maker Return</th></tr></thead>
       <tbody>${shown.map(t => {
         const matchup = (t.away_team && t.home_team) ? `${t.away_team} @ ${t.home_team}` : (t.event_slug || '');
         const ask = Number(t.price_paid || 0) * 100;
@@ -2272,12 +2301,11 @@ function renderGradedHistory() {
         const fair = Number(t.blended_prob || 0) * 100;
         const fin = t.final_score || (t.actual_away_score != null ? `${Math.round(t.actual_away_score)}-${Math.round(t.actual_home_score)}` : (t.actual_stat != null ? `Stat ${t.actual_stat}` : '-'));
         const mp = t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : t.paper_pnl_usd;
-        const blockedTag = t.confidence_tier === 'CHECK INJURY' ? ' <span class="badge b-inj">BLOCKED</span>' : '';
         return `<tr>
           <td>${(t.event_date||'').slice(5)}</td>
           <td><span class="badge b-spt">${escHtml(t.sport||'')}</span></td>
           <td>${escHtml(matchup)}</td>
-          <td><b>${escHtml(cleanSelection(t.selection))}</b>${blockedTag}</td>
+          <td><b>${escHtml(cleanSelection(t.selection))}</b></td>
           <td class="num"><span class="blue">${mkr.toFixed(0)}c</span> / ${ask.toFixed(0)}c</td>
           <td class="num">${fair.toFixed(0)}%</td>
           <td>${escHtml(String(fin))}</td>
@@ -2291,13 +2319,13 @@ function renderGradedHistory() {
 function renderBreakdown(key) {
   CUR_BREAK = key;
   const rows = Object.entries(DATA[key] || {}).map(([k, s]) => `<tr>
-    <td><b>${escHtml(k)}</b></td><td class="num">${s.settled} / ${s.pending}p</td>
+    <td><b>${escHtml(k)}</b></td><td class="num">${s.wins??0}W&ndash;${s.losses??0}L</td>
     <td class="num">${s.win_rate_pct??'-'}% <span class="sub">(${s.exp_win_rate_pct??'-'}%)</span></td>
-    <td class="num ${cls(s.taker_pnl_usd)}">${fmt$(s.taker_pnl_usd)} (${fmtPct(s.taker_roi_pct)})</td>
-    <td class="num ${cls(s.maker_pnl_usd)}">${fmt$(s.maker_pnl_usd)}</td>
+    <td class="num ${cls(s.maker_roi_pct)}">${fmtPct(s.maker_roi_pct)} <span class="sub">(${fmt$(s.maker_pnl_usd)})</span></td>
+    <td class="num ${cls(s.taker_roi_pct)}">${fmtPct(s.taker_roi_pct)} <span class="sub">(${fmt$(s.taker_pnl_usd)})</span></td>
     <td class="num ${cls(s.mean_clv_cents)}">${s.mean_clv_cents!=null?(s.mean_clv_cents>=0?'+':'')+s.mean_clv_cents.toFixed(1)+'c':'-'}</td>
   </tr>`).join('');
-  document.getElementById('break-tbl').innerHTML = `<thead><tr><th>Bucket</th><th class="num">Graded / Pend</th><th class="num">Win% (Exp)</th><th class="num">Taker PnL (ROI)</th><th class="num">Maker PnL</th><th class="num">CLV</th></tr></thead><tbody>${rows}</tbody>`;
+  document.getElementById('break-tbl').innerHTML = `<thead><tr><th>Bucket</th><th class="num">W&ndash;L</th><th class="num">Win% (Exp)</th><th class="num">Maker ($0 Fee)</th><th class="num">Instant Fill</th><th class="num">CLV</th></tr></thead><tbody>${rows}</tbody>`;
 }
 
 function switchBreak(key, btn) {

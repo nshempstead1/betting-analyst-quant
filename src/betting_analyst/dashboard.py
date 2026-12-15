@@ -992,6 +992,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="brand"><span class="brand-dot"></span>Edge Model</div>
       <nav class="nav-tabs">
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
+        <button id="nt-combined" class="ntab" onclick="showTab('combined')">Model + Sharp (<span id="comb-cnt">0</span>)</button>
         <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
         <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
@@ -1479,9 +1480,9 @@ const sigPill = p => {
 
 function showTab(t) {
   CUR_TAB = t;
-  const isDesk = (t === 'picks' || t === 'books');
+  const isDesk = (t === 'picks' || t === 'combined' || t === 'books');
   if (isDesk) {
-    CUR_DESK_MODE = (t === 'books') ? 'books' : 'model';
+    CUR_DESK_MODE = (t === 'books') ? 'books' : (t === 'combined' ? 'combined' : 'model');
     BEST_ONLY = false;
     document.getElementById('btn-best-only')?.classList.remove('active');
   }
@@ -1489,7 +1490,7 @@ function showTab(t) {
   document.getElementById('tab-mm')?.classList.toggle('hidden', t !== 'mm');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
-  ['picks','books','mm','account','record'].forEach(k => {
+  ['picks','combined','books','mm','account','record'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
   if (isDesk) renderBestValue();
@@ -1519,10 +1520,13 @@ function _getMinBetUsd() {
 }
 
 function _allKnownPlays() {
-  const primary = CUR_DESK_MODE === 'books'
-    ? [...(DATA?.book_edge_plays || []), ...(DATA?.model_plays || []), ...(DATA?.best_value_bets || [])]
-    : [...(DATA?.model_plays || []), ...(DATA?.book_edge_plays || []), ...(DATA?.best_value_bets || [])];
-  return primary;
+  if (CUR_DESK_MODE === 'books') {
+    return [...(DATA?.book_edge_plays || []), ...(DATA?.best_value_bets || []), ...(DATA?.model_plays || [])];
+  }
+  if (CUR_DESK_MODE === 'combined') {
+    return [...(DATA?.best_value_bets || []), ...(DATA?.model_plays || []), ...(DATA?.book_edge_plays || [])];
+  }
+  return [...(DATA?.model_plays || []), ...(DATA?.best_value_bets || []), ...(DATA?.book_edge_plays || [])];
 }
 
 function _getPlayBySlug(slug) {
@@ -2114,17 +2118,21 @@ function renderPropLadderPane() {
 function renderBestValue() {
   if (!DATA) return;
   const modelList = DATA.model_plays || DATA.best_value_bets || [];
+  const combinedList = DATA.best_value_bets || [];
   const bookListRaw = DATA.book_edge_plays || [];
   const pinOnlyBooks = bookListRaw.filter(p => Boolean(p.has_pinnacle));
   const pinCount = pinOnlyBooks.length || bookListRaw.length;
   document.getElementById('bv-cnt').textContent = modelList.length;
+  const combCnt = document.getElementById('comb-cnt');
+  if (combCnt) combCnt.textContent = combinedList.length;
   const beCnt = document.getElementById('be-cnt');
   if (beCnt) beCnt.textContent = pinCount;
 
   const isBooks = CUR_DESK_MODE === 'books';
+  const isCombined = CUR_DESK_MODE === 'combined';
   // On Pinnacle Edge tab: default STRICTLY to verified Pinnacle lines (BEST_ONLY acts as "+ Include Other Books" toggle)
   const bookPool = (isBooks && !BEST_ONLY && pinOnlyBooks.length) ? pinOnlyBooks : bookListRaw;
-  const allPlays = isBooks ? bookPool : modelList;
+  const allPlays = isBooks ? bookPool : (isCombined ? combinedList : modelList);
 
   // Update mode banner & headers cleanly
   const bannerTxt = document.getElementById('mode-banner-txt');
@@ -2148,6 +2156,13 @@ function renderBestValue() {
     if (titleHdr) titleHdr.innerHTML = 'Pinnacle Edge (Direct Live Pinnacle &bull; No Model) &bull; Click any play for book breakdown';
     if (fairHdr) fairHdr.textContent = (!BEST_ONLY && pinOnlyBooks.length) ? 'Pin Fair %' : 'Book Fair %';
     if (pinHdr) pinHdr.textContent = 'Edge ¢';
+  } else if (isCombined) {
+    if (bannerTxt) bannerTxt.innerHTML = '<b>Model + Sharp Combined</b> &mdash; Best Value plays where our prediction model + sharp books agree vs. Polymarket US price. Click any play to live-preview BBO.';
+    if (scanBtn) scanBtn.classList.add('hidden');
+    if (bestBtn) bestBtn.innerHTML = '&#9733; Gold Only';
+    if (titleHdr) titleHdr.innerHTML = 'Model + Sharp Combined (Best Value Score) &bull; Click any play for exact math';
+    if (fairHdr) fairHdr.textContent = 'Blended %';
+    if (pinHdr) pinHdr.textContent = 'Sharp Edge';
   } else {
     if (bannerTxt) bannerTxt.innerHTML = '<b>Model Plays</b> &mdash; Pure prediction model win % vs. the Polymarket US price you actually pay. Pinnacle Edge shown separately next to Model EV.';
     if (scanBtn) scanBtn.classList.add('hidden');
@@ -2256,16 +2271,20 @@ function renderBestValue() {
     const evAlt = showMaker
       ? `Net Tkr ${fmtPct(netTkrEv)}`
       : `Gross ${fmtPct(p.fee_adj_ev_pct)} &bull; Mkr ${fmtPct(mkrEv)}`;
-    const fairP = isBooks ? Number(p.book_fair_prob || p.combined_prob || 0.5) : Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5);
+    const fairP = isBooks
+      ? Number(p.book_fair_prob || p.combined_prob || 0.5)
+      : (isCombined ? Number(p.combined_prob || p.model_prob || p.raw_model_prob || 0.5) : Number(p.model_prob || p.raw_model_prob || p.combined_prob || 0.5));
     const uncPct = (!isBooks && p.model_uncertainty != null) ? Number(p.model_uncertainty) * 100 : null;
     const posP = (!isBooks && p.prob_edge_pos != null) ? Number(p.prob_edge_pos) * 100 : null;
     const fairSub = isBooks
       ? (p.has_pinnacle && p.pinnacle_quote_str
           ? `Pin ${escHtml(p.pinnacle_quote_str)} &bull; Fair ${probToAmerican(fairP)}`
           : `Non-Pin (${escHtml(p.book_label || 'Book')}) &bull; Fair ${probToAmerican(fairP)}`)
-      : (uncPct != null ? `&plusmn;${uncPct.toFixed(1)}%${posP != null ? ` &bull; P(+)${posP.toFixed(0)}%` : ''}` : 'Pure Model');
+      : (isCombined
+          ? `Mod ${(Number(p.raw_model_prob || fairP)*100).toFixed(1)}%${p.sharp_prob != null ? ` &bull; Shp ${(Number(p.sharp_prob)*100).toFixed(1)}%` : ''}`
+          : (uncPct != null ? `&plusmn;${uncPct.toFixed(1)}%${posP != null ? ` &bull; P(+)${posP.toFixed(0)}%` : ''}` : 'Pure Model'));
 
-    // Column 5: Separate unblended Pinnacle Edge on Model Plays, or exact Cents Edge + Reverse-Line Arb on Pinnacle Edge tab
+    // Column 5: Separate unblended Pinnacle Edge on Model Plays, Sharp Edge on Combined, or Cents Edge + Reverse-Line Arb on Pinnacle Edge tab
     let col5Html = '';
     if (isBooks) {
       const edgeC = showMaker ? Number(p.maker_edge_cents ?? ((fairP - mkrPx) * 100)) : Number((fairP - netEffPx) * 100);
@@ -2285,6 +2304,14 @@ function renderBestValue() {
         <div class="pk-big ${pEv>=0?'pos':'neg'}">${fmtPct(pEv)}</div>
         <div class="pk-tiny">${pSrc} ${(Number(p.pinnacle_prob)*100).toFixed(1)}%${pQ}</div>
       </div>`;
+    } else if (p.sharp_prob != null) {
+      const shpP = Number(p.sharp_prob);
+      const refPx = showMaker ? mkrPx : netEffPx;
+      const sEv = refPx > 0 ? ((shpP - refPx) / refPx) * 100 : 0;
+      col5Html = `<div class="pk-cell">
+        <div class="pk-big ${sEv>=0?'pos':'neg'}">${fmtPct(sEv)}</div>
+        <div class="pk-tiny">Shp ${(shpP*100).toFixed(1)}%${p.value_score != null ? ` &bull; Sc ${Number(p.value_score).toFixed(0)}` : ''}</div>
+      </div>`;
     } else {
       col5Html = `<div class="pk-cell"><div class="pk-big" style="color:var(--dim);">&mdash;</div><div class="pk-tiny">No Pin line</div></div>`;
     }
@@ -2294,13 +2321,14 @@ function renderBestValue() {
     const execBadge = execTag
       ? `<span class="badge ${execCls}" title="${escHtml(p.exec_reason||'')}">${escHtml(execTag)}</span>`
       : '';
+    const kpBadge = (!isBooks && p.kenpom_used) ? `<span class="badge b-sharp" title="Blended with 2026-27 KenPom D1 ratings">KenPom</span>` : '';
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
     const revArbTag = (isBooks && p.reverse_arb_edge_cents != null && Number(p.reverse_arb_edge_cents) > 0)
       ? `<span class="badge b-ap" title="Polymarket Ask+Fee beats Pinnacle's raw opposite/reverse line outright">REV ARB</span>`
       : '';
     const extraTag = isBooks
       ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${revArbTag}`
-      : `${execBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
+      : `${kpBadge} ${execBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
     const projTxt = !isBooks && p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
     const depthTxt = p.top3_book_depth_usd > 0 ? ` &bull; Depth $${Math.round(p.top3_book_depth_usd).toLocaleString()}` : '';
     const dispTxt = (isBooks && p.book_dispersion_pct != null && Number(p.book_dispersion_pct) > 0) ? ` &bull; Disp ${Number(p.book_dispersion_pct).toFixed(1)}%` : '';

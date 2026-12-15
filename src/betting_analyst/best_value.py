@@ -383,12 +383,31 @@ def score_pure_model_play(
     Zero Pinnacle / sportsbook probability is blended into fair value.
     """
     sport = str(rec.get("sport") or "").upper()
+    side = str(rec.get("side") or "YES").upper()
+    tick = _safe_float(rec.get("tick"), 0.01) or 0.01
     ask = _safe_float(rec.get("price_paid"), 0.5) or 0.5
     maker_bid = _safe_float(rec.get("maker_bid_price"), ask) or ask
     pm_mid = _safe_float(rec.get("market_mid_prob"), ask) or ask
+    spread_c = _safe_float(rec.get("spread_cents"), 2.0) or 2.0
+    price_ts = str(rec.get("snapshot_utc") or "")
+
+    # Prefer fresher live Polymarket BBO if CLV loop captured newer quotes
+    c_bid = _safe_float(rec.get("closing_yes_bid"))
+    c_ask = _safe_float(rec.get("closing_yes_ask"))
+    c_ts = str(rec.get("closing_captured_utc") or "")
+    if c_bid is not None and c_ask is not None and 0.02 <= c_bid < c_ask <= 0.98 and c_ts >= price_ts:
+        if side == "YES":
+            side_bid, ask = c_bid, c_ask
+            pm_mid = 0.5 * (c_bid + c_ask)
+        else:
+            side_bid, ask = round(1.0 - c_ask, 4), round(1.0 - c_bid, 4)
+            pm_mid = round(1.0 - 0.5 * (c_bid + c_ask), 4)
+        maker_bid = round(side_bid + tick, 4) if (side_bid + tick) < (ask - 1e-6) else round(side_bid, 4)
+        spread_c = round((c_ask - c_bid) * 100.0, 2)
+        price_ts = c_ts
+
     model_prob = _safe_float(rec.get("raw_model_prob"), _safe_float(rec.get("blended_prob"), pm_mid)) or pm_mid
     kenpom_used = bool(rec.get("kenpom_used", False))
-    spread_c = _safe_float(rec.get("spread_cents"), 2.0) or 2.0
     depth_usd = _safe_float(rec.get("top3_book_depth_usd"), 0.0) or 0.0
     maker_only_spread = bool(rec.get("maker_only_spread", False))
 
@@ -509,9 +528,9 @@ def score_pure_model_play(
         "rec_units": rec_units,
         "proj_score": proj_str,
         "reason": reason,
-        "tick": _safe_float(rec.get("tick"), 0.01) or 0.01,
+        "tick": tick,
         "min_qty": _safe_float(rec.get("min_qty"), 0.01) or 0.01,
-        "snapshot_utc": rec.get("snapshot_utc"),
+        "snapshot_utc": price_ts or rec.get("snapshot_utc"),
     }
 
 
@@ -519,19 +538,25 @@ def rank_pure_model_plays(
     records: Sequence[dict[str, Any]],
     *,
     min_taker_ev_pct: float = 1.0,
-    max_pm_gap_pct: float = 18.0,
+    max_pm_gap_pct: float = 12.0,
+    exclude_injury_flagged: bool = True,
     date_filter: str | None = None,
     exclude_started: bool = True,
     dedupe_per_game_market: bool = True,
     now_utc: datetime | None = None,
     top_n: int = 80,
 ) -> list[dict[str, Any]]:
-    """Rank upcoming plays using ONLY our prediction model vs. Polymarket US + taker fee."""
+    """Rank upcoming plays using ONLY our prediction model vs. Polymarket US + taker fee.
+
+    Filters out >12% market-divergence and CHECK INJURY outliers (unmodeled injuries/stale lines).
+    """
     scored: list[dict[str, Any]] = []
     for r in records:
         if exclude_started and not is_upcoming_play(r, now_utc=now_utc):
             continue
         if date_filter and str(r.get("event_date") or "")[:10] != date_filter[:10]:
+            continue
+        if exclude_injury_flagged and str(r.get("confidence_tier") or "") == "CHECK INJURY":
             continue
         item = score_pure_model_play(r)
         if item["pm_gap_pct"] > max_pm_gap_pct:

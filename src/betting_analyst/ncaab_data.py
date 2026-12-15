@@ -314,6 +314,138 @@ def fetch_raw_ncaab_season(season: int, timeout: int = 25) -> list[dict[str, Any
     return games
 
 
+def _canonicalize_sdv_team(name: str) -> str:
+    raw = str(name or "").strip()
+    if not raw:
+        return ""
+    low = raw.lower()
+    if low in NCAAB_TEAM_ALIASES:
+        return NCAAB_TEAM_ALIASES[low]
+    nk = _norm_key(raw)
+    if nk in NCAAB_TEAM_ALIASES:
+        return NCAAB_TEAM_ALIASES[nk]
+    # Convert trailing "State" -> "St." to match BartTorvik/KenPom conventions
+    if raw.endswith(" State"):
+        return raw[:-6] + " St."
+    return raw
+
+
+def fetch_raw_ncaab_season_sdv(season: int, timeout: int = 35) -> list[dict[str, Any]]:
+    """Fallback D1 NCAAB boxscore fetcher via public SportsDataverse ESPN parquet releases.
+
+    Never blocked by BartTorvik CloudFront 403 on datacenter/VPS IPs. Returns the exact same
+    per-game boxscore schema as `fetch_raw_ncaab_season`.
+    """
+    import polars as pl
+
+    url = (
+        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
+        f"espn_mens_college_basketball_team_boxscores/team_box_{season}.parquet"
+    )
+    resp = requests.get(url, headers={"User-Agent": "betting-analyst-quant/1.0"}, timeout=timeout)
+    resp.raise_for_status()
+    pl_df = pl.read_parquet(io.BytesIO(resp.content))
+    pdf = pl_df.to_pandas()
+    if pdf.empty:
+        return []
+
+    # Filter out non-D1 exhibition/NAIA opponents (D1 teams play >=6 games in prior seasons, >=4 in current)
+    pdf["canon_team"] = pdf["team_location"].astype(str).map(_canonicalize_sdv_team)
+    min_gp = 4 if season >= 2027 else 8
+    gp_counts = pdf.groupby("canon_team")["game_id"].nunique()
+    d1_teams = set(gp_counts[gp_counts >= min_gp].index)
+
+    home_df = pdf[pdf["team_home_away"].astype(str).str.lower() == "home"].copy()
+    away_df = pdf[pdf["team_home_away"].astype(str).str.lower() == "away"].copy()
+    merged = home_df.merge(away_df, on="game_id", suffixes=("_h", "_a"))
+
+    def _f(row: Any, col: str, default: float = np.nan) -> float:
+        val = row.get(col)
+        if val is None or (isinstance(val, float) and np.isnan(val)):
+            return default
+        try:
+            return float(val)
+        except (TypeError, ValueError):
+            return default
+
+    games: list[dict[str, Any]] = []
+    for row in merged.to_dict("records"):
+        home_team = str(row.get("canon_team_h") or "").strip()
+        away_team = str(row.get("canon_team_a") or "").strip()
+        if not home_team or not away_team or home_team == away_team:
+            continue
+        if home_team not in d1_teams or away_team not in d1_teams:
+            continue
+        iso_date = str(row.get("game_date_h") or "")[:10]
+        if len(iso_date) != 10:
+            continue
+
+        home_score = _f(row, "team_score_h", 0.0)
+        away_score = _f(row, "team_score_a", 0.0)
+        if home_score <= 0 or away_score <= 0:
+            continue
+
+        h_fgm = _f(row, "field_goals_made_h")
+        h_fga = _f(row, "field_goals_attempted_h")
+        h_3pm = _f(row, "three_point_field_goals_made_h")
+        h_3pa = _f(row, "three_point_field_goals_attempted_h")
+        h_ftm = _f(row, "free_throws_made_h")
+        h_fta = _f(row, "free_throws_attempted_h")
+        h_orb = _f(row, "offensive_rebounds_h")
+        h_drb = _f(row, "defensive_rebounds_h")
+        h_tov = _f(row, "total_turnovers_h", _f(row, "turnovers_h"))
+
+        a_fgm = _f(row, "field_goals_made_a")
+        a_fga = _f(row, "field_goals_attempted_a")
+        a_3pm = _f(row, "three_point_field_goals_made_a")
+        a_3pa = _f(row, "three_point_field_goals_attempted_a")
+        a_ftm = _f(row, "free_throws_made_a")
+        a_fta = _f(row, "free_throws_attempted_a")
+        a_orb = _f(row, "offensive_rebounds_a")
+        a_drb = _f(row, "defensive_rebounds_a")
+        a_tov = _f(row, "total_turnovers_a", _f(row, "turnovers_a"))
+
+        # Exact Dean Oliver possession formula (falling back to sc_poss if available)
+        poss_vals: list[float] = []
+        for fga_v, orb_v, tov_v, fta_v, sc_v in (
+            (h_fga, h_orb, h_tov, h_fta, _f(row, "sc_poss_h")),
+            (a_fga, a_orb, a_tov, a_fta, _f(row, "sc_poss_a")),
+        ):
+            if not any(np.isnan(v) for v in (fga_v, orb_v, tov_v, fta_v)):
+                p_est = fga_v - orb_v + tov_v + 0.44 * fta_v
+                if 45.0 <= p_est <= 110.0:
+                    poss_vals.append(p_est)
+                    continue
+            if not np.isnan(sc_v) and 45.0 <= sc_v <= 110.0:
+                poss_vals.append(sc_v)
+        tempo = float(np.mean(poss_vals)) if poss_vals else 68.0
+
+        games.append(
+            {
+                "game_id": f"{season}_espn_{row['game_id']}",
+                "season": season,
+                "game_date": iso_date,
+                "away_team": away_team,
+                "home_team": home_team,
+                "away_conf": "D1",
+                "home_conf": "D1",
+                "away_score": away_score,
+                "home_score": home_score,
+                "home_win": int(home_score > away_score),
+                "margin_home": home_score - away_score,
+                "total_points": home_score + away_score,
+                "actual_pace": round(tempo, 2),
+                "neutral_site": 0,
+                "bt_public_home_prob": np.nan,
+                "a_fgm": a_fgm, "a_fga": a_fga, "a_3pm": a_3pm, "a_3pa": a_3pa,
+                "a_ftm": a_ftm, "a_fta": a_fta, "a_orb": a_orb, "a_drb": a_drb, "a_tov": a_tov,
+                "h_fgm": h_fgm, "h_fga": h_fga, "h_3pm": h_3pm, "h_3pa": h_3pa,
+                "h_ftm": h_ftm, "h_fta": h_fta, "h_orb": h_orb, "h_drb": h_drb, "h_tov": h_tov,
+            }
+        )
+    return games
+
+
 # High-altitude D1 home venues (>= 3,700 ft elevation) with empirically elevated NCAAB HCA
 HIGH_ALTITUDE_NCAAB_TEAMS: frozenset[str] = frozenset(
     {
@@ -1001,14 +1133,22 @@ def fetch_and_cache_ncaab(
         return pd.read_csv(cache_path)
 
     all_rows: list[dict[str, Any]] = []
-    try:
-        for s in seasons:
+    for s in seasons:
+        try:
             all_rows.extend(fetch_raw_ncaab_season(s))
-    except Exception as exc:
-        if cache_path.exists():
-            print(f"[NCAAB Cache Fallback] BartTorvik fetch failed ({exc}); using cached {cache_path.name}.")
-            return pd.read_csv(cache_path)
-        raise
+        except Exception as bt_exc:
+            try:
+                sdv_rows = fetch_raw_ncaab_season_sdv(s)
+                if sdv_rows:
+                    print(f"[NCAAB Fallback] BartTorvik {s} failed ({bt_exc}); loaded {len(sdv_rows)} D1 games via SportsDataverse ESPN.", flush=True)
+                    all_rows.extend(sdv_rows)
+                else:
+                    raise RuntimeError(f"SportsDataverse returned 0 games for season {s}")
+            except Exception as sdv_exc:
+                if cache_path.exists():
+                    print(f"[NCAAB Cache Fallback] Both BartTorvik ({bt_exc}) & SportsDataverse ({sdv_exc}) failed; using cached {cache_path.name}.")
+                    return pd.read_csv(cache_path)
+                raise RuntimeError(f"NCAAB season {s} fetch failed (BartTorvik: {bt_exc}; SportsDataverse: {sdv_exc})") from sdv_exc
 
     raw = pd.DataFrame(all_rows).drop_duplicates(subset=["game_id"]).sort_values(["game_date", "game_id"]).reset_index(drop=True)
     if raw.empty:

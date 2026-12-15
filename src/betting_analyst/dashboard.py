@@ -691,7 +691,8 @@ def build_dashboard_payload(
     model_plays = rank_pure_model_plays(
         pending_plays,
         min_taker_ev_pct=1.0,
-        max_pm_gap_pct=18.0,
+        max_pm_gap_pct=12.0,
+        exclude_injury_flagged=True,
         exclude_started=True,
         dedupe_per_game_market=True,
         top_n=80,

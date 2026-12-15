@@ -196,6 +196,101 @@ def polymarket_us_kelly(
     return max(0.0, full_k * fraction)
 
 
+# Official Polymarket US API taker promotion: 70% taker fee rebate through Dec 31, 2026 UTC
+API_TAKER_REBATE_RATE = 0.70
+API_TAKER_REBATE_EXPIRES_UTC = datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+
+
+def polymarket_us_net_api_taker_theta(
+    theta: float = DEFAULT_TAKER_FEE_THETA,
+    now_utc: datetime | None = None,
+) -> tuple[float, float]:
+    """Return `(net_theta, active_rebate_rate)` accounting for the 70% API taker rebate through Dec 31, 2026."""
+    now = now_utc or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    if now <= API_TAKER_REBATE_EXPIRES_UTC and theta > 0:
+        return round(float(theta) * (1.0 - API_TAKER_REBATE_RATE), 6), API_TAKER_REBATE_RATE
+    return float(theta), 0.0
+
+
+def recommend_execution_style(
+    *,
+    fair_prob: float,
+    ask_price: float,
+    maker_price: float,
+    spread_cents: float,
+    side: str = "YES",
+    obi: float | None = None,
+    queue_ahead_usd: float | None = None,
+    theta: float = DEFAULT_TAKER_FEE_THETA,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Recommend TAKE NOW (IOC), SPLIT 50/50, or MAKE #1 (GTC) to prevent adverse non-fills on strong edges.
+
+    Computes both worst-case gross taker fee (`theta = 0.0695`) and net API taker fee after the
+    70% API rebate through Dec 31, 2026 (`net_theta = 0.02085`), then weighs spread width,
+    queue crowding, and OBI steam pressure.
+    """
+    fp = max(0.01, min(0.99, float(fair_prob)))
+    ask = max(0.01, min(0.99, float(ask_price)))
+    mkr = max(0.01, min(0.99, float(maker_price)))
+    sp_c = max(0.0, float(spread_cents))
+
+    gross_ev_pct, gross_fee_1 = polymarket_us_fee_adj_ev_pct(fp, ask, theta=theta)
+    net_theta, rebate_rate = polymarket_us_net_api_taker_theta(theta=theta, now_utc=now_utc)
+    net_ev_pct, net_fee_1 = polymarket_us_fee_adj_ev_pct(fp, ask, theta=net_theta)
+    maker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(fp, mkr, theta=0.0)
+
+    side_u = str(side or "YES").upper()
+    side_obi = (float(obi) if side_u == "YES" else -float(obi)) if obi is not None else 0.0
+    qa = float(queue_ahead_usd) if queue_ahead_usd is not None else None
+    reb_lbl = f"{int(round(rebate_rate * 100))}% API rebate" if rebate_rate > 0 else "standard API fee"
+
+    # Rule 1: Wide spread (>= 2.5c) or net taker EV too thin (< 1.0%) => MAKE #1 ($0 fee)
+    if sp_c >= 2.5 and net_ev_pct < 4.0:
+        tag = "MAKE #1"
+        style = "maker"
+        reason = f"Wide {sp_c:.1f}c spread — step to #1 front-of-queue ($0 fee, {maker_ev_pct:+.1f}% EV)"
+    elif net_ev_pct < 1.0:
+        tag = "MAKE #1"
+        style = "maker"
+        reason = f"Net taker EV ({net_ev_pct:+.1f}%) too thin after {net_fee_1*100:.2f}c fee — rest $0-fee Maker ({maker_ev_pct:+.1f}%)"
+    # Rule 2: Tight spread (<= 1.5c) + strong net taker EV + steam/wall risk => TAKE NOW (don't miss the move!)
+    elif sp_c <= 1.5 and (
+        net_ev_pct >= 4.5
+        or (net_ev_pct >= 2.0 and (side_obi >= 0.25 or (qa is not None and qa >= 1500.0)))
+    ):
+        tag = "TAKE NOW"
+        style = "ioc"
+        why_bits = [f"{sp_c:.1f}c spread", f"{net_ev_pct:+.1f}% net EV ({net_fee_1*100:.2f}c net fee w/ {reb_lbl})"]
+        if side_obi >= 0.25:
+            why_bits.append(f"OBI {side_obi:+.2f} steam")
+        if qa is not None and qa >= 1500.0:
+            why_bits.append(f"${qa:,.0f} queue wall")
+        reason = " • ".join(why_bits) + " — cross now to avoid adverse non-fill"
+    # Rule 3: Solid net taker EV on 1c–2.5c spread => SPLIT 50/50 (lock half now + rest half at $0 fee)
+    else:
+        tag = "SPLIT 50/50"
+        style = "split"
+        reason = (
+            f"50% IOC at {ask*100:.1f}c ({net_ev_pct:+.1f}% net EV w/ {reb_lbl}) + "
+            f"50% $0-fee Maker at {mkr*100:.1f}c ({maker_ev_pct:+.1f}% EV)"
+        )
+
+    return {
+        "api_rebate_pct": int(round(rebate_rate * 100)),
+        "gross_fee_cents": round(gross_fee_1 * 100.0, 2),
+        "net_fee_cents": round(net_fee_1 * 100.0, 2),
+        "net_effective_cost": round(min(0.999, ask + net_fee_1), 4),
+        "gross_taker_ev_pct": round(gross_ev_pct, 2),
+        "net_taker_ev_pct": round(net_ev_pct, 2),
+        "exec_tag": tag,
+        "exec_style": style,
+        "exec_reason": reason,
+    }
+
+
 def _extract_event_teams(event: dict[str, Any]) -> tuple[str, str] | None:
     """Extract (away_raw, home_raw) from Polymarket US event title 'Away vs. Home'."""
     title = str(event.get("title") or "").strip()

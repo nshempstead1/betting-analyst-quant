@@ -543,6 +543,84 @@ class TestMarketMakerEngine(unittest.TestCase):
             self.assertTrue(ws_st["connected"])
             self.assertEqual(ws_st["l2_books_live"], 1)
 
+    def test_smart_execution_advisor_api_rebate_and_split_5050_preview(self) -> None:
+        from betting_analyst.pm_us_paper import (
+            DEFAULT_TAKER_FEE_THETA,
+            polymarket_us_net_api_taker_theta,
+            recommend_execution_style,
+        )
+        from betting_analyst.pm_us_trade import prepare_and_preview_custom_orders
+
+        # 1. Date-aware 70% API taker rebate: active Dec 15, 2026, auto-expires Jan 1, 2027
+        net_th_dec, reb_dec = polymarket_us_net_api_taker_theta(now_utc=datetime(2026, 12, 15, 20, 0, tzinfo=timezone.utc))
+        self.assertEqual(reb_dec, 0.70)
+        self.assertAlmostEqual(net_th_dec, DEFAULT_TAKER_FEE_THETA * 0.30, places=5)
+        net_th_jan, reb_jan = polymarket_us_net_api_taker_theta(now_utc=datetime(2027, 1, 1, 0, 1, tzinfo=timezone.utc))
+        self.assertEqual(reb_jan, 0.0)
+        self.assertAlmostEqual(net_th_jan, DEFAULT_TAKER_FEE_THETA, places=5)
+
+        dec_now = datetime(2026, 12, 15, 20, 0, tzinfo=timezone.utc)
+        # 2. Blues scenario: 50c bid / 51c ask (1c spread), 54% fair + positive OBI steam -> TAKE NOW (0.52c net fee!)
+        take_adv = recommend_execution_style(
+            fair_prob=0.54, ask_price=0.51, maker_price=0.50, spread_cents=1.0, side="YES", obi=0.35, now_utc=dec_now
+        )
+        self.assertEqual(take_adv["exec_tag"], "TAKE NOW")
+        self.assertEqual(take_adv["exec_style"], "ioc")
+        self.assertAlmostEqual(take_adv["net_fee_cents"], 0.52, places=2)
+        self.assertGreater(take_adv["net_taker_ev_pct"], take_adv["gross_taker_ev_pct"])
+
+        # Moderate edge on 1c spread without steam/wall -> SPLIT 50/50
+        split_adv = recommend_execution_style(
+            fair_prob=0.53, ask_price=0.51, maker_price=0.50, spread_cents=1.0, side="YES", obi=0.0, now_utc=dec_now
+        )
+        self.assertEqual(split_adv["exec_tag"], "SPLIT 50/50")
+        self.assertEqual(split_adv["exec_style"], "split")
+
+        # Wide 3c spread or thin taker EV -> MAKE #1 ($0 fee)
+        make_adv = recommend_execution_style(
+            fair_prob=0.515, ask_price=0.51, maker_price=0.50, spread_cents=1.0, side="YES", obi=0.0, now_utc=dec_now
+        )
+        self.assertEqual(make_adv["exec_tag"], "MAKE #1")
+        self.assertEqual(make_adv["exec_style"], "maker")
+
+        # 3. Split 50/50 custom order preview expands 1 bet into 1 IOC leg + 1 $0-fee GTC Maker leg (fake client only!)
+        class _FakeAcct:
+            def balances(self, *_a, **_kw):
+                return {"balances": [{"currentBalance": 500.0, "buyingPower": 500.0, "openOrders": 0.0}]}
+        class _FakePortfolio:
+            def positions(self, *_a, **_kw):
+                return {"positions": {}}
+        class _FakeMarkets:
+            def retrieve_by_slug(self, slug):
+                return {"market": {"slug": slug, "status": "MARKET_STATUS_OPEN", "orderPriceMinTickSize": "0.01", "minimumTradeQty": "1", "question": "Blues ML"}}
+            def bbo(self, slug):
+                return {"marketData": {"bestBid": {"value": "0.50"}, "bestAsk": {"value": "0.51"}}}
+        class _FakeOrders:
+            def list(self, *_a, **_kw):
+                return {"orders": []}
+            def preview(self, payload):
+                return {"order": {**payload, "state": "ORDER_STATE_PENDING_NEW"}}
+        class _FakeClient:
+            account = _FakeAcct()
+            portfolio = _FakePortfolio()
+            markets = _FakeMarkets()
+            orders = _FakeOrders()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = prepare_and_preview_custom_orders(
+                client=_FakeClient(),
+                items=[{"market_slug": "aec-nhl-stl-dal-2026-12-15", "side": "YES", "stake_usd": 100.0, "selection": "STL ML"}],
+                order_style="split",
+                audit_path=Path(tmp) / "audit.jsonl",
+            )
+            self.assertEqual(len(res["orders"]), 2)
+            self.assertFalse(res["orders"][0]["post_only"])
+            self.assertEqual(res["orders"][0]["tif"], "TIME_IN_FORCE_IMMEDIATE_OR_CANCEL")
+            self.assertTrue(res["orders"][1]["post_only"])
+            self.assertEqual(res["orders"][1]["tif"], "TIME_IN_FORCE_GOOD_TILL_CANCEL")
+            self.assertGreater(res["total_max_gross_fee"], 0.0)
+            self.assertLess(res["est_net_fee_after_rebate"], res["total_max_gross_fee"])
+
 
 if __name__ == "__main__":
     unittest.main()

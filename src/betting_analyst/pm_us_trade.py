@@ -863,17 +863,24 @@ def prepare_and_preview_custom_orders(
     manual_indicator: str = "MANUAL",
     audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
 ) -> dict[str, Any]:
-    """Preview an exact user-selected list of bets with explicit per-bet USD stakes (places NO orders)."""
+    """Preview an exact user-selected list of bets with explicit per-bet USD stakes (places NO orders).
+
+    Supports `order_style`:
+      - `'maker'` : Resting Post-Only GTC limit ($0 fee)
+      - `'ioc'`   : Immediate-or-Cancel limit at live Ask
+      - `'split'` : Hybrid 50/50 (50% Instant IOC at Ask + 50% $0-fee Maker GTC at Bid)
+    """
+    from betting_analyst.pm_us_paper import polymarket_us_net_api_taker_theta
+
     style = str(order_style or "maker").strip().lower()
-    if style not in {"maker", "ioc"}:
-        raise ValueError("order_style must be 'maker' or 'ioc'.")
-    post_only = style == "maker"
-    tif_code = "GTC" if post_only else "IOC"
+    if style not in {"maker", "ioc", "split"}:
+        raise ValueError("order_style must be 'maker', 'ioc', or 'split'.")
 
     acct = read_account_snapshot(client)
     buying_power = float(acct.get("buying_power", 0.0) or 0.0)
     remaining_bp = buying_power
 
+    _, active_rebate_rate = polymarket_us_net_api_taker_theta()
     previewed: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
     total_before_fees = Decimal("0.00")
@@ -885,6 +892,10 @@ def prepare_and_preview_custom_orders(
         sel_lbl = str(item.get("selection") or slug)
         stake_usd = float(item.get("stake_usd") or 0.0)
         custom_px = item.get("price_paid")
+        item_style = str(item.get("order_style") or style).strip().lower()
+        if item_style not in {"maker", "ioc", "split"}:
+            item_style = style
+
         if not slug or stake_usd < 0.50:
             skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": "Stake must be >= $0.50"})
             continue
@@ -899,63 +910,80 @@ def prepare_and_preview_custom_orders(
             min_qty = float(mkt.get("minimumTradeQty") or 1.0)
             bbo = (client.markets.bbo(slug) or {}).get("marketData") or {}
 
-            if custom_px not in (None, ""):
-                live_px = Decimal(str(custom_px))
+            if item_style == "split":
+                half_ioc = round(stake_usd * 0.5, 2)
+                half_mkr = round(max(0.0, stake_usd - half_ioc), 2)
+                legs = [
+                    (False, "IOC", half_ioc, f"{sel_lbl} [50% IOC]", None),
+                    (True, "GTC", half_mkr, f"{sel_lbl} [50% MAKER $0]", None),
+                ]
             else:
-                live_px = _live_side_price_from_bbo(side, bbo, tick, post_only=post_only)
-                if live_px is None:
-                    skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": "Live BBO unavailable"})
+                is_po = item_style == "maker"
+                legs = [(is_po, "GTC" if is_po else "IOC", stake_usd, sel_lbl, custom_px)]
+
+            for post_only, tif_code, leg_stake, leg_label, leg_custom_px in legs:
+                if leg_stake < 0.50:
+                    continue
+                if leg_custom_px not in (None, ""):
+                    live_px = Decimal(str(leg_custom_px))
+                else:
+                    live_px = _live_side_price_from_bbo(side, bbo, tick, post_only=post_only)
+                    if live_px is None:
+                        skipped.append({"market_slug": slug, "selection": leg_label, "reason": "Live BBO unavailable"})
+                        continue
+
+                fee_1 = Decimal("0") if post_only else (Decimal(str(DEFAULT_TAKER_FEE_THETA)) * live_px * (Decimal("1") - live_px))
+                eff_1 = float(live_px + fee_1)
+                target_usd = min(leg_stake, remaining_bp)
+                qty = int(math.floor(target_usd / max(eff_1, 0.01)))
+                while qty >= int(math.ceil(min_qty)):
+                    c_base = (Decimal(str(qty)) * live_px).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+                    c_fee = compute_gross_fee_usd(qty, live_px, post_only=post_only)
+                    if float(c_base + c_fee) <= remaining_bp + 1e-9:
+                        break
+                    qty -= 1
+                if qty < int(math.ceil(min_qty)):
+                    skipped.append({"market_slug": slug, "selection": leg_label, "reason": f"Stake ${target_usd:.2f} below min qty at ${live_px}"})
                     continue
 
-            fee_1 = Decimal("0") if post_only else (Decimal(str(DEFAULT_TAKER_FEE_THETA)) * live_px * (Decimal("1") - live_px))
-            eff_1 = float(live_px + fee_1)
-            target_usd = min(stake_usd, remaining_bp)
-            qty = int(math.floor(target_usd / max(eff_1, 0.01)))
-            while qty >= int(math.ceil(min_qty)):
-                c_base = (Decimal(str(qty)) * live_px).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
-                c_fee = compute_gross_fee_usd(qty, live_px, post_only=post_only)
-                if float(c_base + c_fee) <= remaining_bp + 1e-9:
-                    break
-                qty -= 1
-            if qty < int(math.ceil(min_qty)):
-                skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": f"Stake ${target_usd:.2f} below min qty at ${live_px}"})
-                continue
-
-            prev = prepare_and_preview_order(
-                client=client,
-                market_slug=slug,
-                side=side,
-                action="BUY",
-                price_paid_str=format_yes_price_str(live_px, tick),
-                quantity=float(qty),
-                tif_code=tif_code,
-                post_only=post_only,
-                manual_indicator=manual_indicator,
-                audit_path=audit_path,
-                account_snap=acct,
-                market_meta=mkt,
-                bbo_data=bbo,
-            )
-            prev["selection"] = sel_lbl
-            prev["sport"] = str(item.get("sport") or "")
-            prev["matchup"] = str(item.get("matchup") or "")
-            previewed.append(prev)
-            total_before_fees += Decimal(str(prev["max_cost_before_fees"]))
-            total_fees += Decimal(str(prev["max_gross_fee"]))
-            remaining_bp = max(0.0, remaining_bp - float(prev["max_total_cost"]))
-            if len(items) > 1:
-                time.sleep(0.20)
+                prev = prepare_and_preview_order(
+                    client=client,
+                    market_slug=slug,
+                    side=side,
+                    action="BUY",
+                    price_paid_str=format_yes_price_str(live_px, tick),
+                    quantity=float(qty),
+                    tif_code=tif_code,
+                    post_only=post_only,
+                    manual_indicator=manual_indicator,
+                    audit_path=audit_path,
+                    account_snap=acct,
+                    market_meta=mkt,
+                    bbo_data=bbo,
+                )
+                prev["selection"] = leg_label
+                prev["sport"] = str(item.get("sport") or "")
+                prev["matchup"] = str(item.get("matchup") or "")
+                previewed.append(prev)
+                total_before_fees += Decimal(str(prev["max_cost_before_fees"]))
+                total_fees += Decimal(str(prev["max_gross_fee"]))
+                remaining_bp = max(0.0, remaining_bp - float(prev["max_total_cost"]))
+                if len(items) > 1 or len(legs) > 1:
+                    time.sleep(0.15)
         except Exception as exc:
             skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": _clean_api_err(exc)})
 
+    est_net_fee = float((total_fees * Decimal(str(1.0 - active_rebate_rate))).quantize(Decimal("0.01")))
     return {
         "checked_utc": _utc_now(),
         "buying_power": buying_power,
         "order_style": style,
-        "tif": VALID_TIFS[tif_code],
-        "post_only": post_only,
+        "tif": "SPLIT (IOC + GTC)" if style == "split" else VALID_TIFS["GTC" if style == "maker" else "IOC"],
+        "post_only": style == "maker",
+        "api_rebate_pct": int(round(active_rebate_rate * 100)),
         "total_max_cost_before_fees": float(total_before_fees.quantize(Decimal("0.01"))),
         "total_max_gross_fee": float(total_fees.quantize(Decimal("0.01"))),
+        "est_net_fee_after_rebate": est_net_fee,
         "total_max_cost": float((total_before_fees + total_fees).quantize(Decimal("0.01"))),
         "orders": previewed,
         "skipped": skipped,

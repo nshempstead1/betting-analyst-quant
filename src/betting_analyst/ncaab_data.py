@@ -345,7 +345,7 @@ def fetch_raw_ncaab_season_sdv(season: int, timeout: int = 35) -> list[dict[str,
     resp = requests.get(url, headers={"User-Agent": "betting-analyst-quant/1.0"}, timeout=timeout)
     resp.raise_for_status()
     pl_df = pl.read_parquet(io.BytesIO(resp.content))
-    pdf = pl_df.to_pandas()
+    pdf = pd.DataFrame(pl_df.to_dicts())
     if pdf.empty:
         return []
 

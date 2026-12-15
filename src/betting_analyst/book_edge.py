@@ -549,7 +549,7 @@ def scan_book_edge_all(
     min_maker_ev_pct: float = 1.5,
     max_spread_cents: float = 6.0,
     min_book_depth_usd: float = 200.0,
-    verify_live_book: bool = True,
+    verify_live_book: bool = False,
     dedupe_per_market_type: bool = True,
     save_path: Path | None = DEFAULT_BOOK_EDGE_REPORT,
     theta: float = DEFAULT_TAKER_FEE_THETA,

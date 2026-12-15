@@ -353,6 +353,7 @@ class TestMarketMakerEngine(unittest.TestCase):
             compute_correlated_factor_exposure,
             compute_futures_coherence_map,
             compute_hostile_stress_test,
+            extract_market_factors,
         )
 
         # 1. Correlated Bears portfolio exposure across 4 distinct slugs -> single TEAM:NFL:CHI factor!
@@ -365,6 +366,11 @@ class TestMarketMakerEngine(unittest.TestCase):
         f_net, f_rows = compute_correlated_factor_exposure(bears_positions)
         self.assertAlmostEqual(f_net["TEAM:NFL:CHI"], 2787.71, places=2)
         self.assertEqual(f_rows[0]["risk_level"], "HIGH")
+        # Totals and unrelated NFC single games should NOT inherit CONF:NFC futures skew
+        self.assertNotIn("CONF:NFC", extract_market_factors("tsc-nfl-sf-lac-2026-12-17-total-43pt5", event_slug="nfl-sf-lac-2026-12-17"))
+        self.assertNotIn("CONF:NFC", extract_market_factors("asc-nfl-mia-gb-2026-12-20-pos-13pt5", event_slug="nfl-mia-gb-2026-12-20"))
+        self.assertIn("TEAM:NFL:CHI", extract_market_factors("aec-nfl-chi-det-2026-12-20", event_slug="nfl-chi-det-2026-12-20"))
+        self.assertIn("CONF:NFC", extract_market_factors("tec-nfl-nfcchamp-2027-01-31-w-det", event_slug="nfl-nfcchamp-2027-01-31-w"))
 
         # Correlated skew lowers reservation price even when single-ticker inventory is $0!
         no_corr = compute_avellaneda_stoikov_quotes(p_fair_yes=0.50, sigma_fair=0.04, yes_bid=0.47, yes_ask=0.53, tick=0.01, correlated_yes_usd=0.0)

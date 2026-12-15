@@ -720,8 +720,13 @@ def extract_market_factors(
     if ev_l:
         _add(f"EVENT:{ev_l}")
 
-    # 1. Single-game slug pattern: aec/asc/tsc-<sport>-<away>-<home>-YYYY-MM-DD...
-    m = re.match(r"^(?:aec|asc|tsc|astatc|aachc|aqc)-(nfl|nba|nhl|cbb)-([a-z]+)-([a-z]+)-(\d{4}-\d{2}-\d{2})", slug_l)
+    # 0. Game Totals (Over/Under) do not carry directional team/conference exposure
+    if slug_l.startswith("tsc-"):
+        return factors
+
+    # 1. Single-game slug pattern: aec/asc/astatc/aachc/aqc-<sport>-<away>-<home>-YYYY-MM-DD...
+    # Single-game ML/spreads/props attach exact participating TEAM:* factors (not broad CONF:* futures factors).
+    m = re.match(r"^(?:aec|asc|astatc|aachc|aqc)-(nfl|nba|nhl|cbb)-([a-z]+)-([a-z]+)-(\d{4}-\d{2}-\d{2})", slug_l)
     if m:
         sp, t1, t2, _ = m.groups()
         if sp == "nfl":
@@ -734,8 +739,9 @@ def extract_market_factors(
         elif sp in {"nba", "nhl"}:
             _add(f"TEAM:{sp.upper()}:{t1.upper()}")
             _add(f"TEAM:{sp.upper()}:{t2.upper()}")
+        return factors
 
-    # 2. Futures / award / player slug tokens (e.g. tec-nfl-champ-2027-02-14-w-chibea, benjoh, calewil)
+    # 2. Futures / award / season-long prop slug tokens (e.g. tec-nfl-champ-2027-02-14-w-chibea, benjoh, calewil)
     if "nfl" in slug_l or "nfl" in ev_l:
         toks = [t for t in re.split(r"[^a-z0-9]+", slug_l) if t]
         for tok in toks:

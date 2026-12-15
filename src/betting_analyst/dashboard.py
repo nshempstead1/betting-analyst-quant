@@ -1202,19 +1202,19 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
-  <!-- TAB MM: QUANT MARKET MAKER (AVELLANEDA-STOIKOV + 2-SIDED SPREAD + SHADOW SIMULATOR) -->
+  <!-- TAB MM: QUANT MARKET MAKER V2 (CORRELATED FACTOR RISK + 2-LEVEL LADDER + FUTURES COHERENCE + HOSTILE STRESS) -->
   <section id="tab-mm" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;">
       <span>
-        <b>Quant Market Maker ($0 Maker Fee &bull; Post-Only GTC)</b> &mdash;
-        <span class="pos">2-Sided Spread</span> quotes both YES &amp; NO on wide books (<code>combined &le; 98.5&cent;</code>) to lock spread;
-        <span class="blue">Directional Maker</span> places Avellaneda-Stoikov inventory-skewed +EV resting bids.
+        <b>Quant Market Maker v2 ($0 Maker Fee &bull; Post-Only GTC)</b> &mdash;
+        <span class="pos">2-Sided Spread</span> + <span class="blue">Directional Maker</span> with correlated factor skew (<code>r = p &minus; &lambda;<sub>I</sub>I &minus; &lambda;<sub>C</sub>C</code>), 2-level liquidity ladders, cross-book dispersion &amp; Sum-to-1 futures coherence.
         <span id="mm-meta-txt" style="color:var(--muted);margin-left:6px;"></span>
       </span>
       <button id="btn-scan-mm" class="qbtn active" onclick="triggerMmScan()" title="Run read-only multi-universe Market-Maker scan & shadow simulator tick">&#8635; Scan Maker Books</button>
     </div>
 
     <div id="mm-shadow-kpis" class="kpi-grid"></div>
+    <div id="mm-factor-bar" class="card hidden" style="padding:10px 14px;"></div>
 
     <div class="bar">
       <div class="sport-pills" id="mm-univ-tabs">
@@ -1233,10 +1233,14 @@ DASHBOARD_HTML = """<!doctype html>
           <option value="50" selected>Safe Only (Tox &lt; 50)</option>
           <option value="69">Include Caution (&lt; 70)</option>
         </select>
+        <select id="mm-ladder-mode" onchange="renderMarketMaker()" title="1-Level quotes full leg at touch; 2-Level splits 25% L1 (touch) + 75% L2 (1–2 ticks deeper)">
+          <option value="2level" selected>2-Level Ladder (25/75%)</option>
+          <option value="1level">1-Level Touch Only</option>
+        </select>
         <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);">Stake/Leg $
-          <input id="mm-leg-usd" type="number" value="50" min="5" step="10" style="width:68px;" oninput="renderMarketMaker()"/>
+          <input id="mm-leg-usd" type="number" value="50" min="10" step="10" style="width:68px;" oninput="renderMarketMaker()"/>
         </label>
-        <input id="mm-search" type="text" placeholder="Search team, player, award..." oninput="renderMarketMaker()" style="width:170px;"/>
+        <input id="mm-search" type="text" placeholder="Search team, player, award..." oninput="renderMarketMaker()" style="width:160px;"/>
       </div>
     </div>
 
@@ -1247,9 +1251,10 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
 
     <details class="hood">
-      <summary><span>Shadow MM Fill &amp; Adverse-Selection Log (24/7 Read-Only Simulator)</span><span id="mm-shadow-badge" class="pill">0 fills</span></summary>
+      <summary><span>Shadow MM Multi-Horizon Markouts, Hostile Stress Test &amp; Fill Log</span><span id="mm-shadow-badge" class="pill">0 fills</span></summary>
+      <div id="mm-horizons-bar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;"></div>
       <div class="sub" style="margin-bottom:10px;">
-        Conservative fill model: virtual resting Maker quotes fill <b>only</b> when live Polymarket US opposing ask crosses our bid, live bid trades through our level, or a front-of-queue quote softens after 20+ min. Toxic quotes (&ge;70) auto-pull before kickoff/tipoff.
+        Conservative fill model with queue hysteresis (never churns resting quotes for &lt;0.5c moves). Rewards eligibility is tagged separately and excluded from raw quoting PnL &amp; the Hostile Go/No-Go Stress Test ($0 rewards, 2x adverse markout, &minus;0.5c queue haircut).
       </div>
       <div class="scroll" style="max-height:340px;">
         <table id="mm-shadow-tbl"></table>
@@ -2192,39 +2197,50 @@ function renderBestValue() {
     const uncPct = (!isBooks && p.model_uncertainty != null) ? Number(p.model_uncertainty) * 100 : null;
     const posP = (!isBooks && p.prob_edge_pos != null) ? Number(p.prob_edge_pos) * 100 : null;
     const fairSub = isBooks
-      ? `${probToAmerican(fairP)} &bull; ${escHtml(p.book_label || 'Book')}`
+      ? (p.pinnacle_quote_str
+          ? `Pin ${escHtml(p.pinnacle_quote_str)} &bull; Fair ${probToAmerican(fairP)}`
+          : `Fair ${probToAmerican(fairP)} &bull; ${escHtml(p.book_label || 'Book')}`)
       : (uncPct != null ? `&plusmn;${uncPct.toFixed(1)}%${posP != null ? ` &bull; P(+)${posP.toFixed(0)}%` : ''}` : 'Pure Model');
 
-    // Column 5: Separate unblended Pinnacle Edge on Model Plays, or exact Cents Edge on Pinnacle Edge tab
+    // Column 5: Separate unblended Pinnacle Edge on Model Plays, or exact Cents Edge + Reverse-Line Arb on Pinnacle Edge tab
     let col5Html = '';
     if (isBooks) {
       const edgeC = showMaker ? Number(p.maker_edge_cents ?? ((fairP - mkrPx) * 100)) : Number(p.taker_edge_cents ?? ((fairP - effPx) * 100));
+      const revArb = showMaker ? p.reverse_maker_arb_cents : p.reverse_arb_edge_cents;
+      const revSub = (revArb != null && Number(revArb) > 0)
+        ? `<span class="pos">REV ARB +${Number(revArb).toFixed(1)}c</span>`
+        : (showMaker ? 'vs Maker' : 'vs Ask+Fee');
       col5Html = `<div class="pk-cell">
         <div class="pk-big ${edgeC>=0?'pos':'neg'}">${edgeC>=0?'+':''}${edgeC.toFixed(1)}&cent;</div>
-        <div class="pk-tiny">${showMaker?'vs Maker':'vs Ask+Fee'}</div>
+        <div class="pk-tiny">${revSub}</div>
       </div>`;
     } else if (p.pinnacle_prob != null) {
       const pEv = showMaker ? Number(p.pinnacle_maker_ev_pct ?? 0) : Number(p.pinnacle_taker_ev_pct ?? 0);
       const pSrc = p.pinnacle_source === 'Pinnacle' ? 'Pin' : 'Shp';
+      const pQ = p.pinnacle_quote_str ? ` (${escHtml(p.pinnacle_quote_str)})` : '';
       col5Html = `<div class="pk-cell">
         <div class="pk-big ${pEv>=0?'pos':'neg'}">${fmtPct(pEv)}</div>
-        <div class="pk-tiny">${pSrc} ${(Number(p.pinnacle_prob)*100).toFixed(1)}%</div>
+        <div class="pk-tiny">${pSrc} ${(Number(p.pinnacle_prob)*100).toFixed(1)}%${pQ}</div>
       </div>`;
     } else {
       col5Html = `<div class="pk-cell"><div class="pk-big" style="color:var(--dim);">&mdash;</div><div class="pk-tiny">No Pin line</div></div>`;
     }
 
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
+    const revArbTag = (isBooks && p.reverse_arb_edge_cents != null && Number(p.reverse_arb_edge_cents) > 0)
+      ? `<span class="badge b-ap" title="Polymarket Ask+Fee beats Pinnacle's raw opposite/reverse line outright">REV ARB</span>`
+      : '';
     const extraTag = isBooks
-      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span>`
+      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${revArbTag}`
       : (p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : (p.maker_only_spread ? `<span class="badge b-sharp">MAKER</span>` : ''));
     const projTxt = !isBooks && p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
     const depthTxt = p.top3_book_depth_usd > 0 ? ` &bull; Depth $${Math.round(p.top3_book_depth_usd).toLocaleString()}` : '';
+    const dispTxt = (isBooks && p.book_dispersion_pct != null && Number(p.book_dispersion_pct) > 0) ? ` &bull; Disp ${Number(p.book_dispersion_pct).toFixed(1)}%` : '';
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
       <div class="pk-main">
         <div class="pk-title">${sigPill(p)} <span>${escHtml(cleanSelection(p.selection))}</span> ${extraTag} ${heldTag}</div>
-        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${projTxt ? ' &bull; ' + escHtml(projTxt) : ''}${isBooks ? depthTxt : ''}</div>
+        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${projTxt ? ' &bull; ' + escHtml(projTxt) : ''}${isBooks ? depthTxt + dispTxt : ''}</div>
         ${!isBooks && p.pregame_notes ? `<div class="pk-intel">${escHtml(p.pregame_notes)}</div>` : ''}
       </div>
       <div class="pk-cell">
@@ -2282,14 +2298,19 @@ function openPlayModal(slug) {
     ? ` &bull; &plusmn;${(Number(p.model_uncertainty)*100).toFixed(1)}%${p.prob_edge_pos != null ? ` (P(+edge) ${(Number(p.prob_edge_pos)*100).toFixed(0)}%)` : ''}`
     : '';
   const fairSub = isBook
-    ? `${escHtml(p.book_label || 'Pinnacle')}${p.consensus_prob!=null && p.has_pinnacle ? ' • Consensus ' + (p.consensus_prob*100).toFixed(1) + '%' : ''}`
+    ? `${p.pinnacle_quote_str ? 'Raw Pin ' + escHtml(p.pinnacle_quote_str) : escHtml(p.book_label || 'Pinnacle')}${p.consensus_prob!=null && p.has_pinnacle ? ' • Consensus ' + (p.consensus_prob*100).toFixed(1) + '%' : ''}`
     : `${escHtml(p.model_version || 'Prediction Model')}${uncTxt}`;
+  const revBox = (isBook && p.pinnacle_quote_str)
+    ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Raw Two-Way Pinnacle Line &amp; Reverse Check:</b>
+       <div style="color:var(--muted);margin-top:4px;">Pinnacle Raw: <b>${escHtml(p.pinnacle_quote_str)}</b> &bull; Power-Devigged Fair: <b>${(fairP*100).toFixed(1)}% (${probToAmerican(fairP)})</b>${p.pinnacle_reverse_arb_ceiling!=null ? ` &bull; Reverse-Line Arb Ceiling: <b>${(Number(p.pinnacle_reverse_arb_ceiling)*100).toFixed(1)}c</b> (${p.reverse_arb_edge_cents>0?'<span class="pos">BEATS REVERSE +'+Number(p.reverse_arb_edge_cents).toFixed(1)+'c</span>':'Taker '+Number(p.reverse_arb_edge_cents||0).toFixed(1)+'c'})` : ''}</div></div>`
+    : '';
   const pinBox = (!isBook && p.pinnacle_prob != null)
     ? `<div class="m-box" style="border-color:rgba(234,179,8,0.35);"><b>Separate ${escHtml(p.pinnacle_source||'Pinnacle')} Check (Not Blended Into Model EV):</b>
-       <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')} Fair <b>${(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Taker EV <b class="${(p.pinnacle_taker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_taker_ev_pct)}</b> &bull; Maker ($0) EV <b class="${(p.pinnacle_maker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_maker_ev_pct)}</b></div></div>`
+       <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')}${p.pinnacle_quote_str ? ' Raw <b>' + escHtml(p.pinnacle_quote_str) + '</b> &rarr;' : ''} Fair <b>${(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Taker EV <b class="${(p.pinnacle_taker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_taker_ev_pct)}</b> &bull; Maker ($0) EV <b class="${(p.pinnacle_maker_ev_pct||0)>=0?'pos':'neg'}">${fmtPct(p.pinnacle_maker_ev_pct)}</b></div></div>`
     : '';
   document.getElementById('m-body').innerHTML = `
     <div class="m-box"><b>${isBook ? 'Pinnacle vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}${!isBook && p.proj_score?' Sim: '+p.proj_score+'.':''}</div></div>
+    ${revBox}
     ${pinBox}
     ${!isBook && p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Intel:</b><div style="margin-top:3px;">${escHtml(p.pregame_notes)}</div></div>` : ''}
     <div class="m-grid">
@@ -2656,30 +2677,57 @@ function renderMarketMaker() {
   const metaEl = document.getElementById('mm-meta-txt');
   if (metaEl) {
     metaEl.textContent = mm.generated_utc
-      ? `Scanned ${(mm.candidates_scanned||0).toLocaleString()} markets • ${mm.books_verified||0} live /book verified • ${String(mm.generated_utc).slice(11,16)} UTC`
+      ? `Scanned ${(mm.candidates_scanned||0).toLocaleString()} markets • ${mm.books_verified||0} L2 books • ${String(mm.generated_utc).slice(11,16)} UTC`
       : 'No Maker scan yet — click Scan Maker Books.';
   }
 
-  // 1. Shadow MM Live Scoreboard KPIs
+  // 1. Shadow MM Live Scoreboard + Hostile Go/No-Go Stress Test KPIs
   const sh = mm.shadow_summary || {};
+  const hs = sh.hostile_stress || {};
   const kpiEl = document.getElementById('mm-shadow-kpis');
   if (kpiEl) {
     const mk = sh.avg_markout_cents;
     const sc = sh.avg_spread_captured_cents;
+    const vText = hs.verdict === 'PASS'
+      ? `<span class="pos">PASS</span>`
+      : (hs.verdict === 'FAIL' ? `<span class="neg">FAIL</span>` : `<span class="warn">WAIT (${hs.n_fills||0}/${hs.min_fills_required||15})</span>`);
     kpiEl.innerHTML = [
       ['Shadow Quotes', `${sh.open_quotes ?? 0} Open`, `${sh.total_posted ?? 0} posted • ${sh.filled_quotes ?? 0} filled (${Number(sh.fill_rate_pct||0).toFixed(1)}%)`],
       ['2-Sided Round-Trips', `${sh.matched_round_trips ?? 0} Matched`, `Locked spread ${fmt$(sh.locked_round_trip_pnl_usd ?? 0)}`],
-      ['Spread vs. Markout', `${sc!=null ? '+'+Number(sc).toFixed(1)+'c' : 'n/a'} <span class="sub">/</span> <span class="${cls(mk)}">${mk!=null ? (mk>=0?'+':'')+Number(mk).toFixed(1)+'c' : 'n/a'}</span>`, 'Entry discount vs. post-fill adverse selection'],
-      ['Shadow Net PnL', `<span class="${cls(sh.total_shadow_pnl_usd)}">${fmt$(sh.total_shadow_pnl_usd ?? 0)}</span>`, `Realized ${fmt$(sh.realized_pnl_usd ?? 0)} • Unrlzd ${fmt$(sh.unrealized_pnl_usd ?? 0)}`],
-      ['Toxicity Shield', `<span class="blue">${sh.toxic_pulls_avoided ?? 0} Pulls</span>`, `${sh.stale_cancels ?? 0} stale cancels • Auto-protects pre-game`],
+      ['Spread vs. Markout', `${sc!=null ? '+'+Number(sc).toFixed(1)+'c' : 'n/a'} <span class="sub">/</span> <span class="${cls(mk)}">${mk!=null ? (mk>=0?'+':'')+Number(mk).toFixed(1)+'c' : 'n/a'}</span>`, 'Raw entry discount vs. adverse selection'],
+      ['Raw Shadow PnL', `<span class="${cls(sh.total_shadow_pnl_usd)}">${fmt$(sh.total_shadow_pnl_usd ?? 0)}</span>`, `$0 rewards • Realized ${fmt$(sh.realized_pnl_usd ?? 0)}`],
+      ['Hostile Go/No-Go', vText, `2x adverse + -0.5c: ${fmt$(hs.hostile_pnl_usd ?? 0)}`],
+      ['Shield & Hysteresis', `<span class="blue">${sh.toxic_pulls_avoided ?? 0} Pulls</span>`, `${sh.hysteresis_holds ?? 0} queue holds • ${sh.stale_cancels ?? 0} stale`],
     ].map(([l,v,s]) => `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+  }
+
+  // 1b. Correlated Factor Exposure Strip (TEAM:* / CONF:* / EVENT:*)
+  const facBar = document.getElementById('mm-factor-bar');
+  const factors = Array.isArray(mm.factor_exposure) ? mm.factor_exposure : [];
+  if (facBar) {
+    if (factors.length) {
+      facBar.classList.remove('hidden');
+      facBar.innerHTML = `<div class="bar-row" style="gap:8px;">
+        <b style="font-size:12px;white-space:nowrap;">Correlated Portfolio Factor Risk (&minus;&lambda;<sub>C</sub>C<sub>t</sub> Active):</b>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;flex:1;">
+          ${factors.slice(0, 6).map(f => {
+            const cCls = f.risk_level === 'HIGH' ? 'b-inj' : (f.risk_level === 'MED' ? 'b-gold' : 'b-spt');
+            const dir = Number(f.net_usd) >= 0 ? 'LONG' : 'SHORT';
+            return `<span class="badge ${cCls}" title="Correlated skew automatically shades quotes on all ${escHtml(f.factor)} markets">${escHtml(f.factor)}: ${dir} $${Math.round(Math.abs(Number(f.net_usd||0))).toLocaleString()} (${f.positions_count} pos)</span>`;
+          }).join('')}
+        </div>
+      </div>`;
+    } else {
+      facBar.classList.add('hidden');
+    }
   }
 
   // 2. Filter quotes
   const modeF = document.getElementById('mm-mode')?.value || 'ALL';
   const maxTox = parseInt(document.getElementById('mm-tox')?.value || '50', 10);
+  const ladderMode = document.getElementById('mm-ladder-mode')?.value || '2level';
   const qStr = (document.getElementById('mm-search')?.value || '').trim().toLowerCase();
-  const legUsd = Math.max(5, parseFloat(document.getElementById('mm-leg-usd')?.value || '50') || 50);
+  const legUsd = Math.max(10, parseFloat(document.getElementById('mm-leg-usd')?.value || '50') || 50);
 
   const filtered = allQuotes.filter(q => {
     if (CUR_MM_UNIV !== 'ALL' && q.universe !== CUR_MM_UNIV) return false;
@@ -2697,9 +2745,9 @@ function renderMarketMaker() {
   const tbl = document.getElementById('mm-quotes-tbl');
   if (tbl) {
     tbl.innerHTML = `<thead><tr>
-      <th>Market &amp; Inventory</th>
-      <th>Strategy</th>
-      <th class="num">YES BBO / Depth</th>
+      <th>Market &amp; Correlated Risk</th>
+      <th>Strategy &amp; Anchor</th>
+      <th class="num">YES BBO / L2 Depth</th>
       <th>Suggested $0-Fee Maker Quote(s)</th>
       <th class="num">Fair &amp; Edge</th>
       <th class="num">Toxicity</th>
@@ -2713,27 +2761,45 @@ function renderMarketMaker() {
         : `<span class="badge b-sharp">DIR MAKER +EV</span>`;
       const univTag = q.universe === 'NFL_PROPS' ? 'NFL Props' : (q.universe === 'FUTURES_AWARDS' ? 'Futures' : q.sport);
       const heldUsd = Number(q.held_net_yes_usd || 0);
+      const corrUsd = Number(q.correlated_yes_usd || 0);
       const invBadge = Math.abs(heldUsd) >= 1
-        ? `<span class="badge b-ap" title="Avellaneda-Stoikov inventory skew applied (${q.inventory_skew_cents>=0?'+':''}${Number(q.inventory_skew_cents||0).toFixed(2)}c)">HELD ${heldUsd>0?'YES':'NO'} $${Math.round(Math.abs(heldUsd))}</span>`
+        ? `<span class="badge b-ap" title="Direct inventory skew ${Number(q.inventory_skew_cents||0).toFixed(2)}c">HELD ${heldUsd>0?'YES':'NO'} $${Math.round(Math.abs(heldUsd))}</span>`
         : '';
-      const verBadge = q.book_verified ? `<span class="badge b-a" title="Live /book top-5 depth verified">L2</span>` : '';
+      const corrBadge = Math.abs(corrUsd) >= 50
+        ? `<span class="badge b-inj" title="Correlated factor ${escHtml(q.dominant_factor||'')} skew ${Number(q.correlated_skew_cents||0).toFixed(2)}c">CORR ${escHtml(String(q.dominant_factor||'').replace('TEAM:NFL:',''))} $${Math.round(Math.abs(corrUsd))}</span>`
+        : '';
+      const verBadge = q.book_verified ? `<span class="badge b-a" title="Live L2 /book top-5 depth verified">L2</span>` : '';
+      const rewBadge = q.reward_eligible ? `<span class="badge b-mod" title="Polymarket US sports liquidity-reward market family (excluded from raw PnL)">REWARD</span>` : '';
+      const cohBadge = (q.event_overround != null)
+        ? `<span class="badge b-spt" title="Joint Sum-to-1 overround across ${q.event_outcomes_count||0} outcomes">Sum ${(Number(q.event_overround)*100).toFixed(1)}%</span>`
+        : '';
       const depthTxt = q.total_depth_top3_usd != null
         ? `$${Math.round(q.total_depth_top3_usd).toLocaleString()} &bull; OBI ${(Number(q.obi||0)>=0?'+':'')}${Number(q.obi||0).toFixed(2)}`
         : `Spread ${Number(q.spread_cents||0).toFixed(1)}c`;
 
       let quoteHtml = '-';
       let edgeHtml = '-';
+      const use2L = ladderMode === '2level';
       if (is2) {
         const yPrio = String(ts.yes_queue_priority||'').startsWith('FRONT') ? '#1' : 'Join';
         const nPrio = String(ts.no_queue_priority||'').startsWith('FRONT') ? '#1' : 'Join';
+        const yL = Array.isArray(ts.yes_ladder) ? ts.yes_ladder : [];
+        const nL = Array.isArray(ts.no_ladder) ? ts.no_ladder : [];
+        const ladSub = (use2L && yL.length >= 2 && nL.length >= 2)
+          ? `L1(25%): Y ${(yL[0].price*100).toFixed(1)}c / N ${(nL[0].price*100).toFixed(1)}c &bull; L2(75%): Y ${(yL[1].price*100).toFixed(1)}c / N ${(nL[1].price*100).toFixed(1)}c`
+          : `Combined ${(ts.combined_cost*100).toFixed(1)}c &bull; $${legUsd}/leg ($0 fee)`;
         quoteHtml = `<div><b class="pos">YES ${(ts.yes_bid_quote*100).toFixed(1)}c</b> <span class="sub">(${yPrio})</span> + <b class="blue">NO ${(ts.no_bid_quote*100).toFixed(1)}c</b> <span class="sub">(${nPrio})</span></div>
-          <div class="pk-tiny">Combined ${(ts.combined_cost*100).toFixed(1)}c &bull; $${legUsd}/leg ($0 fee)</div>`;
+          <div class="pk-tiny">${ladSub}</div>`;
         edgeHtml = `<div class="pk-big pos">+${Number(ts.spread_capture_cents||0).toFixed(1)}&cent;</div>
           <div class="pk-tiny">+${Number(ts.round_trip_roi_pct||0).toFixed(1)}% RT &bull; Fair ${(Number(q.p_fair_yes||0.5)*100).toFixed(1)}%</div>`;
       } else if (dm) {
         const prio = String(dm.queue_priority||'').startsWith('FRONT') ? '#1 Queue ($0 ahead)' : (dm.queue_ahead_usd!=null ? `Join ($${Math.round(dm.queue_ahead_usd).toLocaleString()} ahead)` : 'Join Top Bid');
+        const dL = Array.isArray(dm.ladder) ? dm.ladder : [];
+        const ladSub = (use2L && dL.length >= 2)
+          ? `L1(25%): ${(dL[0].price*100).toFixed(1)}c &bull; L2(75%): ${(dL[1].price*100).toFixed(1)}c &bull; r=${(Number(dm.r_side_skewed||0)*100).toFixed(1)}%`
+          : `r=${(Number(dm.r_side_skewed||0)*100).toFixed(1)}% &bull; Skew ${Number(q.total_skew_cents||0).toFixed(1)}c`;
         quoteHtml = `<div><b class="blue">${dm.side} @ ${(dm.bid_quote*100).toFixed(1)}c</b> <span class="sub">(${prio})</span></div>
-          <div class="pk-tiny">Anchor: ${escHtml(q.anchor_source||'')} &bull; r=${(Number(dm.r_side_skewed||0)*100).toFixed(1)}%</div>`;
+          <div class="pk-tiny">${ladSub}</div>`;
         edgeHtml = `<div class="pk-big pos">+${Number(dm.maker_ev_pct||0).toFixed(1)}%</div>
           <div class="pk-tiny">+${Number(dm.edge_cents||0).toFixed(1)}c vs Fair ${(Number(dm.p_side_fair||0)*100).toFixed(1)}%</div>`;
       }
@@ -2741,15 +2807,19 @@ function renderMarketMaker() {
       const tox = Number(q.toxicity_score || 0);
       const toxCls = tox >= 70 ? 'b-inj' : (tox >= 40 ? 'b-gold' : 'b-ap');
       const toxSub = (q.toxicity_reasons || []).slice(0,2).join(', ') || 'Clean';
-      const btnLabel = is2 ? `Preview 2 Legs &rarr;` : `Preview Maker &rarr;`;
+      const btnLabel = is2
+        ? (use2L ? `Preview 4 Rungs &rarr;` : `Preview 2 Legs &rarr;`)
+        : (use2L ? `Preview 2 Rungs &rarr;` : `Preview Maker &rarr;`);
       const actBtn = acctOk
         ? `<button class="bet-btn" onclick="previewMmQuote(${idx}, this)">${btnLabel}</button>`
         : `<span class="sub">Read-Only</span>`;
+      const pinNote = q.pinnacle_quote_str ? ` &bull; Pin ${escHtml(q.pinnacle_quote_str)}` : '';
+      const dispNote = Number(q.book_dispersion_pct||0) > 0 ? ` &bull; Disp ${Number(q.book_dispersion_pct).toFixed(1)}%` : '';
 
       return `<tr>
         <td>
-          <div style="font-weight:700;color:#fff;">${escHtml(q.question || q.market_slug)} ${verBadge} ${invBadge}</div>
-          <div class="pk-tiny"><span class="badge b-spt">${escHtml(univTag)}</span> &bull; Score <b>${Number(q.mm_score||0).toFixed(0)}</b>${q.minutes_to_start!=null ? ` &bull; Starts in ${Math.round(q.minutes_to_start/60*10)/10}h` : ''} &bull; <code>${escHtml(q.market_slug)}</code></div>
+          <div style="font-weight:700;color:#fff;">${escHtml(q.question || q.market_slug)} ${verBadge} ${rewBadge} ${invBadge} ${corrBadge} ${cohBadge}</div>
+          <div class="pk-tiny"><span class="badge b-spt">${escHtml(univTag)}</span> &bull; Score <b>${Number(q.mm_score||0).toFixed(0)}</b>${q.minutes_to_start!=null ? ` &bull; Starts in ${Math.round(q.minutes_to_start/60*10)/10}h` : ''}${pinNote}${dispNote}</div>
         </td>
         <td>${stratBadge}<div class="pk-tiny">${escHtml(q.anchor_source||'')}</div></td>
         <td class="num">
@@ -2759,21 +2829,36 @@ function renderMarketMaker() {
         <td>${quoteHtml}</td>
         <td class="num">${edgeHtml}</td>
         <td class="num"><span class="badge ${toxCls}">${tox}</span><div class="pk-tiny">${escHtml(toxSub)}</div></td>
-        <td style="text-align:center;min-width:128px;">${actBtn}</td>
+        <td style="text-align:center;min-width:136px;">${actBtn}</td>
       </tr>`;
     }).join('') || `<tr><td colspan="7" style="color:var(--muted);padding:24px;text-align:center;">No Maker quotes match this filter. Click <b>&#8635; Scan Maker Books</b> to scan Games, Alt Lines, NFL Props &amp; Futures.</td></tr>`}</tbody>`;
   }
 
-  // 3. Shadow MM Recent Activity Table
+  // 3. Multi-Horizon Markouts + Hostile Stress Bar & Shadow Activity Log
+  const mh = sh.markout_horizons || {};
+  const fmtMk = v => v == null ? 'n/a' : `<b class="${cls(v)}">${v>=0?'+':''}${Number(v).toFixed(2)}c</b>`;
+  const hBar = document.getElementById('mm-horizons-bar');
+  if (hBar) {
+    hBar.innerHTML = `
+      <span class="pill">+20m Markout: ${fmtMk(mh.m_20m)}</span>
+      <span class="pill">+60m Markout: ${fmtMk(mh.m_60m)}</span>
+      <span class="pill">+4h Markout: ${fmtMk(mh.m_240m)}</span>
+      <span class="pill">Terminal: ${fmtMk(mh.terminal)}</span>
+      <span class="pill">Hostile Stress (${escHtml(hs.verdict||'WAIT')}): Base <b>${fmt$(hs.base_pnl_usd??0)}</b> &rarr; Hostile <b class="${cls(hs.hostile_pnl_usd)}">${fmt$(hs.hostile_pnl_usd??0)}</b></span>`;
+  }
+
   const shBadge = document.getElementById('mm-shadow-badge');
-  if (shBadge) shBadge.textContent = `${sh.filled_quotes ?? 0} fills • ${sh.open_quotes ?? 0} open`;
+  if (shBadge) shBadge.textContent = `${sh.filled_quotes ?? 0} fills • ${sh.open_quotes ?? 0} open • Stress: ${hs.verdict || 'WAIT'}`;
   const shTbl = document.getElementById('mm-shadow-tbl');
   if (shTbl) {
     const rec = sh.recent_quotes || [];
-    shTbl.innerHTML = `<thead><tr><th>Posted</th><th>Strategy</th><th>Market</th><th>Side @ Quote</th><th>Status</th><th class="num">Spread Cap</th><th class="num">Markout</th><th class="num">Shadow PnL</th></tr></thead>
+    shTbl.innerHTML = `<thead><tr><th>Posted</th><th>Strategy</th><th>Market</th><th>Side @ Quote</th><th>Status</th><th class="num">Spread Cap</th><th class="num">Markout (+20m/+60m)</th><th class="num">Shadow PnL</th></tr></thead>
       <tbody>${rec.map(r => {
         const stCls = r.status==='FILLED'||r.status==='SETTLED' ? 'b-ap' : (r.status==='OPEN' ? 'b-a' : 'b-inj');
         const pnl = r.status==='SETTLED' ? r.settled_pnl_usd : r.unrealized_pnl_usd;
+        const mSub = (r.markout_20m_cents != null || r.markout_60m_cents != null)
+          ? `<div class="pk-tiny">${r.markout_20m_cents!=null?(r.markout_20m_cents>=0?'+':'')+Number(r.markout_20m_cents).toFixed(1)+'c':'-'} / ${r.markout_60m_cents!=null?(r.markout_60m_cents>=0?'+':'')+Number(r.markout_60m_cents).toFixed(1)+'c':'-'}</div>`
+          : '';
         return `<tr>
           <td>${escHtml(String(r.posted_utc||'').slice(5,16).replace('T',' '))}</td>
           <td><span class="badge ${r.strategy_type==='TWO_SIDED_SPREAD'?'b-gold':'b-sharp'}">${r.strategy_type==='TWO_SIDED_SPREAD'?'2-SIDED':'DIR'}</span></td>
@@ -2781,7 +2866,7 @@ function renderMarketMaker() {
           <td><b>${r.side} @ ${(Number(r.quote_price||0)*100).toFixed(1)}c</b> <span class="sub">(${Number(r.contracts||0).toFixed(0)} qty)</span></td>
           <td><span class="badge ${stCls}">${escHtml(r.status||'')}</span></td>
           <td class="num">${r.spread_captured_cents!=null ? '+'+Number(r.spread_captured_cents).toFixed(1)+'c' : '-'}</td>
-          <td class="num ${cls(r.markout_cents)}">${r.markout_cents!=null ? (r.markout_cents>=0?'+':'')+Number(r.markout_cents).toFixed(1)+'c' : '-'}</td>
+          <td class="num ${cls(r.markout_cents)}">${r.markout_cents!=null ? (r.markout_cents>=0?'+':'')+Number(r.markout_cents).toFixed(1)+'c' : '-'}${mSub}</td>
           <td class="num ${cls(pnl)}"><b>${pnl!=null ? fmt$(pnl) : '-'}</b></td>
         </tr>`;
       }).join('') || '<tr><td colspan="8" style="color:var(--muted);padding:16px;text-align:center;">Shadow MM simulator starts recording virtual Maker quotes on the first scan.</td></tr>'}</tbody>`;
@@ -2791,40 +2876,47 @@ function renderMarketMaker() {
 async function previewMmQuote(idx, btnEl) {
   const q = LAST_MM_QUOTES[idx];
   if (!q) return;
-  const legUsd = Math.max(5, parseFloat(document.getElementById('mm-leg-usd')?.value || '50') || 50);
+  const legUsd = Math.max(10, parseFloat(document.getElementById('mm-leg-usd')?.value || '50') || 50);
+  const use2L = (document.getElementById('mm-ladder-mode')?.value || '2level') === '2level';
   const items = [];
   let heading = 'Maker Quote Preview ($0 Fee • Post-Only GTC)';
+
+  const pushSide = (sideLbl, pxStr, ladderArr) => {
+    if (use2L && Array.isArray(ladderArr) && ladderArr.length >= 2) {
+      ladderArr.forEach(lv => {
+        const sUsd = Number((legUsd * (Number(lv.weight_pct || 50) / 100)).toFixed(2));
+        if (sUsd >= 1.0) {
+          items.push({
+            market_slug: q.market_slug,
+            side: sideLbl,
+            stake_usd: sUsd,
+            price_paid: lv.price_str,
+            selection: `${q.question} — ${sideLbl} L${lv.level} (${lv.weight_pct}%)`,
+            sport: q.sport,
+            matchup: q.event_title,
+          });
+        }
+      });
+    } else {
+      items.push({
+        market_slug: q.market_slug,
+        side: sideLbl,
+        stake_usd: legUsd,
+        price_paid: pxStr,
+        selection: `${q.question} — ${sideLbl} Maker`,
+        sport: q.sport,
+        matchup: q.event_title,
+      });
+    }
+  };
+
   if (q.strategy_type === 'TWO_SIDED_SPREAD' && q.two_sided) {
-    items.push({
-      market_slug: q.market_slug,
-      side: 'YES',
-      stake_usd: legUsd,
-      price_paid: q.two_sided.yes_bid_str,
-      selection: `${q.question} — YES Maker Leg`,
-      sport: q.sport,
-      matchup: q.event_title,
-    });
-    items.push({
-      market_slug: q.market_slug,
-      side: 'NO',
-      stake_usd: legUsd,
-      price_paid: q.two_sided.no_bid_str,
-      selection: `${q.question} — NO Maker Leg`,
-      sport: q.sport,
-      matchup: q.event_title,
-    });
-    heading = `2-Sided Spread Preview (+${Number(q.two_sided.spread_capture_cents||0).toFixed(1)}c Capture • $0 Fee)`;
+    pushSide('YES', q.two_sided.yes_bid_str, q.two_sided.yes_ladder);
+    pushSide('NO', q.two_sided.no_bid_str, q.two_sided.no_ladder);
+    heading = `2-Sided ${use2L?'Ladder ':'Spread '}Preview (+${Number(q.two_sided.spread_capture_cents||0).toFixed(1)}c Capture • $0 Fee)`;
   } else if (q.directional) {
-    items.push({
-      market_slug: q.market_slug,
-      side: q.directional.side,
-      stake_usd: legUsd,
-      price_paid: q.directional.bid_str,
-      selection: `${q.question} (${q.directional.side} Maker)`,
-      sport: q.sport,
-      matchup: q.event_title,
-    });
-    heading = `Directional Maker Preview (+${Number(q.directional.maker_ev_pct||0).toFixed(1)}% EV • $0 Fee)`;
+    pushSide(q.directional.side, q.directional.bid_str, q.directional.ladder);
+    heading = `Directional Maker ${use2L?'Ladder ':''}Preview (+${Number(q.directional.maker_ev_pct||0).toFixed(1)}% EV • $0 Fee)`;
   }
   if (!items.length) return;
   await _postCustomOrdersPreview(items, 'maker', heading, btnEl);
@@ -2941,7 +3033,7 @@ def make_handler(
     def _run_book_edge_scan_bg() -> None:
         err: str | None = None
         try:
-            scan_book_edge_all(save_path=reports_dir / "book_edge_latest.json")
+            scan_book_edge_all(save_path=reports_dir / "book_edge_latest.json", force_refresh_odds=True)
         except Exception as exc:
             err = str(exc)
         with refresh_lock:

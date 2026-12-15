@@ -206,6 +206,8 @@ def compute_mm_fair_value(
     model_prob_yes: float | None = None,
     model_sd: float | None = None,
     microprice_yes: float | None = None,
+    futures_coherent_yes: float | None = None,
+    book_dispersion: float = 0.0,
 ) -> dict[str, Any]:
     """Compute precision-weighted composite YES fair probability & epistemic uncertainty (`sigma_fair`)."""
     pm_mid = _clip(0.5 * (yes_bid + yes_ask), 0.01, 0.99)
@@ -218,6 +220,8 @@ def compute_mm_fair_value(
 
     has_sharp = sharp_prob_yes is not None and 0.01 <= float(sharp_prob_yes) <= 0.99
     has_model = model_prob_yes is not None and 0.01 <= float(model_prob_yes) <= 0.99
+    has_coherent = futures_coherent_yes is not None and 0.01 <= float(futures_coherent_yes) <= 0.99
+    disp = max(0.0, float(book_dispersion))
 
     disagreement = 0.0
     anchor_source = "PM_MICROPRICE"
@@ -225,27 +229,33 @@ def compute_mm_fair_value(
     if has_sharp and has_model:
         sp = _clip(float(sharp_prob_yes), 0.01, 0.99)
         mp = _clip(float(model_prob_yes), 0.01, 0.99)
+        # Market-referenced base + controlled model residual (alpha = 0.30 Pinnacle / 0.35 Sharp)
         w_s, w_m, w_pm = (0.60, 0.30, 0.10) if has_pinnacle else (0.50, 0.35, 0.15)
         fair_yes = _sigmoid(w_s * _logit(sp) + w_m * _logit(mp) + w_pm * _logit(mkt_anchor))
         disagreement = abs(sp - mp)
         sd_base = float(model_sd) if (model_sd is not None and model_sd > 0) else 0.025
-        sigma_fair = _clip(math.hypot(sd_base * 0.70, 0.45 * disagreement) + 0.20 * spread, 0.012, 0.14)
+        sigma_fair = _clip(math.hypot(sd_base * 0.70, 0.45 * disagreement) + 0.20 * spread + 0.35 * disp, 0.012, 0.16)
         anchor_source = "PINNACLE+MODEL" if has_pinnacle else "SHARP+MODEL"
     elif has_sharp:
         sp = _clip(float(sharp_prob_yes), 0.01, 0.99)
         w_s = 0.85 if has_pinnacle else 0.75
         fair_yes = _sigmoid(w_s * _logit(sp) + (1.0 - w_s) * _logit(mkt_anchor))
         disagreement = abs(sp - pm_mid)
-        sigma_fair = _clip(0.014 + 0.35 * disagreement + 0.25 * spread, 0.012, 0.12)
+        sigma_fair = _clip(0.014 + 0.35 * disagreement + 0.25 * spread + 0.40 * disp, 0.012, 0.15)
         anchor_source = "PINNACLE" if has_pinnacle else "SHARP_CONSENSUS"
     elif has_model:
         mp = _clip(float(model_prob_yes), 0.01, 0.99)
-        # Shrink model toward PM mid to defend against unpriced injury/lineup news
         fair_yes = _sigmoid(0.55 * _logit(mp) + 0.45 * _logit(mkt_anchor))
         disagreement = abs(mp - pm_mid)
         sd_base = float(model_sd) if (model_sd is not None and model_sd > 0) else 0.032
         sigma_fair = _clip(math.hypot(sd_base, 0.40 * disagreement) + 0.20 * spread, 0.018, 0.15)
         anchor_source = "MODEL+PM"
+    elif has_coherent:
+        cp = _clip(float(futures_coherent_yes), 0.01, 0.99)
+        fair_yes = _sigmoid(0.65 * _logit(cp) + 0.35 * _logit(mkt_anchor))
+        disagreement = abs(cp - pm_mid)
+        sigma_fair = _clip(max(0.015, 0.45 * spread + 0.30 * disagreement), 0.015, 0.12)
+        anchor_source = "FUTURES_COHERENT"
     else:
         fair_yes = mkt_anchor
         sigma_fair = _clip(max(0.015, 0.50 * spread), 0.015, 0.12)
@@ -256,9 +266,10 @@ def compute_mm_fair_value(
         "p_fair_no": round(float(_clip(1.0 - fair_yes, 0.015, 0.985)), 4),
         "pm_mid_yes": round(pm_mid, 4),
         "microprice_yes": round(float(microprice_yes), 4) if microprice_yes is not None else None,
+        "futures_coherent_yes": round(float(futures_coherent_yes), 4) if has_coherent else None,
         "sigma_fair": round(float(sigma_fair), 4),
         "anchor_source": anchor_source,
-        "has_external_anchor": bool(has_sharp or has_model),
+        "has_external_anchor": bool(has_sharp or has_model or has_coherent),
         "anchor_disagreement": round(float(disagreement), 4),
     }
 
@@ -272,10 +283,13 @@ def compute_toxicity_score(
     injury_flagged: bool = False,
     spread_cents: float = 1.0,
     book_depth_usd: float | None = None,
+    book_dispersion: float = 0.0,
+    feed_age_min: float | None = None,
+    line_gap_vs_consensus: float = 0.0,
 ) -> dict[str, Any]:
     """Compute institutional adverse-selection Toxicity Score (0–100) and human-readable reasons.
 
-    Thresholds:
+    Includes cross-book dispersion, stale-feed age, and consensus line-gap guards:
       - `< 40`  : SAFE (green)
       - `40-69` : CAUTION (amber — half-spread widens automatically)
       - `>= 70` : TOXIC / PULL (red — never quotes in shadow book; pull resting orders!)
@@ -316,12 +330,32 @@ def compute_toxicity_score(
         score += 12.0
         reasons.append(f"MOD_GAP ({anchor_disagreement*100:.1f}c)")
 
-    # 4. Injury / lineup uncertainty flag
+    # 4. Cross-book dispersion & stale reference feed gate
+    disp = float(book_dispersion or 0.0)
+    if disp >= 0.06:
+        score += 22.0
+        reasons.append(f"HIGH_BOOK_DISP ({disp*100:.1f}%)")
+    elif disp >= 0.04:
+        score += 12.0
+        reasons.append(f"MOD_BOOK_DISP ({disp*100:.1f}%)")
+
+    if feed_age_min is not None and feed_age_min >= 90.0:
+        score += 24.0
+        reasons.append(f"STALE_FEED ({int(feed_age_min)}m)")
+    elif feed_age_min is not None and feed_age_min >= 45.0:
+        score += 10.0
+        reasons.append(f"AGING_FEED ({int(feed_age_min)}m)")
+
+    if float(line_gap_vs_consensus or 0.0) >= 1.0:
+        score += 30.0
+        reasons.append(f"OFF_CONSENSUS_LINE ({line_gap_vs_consensus:.1f}pt)")
+
+    # 5. Injury / lineup uncertainty flag
     if injury_flagged:
         score += 28.0
         reasons.append("INJURY_FLAG")
 
-    # 5. Ultra-thin or broken book
+    # 6. Ultra-thin or broken book
     if book_depth_usd is not None and book_depth_usd < 100.0:
         score += 14.0
         reasons.append(f"THIN_BOOK (${book_depth_usd:.0f})")
@@ -346,8 +380,48 @@ def compute_toxicity_score(
 
 
 # ---------------------------------------------------------------------------
-# 3. Avellaneda-Stoikov Binary Event-Contract Quoter
+# 3. Avellaneda-Stoikov Binary Event-Contract Quoter (with Correlated Risk + 2-Level Ladder)
 # ---------------------------------------------------------------------------
+def _build_two_level_ladder(
+    q_l1: Decimal,
+    tick: Decimal,
+    r_side: float,
+    max_post: Decimal,
+) -> list[dict[str, Any]]:
+    """Build 2-level institutional liquidity ladder: Q(d) = Q_0 exp(k*d) -> 25% L1 (touch) / 75% L2 (1–2 ticks deeper)."""
+    t = normalize_tick(tick)
+    l1 = min(max_post, max(t, q_l1))
+    # Place L2 1 tick deeper (or 2 ticks deeper on ultra-fine sub-cent ticks)
+    step = (Decimal("2") * t) if t <= Decimal("0.005") else t
+    l2 = max(t, l1 - step)
+    if l2 >= l1:
+        return [
+            {
+                "level": 1,
+                "price": float(l1),
+                "price_str": format_tick_price(l1, t),
+                "weight_pct": 100,
+                "edge_cents": round((r_side - float(l1)) * 100.0, 2),
+            }
+        ]
+    return [
+        {
+            "level": 1,
+            "price": float(l1),
+            "price_str": format_tick_price(l1, t),
+            "weight_pct": 25,
+            "edge_cents": round((r_side - float(l1)) * 100.0, 2),
+        },
+        {
+            "level": 2,
+            "price": float(l2),
+            "price_str": format_tick_price(l2, t),
+            "weight_pct": 75,
+            "edge_cents": round((r_side - float(l2)) * 100.0, 2),
+        },
+    ]
+
+
 def compute_avellaneda_stoikov_quotes(
     *,
     p_fair_yes: float,
@@ -358,9 +432,13 @@ def compute_avellaneda_stoikov_quotes(
     toxicity_score: int = 0,
     obi: float = 0.0,
     net_yes_usd: float = 0.0,
+    correlated_yes_usd: float = 0.0,
     max_inventory_usd: float = 250.0,
+    max_correlated_usd: float = 1000.0,
     gamma: float = 1.25,
+    lambda_corr: float = 0.75,
     base_half_spread: float = 0.008,
+    book_dispersion: float = 0.0,
     has_external_anchor: bool = True,
     yes_top_bid_usd: float | None = None,
     no_top_bid_usd: float | None = None,
@@ -368,17 +446,11 @@ def compute_avellaneda_stoikov_quotes(
     min_directional_ev_pct: float = 2.0,
     min_directional_edge_cents: float = 1.2,
 ) -> dict[str, Any]:
-    """Compute Avellaneda-Stoikov reservation price, dynamic half-spread & optimal Maker quotes.
+    """Compute Avellaneda-Stoikov reservation price (with correlated factor skew), dynamic half-spread & 2-level Maker ladder.
 
-    Supports BOTH:
-      1. `TWO_SIDED_SPREAD`: Market-neutral YES & NO `$0`-fee post-only Maker bids when `spread >= 2*tick`
-         and `quote_yes_bid + quote_no_bid <= 1.0 - min_two_sided_capture_cents/100`.
-      2. `DIRECTIONAL_MAKER`: Skewed +EV `$0`-fee Maker bid on the mispriced side (penny-jump #1 in queue
-         if `spread >= 2*tick`, otherwise join top-of-book with explicit queue-ahead size).
-
-    Guarantees strict Polymarket US `post-only` non-crossing invariant:
-      - `quote_yes_bid <= yes_ask - tick`
-      - `quote_no_bid <= (1 - yes_bid) - tick`
+    Formula:
+      r_t = clip(p_fair - lambda_I * I_t * sigma - lambda_C * C_t * sigma + k_obi * OBI, 0.02, 0.98)
+      h_t = max(tick, h_0 + 0.42 * sigma + 0.015 * tox_norm + 0.30 * book_dispersion)
     """
     t = normalize_tick(tick)
     t_f = float(t)
@@ -389,37 +461,37 @@ def compute_avellaneda_stoikov_quotes(
     spread_f = max(0.0, float(ya - yb))
     spread_ticks = int(round(spread_f / t_f)) if t_f > 0 else 1
 
-    # --- A. Inventory Skew & OBI Drift (Avellaneda-Stoikov Reservation Price) ---
-    # Long YES inventory (net_yes_usd > 0) -> inv_skew > 0 -> LOWERS reservation price r
-    # so YES bid becomes cheaper (less eager to buy more YES) and NO bid becomes higher (eager to hedge).
-    # Positive OBI (bid_depth > ask_depth) -> upward buying pressure -> RAISES reservation price r.
+    # --- A. Direct Inventory + Correlated Factor Skew + OBI Drift ---
     inv_cap = max(25.0, float(max_inventory_usd))
+    corr_cap = max(100.0, float(max_correlated_usd))
     inv_ratio = _clip(float(net_yes_usd) / inv_cap, -2.0, 2.0)
+    corr_ratio = _clip(float(correlated_yes_usd) / corr_cap, -2.5, 2.5)
     sigma_eff = max(float(sigma_fair), 0.035)
+
     inv_skew = _clip(float(gamma) * inv_ratio * sigma_eff, -0.045, 0.045)
+    corr_skew = _clip(float(lambda_corr) * corr_ratio * sigma_eff, -0.045, 0.045)
+    total_skew = _clip(inv_skew + corr_skew, -0.075, 0.075)
     obi_shift = _clip(0.008 * float(obi), -0.008, 0.008)
 
-    r_yes = _clip(float(p_fair_yes) - inv_skew + obi_shift, 0.02, 0.98)
+    r_yes = _clip(float(p_fair_yes) - total_skew + obi_shift, 0.02, 0.98)
     r_no = 1.0 - r_yes
 
-    # --- B. Dynamic Optimal Half-Spread (widens with uncertainty & toxicity) ---
+    # --- B. Dynamic Optimal Half-Spread (widens with uncertainty, dispersion & toxicity) ---
     tox_norm = _clip(float(toxicity_score) / 100.0, 0.0, 1.0)
-    half_spread = max(t_f, float(base_half_spread) + 0.42 * float(sigma_fair) + 0.015 * tox_norm)
+    disp = max(0.0, float(book_dispersion or 0.0))
+    half_spread = max(t_f, float(base_half_spread) + 0.42 * float(sigma_fair) + 0.015 * tox_norm + 0.30 * disp)
 
     # Hard post-only ceilings (1 tick strictly inside opposing ask)
     max_yes_post = max(t, floor_to_tick(ya - t, t))
     max_no_post = max(t, floor_to_tick(no_ask_mkt - t, t))
 
-    # --- C. Evaluate TWO_SIDED_SPREAD (Market-Neutral Quoting) ---
+    # --- C. Evaluate TWO_SIDED_SPREAD (Market-Neutral Quoting + 2-Level Ladder) ---
     two_sided: dict[str, Any] | None = None
     if spread_ticks >= 2 and toxicity_score < 70 and 0.06 <= r_yes <= 0.94:
-        # Target quoting just inside the spread (penny-jump #1 in queue) bounded by reservation - half_spread
-        # Allow half_spread cap up to 0.42*spread so wide books can still quote competitively at #1 in queue
         eff_hs = min(half_spread, max(t_f, 0.45 * spread_f))
         raw_q_yes = min(float(max_yes_post), r_yes - eff_hs)
         raw_q_no = min(float(max_no_post), r_no - eff_hs)
 
-        # If penny-jumping existing bids (+1 tick) stays <= reservation - 0.5*tick, prefer #1 in queue
         penny_yes = yb + t
         penny_no = no_bid_mkt + t
         if penny_yes <= max_yes_post and float(penny_yes) <= r_yes - 0.5 * t_f:
@@ -434,7 +506,6 @@ def compute_avellaneda_stoikov_quotes(
         q_yes = min(q_yes, max_yes_post)
         q_no = min(q_no, max_no_post)
 
-        # Ensure quotes don't sit > 2 ticks behind best bid (unrealistic fill probability)
         min_comp_yes = max(t, yb - Decimal("2") * t)
         min_comp_no = max(t, no_bid_mkt - Decimal("2") * t)
         if q_yes < min_comp_yes and min_comp_yes <= max_yes_post and float(min_comp_yes) <= r_yes:
@@ -455,6 +526,8 @@ def compute_avellaneda_stoikov_quotes(
                 "yes_bid_str": format_tick_price(q_yes, t),
                 "no_bid_quote": float(q_no),
                 "no_bid_str": format_tick_price(q_no, t),
+                "yes_ladder": _build_two_level_ladder(q_yes, t, r_yes, max_yes_post),
+                "no_ladder": _build_two_level_ladder(q_no, t, r_no, max_no_post),
                 "combined_cost": round(combined, 4),
                 "spread_capture_cents": capture_cents,
                 "round_trip_roi_pct": rt_roi_pct,
@@ -466,7 +539,7 @@ def compute_avellaneda_stoikov_quotes(
                 "no_ev_pct": round((((1.0 - p_fair_yes) / float(q_no)) - 1.0) * 100.0, 2),
             }
 
-    # --- D. Evaluate DIRECTIONAL_MAKER (Skewed +EV Liquidity Provision) ---
+    # --- D. Evaluate DIRECTIONAL_MAKER (Skewed +EV Liquidity Provision + 2-Level Ladder) ---
     directional: dict[str, Any] | None = None
     if has_external_anchor and toxicity_score < 70:
         best_dir: dict[str, Any] | None = None
@@ -476,17 +549,14 @@ def compute_avellaneda_stoikov_quotes(
         ):
             if not (0.04 <= p_side <= 0.96):
                 continue
-            # Penny-jump to #1 in queue if spread >= 2 ticks and price still has solid edge vs reservation price
             penny_d = mkt_bid_d + t
             min_e_f = float(min_directional_edge_cents) / 100.0
             if spread_ticks >= 2 and penny_d <= max_post_d and float(penny_d) <= (r_side - min_e_f):
                 q_d = penny_d
                 jumps = True
             else:
-                # Join top-of-book (or step down to reservation - edge if top bid is too expensive)
                 target_d = min(max_post_d, mkt_bid_d)
                 if float(target_d) > r_side - min_e_f:
-                    # Try shading back 1 tick if still realistic
                     shaded = floor_to_tick(r_side - min_e_f, t)
                     if shaded < mkt_bid_d - t:
                         continue
@@ -502,12 +572,10 @@ def compute_avellaneda_stoikov_quotes(
             res_edge_cents = (r_side - q_f) * 100.0
             maker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(p_side, q_f, theta=0.0)
             res_ev_pct, _ = polymarket_us_fee_adj_ev_pct(r_side, q_f, theta=0.0)
-            # Compare against taker ask on this side
             taker_ask_f = float(ya) if side_lbl == "YES" else float(no_ask_mkt)
             taker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(p_side, taker_ask_f, theta=DEFAULT_TAKER_FEE_THETA)
 
             if maker_ev_pct >= float(min_directional_ev_pct) and edge_cents >= float(min_directional_edge_cents) and res_edge_cents >= 0.5:
-                # Quarter-Kelly shrunk by epistemic uncertainty
                 full_k = max(0.0, (r_side - q_f) / max(0.02, 1.0 - q_f))
                 unc_shrink = 1.0 / (1.0 + (float(sigma_fair) / max(0.01, abs(r_side - q_f))) ** 2)
                 kelly_pct = round(min(12.0, full_k * 0.25 * unc_shrink * 100.0), 2)
@@ -517,6 +585,7 @@ def compute_avellaneda_stoikov_quotes(
                     "bid_quote": q_f,
                     "bid_str": format_tick_price(q_d, t),
                     "yes_price_sent": format_tick_price(q_d if side_lbl == "YES" else (Decimal("1") - q_d), t),
+                    "ladder": _build_two_level_ladder(q_d, t, r_side, max_post_d),
                     "p_side_fair": round(p_side, 4),
                     "r_side_skewed": round(r_side, 4),
                     "edge_cents": round(edge_cents, 2),
@@ -534,13 +603,11 @@ def compute_avellaneda_stoikov_quotes(
         directional = best_dir
 
     # Choose primary strategy mode & MM Quality Score (0–100)
-    # Sweet-spot spread velocity curve: 2c–6c spreads have far higher real fill velocity than 10c+ dead books
     def _spread_velocity_bonus(cap_cents: float, sp_cents: float) -> float:
         if sp_cents <= 6.0:
             return min(34.0, cap_cents * 8.5)
         if sp_cents <= 8.0:
             return min(28.0, cap_cents * 5.0)
-        # Penalize wide 9c–14c illiquid books where passive fills rarely happen
         return max(6.0, 22.0 - (sp_cents - 8.0) * 3.0)
 
     strategy_type = "NONE"
@@ -575,6 +642,8 @@ def compute_avellaneda_stoikov_quotes(
         "reservation_yes": round(r_yes, 4),
         "reservation_no": round(r_no, 4),
         "inventory_skew_cents": round(inv_skew * 100.0, 2),
+        "correlated_skew_cents": round(corr_skew * 100.0, 2),
+        "total_skew_cents": round(total_skew * 100.0, 2),
         "obi_shift_cents": round(obi_shift * 100.0, 2),
         "optimal_half_spread_cents": round(half_spread * 100.0, 2),
         "spread_cents": round(spread_f * 100.0, 2),
@@ -585,21 +654,220 @@ def compute_avellaneda_stoikov_quotes(
 
 
 # ---------------------------------------------------------------------------
-# 4. Local Anchor Loaders (Zero Extra API Calls)
+# 4. Local Anchor Loaders, Correlated Factor Risk & Joint Futures Coherence
 # ---------------------------------------------------------------------------
+_NFL_TEAM_CONFERENCE: dict[str, str] = {
+    # NFC
+    "ARI": "NFC", "ATL": "NFC", "CAR": "NFC", "CHI": "NFC", "DAL": "NFC", "DET": "NFC",
+    "GB": "NFC", "LA": "NFC", "LAR": "NFC", "MIN": "NFC", "NO": "NFC", "NYG": "NFC",
+    "PHI": "NFC", "SEA": "NFC", "SF": "NFC", "TB": "NFC", "WAS": "NFC",
+    # AFC
+    "BAL": "AFC", "BUF": "AFC", "CIN": "AFC", "CLE": "AFC", "DEN": "AFC", "HOU": "AFC",
+    "IND": "AFC", "JAX": "AFC", "JAC": "AFC", "KC": "AFC", "LAC": "AFC", "LV": "AFC",
+    "MIA": "AFC", "NE": "AFC", "NYJ": "AFC", "PIT": "AFC", "TEN": "AFC",
+}
+
+_FUTURES_SUFFIX_TO_TEAM: dict[str, str] = {
+    "chibea": "CHI", "chi": "CHI", "bears": "CHI", "benjoh": "CHI", "calewil": "CHI",
+    "sffor": "SF", "sf": "SF", "49ers": "SF",
+    "bufbil": "BUF", "buf": "BUF", "bills": "BUF",
+    "detlio": "DET", "det": "DET", "lions": "DET",
+    "phieag": "PHI", "phi": "PHI", "eagles": "PHI",
+    "gbpac": "GB", "gb": "GB", "packers": "GB",
+    "kcche": "KC", "kc": "KC", "chiefs": "KC",
+    "balrav": "BAL", "bal": "BAL", "ravens": "BAL",
+    "seasea": "SEA", "sea": "SEA", "seahawks": "SEA",
+    "denbro": "DEN", "den": "DEN", "broncos": "DEN",
+    "pitste": "PIT", "pit": "PIT", "steelers": "PIT",
+    "cinben": "CIN", "cin": "CIN", "bengals": "CIN",
+    "houtex": "HOU", "hou": "HOU", "texans": "HOU",
+    "minvik": "MIN", "min": "MIN", "vikings": "MIN",
+    "tbuc": "TB", "tbbuc": "TB", "tb": "TB", "buccaneers": "TB",
+    "laram": "LA", "lar": "LA", "rams": "LA",
+    "lach": "LAC", "lac": "LAC", "chargers": "LAC",
+    "wascom": "WAS", "was": "WAS", "commanders": "WAS",
+    "dalcow": "DAL", "dal": "DAL", "cowboys": "DAL",
+    "carpan": "CAR", "car": "CAR", "panthers": "CAR",
+    "atlfal": "ATL", "atl": "ATL", "falcons": "ATL",
+    "jaxjag": "JAX", "jac": "JAX", "jax": "JAX", "jaguars": "JAX",
+    "nepat": "NE", "ne": "NE", "patriots": "NE",
+    "indcol": "IND", "ind": "IND", "colts": "IND",
+    "miadol": "MIA", "mia": "MIA", "dolphins": "MIA",
+    "nyg": "NYG", "nyj": "NYJ", "ari": "ARI", "cle": "CLE", "lv": "LV", "no": "NO", "ten": "TEN",
+}
+
+
+def extract_market_factors(
+    market_slug: str,
+    *,
+    event_slug: str = "",
+    question: str = "",
+) -> list[str]:
+    """Extract correlated latent risk factors (`TEAM:*`, `CONF:*`, `EVENT:*`) for a Polymarket US market."""
+    import re
+
+    slug_l = str(market_slug or "").lower().strip()
+    ev_l = str(event_slug or "").lower().strip()
+    q_l = str(question or "").lower().strip()
+    factors: list[str] = []
+    seen: set[str] = set()
+
+    def _add(f: str) -> None:
+        if f and f not in seen:
+            seen.add(f)
+            factors.append(f)
+
+    if ev_l:
+        _add(f"EVENT:{ev_l}")
+
+    # 1. Single-game slug pattern: aec/asc/tsc-<sport>-<away>-<home>-YYYY-MM-DD...
+    m = re.match(r"^(?:aec|asc|tsc|astatc|aachc|aqc)-(nfl|nba|nhl|cbb)-([a-z]+)-([a-z]+)-(\d{4}-\d{2}-\d{2})", slug_l)
+    if m:
+        sp, t1, t2, _ = m.groups()
+        if sp == "nfl":
+            t1c = _FUTURES_SUFFIX_TO_TEAM.get(t1, t1.upper())
+            t2c = _FUTURES_SUFFIX_TO_TEAM.get(t2, t2.upper())
+            if t1c in _NFL_TEAM_CONFERENCE:
+                _add(f"TEAM:NFL:{t1c}")
+            if t2c in _NFL_TEAM_CONFERENCE:
+                _add(f"TEAM:NFL:{t2c}")
+        elif sp in {"nba", "nhl"}:
+            _add(f"TEAM:{sp.upper()}:{t1.upper()}")
+            _add(f"TEAM:{sp.upper()}:{t2.upper()}")
+
+    # 2. Futures / award / player slug tokens (e.g. tec-nfl-champ-2027-02-14-w-chibea, benjoh, calewil)
+    if "nfl" in slug_l or "nfl" in ev_l:
+        toks = [t for t in re.split(r"[^a-z0-9]+", slug_l) if t]
+        for tok in toks:
+            tm = _FUTURES_SUFFIX_TO_TEAM.get(tok)
+            if tm:
+                _add(f"TEAM:NFL:{tm}")
+                conf = _NFL_TEAM_CONFERENCE.get(tm)
+                if conf:
+                    _add(f"CONF:{conf}")
+        if "nfc" in slug_l or "nfc" in ev_l:
+            _add("CONF:NFC")
+        if "afc" in slug_l or "afc" in ev_l:
+            _add("CONF:AFC")
+        # Also catch explicit team mentions in question text for futures
+        for kw, tm in (("bears", "CHI"), ("49ers", "SF"), ("bills", "BUF"), ("lions", "DET"), ("eagles", "PHI"), ("packers", "GB"), ("chiefs", "KC"), ("ravens", "BAL"), ("seahawks", "SEA"), ("broncos", "DEN"), ("steelers", "PIT"), ("bengals", "CIN"), ("panthers", "CAR")):
+            if kw in q_l:
+                _add(f"TEAM:NFL:{tm}")
+                conf = _NFL_TEAM_CONFERENCE.get(tm)
+                if conf:
+                    _add(f"CONF:{conf}")
+
+    return factors
+
+
+def compute_correlated_factor_exposure(
+    positions: Sequence[Mapping[str, Any]] | None,
+) -> tuple[dict[str, float], list[dict[str, Any]]]:
+    """Aggregate signed portfolio exposure across latent factors (`TEAM:*`, `CONF:*`, `EVENT:*`).
+
+    Returns `(factor_net_usd_map, sorted_summary_rows)` so the quoter applies `-lambda_C * C_t`
+    and the dashboard displays correlated risk concentration transparently.
+    """
+    factor_net: dict[str, float] = {}
+    factor_cnt: dict[str, int] = {}
+    factor_slugs: dict[str, list[str]] = {}
+    if not positions:
+        return factor_net, []
+
+    for p in positions:
+        slug = str(p.get("market_slug") or p.get("slug") or "").strip()
+        if not slug:
+            continue
+        side = str(p.get("side") or "YES").upper()
+        cost = p.get("cost_usd") if p.get("cost_usd") is not None else p.get("cost")
+        try:
+            usd = abs(float(cost or 0.0))
+        except Exception:
+            usd = 0.0
+        if usd <= 0.0:
+            try:
+                usd = abs(float(p.get("contracts") or 0.0)) * 0.25
+            except Exception:
+                usd = 0.0
+        if usd <= 0.0:
+            continue
+        signed = usd if side == "YES" else -usd
+        for fac in extract_market_factors(slug):
+            factor_net[fac] = factor_net.get(fac, 0.0) + signed
+            factor_cnt[fac] = factor_cnt.get(fac, 0) + 1
+            factor_slugs.setdefault(fac, []).append(slug)
+
+    summary_rows: list[dict[str, Any]] = []
+    for fac, net_v in sorted(factor_net.items(), key=lambda kv: -abs(kv[1])):
+        abs_v = abs(net_v)
+        if abs_v < 10.0:
+            continue
+        lvl = "HIGH" if abs_v >= 1000.0 else ("MED" if abs_v >= 300.0 else "LOW")
+        summary_rows.append(
+            {
+                "factor": fac,
+                "net_usd": round(net_v, 2),
+                "abs_usd": round(abs_v, 2),
+                "positions_count": factor_cnt.get(fac, 1),
+                "risk_level": lvl,
+                "sample_slugs": factor_slugs.get(fac, [])[:4],
+            }
+        )
+    return factor_net, summary_rows[:12]
+
+
+def compute_futures_coherence_map(
+    candidates: Sequence[Mapping[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Compute Joint Sum-to-1 Coherence fair probabilities across all outcomes of multi-way futures events.
+
+    For any futures/awards event with >=3 open markets and sensible overround (0.85–1.28),
+    normalizes `p_coherent_i = mid_i / sum_j(mid_j)` so overpriced books (sum > 1.04) highlight NO
+    Maker edges and underpriced books (sum < 0.98) highlight YES Maker edges.
+    """
+    by_event: dict[str, list[Mapping[str, Any]]] = {}
+    for c in candidates:
+        if c.get("universe") != "FUTURES_AWARDS":
+            continue
+        es = str(c.get("event_slug") or "")
+        if es:
+            by_event.setdefault(es, []).append(c)
+
+    out: dict[str, dict[str, Any]] = {}
+    for es, rows in by_event.items():
+        if len(rows) < 3:
+            continue
+        mids = [0.5 * (float(r["yes_bid"]) + float(r["yes_ask"])) for r in rows]
+        overround = sum(mids)
+        if not (0.85 <= overround <= 1.28):
+            continue
+        for r, mid in zip(rows, mids):
+            p_coh = _clip(mid / overround, 0.01, 0.99)
+            out[str(r["market_slug"])] = {
+                "futures_coherent_yes": round(p_coh, 4),
+                "event_overround": round(overround, 4),
+                "event_outcomes_count": len(rows),
+            }
+    return out
+
+
 def _load_local_anchors(
     ledger_dir: Path = DEFAULT_LEDGER_DIR,
     reports_dir: Path = DEFAULT_REPORTS_DIR,
+    now_utc: datetime | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Load local Pinnacle/sharp book-edge probabilities and calibrated model probabilities keyed by `market_slug`."""
+    """Load local Pinnacle/sharp book-edge probabilities (with dispersion & feed age) and calibrated model probabilities."""
+    now = now_utc or datetime.now(timezone.utc)
     sharp_by_slug: dict[str, dict[str, Any]] = {}
     model_by_slug: dict[str, dict[str, Any]] = {}
 
-    # 1. Book Edge (Pinnacle / sharp consensus)
+    # 1. Book Edge (Pinnacle / sharp consensus + dispersion + feed staleness)
     be_path = reports_dir / "book_edge_latest.json"
     if be_path.exists():
         try:
             data = json.loads(be_path.read_text(encoding="utf-8"))
+            gen_dt = _parse_iso_utc(data.get("generated_utc"))
+            feed_age_min = max(0.0, (now - gen_dt).total_seconds() / 60.0) if gen_dt else None
             for p in data.get("plays") or []:
                 slug = str(p.get("market_slug") or "").strip()
                 if not slug:
@@ -616,6 +884,10 @@ def _load_local_anchors(
                         "sharp_prob_yes": _clip(p_yes, 0.01, 0.99),
                         "has_pinnacle": has_pin,
                         "book_label": str(p.get("book_label") or "Sportsbook"),
+                        "pinnacle_quote_str": str(p.get("pinnacle_quote_str") or ""),
+                        "book_dispersion": float(p.get("book_dispersion_pct") or 0.0) / 100.0,
+                        "line_gap_vs_consensus": float(p.get("line_gap_vs_consensus") or 0.0),
+                        "feed_age_min": round(feed_age_min, 1) if feed_age_min is not None else None,
                         "selection": str(p.get("selection") or ""),
                     }
         except Exception:
@@ -648,7 +920,6 @@ def _load_local_anchors(
                             continue
                         p_yes = float(mp_raw) if side == "YES" else (1.0 - float(mp_raw))
                         sd = row.get("model_uncertainty_sd")
-                        # Also pick up embedded sharp prob if present
                         if slug not in sharp_by_slug and row.get("sharp_prob") is not None:
                             sp_v = float(row["sharp_prob"])
                             sp_yes = sp_v if side == "YES" else (1.0 - sp_v)
@@ -656,6 +927,10 @@ def _load_local_anchors(
                                 "sharp_prob_yes": _clip(sp_yes, 0.01, 0.99),
                                 "has_pinnacle": "pinnacle" in str(row.get("sharp_source") or "").lower(),
                                 "book_label": str(row.get("sharp_source") or "Sharp"),
+                                "pinnacle_quote_str": "",
+                                "book_dispersion": 0.0,
+                                "line_gap_vs_consensus": 0.0,
+                                "feed_age_min": None,
                                 "selection": str(row.get("selection") or ""),
                             }
                         model_by_slug[slug] = {
@@ -957,15 +1232,31 @@ def _fetch_universe_candidates(
     return candidates
 
 
+def _is_reward_eligible_market(cand: Mapping[str, Any]) -> bool:
+    """Detect Polymarket US sports liquidity-reward eligible market families (tracked separately from raw PnL)."""
+    u = str(cand.get("universe") or "")
+    sp = str(cand.get("base_sport") or cand.get("sport") or "").upper()
+    mt = str(cand.get("market_type") or "").upper()
+    if u == "FUTURES_AWARDS":
+        return True
+    if u == "NFL_PROPS":
+        return True
+    if sp in {"NFL", "NBA", "NHL"} and mt in {"ML", "SPREAD", "TOTAL"}:
+        return True
+    return False
+
+
 def _score_candidate_row(
     cand: dict[str, Any],
     *,
     sharp_by_slug: Mapping[str, dict[str, Any]],
     model_by_slug: Mapping[str, dict[str, Any]],
     inv_by_slug: Mapping[str, float],
+    factor_net_map: Mapping[str, float] | None = None,
+    futures_coherence_map: Mapping[str, dict[str, Any]] | None = None,
     book_metrics: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Combine candidate BBO, anchors, live `/book` depth, Toxicity Shield, and Avellaneda-Stoikov quotes."""
+    """Combine candidate BBO, anchors, futures coherence, correlated factor risk, live `/book` depth, Toxicity Shield & AS quotes."""
     slug = cand["market_slug"]
     yb = float((book_metrics or {}).get("yes_bid") or cand["yes_bid"])
     ya = float((book_metrics or {}).get("yes_ask") or cand["yes_ask"])
@@ -974,6 +1265,10 @@ def _score_candidate_row(
 
     s_anc = sharp_by_slug.get(slug) or {}
     m_anc = model_by_slug.get(slug) or {}
+    f_coh = (futures_coherence_map or {}).get(slug) or {}
+    book_disp = float(s_anc.get("book_dispersion") or 0.0)
+    line_gap = float(s_anc.get("line_gap_vs_consensus") or 0.0)
+    feed_age_min = s_anc.get("feed_age_min")
 
     fair_info = compute_mm_fair_value(
         yes_bid=yb,
@@ -983,6 +1278,8 @@ def _score_candidate_row(
         model_prob_yes=m_anc.get("model_prob_yes"),
         model_sd=m_anc.get("model_sd"),
         microprice_yes=(book_metrics or {}).get("microprice_yes"),
+        futures_coherent_yes=f_coh.get("futures_coherent_yes"),
+        book_dispersion=book_disp,
     )
 
     obi = float((book_metrics or {}).get("obi") or 0.0)
@@ -995,9 +1292,30 @@ def _score_candidate_row(
         injury_flagged=bool(m_anc.get("injury_flagged", False)),
         spread_cents=(ya - yb) * 100.0,
         book_depth_usd=float(depth_usd) if depth_usd is not None else None,
+        book_dispersion=book_disp,
+        feed_age_min=float(feed_age_min) if feed_age_min is not None else None,
+        line_gap_vs_consensus=line_gap,
     )
 
     net_yes_usd = float(inv_by_slug.get(slug, 0.0))
+    # Correlated factor exposure excluding direct single-ticker position so we don't double-count
+    factors = extract_market_factors(slug, event_slug=str(cand.get("event_slug") or ""), question=str(cand.get("question") or ""))
+    corr_yes_usd = 0.0
+    dom_factor: str | None = None
+    if factor_net_map and factors:
+        # Use the largest correlated factor (prioritizing TEAM > EVENT > CONF)
+        best_abs = 0.0
+        for f in factors:
+            raw_f = float(factor_net_map.get(f, 0.0))
+            excl_self = raw_f - net_yes_usd if abs(net_yes_usd) > 0 else raw_f
+            # Conference factor gets 0.45 weight relative to direct team factor
+            w = 0.45 if f.startswith("CONF:") else 1.0
+            eff_f = excl_self * w
+            if abs(eff_f) > best_abs:
+                best_abs = abs(eff_f)
+                corr_yes_usd = eff_f
+                dom_factor = f
+
     max_inv = 500.0 if cand["universe"] == "FUTURES_AWARDS" else 250.0
     as_q = compute_avellaneda_stoikov_quotes(
         p_fair_yes=fair_info["p_fair_yes"],
@@ -1008,7 +1326,9 @@ def _score_candidate_row(
         toxicity_score=tox["toxicity_score"],
         obi=obi,
         net_yes_usd=net_yes_usd,
+        correlated_yes_usd=corr_yes_usd,
         max_inventory_usd=max_inv,
+        book_dispersion=book_disp,
         has_external_anchor=fair_info["has_external_anchor"],
         yes_top_bid_usd=(book_metrics or {}).get("yes_top_bid_usd"),
         no_top_bid_usd=(book_metrics or {}).get("no_top_bid_usd"),
@@ -1027,10 +1347,19 @@ def _score_candidate_row(
         "obi": round(obi, 4),
         "sharp_prob_yes": round(float(s_anc["sharp_prob_yes"]), 4) if s_anc.get("sharp_prob_yes") is not None else None,
         "sharp_label": s_anc.get("book_label"),
+        "pinnacle_quote_str": s_anc.get("pinnacle_quote_str") or "",
+        "book_dispersion_pct": round(book_disp * 100.0, 2),
+        "feed_age_min": feed_age_min,
+        "event_overround": f_coh.get("event_overround"),
+        "event_outcomes_count": f_coh.get("event_outcomes_count"),
+        "reward_eligible": _is_reward_eligible_market(cand),
         "model_prob_yes": round(float(m_anc["model_prob_yes"]), 4) if m_anc.get("model_prob_yes") is not None else None,
         "model_version": m_anc.get("model_version"),
         "pregame_notes": m_anc.get("pregame_notes") or "",
         "held_net_yes_usd": round(net_yes_usd, 2),
+        "correlated_yes_usd": round(corr_yes_usd, 2),
+        "dominant_factor": dom_factor,
+        "factors": factors,
         **fair_info,
         **tox,
         **as_q,
@@ -1055,8 +1384,9 @@ def run_mm_scan(
     now_utc = datetime.now(timezone.utc)
     generated_utc = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    sharp_by_slug, model_by_slug = _load_local_anchors(ledger_dir=ledger_dir, reports_dir=reports_dir)
+    sharp_by_slug, model_by_slug = _load_local_anchors(ledger_dir=ledger_dir, reports_dir=reports_dir, now_utc=now_utc)
     inv_by_slug = _inventory_map_from_positions(account_positions)
+    factor_net_map, factor_exposure_summary = compute_correlated_factor_exposure(account_positions)
 
     candidates = _fetch_universe_candidates(
         sports=sports,
@@ -1064,6 +1394,7 @@ def run_mm_scan(
         include_props=include_props,
         now_utc=now_utc,
     )
+    futures_coherence_map = compute_futures_coherence_map(candidates)
 
     # Pass 1: Fast event-BBO scoring across ALL open markets (zero `/book` calls yet)
     scored_pass1: list[dict[str, Any]] = []
@@ -1074,6 +1405,8 @@ def run_mm_scan(
             sharp_by_slug=sharp_by_slug,
             model_by_slug=model_by_slug,
             inv_by_slug=inv_by_slug,
+            factor_net_map=factor_net_map,
+            futures_coherence_map=futures_coherence_map,
             book_metrics=None,
         )
         live_bbo_by_slug[c["market_slug"]] = {
@@ -1140,6 +1473,8 @@ def run_mm_scan(
                 sharp_by_slug=sharp_by_slug,
                 model_by_slug=model_by_slug,
                 inv_by_slug=inv_by_slug,
+                factor_net_map=factor_net_map,
+                futures_coherence_map=futures_coherence_map,
                 book_metrics=bm,
             )
             live_bbo_by_slug[slug] = {
@@ -1163,7 +1498,6 @@ def run_mm_scan(
         )
     )
 
-    # Keep a balanced, high-quality slate across all 3 target universes (up to 90 total)
     u_caps = {"GAMES_ALTS": 35, "NFL_PROPS": 30, "FUTURES_AWARDS": 25}
     u_seen = {"GAMES_ALTS": 0, "NFL_PROPS": 0, "FUTURES_AWARDS": 0}
     final_quotes: list[dict[str, Any]] = []
@@ -1196,13 +1530,14 @@ def run_mm_scan(
 
     payload = {
         "generated_utc": generated_utc,
-        "mode": "READ_ONLY_MAKER_SCAN",
+        "mode": "READ_ONLY_MAKER_SCAN_V2",
         "candidates_scanned": len(candidates),
         "books_verified": len(book_by_slug),
         "rate_limited": rate_limited,
         "total_quotes": len(final_quotes),
         "by_universe": by_universe,
         "by_strategy": by_strategy,
+        "factor_exposure": factor_exposure_summary,
         "quotes": final_quotes,
         "shadow_summary": shadow_summary,
     }
@@ -1290,8 +1625,72 @@ def _check_conservative_maker_fill(
     return False, None
 
 
+def compute_hostile_stress_test(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    adverse_multiplier: float = 2.0,
+    queue_haircut_cents: float = 0.5,
+    min_fills_for_pass: int = 15,
+) -> dict[str, Any]:
+    """Hostile Go/No-Go Stress Test (per institutional MM validation standards).
+
+    Re-scores all filled Shadow MM trades under deliberately hostile assumptions:
+      - $0 liquidity rewards / $0 maker rebates (raw quoting alpha only)
+      - 2.0x adverse-selection multiplier on any negative post-fill markout
+      - -0.5c extra queue-degradation / latency slippage haircut on every fill
+    """
+    filled = [r for r in rows if r.get("status") in {"FILLED", "SETTLED"}]
+    n = len(filled)
+    if n == 0:
+        return {
+            "verdict": "BUILDING_SAMPLE",
+            "n_fills": 0,
+            "min_fills_required": int(min_fills_for_pass),
+            "base_pnl_usd": 0.0,
+            "hostile_pnl_usd": 0.0,
+            "hostile_avg_markout_cents": None,
+            "assumptions": f"$0 rewards • {adverse_multiplier:.1f}x adverse markout • -{queue_haircut_cents:.1f}c queue haircut",
+        }
+
+    base_pnl = 0.0
+    hostile_pnl = 0.0
+    hostile_markouts: list[float] = []
+    for r in filled:
+        contracts = float(r.get("contracts") or 0.0)
+        pnl = float(r.get("settled_pnl_usd") or 0.0) if r.get("status") == "SETTLED" else float(r.get("unrealized_pnl_usd") or 0.0)
+        base_pnl += pnl
+
+        mk = r.get("markout_cents")
+        mk_f = float(mk) if mk is not None else 0.0
+        # Hostile markout: amplify negative markouts by adverse_multiplier and subtract queue_haircut_cents
+        h_mk = (mk_f * float(adverse_multiplier) if mk_f < 0 else mk_f) - float(queue_haircut_cents)
+        hostile_markouts.append(h_mk)
+
+        # Apply the incremental penalty in USD to base PnL
+        extra_pen_cents = (mk_f - h_mk) if mk is not None else float(queue_haircut_cents)
+        hostile_pnl += pnl - contracts * (max(0.0, extra_pen_cents) / 100.0)
+
+    h_avg_mk = sum(hostile_markouts) / len(hostile_markouts)
+    if n < int(min_fills_for_pass):
+        verdict = "BUILDING_SAMPLE"
+    elif hostile_pnl > 0.0 and h_avg_mk > -0.30:
+        verdict = "PASS"
+    else:
+        verdict = "FAIL"
+
+    return {
+        "verdict": verdict,
+        "n_fills": n,
+        "min_fills_required": int(min_fills_for_pass),
+        "base_pnl_usd": round(base_pnl, 2),
+        "hostile_pnl_usd": round(hostile_pnl, 2),
+        "hostile_avg_markout_cents": round(h_avg_mk, 2),
+        "assumptions": f"$0 rewards • {adverse_multiplier:.1f}x adverse markout • -{queue_haircut_cents:.1f}c queue haircut",
+    }
+
+
 def summarize_shadow_mm_ledger(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Compute Shadow MM Scoreboard: Fill Rate, Spread Captured, Adverse Selection (Markout), Net PnL."""
+    """Compute Shadow MM Scoreboard: Fill Rate, Multi-Horizon Markouts, Spread Captured, Hostile Stress & Net PnL."""
     open_q = [r for r in rows if r.get("status") == "OPEN"]
     filled_q = [r for r in rows if r.get("status") in {"FILLED", "SETTLED"}]
     settled_q = [r for r in rows if r.get("status") == "SETTLED"]
@@ -1304,7 +1703,20 @@ def summarize_shadow_mm_ledger(rows: Sequence[Mapping[str, Any]]) -> dict[str, A
     spread_caps = [float(r["spread_captured_cents"]) for r in filled_q if r.get("spread_captured_cents") is not None]
     markouts = [float(r["markout_cents"]) for r in filled_q if r.get("markout_cents") is not None]
 
-    # Count matched two-sided round-trips (same pair_id with both YES & NO filled)
+    # Multi-horizon post-fill markout averages (+20m, +60m, +4h, terminal)
+    def _avg_h(key: str) -> float | None:
+        vals = [float(r[key]) for r in filled_q if r.get(key) is not None]
+        return round(sum(vals) / len(vals), 2) if vals else None
+
+    markout_horizons = {
+        "m_20m": _avg_h("markout_20m_cents"),
+        "m_60m": _avg_h("markout_60m_cents"),
+        "m_240m": _avg_h("markout_240m_cents"),
+        "terminal": _avg_h("markout_terminal_cents"),
+    }
+
+    hysteresis_holds = sum(int(r.get("hysteresis_holds") or 0) for r in rows)
+
     pair_sides: dict[str, list[Mapping[str, Any]]] = {}
     for r in filled_q:
         pid = str(r.get("pair_id") or "")
@@ -1342,6 +1754,7 @@ def summarize_shadow_mm_ledger(rows: Sequence[Mapping[str, Any]]) -> dict[str, A
             "net_pnl_usd": round(sub_pnl, 2),
         }
 
+    hostile_stress = compute_hostile_stress_test(rows)
     recent = list(reversed(list(rows)[-25:]))
     return {
         "updated_utc": _utc_now(),
@@ -1354,8 +1767,11 @@ def summarize_shadow_mm_ledger(rows: Sequence[Mapping[str, Any]]) -> dict[str, A
         "locked_round_trip_pnl_usd": round(locked_pair_pnl, 2),
         "toxic_pulls_avoided": len(canceled_toxic),
         "stale_cancels": len(canceled_stale),
+        "hysteresis_holds": hysteresis_holds,
         "avg_spread_captured_cents": round(sum(spread_caps) / len(spread_caps), 2) if spread_caps else None,
         "avg_markout_cents": round(sum(markouts) / len(markouts), 2) if markouts else None,
+        "markout_horizons": markout_horizons,
+        "hostile_stress": hostile_stress,
         "realized_pnl_usd": round(realized_pnl, 2),
         "unrealized_pnl_usd": round(unrealized_pnl, 2),
         "total_shadow_pnl_usd": round(total_pnl, 2),
@@ -1375,7 +1791,7 @@ def update_shadow_mm_book(
     max_new_per_tick: int = 6,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Advance the strictly read-only Shadow MM book by 1 tick: check fills, markout, toxic pulls & post new virtual quotes."""
+    """Advance the strictly read-only Shadow MM book by 1 tick: fills, multi-horizon markouts, hysteresis & toxic pulls."""
     now = now_utc or datetime.now(timezone.utc)
     now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = _load_shadow_ledger(ledger_path)
@@ -1392,7 +1808,6 @@ def update_shadow_mm_book(
 
         bbo = live_bbo_by_slug.get(slug)
         if not bbo:
-            # Check if event is well past start time -> expire stale unfilled quote
             if st == "OPEN":
                 posted_dt = _parse_iso_utc(r.get("posted_utc"))
                 if posted_dt and (now - posted_dt).total_seconds() > 36 * 3600:
@@ -1417,12 +1832,14 @@ def update_shadow_mm_book(
                 r["closed_utc"] = now_iso
                 continue
 
-            # Auto-pull if fair value moved sharply against our resting bid (>2.5c underwater)
+            # Queue Hysteresis: hold queue priority for small fair moves (0.5c–2.5c), cancel only if >2.5c underwater
             if live_fair_side < q_px - 0.025:
                 r["status"] = "CANCELED_STALE"
                 r["cancel_reason"] = f"Fair moved to {live_fair_side*100:.1f}c (< bid {q_px*100:.1f}c)"
                 r["closed_utc"] = now_iso
                 continue
+            elif live_fair_side < q_px - 0.005:
+                r["hysteresis_holds"] = int(r.get("hysteresis_holds") or 0) + 1
 
             filled, reason = _check_conservative_maker_fill(
                 r,
@@ -1431,27 +1848,41 @@ def update_shadow_mm_book(
                 age_minutes=age_min,
             )
             if filled:
+                mk_now = round((live_mid_side - q_px) * 100.0, 2)
                 r["status"] = "FILLED"
                 r["filled_utc"] = now_iso
                 r["fill_reason"] = reason
                 r["fill_mid_side"] = round(live_mid_side, 4)
                 r["spread_captured_cents"] = round((float(r.get("entry_mid_side") or live_mid_side) - q_px) * 100.0, 2)
                 r["latest_mid_side"] = round(live_mid_side, 4)
-                r["markout_cents"] = round((live_mid_side - q_px) * 100.0, 2)
+                r["markout_cents"] = mk_now
                 r["unrealized_pnl_usd"] = round(contracts * (live_mid_side - q_px), 2)
         elif st == "FILLED":
-            # Track adverse selection (post-fill markout) & near-certain resolution
+            mk_now = round((live_mid_side - q_px) * 100.0, 2)
             r["latest_mid_side"] = round(live_mid_side, 4)
-            r["markout_cents"] = round((live_mid_side - q_px) * 100.0, 2)
+            r["markout_cents"] = mk_now
             r["unrealized_pnl_usd"] = round(contracts * (live_mid_side - q_px), 2)
+
+            # Stamp multi-horizon post-fill markout checkpoints (+20m, +60m, +4h)
+            filled_dt = _parse_iso_utc(r.get("filled_utc"))
+            since_fill_min = ((now - filled_dt).total_seconds() / 60.0) if filled_dt else 0.0
+            if since_fill_min >= 18.0 and r.get("markout_20m_cents") is None:
+                r["markout_20m_cents"] = mk_now
+            if since_fill_min >= 55.0 and r.get("markout_60m_cents") is None:
+                r["markout_60m_cents"] = mk_now
+            if since_fill_min >= 220.0 and r.get("markout_240m_cents") is None:
+                r["markout_240m_cents"] = mk_now
+
             if live_mid_side >= 0.99:
                 r["status"] = "SETTLED"
                 r["settled_utc"] = now_iso
+                r["markout_terminal_cents"] = round((1.0 - q_px) * 100.0, 2)
                 r["settled_pnl_usd"] = round(contracts * (1.0 - q_px), 2)
                 r["unrealized_pnl_usd"] = 0.0
             elif live_mid_side <= 0.01:
                 r["status"] = "SETTLED"
                 r["settled_utc"] = now_iso
+                r["markout_terminal_cents"] = round(-q_px * 100.0, 2)
                 r["settled_pnl_usd"] = round(-contracts * q_px, 2)
                 r["unrealized_pnl_usd"] = 0.0
 
@@ -1504,6 +1935,7 @@ def update_shadow_mm_book(
                         "is_front_of_queue": str(ts.get(prio_key) or "").startswith("FRONT"),
                         "queue_ahead_usd": ts.get(qa_key),
                         "expected_capture_cents": ts.get("spread_capture_cents"),
+                        "reward_eligible": bool(q.get("reward_eligible", False)),
                     }
                 )
                 active_keys.add((slug, side_lbl))
@@ -1537,13 +1969,13 @@ def update_shadow_mm_book(
                     "is_front_of_queue": str(dm.get("queue_priority") or "").startswith("FRONT"),
                     "queue_ahead_usd": dm.get("queue_ahead_usd"),
                     "expected_ev_pct": dm.get("maker_ev_pct"),
+                    "reward_eligible": bool(q.get("reward_eligible", False)),
                 }
             )
             active_keys.add((slug, side_lbl))
             cur_open += 1
             added += 1
 
-    # Retain latest 500 shadow quotes to keep file fast & compact
     rows = rows[-500:]
     _save_shadow_ledger(rows, ledger_path)
     summary = summarize_shadow_mm_ledger(rows)
@@ -1560,7 +1992,7 @@ def load_latest_mm_payload(
     mm_dir: Path = DEFAULT_MM_DIR,
     account_positions: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Load persisted MM quotes & shadow summary (recomputing live inventory skew if account positions provided)."""
+    """Load persisted MM quotes & shadow summary (recomputing live direct + correlated factor skew from account positions)."""
     q_path = mm_dir / "mm_quotes_latest.json"
     s_path = mm_dir / "shadow_mm_summary.json"
     payload: dict[str, Any] = {
@@ -1570,6 +2002,7 @@ def load_latest_mm_payload(
         "total_quotes": 0,
         "by_universe": {"GAMES_ALTS": 0, "NFL_PROPS": 0, "FUTURES_AWARDS": 0},
         "by_strategy": {"TWO_SIDED_SPREAD": 0, "DIRECTIONAL_MAKER": 0},
+        "factor_exposure": [],
         "quotes": [],
         "shadow_summary": summarize_shadow_mm_ledger([]),
     }
@@ -1584,15 +2017,34 @@ def load_latest_mm_payload(
         except Exception:
             pass
 
-    # If live account positions are connected, refresh inventory skew & held badge live on cached quotes!
+    # Refresh direct + correlated factor exposure & skew live against current account positions!
     if account_positions:
         inv_map = _inventory_map_from_positions(account_positions)
-        if inv_map and payload.get("quotes"):
+        factor_net, factor_summary = compute_correlated_factor_exposure(account_positions)
+        payload["factor_exposure"] = factor_summary
+        if (inv_map or factor_net) and payload.get("quotes"):
             updated: list[dict[str, Any]] = []
             for q in payload["quotes"]:
                 slug = str(q.get("market_slug") or "")
                 net_usd = float(inv_map.get(slug, 0.0))
-                if abs(net_usd - float(q.get("held_net_yes_usd") or 0.0)) > 0.5:
+                factors = q.get("factors") or extract_market_factors(
+                    slug,
+                    event_slug=str(q.get("event_slug") or ""),
+                    question=str(q.get("question") or ""),
+                )
+                corr_usd = 0.0
+                dom_factor = None
+                best_abs = 0.0
+                for f in factors:
+                    raw_f = float(factor_net.get(f, 0.0))
+                    excl_self = raw_f - net_usd if abs(net_usd) > 0 else raw_f
+                    w = 0.45 if f.startswith("CONF:") else 1.0
+                    eff_f = excl_self * w
+                    if abs(eff_f) > best_abs:
+                        best_abs = abs(eff_f)
+                        corr_usd = eff_f
+                        dom_factor = f
+                if abs(net_usd - float(q.get("held_net_yes_usd") or 0.0)) > 0.5 or abs(corr_usd - float(q.get("correlated_yes_usd") or 0.0)) > 1.0:
                     max_inv = 500.0 if q.get("universe") == "FUTURES_AWARDS" else 250.0
                     as_q = compute_avellaneda_stoikov_quotes(
                         p_fair_yes=float(q.get("p_fair_yes") or 0.5),
@@ -1603,10 +2055,19 @@ def load_latest_mm_payload(
                         toxicity_score=int(q.get("toxicity_score") or 0),
                         obi=float(q.get("obi") or 0.0),
                         net_yes_usd=net_usd,
+                        correlated_yes_usd=corr_usd,
                         max_inventory_usd=max_inv,
+                        book_dispersion=float(q.get("book_dispersion_pct") or 0.0) / 100.0,
                         has_external_anchor=bool(q.get("has_external_anchor", False)),
                     )
-                    q = {**q, "held_net_yes_usd": round(net_usd, 2), **as_q}
+                    q = {
+                        **q,
+                        "held_net_yes_usd": round(net_usd, 2),
+                        "correlated_yes_usd": round(corr_usd, 2),
+                        "dominant_factor": dom_factor,
+                        "factors": factors,
+                        **as_q,
+                    }
                 updated.append(q)
             payload["quotes"] = updated
     return payload

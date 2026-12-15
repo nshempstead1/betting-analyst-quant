@@ -83,6 +83,30 @@ def _get_odds_api_key() -> str | None:
     return key
 
 
+def _american_implied_prob(odds: int | float | None) -> float | None:
+    if odds is None:
+        return None
+    try:
+        o = float(odds)
+    except Exception:
+        return None
+    if o == 0:
+        return None
+    if o < 0:
+        return abs(o) / (abs(o) + 100.0)
+    return 100.0 / (o + 100.0)
+
+
+def _reverse_mirror_american(odds: int | None) -> int | None:
+    """Return the exact zero-vig opposite mirror odds (e.g. -120 -> +120, +150 -> -150)."""
+    if odds is None:
+        return None
+    o = int(odds)
+    if o == 100 or o == -100:
+        return 100
+    return -o
+
+
 def fetch_odds_api_events_cached(
     sport: str,
     cache_dir: str | Path = DEFAULT_CACHE_DIR,
@@ -90,6 +114,7 @@ def fetch_odds_api_events_cached(
     regions: str | None = None,
     markets: str | None = None,
     timeout: int = 20,
+    force_refresh: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
     """Fetch live Odds API events with disk TTL caching. Returns (events, source_label).
 
@@ -111,7 +136,7 @@ def fetch_odds_api_events_cached(
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     now_ts = time.time()
 
-    if cache_path.exists():
+    if not force_refresh and cache_path.exists():
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
             fetched_ts = float(cached.get("fetched_epoch", 0.0))
@@ -124,6 +149,14 @@ def fetch_odds_api_events_cached(
 
     api_key = _get_odds_api_key()
     if not api_key:
+        # If forced refresh was asked without an API key, still return disk cache if available
+        if cache_path.exists():
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached.get("events"), list):
+                    return cached["events"], "cache_no_api_key"
+            except Exception:
+                pass
         return [], "no_api_key"
 
     url = f"https://api.the-odds-api.com/v4/sports/{sport_key}/odds"
@@ -164,12 +197,21 @@ def _weighted_avg(pairs: Sequence[tuple[float, float]]) -> float | None:
     return sum(v * w for v, w in pairs) / w_sum
 
 
+def _median_float(vals: Sequence[float]) -> float | None:
+    if not vals:
+        return None
+    s = sorted(float(v) for v in vals)
+    n = len(s)
+    mid = n // 2
+    return s[mid] if (n % 2 == 1) else 0.5 * (s[mid - 1] + s[mid])
+
+
 def parse_sharp_consensus(
     events: Sequence[dict[str, Any]],
     sport: str,
     known_ncaab_teams: Sequence[str] | None = None,
 ) -> dict[tuple[str, str], dict[str, Any]]:
-    """Build sharp-weighted devigged consensus probabilities keyed by `(away_team, home_team)`."""
+    """Build sharp-weighted devigged consensus probabilities, raw two-way Pinnacle odds & cross-book dispersion."""
     s = sport.strip().upper()
     if s == "NCAAB":
         if known_ncaab_teams:
@@ -206,8 +248,12 @@ def parse_sharp_consensus(
         ml_home_pairs: list[tuple[float, float]] = []
         ml_books: set[str] = set()
         ml_pin_prob: float | None = None
-        spread_by_line: dict[float, list[tuple[float, float, str]]] = {}
-        total_by_line: dict[float, list[tuple[float, float, str]]] = {}
+        ml_pin_home_odds: int | None = None
+        ml_pin_away_odds: int | None = None
+        spread_by_line: dict[float, list[tuple[float, float, str, int, int]]] = {}
+        total_by_line: dict[float, list[tuple[float, float, str, int, int]]] = {}
+        all_spread_lines: list[float] = []
+        all_total_lines: list[float] = []
 
         for bm in ev.get("bookmakers", []) or []:
             bkey = str(bm.get("key") or "").lower().strip()
@@ -223,11 +269,15 @@ def parse_sharp_consensus(
                     o_away = next((o for o in outcomes if str(o.get("name", "")).strip() == raw_away), None)
                     if o_home and o_away:
                         try:
-                            p_h, _, _ = remove_vig_power(int(round(float(o_home["price"]))), int(round(float(o_away["price"]))))
+                            ho = int(round(float(o_home["price"])))
+                            ao = int(round(float(o_away["price"])))
+                            p_h, _, _ = remove_vig_power(ho, ao)
                             ml_home_pairs.append((p_h, weight))
                             ml_books.add(bkey)
                             if bkey == "pinnacle":
                                 ml_pin_prob = p_h
+                                ml_pin_home_odds = ho
+                                ml_pin_away_odds = ao
                         except Exception:
                             pass
 
@@ -237,8 +287,11 @@ def parse_sharp_consensus(
                     if o_home and o_away and o_home.get("point") is not None:
                         try:
                             line_h = round(float(o_home["point"]), 2)
-                            p_h, _, _ = remove_vig_power(int(round(float(o_home["price"]))), int(round(float(o_away["price"]))))
-                            spread_by_line.setdefault(line_h, []).append((p_h, weight, bkey))
+                            ho = int(round(float(o_home["price"])))
+                            ao = int(round(float(o_away["price"])))
+                            p_h, _, _ = remove_vig_power(ho, ao)
+                            spread_by_line.setdefault(line_h, []).append((p_h, weight, bkey, ho, ao))
+                            all_spread_lines.append(line_h)
                         except Exception:
                             pass
 
@@ -248,38 +301,57 @@ def parse_sharp_consensus(
                     if o_over and o_under and o_over.get("point") is not None:
                         try:
                             line_t = round(float(o_over["point"]), 2)
-                            p_o, _, _ = remove_vig_power(int(round(float(o_over["price"]))), int(round(float(o_under["price"]))))
-                            total_by_line.setdefault(line_t, []).append((p_o, weight, bkey))
+                            oo = int(round(float(o_over["price"])))
+                            uo = int(round(float(o_under["price"])))
+                            p_o, _, _ = remove_vig_power(oo, uo)
+                            total_by_line.setdefault(line_t, []).append((p_o, weight, bkey, oo, uo))
+                            all_total_lines.append(line_t)
                         except Exception:
                             pass
 
+        med_spread = _median_float(all_spread_lines)
+        med_total = _median_float(all_total_lines)
+
         spread_fair: dict[float, dict[str, Any]] = {}
         for ln, rows in spread_by_line.items():
-            p_avg = _weighted_avg([(p, w) for p, w, _ in rows])
+            p_avg = _weighted_avg([(p, w) for p, w, _, _, _ in rows])
             if p_avg is not None:
-                bks = sorted({b for _, _, b in rows})
-                pin_p = next((p for p, _, b in rows if b == "pinnacle"), None)
+                probs = [p for p, _, _, _, _ in rows]
+                bks = sorted({b for _, _, b, _, _ in rows})
+                pin_row = next((r for r in rows if r[2] == "pinnacle"), None)
                 spread_fair[ln] = {
                     "home_cover_prob": round(p_avg, 5),
-                    "pinnacle_prob": round(pin_p, 5) if pin_p is not None else None,
+                    "pinnacle_prob": round(pin_row[0], 5) if pin_row is not None else None,
+                    "pinnacle_home_odds": int(pin_row[3]) if pin_row is not None else None,
+                    "pinnacle_away_odds": int(pin_row[4]) if pin_row is not None else None,
+                    "book_dispersion": round(max(probs) - min(probs), 5) if len(probs) >= 2 else 0.0,
+                    "line_gap_vs_consensus": round(abs(ln - med_spread), 2) if med_spread is not None else 0.0,
+                    "consensus_median_line": round(med_spread, 2) if med_spread is not None else ln,
                     "books": bks,
                     "has_tier1": any(b in TIER1_SHARP_BOOKS for b in bks),
                 }
 
         total_fair: dict[float, dict[str, Any]] = {}
         for ln, rows in total_by_line.items():
-            p_avg = _weighted_avg([(p, w) for p, w, _ in rows])
+            p_avg = _weighted_avg([(p, w) for p, w, _, _, _ in rows])
             if p_avg is not None:
-                bks = sorted({b for _, _, b in rows})
-                pin_p = next((p for p, _, b in rows if b == "pinnacle"), None)
+                probs = [p for p, _, _, _, _ in rows]
+                bks = sorted({b for _, _, b, _, _ in rows})
+                pin_row = next((r for r in rows if r[2] == "pinnacle"), None)
                 total_fair[ln] = {
                     "over_prob": round(p_avg, 5),
-                    "pinnacle_prob": round(pin_p, 5) if pin_p is not None else None,
+                    "pinnacle_prob": round(pin_row[0], 5) if pin_row is not None else None,
+                    "pinnacle_over_odds": int(pin_row[3]) if pin_row is not None else None,
+                    "pinnacle_under_odds": int(pin_row[4]) if pin_row is not None else None,
+                    "book_dispersion": round(max(probs) - min(probs), 5) if len(probs) >= 2 else 0.0,
+                    "line_gap_vs_consensus": round(abs(ln - med_total), 2) if med_total is not None else 0.0,
+                    "consensus_median_line": round(med_total, 2) if med_total is not None else ln,
                     "books": bks,
                     "has_tier1": any(b in TIER1_SHARP_BOOKS for b in bks),
                 }
 
         ml_p = _weighted_avg(ml_home_pairs)
+        ml_probs = [p for p, _ in ml_home_pairs]
         ml_books_sorted = sorted(ml_books)
         out[(away, home)] = {
             "away_team": away,
@@ -287,6 +359,9 @@ def parse_sharp_consensus(
             "commence_time": ev.get("commence_time"),
             "ml_home_prob": round(ml_p, 5) if ml_p is not None else None,
             "ml_pinnacle_home_prob": round(ml_pin_prob, 5) if ml_pin_prob is not None else None,
+            "ml_pinnacle_home_odds": ml_pin_home_odds,
+            "ml_pinnacle_away_odds": ml_pin_away_odds,
+            "ml_book_dispersion": round(max(ml_probs) - min(ml_probs), 5) if len(ml_probs) >= 2 else 0.0,
             "ml_books": ml_books_sorted,
             "ml_has_tier1": any(b in TIER1_SHARP_BOOKS for b in ml_books_sorted),
             "spreads": spread_fair,
@@ -305,12 +380,17 @@ def lookup_sharp_market_prob(
     yes_is_home: bool = True,
     event_date: str | None = None,
 ) -> dict[str, Any] | None:
-    """Look up devigged sharp-book fair probability for a specific Polymarket US market & side.
+    """Look up devigged sharp-book fair probability, raw two-way Pinnacle odds, reverse-line implieds & dispersion.
 
-    When `event_date` (YYYY-MM-DD) is provided, rejects quotes whose UTC commence date is >1 day away
-    so multi-game back-to-back series (e.g., Dec 14 vs Dec 16) never cross-match.
+    Automatically handles neutral-site reversed `(home_team, away_team)` listings by flipping `yes_is_home`
+    and negating the spread line so home/away swaps never invert fair probabilities.
     """
+    swapped = False
     rec = consensus_map.get((away_team, home_team))
+    if not rec:
+        rec = consensus_map.get((home_team, away_team))
+        if rec:
+            swapped = True
     if not rec:
         return None
     if event_date and rec.get("commence_time"):
@@ -318,54 +398,76 @@ def lookup_sharp_market_prob(
             ev_d = datetime.strptime(str(event_date)[:10], "%Y-%m-%d").date()
             cm_raw = str(rec["commence_time"]).replace("Z", "+00:00")
             cm_dt = datetime.fromisoformat(cm_raw)
-            # Polymarket US event dates are US Eastern game dates; convert UTC tipoff to EST (UTC-5)
             cm_et_d = (cm_dt - timedelta(hours=5)).date()
             if cm_et_d != ev_d:
                 return None
         except Exception:
             pass
+
+    eff_yes_is_home = (not yes_is_home) if swapped else yes_is_home
     mk = market_type.strip().upper()
     sd = side.strip().upper()
+
+    def _side_odds_meta(
+        side_is_first: bool,
+        first_odds: int | None,
+        second_odds: int | None,
+    ) -> dict[str, Any]:
+        s_odds = first_odds if side_is_first else second_odds
+        o_odds = second_odds if side_is_first else first_odds
+        s_imp = _american_implied_prob(s_odds)
+        o_imp = _american_implied_prob(o_odds)
+        return {
+            "pinnacle_side_odds": s_odds,
+            "pinnacle_opp_odds": o_odds,
+            "pinnacle_reverse_mirror_odds": _reverse_mirror_american(s_odds),
+            "pinnacle_side_implied": round(s_imp, 5) if s_imp is not None else None,
+            "pinnacle_opp_implied": round(o_imp, 5) if o_imp is not None else None,
+            # Reverse-line arb ceiling: if book prices opposite side at o_imp (e.g. +107 = 48.3%),
+            # buying THIS side below (1 - o_imp = 51.7c) beats the book's reverse line outright!
+            "pinnacle_reverse_arb_ceiling": round(1.0 - o_imp, 5) if o_imp is not None else None,
+        }
 
     if mk == "ML":
         p_h = rec.get("ml_home_prob")
         if p_h is None:
             return None
-        p_yes = float(p_h) if yes_is_home else (1.0 - float(p_h))
-        p_side = p_yes if sd == "YES" else (1.0 - p_yes)
+        side_is_home = eff_yes_is_home if sd == "YES" else (not eff_yes_is_home)
+        p_side = float(p_h) if side_is_home else (1.0 - float(p_h))
         pin_h = rec.get("ml_pinnacle_home_prob")
-        pin_side = None
-        if pin_h is not None:
-            pin_yes = float(pin_h) if yes_is_home else (1.0 - float(pin_h))
-            pin_side = round(pin_yes if sd == "YES" else (1.0 - pin_yes), 5)
+        pin_side = round(float(pin_h) if side_is_home else (1.0 - float(pin_h)), 5) if pin_h is not None else None
         return {
             "sharp_prob": round(p_side, 5),
             "pinnacle_prob": pin_side,
+            "book_dispersion": float(rec.get("ml_book_dispersion") or 0.0),
+            "line_gap_vs_consensus": 0.0,
             "books": rec.get("ml_books", []),
             "has_tier1": bool(rec.get("ml_has_tier1", False)),
+            **_side_odds_meta(side_is_home, rec.get("ml_pinnacle_home_odds"), rec.get("ml_pinnacle_away_odds")),
         }
 
     if mk == "SPREAD" and line is not None:
-        # Match exact home-team line (within 0.05 tolerance)
-        target_ln = round(float(line), 2)
+        # `line` is passed as home-team spread in caller's frame; negate if record was stored swapped
+        target_ln = round((-float(line) if swapped else float(line)), 2)
         spreads = rec.get("spreads", {})
         best_ln = min(spreads.keys(), key=lambda x: abs(x - target_ln)) if spreads else None
         if best_ln is None or abs(best_ln - target_ln) > 0.05:
             return None
         info = spreads[best_ln]
         p_h = float(info["home_cover_prob"])
-        p_yes = p_h if yes_is_home else (1.0 - p_h)
-        p_side = p_yes if sd == "YES" else (1.0 - p_yes)
+        side_is_home = eff_yes_is_home if sd == "YES" else (not eff_yes_is_home)
+        p_side = p_h if side_is_home else (1.0 - p_h)
         pin_h = info.get("pinnacle_prob")
-        pin_side = None
-        if pin_h is not None:
-            pin_yes = float(pin_h) if yes_is_home else (1.0 - float(pin_h))
-            pin_side = round(pin_yes if sd == "YES" else (1.0 - pin_yes), 5)
+        pin_side = round(float(pin_h) if side_is_home else (1.0 - float(pin_h)), 5) if pin_h is not None else None
         return {
             "sharp_prob": round(p_side, 5),
             "pinnacle_prob": pin_side,
+            "book_dispersion": float(info.get("book_dispersion") or 0.0),
+            "line_gap_vs_consensus": float(info.get("line_gap_vs_consensus") or 0.0),
+            "consensus_median_line": info.get("consensus_median_line"),
             "books": info.get("books", []),
             "has_tier1": bool(info.get("has_tier1", False)),
+            **_side_odds_meta(side_is_home, info.get("pinnacle_home_odds"), info.get("pinnacle_away_odds")),
         }
 
     if mk == "TOTAL" and line is not None:
@@ -376,14 +478,19 @@ def lookup_sharp_market_prob(
             return None
         info = totals[best_ln]
         p_o = float(info["over_prob"])
-        p_side = p_o if sd == "YES" else (1.0 - p_o)
+        side_is_over = sd == "YES"
+        p_side = p_o if side_is_over else (1.0 - p_o)
         pin_o = info.get("pinnacle_prob")
-        pin_side = round(float(pin_o) if sd == "YES" else (1.0 - float(pin_o)), 5) if pin_o is not None else None
+        pin_side = round(float(pin_o) if side_is_over else (1.0 - float(pin_o)), 5) if pin_o is not None else None
         return {
             "sharp_prob": round(p_side, 5),
             "pinnacle_prob": pin_side,
+            "book_dispersion": float(info.get("book_dispersion") or 0.0),
+            "line_gap_vs_consensus": float(info.get("line_gap_vs_consensus") or 0.0),
+            "consensus_median_line": info.get("consensus_median_line"),
             "books": info.get("books", []),
             "has_tier1": bool(info.get("has_tier1", False)),
+            **_side_odds_meta(side_is_over, info.get("pinnacle_over_odds"), info.get("pinnacle_under_odds")),
         }
 
     return None
@@ -585,6 +692,7 @@ def load_live_sharp_consensus(
     cache_dir: str | Path = DEFAULT_CACHE_DIR,
     ttl_seconds: int | None = None,
     allow_espn_fallback: bool = True,
+    force_refresh: bool = False,
 ) -> tuple[dict[tuple[str, str], dict[str, Any]], str]:
     """Convenience helper: fetch (with TTL cache) & parse sharp consensus for a sport.
 
@@ -595,6 +703,7 @@ def load_live_sharp_consensus(
         sport=sport,
         cache_dir=cache_dir,
         ttl_seconds=ttl_seconds,
+        force_refresh=force_refresh,
     )
     if not events and allow_espn_fallback and source in {"no_api_key", "fetch_error"}:
         events, source = fetch_espn_scoreboard_odds_cached(

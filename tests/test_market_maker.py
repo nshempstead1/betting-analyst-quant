@@ -262,10 +262,137 @@ class TestMarketMakerEngine(unittest.TestCase):
         for forbidden in ("pm_us_trade", ".orders.create", ".orders.cancel", "POLYMARKET_SECRET_KEY", "POLYMARKET_LIVE_TRADING"):
             self.assertNotIn(forbidden, mm_src)
 
-        # Verify daemon schedules mm_scan outside Thursday maintenance
         t_tue = datetime(2026, 12, 15, 19, 0, 0, tzinfo=timezone.utc)
         due = decide_due_jobs({"last_morning_grade_date": "2026-12-15", "last_clv_epoch": t_tue.timestamp(), "last_mm_epoch": 0.0}, now_utc=t_tue)
         self.assertIn("mm_scan", due)
+
+    def test_pinnacle_two_way_reverse_line_neutral_swap_and_stale_outlier(self) -> None:
+        from betting_analyst.book_edge import evaluate_book_edge_side
+        from betting_analyst.sharp_consensus import lookup_sharp_market_prob, parse_sharp_consensus
+
+        events = [
+            {
+                "home_team": "Los Angeles Chargers",
+                "away_team": "San Francisco 49ers",
+                "commence_time": "2026-12-18T01:15:00Z",
+                "bookmakers": [
+                    {
+                        "key": "pinnacle",
+                        "markets": [
+                            {
+                                "key": "spreads",
+                                "outcomes": [
+                                    {"name": "Los Angeles Chargers", "point": 11.5, "price": -120},
+                                    {"name": "San Francisco 49ers", "point": -11.5, "price": 107},
+                                ],
+                            },
+                            {
+                                "key": "totals",
+                                "outcomes": [
+                                    {"name": "Over", "point": 42.5, "price": -119},
+                                    {"name": "Under", "point": 42.5, "price": -102},
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "key": "betonlineag",
+                        "markets": [
+                            {
+                                "key": "spreads",
+                                "outcomes": [
+                                    {"name": "Los Angeles Chargers", "point": 11.5, "price": -115},
+                                    {"name": "San Francisco 49ers", "point": -115, "price": -105},
+                                ],
+                            },
+                            {
+                                "key": "totals",
+                                "outcomes": [
+                                    {"name": "Over", "point": 45.0, "price": -110},
+                                    {"name": "Under", "point": 45.0, "price": -110},
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            }
+        ]
+        smap = parse_sharp_consensus(events, "NFL")
+        # Polymarket US convention: yes_is_home=False (YES = SF -11.5, NO = LAC +11.5)
+        no_info = lookup_sharp_market_prob(smap, "SF", "LAC", "SPREAD", "NO", line=11.5, yes_is_home=False, event_date="2026-12-17")
+        self.assertIsNotNone(no_info)
+        self.assertEqual(no_info["pinnacle_side_odds"], -120)
+        self.assertEqual(no_info["pinnacle_opp_odds"], 107)
+        self.assertEqual(no_info["pinnacle_reverse_mirror_odds"], 120)
+        # Opposite side +107 implies 100/207 = 48.31%, so reverse arb ceiling = 1 - 0.4831 = 51.69%
+        self.assertAlmostEqual(no_info["pinnacle_reverse_arb_ceiling"], 1.0 - (100.0 / 207.0), places=3)
+
+        # Reverse/neutral-site lookup when away/home are swapped must return the EXACT same side odds!
+        yes_swapped = lookup_sharp_market_prob(smap, "LAC", "SF", "SPREAD", "YES", line=-11.5, yes_is_home=False, event_date="2026-12-17")
+        self.assertIsNotNone(yes_swapped)
+        self.assertEqual(yes_swapped["pinnacle_side_odds"], -120)
+        self.assertEqual(yes_swapped["pinnacle_opp_odds"], 107)
+
+        # Stale single-book outlier line: Pinnacle alone at 42.5 while consensus median is 43.75 (gap 1.25 >= 1.0)
+        stale_info = lookup_sharp_market_prob(smap, "SF", "LAC", "TOTAL", "NO", line=42.5, yes_is_home=False, event_date="2026-12-17")
+        self.assertIsNotNone(stale_info)
+        ev_item = evaluate_book_edge_side(
+            market={"sport": "NFL", "market_slug": "tsc-nfl-sf-lac-42pt5", "market_type": "TOTAL", "line": 42.5, "yes_bid": 0.57, "yes_ask": 0.58, "tick": 0.01},
+            side="NO",
+            selection="Under 42.5 (NO)",
+            side_bid=0.42,
+            price_paid=0.43,
+            sharp_info=stale_info,
+            snapshot_utc="2026-12-15T19:00:00Z",
+        )
+        self.assertTrue(ev_item["stale_line_flag"])
+        self.assertIn("-102 / Opp -119", ev_item["pinnacle_quote_str"])
+
+    def test_correlated_factor_risk_futures_coherence_2level_ladder_and_hostile_stress(self) -> None:
+        from betting_analyst.pm_us_mm import (
+            compute_correlated_factor_exposure,
+            compute_futures_coherence_map,
+            compute_hostile_stress_test,
+        )
+
+        # 1. Correlated Bears portfolio exposure across 4 distinct slugs -> single TEAM:NFL:CHI factor!
+        bears_positions = [
+            {"market_slug": "tec-nfl-champ-2027-02-14-w-chibea", "side": "YES", "cost_usd": 1250.0},
+            {"market_slug": "tec-nfl-nfcchamp-2027-01-31-w-chi", "side": "YES", "cost_usd": 1261.72},
+            {"market_slug": "tec-nfl-coty-2027-02-11-w-benjoh", "side": "YES", "cost_usd": 250.0},
+            {"market_slug": "aachc-nfl-2027-01-10-4000passyds-calewil", "side": "YES", "cost_usd": 25.99},
+        ]
+        f_net, f_rows = compute_correlated_factor_exposure(bears_positions)
+        self.assertAlmostEqual(f_net["TEAM:NFL:CHI"], 2787.71, places=2)
+        self.assertEqual(f_rows[0]["risk_level"], "HIGH")
+
+        # Correlated skew lowers reservation price even when single-ticker inventory is $0!
+        no_corr = compute_avellaneda_stoikov_quotes(p_fair_yes=0.50, sigma_fair=0.04, yes_bid=0.47, yes_ask=0.53, tick=0.01, correlated_yes_usd=0.0)
+        hi_corr = compute_avellaneda_stoikov_quotes(p_fair_yes=0.50, sigma_fair=0.04, yes_bid=0.47, yes_ask=0.53, tick=0.01, correlated_yes_usd=2500.0)
+        self.assertLess(hi_corr["reservation_yes"], no_corr["reservation_yes"])
+        self.assertGreater(hi_corr["correlated_skew_cents"], 0.0)
+        # Verify 2-level liquidity ladder (25% L1 touch / 75% L2 deeper)
+        self.assertEqual(len(no_corr["two_sided"]["yes_ladder"]), 2)
+        self.assertEqual(no_corr["two_sided"]["yes_ladder"][0]["weight_pct"], 25)
+        self.assertEqual(no_corr["two_sided"]["yes_ladder"][1]["weight_pct"], 75)
+        self.assertLess(no_corr["two_sided"]["yes_ladder"][1]["price"], no_corr["two_sided"]["yes_ladder"][0]["price"])
+
+        # 2. Joint Sum-to-1 Futures Coherence normalizes overpriced 108% book down to 100%
+        cands = [
+            {"universe": "FUTURES_AWARDS", "event_slug": "nfl-champ", "market_slug": "m1", "yes_bid": 0.44, "yes_ask": 0.46},
+            {"universe": "FUTURES_AWARDS", "event_slug": "nfl-champ", "market_slug": "m2", "yes_bid": 0.34, "yes_ask": 0.36},
+            {"universe": "FUTURES_AWARDS", "event_slug": "nfl-champ", "market_slug": "m3", "yes_bid": 0.27, "yes_ask": 0.29},
+        ]
+        coh = compute_futures_coherence_map(cands)
+        self.assertAlmostEqual(coh["m1"]["event_overround"], 1.08, places=4)
+        self.assertAlmostEqual(sum(v["futures_coherent_yes"] for v in coh.values()), 1.0, places=2)
+
+        # 3. Hostile Go/No-Go Stress Test distinguishes PASS vs FAIL accurately
+        good_rows = [{"status": "FILLED", "contracts": 100.0, "unrealized_pnl_usd": 3.0, "markout_cents": 3.0} for _ in range(16)]
+        bad_rows = [{"status": "FILLED", "contracts": 100.0, "unrealized_pnl_usd": -1.0, "markout_cents": -1.0} for _ in range(16)]
+        self.assertEqual(compute_hostile_stress_test(good_rows)["verdict"], "PASS")
+        self.assertEqual(compute_hostile_stress_test(bad_rows)["verdict"], "FAIL")
+        self.assertEqual(compute_hostile_stress_test(good_rows[:5])["verdict"], "BUILDING_SAMPLE")
 
 
 if __name__ == "__main__":

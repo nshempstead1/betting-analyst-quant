@@ -260,10 +260,36 @@ def evaluate_book_edge_side(
         tier_lbl = "MAKER +EV"
         signal_rank = 1
 
-    reason = (
-        f"{book_lbl} devigged fair {book_fair*100:.1f}% vs PM Ask {price_paid*100:.1f}c "
-        f"(+{fee_c*100:.2f}c fee = {eff_cost*100:.2f}c) | Maker {maker_bid*100:.1f}c ($0 fee)"
+    pin_side_odds = sharp_info.get("pinnacle_side_odds")
+    pin_opp_odds = sharp_info.get("pinnacle_opp_odds")
+    pin_rev_mirror = sharp_info.get("pinnacle_reverse_mirror_odds")
+    pin_rev_ceil = sharp_info.get("pinnacle_reverse_arb_ceiling")
+    book_disp = float(sharp_info.get("book_dispersion") or 0.0)
+    line_gap = float(sharp_info.get("line_gap_vs_consensus") or 0.0)
+    cons_med_line = sharp_info.get("consensus_median_line")
+    stale_line_flag = bool(len(books) == 1 and line_gap >= 1.0)
+    rev_arb_edge_c = round((float(pin_rev_ceil) - eff_cost) * 100.0, 2) if pin_rev_ceil is not None else None
+    rev_maker_arb_c = round((float(pin_rev_ceil) - maker_bid) * 100.0, 2) if pin_rev_ceil is not None else None
+
+    def _fmt_am(o: int | None) -> str:
+        if o is None:
+            return ""
+        return f"{int(o):+d}"
+
+    pin_quote_str = (
+        f"{_fmt_am(pin_side_odds)} / Opp {_fmt_am(pin_opp_odds)}"
+        if (pin_side_odds is not None and pin_opp_odds is not None)
+        else ""
     )
+
+    reason = (
+        f"{book_lbl}{(' (' + pin_quote_str + ')') if pin_quote_str else ''} devigged fair {book_fair*100:.1f}% "
+        f"vs PM Ask {price_paid*100:.1f}c (+{fee_c*100:.2f}c fee = {eff_cost*100:.2f}c) | Maker {maker_bid*100:.1f}c ($0 fee)"
+    )
+    if rev_arb_edge_c is not None and rev_arb_edge_c > 0:
+        reason += f" | BEATS REVERSE LINE (+{rev_arb_edge_c:.1f}c pure cross-book arb vs Opp {_fmt_am(pin_opp_odds)})"
+    if stale_line_flag:
+        reason += f" | [STALE LINE: single book off consensus {cons_med_line} by {line_gap:.1f} pts]"
 
     return {
         "source": "book_edge",
@@ -292,6 +318,17 @@ def evaluate_book_edge_side(
         "consensus_prob": round(consensus_fair, 4),
         "has_pinnacle": has_pinnacle,
         "pinnacle_prob": round(float(pin_prob), 4) if has_pinnacle else None,
+        "pinnacle_side_odds": int(pin_side_odds) if pin_side_odds is not None else None,
+        "pinnacle_opp_odds": int(pin_opp_odds) if pin_opp_odds is not None else None,
+        "pinnacle_reverse_mirror_odds": int(pin_rev_mirror) if pin_rev_mirror is not None else None,
+        "pinnacle_quote_str": pin_quote_str,
+        "pinnacle_reverse_arb_ceiling": round(float(pin_rev_ceil), 4) if pin_rev_ceil is not None else None,
+        "reverse_arb_edge_cents": rev_arb_edge_c,
+        "reverse_maker_arb_cents": rev_maker_arb_c,
+        "book_dispersion_pct": round(book_disp * 100.0, 2),
+        "line_gap_vs_consensus": round(line_gap, 2),
+        "consensus_median_line": cons_med_line,
+        "stale_line_flag": stale_line_flag,
         "pinnacle_taker_ev_pct": pin_taker_ev,
         "pinnacle_maker_ev_pct": pin_maker_ev,
         "sharp_books": books,
@@ -329,6 +366,7 @@ def scan_book_edge_sport(
     dedupe_per_market_type: bool = True,
     max_events: int = 60,
     theta: float = DEFAULT_TAKER_FEE_THETA,
+    force_refresh_odds: bool = False,
     pm_events: Sequence[dict[str, Any]] | None = None,
     sharp_map_override: dict[tuple[str, str], dict[str, Any]] | None = None,
     now_utc: datetime | None = None,
@@ -343,7 +381,11 @@ def scan_book_edge_sport(
         sharp_map = sharp_map_override
         sharp_src = "injected"
     else:
-        sharp_map, sharp_src = load_live_sharp_consensus(s, known_ncaab_teams=ncaab_teams)
+        sharp_map, sharp_src = load_live_sharp_consensus(
+            s,
+            known_ncaab_teams=ncaab_teams,
+            force_refresh=force_refresh_odds,
+        )
 
     if not sharp_map:
         return [], {
@@ -463,6 +505,9 @@ def scan_book_edge_sport(
                     snapshot_utc=snapshot_utc,
                     theta=theta,
                 )
+                # Reject stale single-book outlier lines (e.g., 1 book still at 142.5 after market moved to 145.0)
+                if item.get("stale_line_flag"):
+                    continue
                 # Keep if either Taker beats ask+fee OR $0-fee Maker has clean positive edge
                 if item["fee_adj_ev_pct"] < min_taker_ev_pct and item["maker_ev_pct"] < min_maker_ev_pct:
                     continue
@@ -512,6 +557,13 @@ def scan_book_edge_sport(
                         sharp_info={
                             "sharp_prob": item["consensus_prob"],
                             "pinnacle_prob": item["pinnacle_prob"],
+                            "pinnacle_side_odds": item.get("pinnacle_side_odds"),
+                            "pinnacle_opp_odds": item.get("pinnacle_opp_odds"),
+                            "pinnacle_reverse_mirror_odds": item.get("pinnacle_reverse_mirror_odds"),
+                            "pinnacle_reverse_arb_ceiling": item.get("pinnacle_reverse_arb_ceiling"),
+                            "book_dispersion": float(item.get("book_dispersion_pct") or 0.0) / 100.0,
+                            "line_gap_vs_consensus": item.get("line_gap_vs_consensus", 0.0),
+                            "consensus_median_line": item.get("consensus_median_line"),
                             "books": item["sharp_books"],
                             "has_tier1": item["sharp_has_tier1"],
                         },
@@ -553,6 +605,7 @@ def scan_book_edge_all(
     dedupe_per_market_type: bool = True,
     save_path: Path | None = DEFAULT_BOOK_EDGE_REPORT,
     theta: float = DEFAULT_TAKER_FEE_THETA,
+    force_refresh_odds: bool = False,
 ) -> dict[str, Any]:
     """Run pure Sportsbook vs. Polymarket US scan across all requested sports and persist JSON."""
     generated_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -572,6 +625,7 @@ def scan_book_edge_all(
                 verify_live_book=verify_live_book,
                 dedupe_per_market_type=dedupe_per_market_type,
                 theta=theta,
+                force_refresh_odds=force_refresh_odds,
             )
             all_plays.extend(plays)
             by_sport_meta[s] = meta
@@ -629,7 +683,7 @@ def enrich_model_plays_with_cached_pinnacle(
     cache_dir: Path | None = None,
     theta: float = DEFAULT_TAKER_FEE_THETA,
 ) -> None:
-    """Attach unblended Pinnacle Edge onto pure Model Plays from local disk cache (zero API calls).
+    """Attach unblended Pinnacle Edge & raw two-way Pinnacle odds onto pure Model Plays from local disk cache.
 
     NEVER modifies `model_prob`, `fee_adj_ev_pct`, or `maker_ev_pct`.
     """
@@ -686,6 +740,9 @@ def enrich_model_plays_with_cached_pinnacle(
         )
         if not s_info:
             continue
+        # Skip single-book stale outlier lines
+        if len(s_info.get("books") or []) == 1 and float(s_info.get("line_gap_vs_consensus") or 0.0) >= 1.0:
+            continue
         pin_p = s_info.get("pinnacle_prob")
         if pin_p is not None:
             prob_use = float(pin_p)
@@ -700,10 +757,16 @@ def enrich_model_plays_with_cached_pinnacle(
         mkr = float(p.get("maker_bid_price") or ask)
         pt_ev, _ = polymarket_us_fee_adj_ev_pct(prob_use, ask, theta=theta)
         pm_ev, _ = polymarket_us_fee_adj_ev_pct(prob_use, mkr, theta=0.0)
+        so = s_info.get("pinnacle_side_odds")
+        oo = s_info.get("pinnacle_opp_odds")
         p["pinnacle_prob"] = round(prob_use, 4)
         p["pinnacle_taker_ev_pct"] = round(pt_ev, 2)
         p["pinnacle_maker_ev_pct"] = round(pm_ev, 2)
         p["pinnacle_source"] = src
+        p["pinnacle_side_odds"] = int(so) if so is not None else None
+        p["pinnacle_opp_odds"] = int(oo) if oo is not None else None
+        p["pinnacle_quote_str"] = f"{int(so):+d} / Opp {int(oo):+d}" if (so is not None and oo is not None) else ""
+        p["book_dispersion_pct"] = round(float(s_info.get("book_dispersion") or 0.0) * 100.0, 2)
 
 
 def format_book_edge_table(payload: dict[str, Any], top_n: int = 25) -> str:

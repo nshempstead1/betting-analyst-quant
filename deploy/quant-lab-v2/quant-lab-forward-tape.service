@@ -1,0 +1,17 @@
+[Unit]
+Description=Quant Lab V2 Read-Only Forward-Data & Closing-Line Tape Archiver
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+Environment=PYTHONPATH=.:src
+Environment=POLYMARKET_LIVE_TRADING=0
+EnvironmentFile=-/etc/polymarket-quant-kenpom.env
+EnvironmentFile=-/etc/polymarket-quant-data.env
+WorkingDirectory=/opt/quant-lab-v2/workspaces/gemini
+ExecStart=/opt/quant-lab-v2/venv/bin/python -m research.quant_lab.forward_tape
+ExecStartPost=/bin/chgrp -R quant-lab /opt/quant-lab-v2/data/forward_tape /opt/quant-lab-v2/data/immutable/kenpom_asof
+ExecStartPost=/bin/chmod -R g+rX,o-rwx /opt/quant-lab-v2/data/forward_tape /opt/quant-lab-v2/data/immutable/kenpom_asof

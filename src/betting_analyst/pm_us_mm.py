@@ -732,14 +732,14 @@ def extract_market_factors(
         if sp == "nfl":
             t1c = _FUTURES_SUFFIX_TO_TEAM.get(t1, t1.upper())
             t2c = _FUTURES_SUFFIX_TO_TEAM.get(t2, t2.upper())
-            if t1c in _NFL_TEAM_CONFERENCE:
+            if t1c in _NFL_TEAM_CONFERENCE and t2c in _NFL_TEAM_CONFERENCE:
                 _add(f"TEAM:NFL:{t1c}")
-            if t2c in _NFL_TEAM_CONFERENCE:
                 _add(f"TEAM:NFL:{t2c}")
+                return factors
         elif sp in {"nba", "nhl"}:
             _add(f"TEAM:{sp.upper()}:{t1.upper()}")
             _add(f"TEAM:{sp.upper()}:{t2.upper()}")
-        return factors
+            return factors
 
     # 2. Futures / award / season-long prop slug tokens (e.g. tec-nfl-champ-2027-02-14-w-chibea, benjoh, calewil)
     if "nfl" in slug_l or "nfl" in ev_l:

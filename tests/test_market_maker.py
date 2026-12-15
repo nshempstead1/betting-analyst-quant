@@ -370,6 +370,7 @@ class TestMarketMakerEngine(unittest.TestCase):
         self.assertNotIn("CONF:NFC", extract_market_factors("tsc-nfl-sf-lac-2026-12-17-total-43pt5", event_slug="nfl-sf-lac-2026-12-17"))
         self.assertNotIn("CONF:NFC", extract_market_factors("asc-nfl-mia-gb-2026-12-20-pos-13pt5", event_slug="nfl-mia-gb-2026-12-20"))
         self.assertIn("TEAM:NFL:CHI", extract_market_factors("aec-nfl-chi-det-2026-12-20", event_slug="nfl-chi-det-2026-12-20"))
+        self.assertIn("TEAM:NFL:CHI", extract_market_factors("astatc-nfl-passyds-ou-2027-01-10-calewil"))
         self.assertIn("CONF:NFC", extract_market_factors("tec-nfl-nfcchamp-2027-01-31-w-det", event_slug="nfl-nfcchamp-2027-01-31-w"))
 
         # Correlated skew lowers reservation price even when single-ticker inventory is $0!

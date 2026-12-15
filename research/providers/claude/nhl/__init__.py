@@ -1,0 +1,1 @@
+"""Isolated claude challenger workspace for NHL (offline research only)."""

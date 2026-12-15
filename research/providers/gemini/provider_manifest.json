@@ -1,0 +1,21 @@
+{
+  "schema_version": "quant_lab_v2.provider_workspace.v1",
+  "provider": "gemini",
+  "peer_reviewer": "claude",
+  "sports": [
+    "NFL",
+    "NCAAB",
+    "NBA",
+    "NHL"
+  ],
+  "branch_prefix": "research/gemini/",
+  "allowed_write_paths": [
+    "research/providers/gemini/",
+    "research/registry/",
+    "research/memory/",
+    "research/queue/",
+    "tests/test_gemini_*"
+  ],
+  "live_trading_access": false,
+  "holdout_access": false
+}

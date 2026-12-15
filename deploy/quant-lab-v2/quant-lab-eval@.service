@@ -1,0 +1,32 @@
+# Quant Lab V2 Unprivileged Deterministic Evaluation Runner (Template — NOT Deployed)
+# Runs strictly serialized Python backtests & evaluator jobs under dedicated UID `quant-lab`.
+# ZERO access to trading keys, root credentials, OpenClaw, or Corpus HQ databases.
+[Unit]
+Description=Quant Lab V2 Offline Evaluation Job (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Slice=quant-lab.slice
+User=quant-lab
+Group=quant-lab
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+Environment=PYTHONPATH=.:src
+Environment=OMP_NUM_THREADS=2
+Environment=OPENBLAS_NUM_THREADS=2
+Environment=MKL_NUM_THREADS=2
+Environment=POLYMARKET_LIVE_TRADING=0
+
+# Hard filesystem & secret isolation
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadOnlyPaths=/opt/quant-lab-v2/data/immutable
+ReadWritePaths=/opt/quant-lab-v2/data/artifacts
+InaccessiblePaths=/etc/polymarket-quant-account.env /etc/polymarket-quant-odds.env /root /opt/quant-lab-v2/data/holdout
+
+WorkingDirectory=/opt/quant-lab-v2/workspaces/%i
+ExecStart=/usr/bin/flock -x /opt/quant-lab-v2/data/artifacts/eval.lock /opt/quant-lab-v2/venv/bin/python -m unittest discover -s tests -v

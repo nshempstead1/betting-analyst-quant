@@ -118,14 +118,35 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
         if {"home_rot_missed_pts_pre", "away_rot_missed_pts_pre"}.issubset(work.columns):
             # Positive = away team missing more rotation impact than home team
             work["rot_missed_edge_home"] = work["away_rot_missed_pts_pre"] - work["home_rot_missed_pts_pre"]
+            work["rot_missed_pts_sum"] = work["home_rot_missed_pts_pre"] + work["away_rot_missed_pts_pre"]
         if {"home_rot_continuity_pre", "away_rot_continuity_pre"}.issubset(work.columns):
             work["rot_continuity_diff_home"] = work["home_rot_continuity_pre"] - work["away_rot_continuity_pre"]
         if {"home_rot_top2_gmsc_pre", "away_rot_top2_gmsc_pre"}.issubset(work.columns):
             work["rot_top2_diff_home"] = work["home_rot_top2_gmsc_pre"] - work["away_rot_top2_gmsc_pre"]
+        if {"ortg_ridge_home", "ortg_ridge_away"}.issubset(work.columns):
+            work["ortg_ridge_sum"] = work["ortg_ridge_home"] + work["ortg_ridge_away"]
+            if "expected_pace" in work.columns and "pace_x_ortg_total_exp" not in work.columns:
+                work["pace_x_ortg_total_exp"] = (work["ortg_ridge_home"] + work["ortg_ridge_away"]) * work["expected_pace"] / 100.0
+        if {"home_pace_short", "away_pace_short"}.issubset(work.columns):
+            work["pace_short_expected"] = 0.5 * (work["home_pace_short"] + work["away_pace_short"])
+        if {"home_fg3a_rate_ewma", "away_fg3a_rate_ewma"}.issubset(work.columns):
+            work["fg3a_rate_sum"] = work["home_fg3a_rate_ewma"] + work["away_fg3a_rate_ewma"]
+        if {"home_ftr_ewma", "away_ftr_ewma"}.issubset(work.columns):
+            work["ftr_sum"] = work["home_ftr_ewma"] + work["away_ftr_ewma"]
+        if {"home_ortg_short", "away_ortg_short", "home_drtg_short", "away_drtg_short"}.issubset(work.columns):
+            work["ortg_drtg_short_sum"] = (
+                work["home_ortg_short"] + work["away_ortg_short"] + work["home_drtg_short"] + work["away_drtg_short"]
+            )
     elif s == "NFL":
         if {"home_off_epa_play_ewma", "home_def_epa_allowed_ewma", "away_off_epa_play_ewma", "away_def_epa_allowed_ewma"}.issubset(work.columns):
             work["epa_net_edge_home"] = (work["home_off_epa_play_ewma"] - work["home_def_epa_allowed_ewma"]) - (
                 work["away_off_epa_play_ewma"] - work["away_def_epa_allowed_ewma"]
+            )
+            work["epa_scoring_env_sum"] = (
+                work["home_off_epa_play_ewma"]
+                + work["away_off_epa_play_ewma"]
+                + work["home_def_epa_allowed_ewma"]
+                + work["away_def_epa_allowed_ewma"]
             )
         if {"home_pass_epa_play_ewma", "home_def_pass_epa_allowed_ewma", "away_pass_epa_play_ewma", "away_def_pass_epa_allowed_ewma"}.issubset(work.columns):
             work["pass_epa_net_edge_home"] = (work["home_pass_epa_play_ewma"] - work["home_def_pass_epa_allowed_ewma"]) - (
@@ -139,6 +160,12 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["early_down_epa_net_edge_home"] = (work["home_early_down_epa_ewma"] - work["home_def_early_down_epa_ewma"]) - (
                 work["away_early_down_epa_ewma"] - work["away_def_early_down_epa_ewma"]
             )
+            work["early_down_epa_sum"] = (
+                work["home_early_down_epa_ewma"]
+                + work["away_early_down_epa_ewma"]
+                + work["home_def_early_down_epa_ewma"]
+                + work["away_def_early_down_epa_ewma"]
+            )
         if {"home_pbp_success_rate_ewma", "home_def_pbp_success_rate_ewma", "away_pbp_success_rate_ewma", "away_def_pbp_success_rate_ewma"}.issubset(work.columns):
             work["pbp_success_net_edge_home"] = (work["home_pbp_success_rate_ewma"] - work["home_def_pbp_success_rate_ewma"]) - (
                 work["away_pbp_success_rate_ewma"] - work["away_def_pbp_success_rate_ewma"]
@@ -147,12 +174,23 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["explosive_net_edge_home"] = (work["home_explosive_rate_ewma"] - work["home_def_explosive_rate_ewma"]) - (
                 work["away_explosive_rate_ewma"] - work["away_def_explosive_rate_ewma"]
             )
+            work["explosive_rate_sum"] = (
+                work["home_explosive_rate_ewma"]
+                + work["away_explosive_rate_ewma"]
+                + work["home_def_explosive_rate_ewma"]
+                + work["away_def_explosive_rate_ewma"]
+            )
         if {"home_rz_td_rate_ewma", "away_rz_td_rate_ewma"}.issubset(work.columns):
             work["rz_td_diff_home"] = work["home_rz_td_rate_ewma"] - work["away_rz_td_rate_ewma"]
+            work["rz_td_rate_sum"] = work["home_rz_td_rate_ewma"] + work["away_rz_td_rate_ewma"]
         if {"home_st_epa_game_ewma", "away_st_epa_game_ewma"}.issubset(work.columns):
             work["st_epa_diff_home"] = work["home_st_epa_game_ewma"] - work["away_st_epa_game_ewma"]
         if {"home_neutral_pass_rate_ewma", "away_neutral_pass_rate_ewma"}.issubset(work.columns):
             work["neutral_pass_rate_sum"] = work["home_neutral_pass_rate_ewma"] + work["away_neutral_pass_rate_ewma"]
+        if {"home_qb_value_pre", "away_qb_value_pre"}.issubset(work.columns):
+            work["qb_value_sum"] = work["home_qb_value_pre"] + work["away_qb_value_pre"]
+        if {"epa_ridge_home", "epa_ridge_away"}.issubset(work.columns):
+            work["epa_ridge_sum"] = work["epa_ridge_home"] + work["epa_ridge_away"]
         if {"home_yards_per_play_ewma", "home_def_ypp_allowed_ewma", "away_yards_per_play_ewma", "away_def_ypp_allowed_ewma"}.issubset(work.columns):
             work["ypp_net_edge_home"] = (work["home_yards_per_play_ewma"] - work["home_def_ypp_allowed_ewma"]) - (
                 work["away_yards_per_play_ewma"] - work["away_def_ypp_allowed_ewma"]
@@ -171,6 +209,8 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["expected_plays_pg"] = 0.5 * (work["home_plays_pg_ewma"] + work["away_plays_pg_ewma"])
         if {"is_dome", "wind_mph"}.issubset(work.columns):
             work["weather_pass_drag"] = (1.0 - work["is_dome"]) * np.maximum(0.0, work["wind_mph"] - 10.0)
+            if "neutral_pass_rate_sum" in work.columns:
+                work["wind_x_pass_rate"] = (1.0 - work["is_dome"]) * work["wind_mph"] * work["neutral_pass_rate_sum"]
         if {"is_dome", "temp_f"}.issubset(work.columns):
             work["cold_weather_drag"] = (1.0 - work["is_dome"]) * np.maximum(0.0, 40.0 - work["temp_f"]) / 20.0
         if {"home_def_sack_rate_for_ewma", "away_sack_rate_allowed_ewma", "away_def_sack_rate_for_ewma", "home_sack_rate_allowed_ewma"}.issubset(work.columns):
@@ -196,6 +236,7 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["pdo_5v5_diff_home"] = work["home_pdo_5v5_ewma"] - work["away_pdo_5v5_ewma"]
         if {"home_goalie_gsax_pre", "away_goalie_gsax_pre"}.issubset(work.columns):
             work["goalie_gsax_diff_home"] = work["home_goalie_gsax_pre"] - work["away_goalie_gsax_pre"]
+            work["goalie_gsax_sum"] = work["home_goalie_gsax_pre"] + work["away_goalie_gsax_pre"]
         if {"home_goal_diff_ewma", "away_goal_diff_ewma"}.issubset(work.columns):
             work["goal_diff_edge_home"] = work["home_goal_diff_ewma"] - work["away_goal_diff_ewma"]
         if {"home_goal_diff_short", "away_goal_diff_short"}.issubset(work.columns):
@@ -204,8 +245,13 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["sv_pct_short_diff"] = work["home_sv_pct_short"] - work["away_sv_pct_short"]
         if {"home_pdo_ewma", "away_pdo_ewma"}.issubset(work.columns):
             work["pdo_luck_diff_home"] = work["home_pdo_ewma"] - work["away_pdo_ewma"]
+            work["pdo_sum"] = work["home_pdo_ewma"] + work["away_pdo_ewma"]
         if {"home_pdo_short", "away_pdo_short"}.issubset(work.columns):
             work["pdo_short_diff"] = work["home_pdo_short"] - work["away_pdo_short"]
+        if {"home_pp_pct_ewma", "away_pp_pct_ewma", "home_pk_pct_ewma", "away_pk_pct_ewma"}.issubset(work.columns):
+            work["pp_vs_pk_total"] = (work["home_pp_pct_ewma"] - work["away_pk_pct_ewma"]) + (
+                work["away_pp_pct_ewma"] - work["home_pk_pct_ewma"]
+            )
         if {"shots_ridge_home", "shots_ridge_away"}.issubset(work.columns):
             work["shots_expected_total"] = work["shots_ridge_home"] + work["shots_ridge_away"]
         if {"home_goals_for_ewma", "away_goals_against_ewma", "away_goals_for_ewma", "home_goals_against_ewma"}.issubset(work.columns):
@@ -243,6 +289,7 @@ class ConfigurableEnsemble:
 
         ens_cfg = config.get("ensemble", {})
         self.feature_cols: list[str] = []
+        self.total_feature_cols: list[str] = []
         self.mc_blend_weight: float = float(ens_cfg.get("mc_blend_weight", 0.35))
         self.use_margin_prob_pillar: bool = bool(ens_cfg.get("use_margin_prob_pillar", False))
         self.sample_decay_half_life: float = float(ens_cfg.get("sample_decay_half_life", 0.0))
@@ -356,13 +403,17 @@ class ConfigurableEnsemble:
         self.spread_cal_temp: float = float(sim_cfg.get("spread_cal_temp", 0.85))
         self.total_cal_temp: float = float(sim_cfg.get("total_cal_temp", 0.85))
 
-    def _select_features(self, df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    def _select_features(self, df: pd.DataFrame) -> tuple[pd.DataFrame, list[str], list[str]]:
         work = derive_sport_features(df, self.sport)
         requested = list(self.config.get("features", []))
         cols = [c for c in requested if c in work.columns]
         if not cols:
             raise ValueError(f"None of the configured features for {self.model_version} exist in dataset.")
-        return work, cols
+        req_tot = list(self.config.get("total_features") or [])
+        tot_cols = [c for c in req_tot if c in work.columns] if req_tot else list(cols)
+        if not tot_cols:
+            tot_cols = list(cols)
+        return work, cols, tot_cols
 
     def _compute_sample_weights(self, n_rows: int) -> np.ndarray | None:
         if self.sample_decay_half_life <= 0.0 or n_rows <= 1:
@@ -419,9 +470,11 @@ class ConfigurableEnsemble:
         return round(float(res.x[0]), 4)
 
     def fit(self, df_train: pd.DataFrame) -> "ConfigurableEnsemble":
-        work, cols = self._select_features(df_train)
+        work, cols, tot_cols = self._select_features(df_train)
         self.feature_cols = cols
+        self.total_feature_cols = tot_cols
         x = work[cols].to_numpy(dtype=np.float64)
+        x_tot = x if tot_cols == cols else work[tot_cols].to_numpy(dtype=np.float64)
         y_win = work["home_win"].to_numpy(dtype=np.int64)
         y_margin = work["margin_home"].to_numpy(dtype=np.float64)
         y_total = work["total_points"].to_numpy(dtype=np.float64)
@@ -449,8 +502,8 @@ class ConfigurableEnsemble:
                 ym_tr = self._damp_margin_target(y_margin[tr_idx])
                 self._fit_pipe(self.margin_ridge, "reg", x[tr_idx], ym_tr, sw_tr)
                 self._fit_pipe(self.margin_xgb, "reg", x[tr_idx], ym_tr, sw_tr)
-                self._fit_pipe(self.total_ridge, "reg", x[tr_idx], y_total[tr_idx], sw_tr)
-                self._fit_pipe(self.total_xgb, "reg", x[tr_idx], y_total[tr_idx], sw_tr)
+                self._fit_pipe(self.total_ridge, "reg", x_tot[tr_idx], y_total[tr_idx], sw_tr)
+                self._fit_pipe(self.total_xgb, "reg", x_tot[tr_idx], y_total[tr_idx], sw_tr)
 
                 rec: dict[str, np.ndarray] = {
                     "ps": np.clip(work["elo_prob_home"].to_numpy(dtype=np.float64)[va_idx], 0.02, 0.98),
@@ -462,8 +515,8 @@ class ConfigurableEnsemble:
                     "mx": self.margin_xgb.predict(x[va_idx]),
                     "my": y_margin[va_idx],
                     "ts": r_total_struct[va_idx],
-                    "tr": self.total_ridge.predict(x[va_idx]),
-                    "tx": self.total_xgb.predict(x[va_idx]),
+                    "tr": self.total_ridge.predict(x_tot[va_idx]),
+                    "tx": self.total_xgb.predict(x_tot[va_idx]),
                     "ty": y_total[va_idx],
                 }
                 if mkt_sp_arr is not None:
@@ -592,8 +645,8 @@ class ConfigurableEnsemble:
         self._fit_pipe(self.win_xgb, "clf", x, y_win, sw_full)
         self._fit_pipe(self.margin_ridge, "reg", x, ym_full, sw_full)
         self._fit_pipe(self.margin_xgb, "reg", x, ym_full, sw_full)
-        self._fit_pipe(self.total_ridge, "reg", x, y_total, sw_full)
-        self._fit_pipe(self.total_xgb, "reg", x, y_total, sw_full)
+        self._fit_pipe(self.total_ridge, "reg", x_tot, y_total, sw_full)
+        self._fit_pipe(self.total_xgb, "reg", x_tot, y_total, sw_full)
 
         if oof_margin_std is not None:
             self.margin_std = oof_margin_std
@@ -609,6 +662,8 @@ class ConfigurableEnsemble:
     def predict_frame(self, df_eval: pd.DataFrame) -> pd.DataFrame:
         work = derive_sport_features(df_eval, self.sport)
         x = work[self.feature_cols].to_numpy(dtype=np.float64)
+        tot_cols = self.total_feature_cols or self.feature_cols
+        x_tot = x if tot_cols == self.feature_cols else work[tot_cols].to_numpy(dtype=np.float64)
 
         p_struct = np.clip(work["elo_prob_home"].to_numpy(dtype=np.float64), 0.02, 0.98)
         p_lin = np.clip(self.win_linear.predict_proba(x)[:, 1], 0.02, 0.98)
@@ -617,7 +672,7 @@ class ConfigurableEnsemble:
         wm0, wm1, wm2 = self.margin_weights
         wt0, wt1, wt2 = self.total_weights
         pred_margin = wm0 * work["ridge_margin_home"].to_numpy(dtype=np.float64) + wm1 * self.margin_ridge.predict(x) + wm2 * self.margin_xgb.predict(x)
-        pred_total = wt0 * work["ridge_total_exp"].to_numpy(dtype=np.float64) + wt1 * self.total_ridge.predict(x) + wt2 * self.total_xgb.predict(x)
+        pred_total = wt0 * work["ridge_total_exp"].to_numpy(dtype=np.float64) + wt1 * self.total_ridge.predict(x_tot) + wt2 * self.total_xgb.predict(x_tot)
         exp_home = 0.5 * (pred_total + pred_margin)
         exp_away = 0.5 * (pred_total - pred_margin)
 

@@ -2417,12 +2417,28 @@ function snapTradePrice(which) {
   recalcTradeTicket();
 }
 
+function _tradeQtyForBudget(usdBudget, px, style) {
+  if (!Number.isFinite(usdBudget) || usdBudget <= 0 || !Number.isFinite(px) || px <= 0) return 0;
+  const budgetCents = Math.floor(usdBudget * 100 + 1e-6);
+  const feeRate = (style === 'ioc') ? (0.0695 * px * (1 - px)) : 0;
+  let qty = Math.max(0, Math.floor(usdBudget / (px + feeRate)));
+  const _totalCents = (q) => {
+    const pCents = Math.ceil(q * px * 100 - 1e-9);
+    const fCents = (style === 'ioc') ? Math.ceil(0.0695 * q * px * (1 - px) * 100 - 1e-9) : 0;
+    return pCents + fCents;
+  };
+  while (qty > 0 && _totalCents(qty) > budgetCents) qty -= 1;
+  while (_totalCents(qty + 1) <= budgetCents) qty += 1;
+  return qty;
+}
+
 function setTradeUsd(val) {
   const inp = document.getElementById('trd-usd');
   if (!inp) return;
   if (val === 'max') {
     const bp = (DATA?.account?.connected && DATA.account.buying_power != null) ? Number(DATA.account.buying_power) : 500;
-    inp.value = Math.max(1, Math.floor(bp)).toFixed(0);
+    const maxAvail = Math.max(1, Math.floor(bp * 100) / 100);
+    inp.value = maxAvail.toFixed(2);
   } else {
     inp.value = String(val);
   }
@@ -2461,13 +2477,13 @@ function recalcTradeTicket() {
   const yesValSent = isYes ? px : (1 - px);
   if (yesSentEl) yesSentEl.textContent = `YES price.value sent: $${yesValSent.toFixed(dec)}`;
 
-  // For Split 50/50 use live ask + live bid; for Maker/IOC use exact entered limit price
-  const qty = Math.max(0, Math.floor(usd / px));
+  // Factor upfront gross fee into contract sizing so total upfront cost ALWAYS stays <= entered Dollar Stake / Max Avail
+  const qty = _tradeQtyForBudget(usd, px, style === 'split' ? 'maker' : style);
   const payout = qty;
   if (qtyEl) qtyEl.textContent = `${qty.toLocaleString()} contracts → $${payout.toLocaleString()} win`;
 
   const appT1Fee = 0.11 * qty * px * (1 - px);
-  const apiGrossFee = 0.0695 * qty * px * (1 - px);
+  const apiGrossFee = Math.ceil(0.0695 * qty * px * (1 - px) * 100 - 1e-9) / 100;
   const apiRebate = 0.70 * apiGrossFee;
   const apiNetFee = apiGrossFee - apiRebate;
 
@@ -2476,7 +2492,7 @@ function recalcTradeTicket() {
     html += `<div class="neg"><b>Off-tick price:</b> Must be a multiple of $${tk.toFixed(dec)} (e.g. $${(ticksRatio*tk).toFixed(dec)}).</div>`;
   }
   if (style === 'maker') {
-    const cost = qty * px;
+    const cost = Math.ceil(qty * px * 100 - 1e-9) / 100;
     html += `
       <div class="bar-row"><span>Order Type</span><b class="pos">Post-Only GTC Maker ($0 Fee)</b></div>
       <div class="bar-row"><span>Max Cost (Locked)</span><b>$${cost.toFixed(2)}</b></div>
@@ -2484,22 +2500,24 @@ function recalcTradeTicket() {
       <div class="bar-row"><span>Saved vs App Taker (Tier 1)</span><b class="pos">+$${appT1Fee.toFixed(2)}</b></div>
       ${ask != null && px >= ask - 1e-9 ? `<div class="warn" style="font-size:11px;">Warning: $${px.toFixed(dec)} is at/above Best Ask ($${ask.toFixed(dec)}) — Post-Only will reject instead of crossing. Click <b>Bid</b> or switch to <b>Fill Now (IOC)</b>.</div>` : ''}`;
   } else if (style === 'ioc') {
-    const cost = qty * px;
+    const cost = Math.ceil(qty * px * 100 - 1e-9) / 100;
     const effPx = qty > 0 ? (px + apiNetFee / qty) : px;
     const saved = Math.max(0, appT1Fee - apiNetFee);
     html += `
       <div class="bar-row"><span>Order Type</span><b class="blue">IOC Limit (Cap $${px.toFixed(dec)}, Zero Slippage)</b></div>
-      <div class="bar-row"><span>Upfront Max Cost + Gross Fee</span><b>$${(cost + apiGrossFee).toFixed(2)}</b> <span class="sub">($${apiGrossFee.toFixed(2)} fee)</span></div>
+      <div class="bar-row"><span>Upfront Max Cost + Gross Fee</span><b>$${(cost + apiGrossFee).toFixed(2)}</b> <span class="sub">($${cost.toFixed(2)} + $${apiGrossFee.toFixed(2)} fee)</span></div>
       <div class="bar-row"><span>70% Daily API Rebate (thru Dec 31)</span><b class="pos">&minus;$${apiRebate.toFixed(2)}</b></div>
       <div class="bar-row"><span>Net API Cost / Effective Price</span><b>$${(cost + apiNetFee).toFixed(2)} (${(effPx*100).toFixed(2)}c)</b></div>
       <div class="bar-row"><span>Saved vs App Tier 1 (&Theta;=0.11)</span><b class="pos">+$${saved.toFixed(2)}</b></div>`;
   } else {
     const askP = ask ?? px, bidP = bid ?? px;
     const halfUsd = usd * 0.5;
-    const qIoc = Math.floor(halfUsd / askP), qMkr = Math.floor(halfUsd / bidP);
-    const gFee = 0.0695 * qIoc * askP * (1 - askP);
+    const qIoc = _tradeQtyForBudget(halfUsd, askP, 'ioc');
+    const qMkr = _tradeQtyForBudget(halfUsd, bidP, 'maker');
+    const gFee = Math.ceil(0.0695 * qIoc * askP * (1 - askP) * 100 - 1e-9) / 100;
     const nFee = gFee * 0.30;
     const appEq = 0.11 * (qIoc + qMkr) * askP * (1 - askP);
+    if (qtyEl) qtyEl.textContent = `${(qIoc + qMkr).toLocaleString()} contracts → $${(qIoc + qMkr).toLocaleString()} win`;
     html += `
       <div class="bar-row"><span>Leg 1 (50% Fill Now IOC @ $${askP.toFixed(dec)})</span><b>${qIoc.toLocaleString()} qty</b></div>
       <div class="bar-row"><span>Leg 2 (50% $0 Maker GTC @ $${bidP.toFixed(dec)})</span><b>${qMkr.toLocaleString()} qty</b></div>
@@ -2523,12 +2541,12 @@ async function previewTradeTicket() {
   const dec = _tickDecimals(tk);
   const px = parseFloat(document.getElementById('trd-px')?.value || '0');
   const usd = parseFloat(document.getElementById('trd-usd')?.value || '0');
-  const qty = Math.floor(usd / px);
+  const qty = _tradeQtyForBudget(usd, px, style === 'split' ? 'maker' : style);
   const sel = `${b.question || b.title} (${TRD_SIDE})`;
 
   if (style === 'split') {
     await _postCustomOrdersPreview(
-      [{ market_slug: b.market_slug, side: TRD_SIDE, stake_usd: Math.max(2, Math.round(usd * 100) / 100), selection: sel, sport: '', matchup: b.title || b.market_slug }],
+      [{ market_slug: b.market_slug, side: TRD_SIDE, stake_usd: Math.max(2, Math.floor(usd * 100) / 100), selection: sel, sport: '', matchup: b.title || b.market_slug }],
       'split',
       `Split 50/50 API Preview (${TRD_SIDE})`,
       btn

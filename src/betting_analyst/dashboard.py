@@ -1616,7 +1616,6 @@ DASHBOARD_HTML = """<!doctype html>
     </details>
   </section>
 
-<<<<<<< HEAD
   <!-- CLAUDE V1: READ-ONLY MODEL BOARD (no order controls) -->
   <section id="tab-claude" class="hidden" style="display:grid;gap:14px;">
     <div id="cv-note" class="card" style="padding:12px 16px;font-size:13px;"></div>
@@ -1639,7 +1638,8 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
     <div class="board-card"><div class="scroll" style="max-height:none;"><table id="cv-tbl"></table></div></div>
     <div id="cv-foot" class="sub"></div>
-=======
+  </section>
+
   <!-- TAB TRADE: DIRECT API ORDER DESK (ANY POLYMARKET US MARKET + LIVE ORDER BOOK + 70% REBATE MATH) -->
   <section id="tab-trade" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;">
@@ -1768,7 +1768,6 @@ DASHBOARD_HTML = """<!doctype html>
         <div class="step-box"><b>4. Thursday 8:00 AM ET Queue Reset</b>All open GTC orders cancel during Thu 6&ndash;8 AM ET maintenance. Re-entering resting maker bids right after 8:00 AM ET jumps you to the front of an empty queue before weekend volume hits.</div>
       </div>
     </details>
->>>>>>> e7a018f (Dashboard: add Trade (API) universal Polymarket US order book & direct API ticket)
   </section>
 
   <!-- TAB 2: MY ACCOUNT (REAL POSITIONS, OPEN ORDERS & RECENT FILLS) -->
@@ -2063,23 +2062,17 @@ function showTab(t) {
   }
   document.getElementById('tab-picks')?.classList.toggle('hidden', !isDesk);
   document.getElementById('tab-mm')?.classList.toggle('hidden', t !== 'mm');
-<<<<<<< HEAD
   document.getElementById('tab-claude')?.classList.toggle('hidden', t !== 'claude');
-  document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
-  document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
-  ['picks','claude','books','mm','account','record'].forEach(k => {
-=======
   document.getElementById('tab-trade')?.classList.toggle('hidden', t !== 'trade');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
-  ['picks','books','mm','trade','account','record'].forEach(k => {
->>>>>>> e7a018f (Dashboard: add Trade (API) universal Polymarket US order book & direct API ticket)
+  ['picks','claude','books','mm','trade','account','record'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
   if (isDesk) renderBestValue();
   if (t === 'mm') renderMarketMaker();
-<<<<<<< HEAD
   if (t === 'claude') renderClaude();
+  if (t === 'trade') initTradeTab();
 }
 
 // Claude v1 board: its own read-only file, its own endpoint, no order controls.
@@ -2165,8 +2158,6 @@ function renderClaude() {
   const kpd = (CLAUDE.sports.NCAAB || {}).kenpom_date;
   const errs = Object.keys(CLAUDE.errors || {});
   document.getElementById('cv-foot').innerHTML = `Polymarket prices read at (UTC): ${quotes}. Taker fee: 0.0695 × price × (1 − price), the API rate before its 70% rebate. In the app, small accounts pay 0.11, up to 1¢ more per contract. Maker fee: none. "First in line" means your bid would be the best one; "joins queue" means others are already bidding that price and fill first. Main lines only.${kpd ? ` KenPom ratings are from ${kpd} and are shown for comparison, not used in the model.` : ''}${errs.length ? ` <span class="warn">Not refreshed: ${escHtml(errs.join(', '))}.</span>` : ''}`;
-=======
-  if (t === 'trade') initTradeTab();
 }
 
 // =========================================================================
@@ -2551,7 +2542,6 @@ async function previewTradeTicket() {
     if (btn) btn.textContent = prevTxt;
     recalcTradeTicket();
   }
->>>>>>> e7a018f (Dashboard: add Trade (API) universal Polymarket US order book & direct API ticket)
 }
 
 function _matchesSport(p, sp) {

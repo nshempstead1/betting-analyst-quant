@@ -825,6 +825,23 @@ def enrich_model_plays_with_cached_pinnacle(
             event_date=str(p.get("event_date") or "") or None,
         )
         if not s_info:
+            game_rec = smap.get((a_key, h_key)) or smap.get((h_key, a_key))
+            if game_rec and mt in {"TOTAL", "SPREAD"}:
+                book_dict = game_rec.get("totals" if mt == "TOTAL" else "spreads") or {}
+                if book_dict:
+                    prob_key = "over_prob" if mt == "TOTAL" else "home_prob"
+                    main_ln = min(
+                        book_dict.keys(),
+                        key=lambda ln: abs(float((book_dict[ln] or {}).get(prob_key, 0.5)) - 0.5),
+                    )
+                    p["pinnacle_prob"] = None
+                    p["sharp_prob"] = None
+                    p["sharp_edge_cents"] = None
+                    p["pinnacle_taker_ev_pct"] = None
+                    p["pinnacle_maker_ev_pct"] = None
+                    p["pinnacle_line_moved"] = True
+                    p["pinnacle_main_line"] = float(main_ln)
+                    p["pinnacle_fetched_utc"] = game_rec.get("pinnacle_fetched_utc")
             continue
         pin_p = s_info.get("pinnacle_prob")
         # Skip non-Pinnacle stale outlier lines (>=0.5 pts off consensus)
@@ -841,11 +858,15 @@ def enrich_model_plays_with_cached_pinnacle(
 
         ask = float(p.get("price_paid") or 0.5)
         mkr = float(p.get("maker_bid_price") or ask)
-        pt_ev, _ = polymarket_us_fee_adj_ev_pct(prob_use, ask, theta=theta)
+        pt_ev, fee_c = polymarket_us_fee_adj_ev_pct(prob_use, ask, theta=theta)
         pm_ev, _ = polymarket_us_fee_adj_ev_pct(prob_use, mkr, theta=0.0)
+        eff_c = ask + fee_c
         so = s_info.get("pinnacle_side_odds")
         oo = s_info.get("pinnacle_opp_odds")
         p["pinnacle_prob"] = round(prob_use, 4)
+        p["sharp_prob"] = round(prob_use, 4)
+        p["sharp_edge_cents"] = round((prob_use - eff_c) * 100.0, 2)
+        p["pinnacle_line_moved"] = False
         p["pinnacle_taker_ev_pct"] = round(pt_ev, 2)
         p["pinnacle_maker_ev_pct"] = round(pm_ev, 2)
         p["pinnacle_source"] = src

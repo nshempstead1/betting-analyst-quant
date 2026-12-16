@@ -1228,6 +1228,125 @@ class TestMarketMakerEngine(unittest.TestCase):
         ):
             self.assertIn(marker, DASHBOARD_HTML)
 
+    def test_live_bbo_overlay_and_stale_pinnacle_moved_line_clearing(self) -> None:
+        import json
+
+        from betting_analyst.best_value import score_best_value_play
+        from betting_analyst.book_edge import enrich_model_plays_with_cached_pinnacle
+        from betting_analyst.dashboard import (
+            _overlay_live_bbo_on_book_edge,
+            _overlay_live_bbo_on_pending_plays,
+        )
+
+        # 1. Historical pending row from 17:20Z at 39c/40c gets overlaid with live 23:00Z 37c/38c BBO without mutating original
+        orig = {
+            "trade_id": "ncaab_v8__tsc-cbb-dart-templ-2026-12-16-152pt5__YES",
+            "sport": "NCAAB",
+            "market_slug": "tsc-cbb-dart-templ-2026-12-16-152pt5",
+            "event_slug": "cbb-dart-templ-2026-12-16",
+            "event_date": "2026-12-16",
+            "away_team": "Dartmouth",
+            "home_team": "Temple",
+            "market_type": "TOTAL",
+            "line": 152.5,
+            "side": "YES",
+            "selection": "Over 152.5 (YES)",
+            "price_paid": 0.40,
+            "maker_bid_price": 0.39,
+            "side_bid": 0.39,
+            "market_mid_prob": 0.395,
+            "raw_model_prob": 0.5425,
+            "sharp_prob": 0.4281,
+            "sharp_has_tier1": True,
+            "tick": 0.01,
+            "snapshot_utc": "2026-12-16T17:20:34Z",
+            "status": "PENDING",
+        }
+        overlaid = _overlay_live_bbo_on_pending_plays(
+            [orig],
+            live_bbo_map={
+                "tsc-cbb-dart-templ-2026-12-16-152pt5": {
+                    "yes_bid": 0.37,
+                    "yes_ask": 0.38,
+                    "checked_utc": "2026-12-16T23:00:09Z",
+                }
+            },
+        )
+        # Original historical ledger entry stays intact for CLV/grading
+        self.assertEqual(orig["price_paid"], 0.40)
+        self.assertNotIn("closing_yes_ask", orig)
+
+        scored = score_best_value_play(overlaid[0])
+        self.assertAlmostEqual(scored["price_paid"], 0.38, places=4)
+        self.assertAlmostEqual(scored["maker_bid_price"], 0.37, places=4)
+        self.assertEqual(scored["live_quote_utc"], "2026-12-16T23:00:09Z")
+        self.assertEqual(scored["entry_snapshot_utc"], "2026-12-16T17:20:34Z")
+
+        # 2. Book Edge overlay recomputes live prices and EV
+        be_row = {
+            "market_slug": "tsc-cbb-dart-templ-2026-12-16-148pt5",
+            "side": "YES",
+            "tick": 0.01,
+            "price_paid": 0.49,
+            "maker_bid_price": 0.48,
+            "book_fair_prob": 0.5092,
+            "snapshot_utc": "2026-12-16T21:49:34Z",
+        }
+        be_live = _overlay_live_bbo_on_book_edge(
+            [be_row],
+            live_bbo_map={
+                "tsc-cbb-dart-templ-2026-12-16-148pt5": {
+                    "yes_bid": 0.47,
+                    "yes_ask": 0.48,
+                    "checked_utc": "2026-12-16T23:00:09Z",
+                }
+            },
+        )[0]
+        self.assertAlmostEqual(be_live["price_paid"], 0.48, places=4)
+        self.assertAlmostEqual(be_live["maker_bid_price"], 0.47, places=4)
+        self.assertEqual(be_live["live_quote_utc"], "2026-12-16T23:00:09Z")
+
+        # 3. When Pinnacle moves its total from 152.5 to 148.5, stale sharp_prob is cleared and pinnacle_line_moved flagged
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = Path(tmp)
+            pinnacle_direct = {
+                "fetched_utc": "2026-12-16T22:55:00Z",
+                "matchups": [
+                    {
+                        "id": 999,
+                        "type": "matchup",
+                        "parentId": None,
+                        "isLive": False,
+                        "startTime": "2026-12-16T23:30:00Z",
+                        "participants": [
+                            {"alignment": "away", "name": "Dartmouth"},
+                            {"alignment": "home", "name": "Temple"},
+                        ],
+                    }
+                ],
+                "markets": [
+                    {
+                        "matchupId": 999,
+                        "period": 0,
+                        "status": "open",
+                        "side": None,
+                        "type": "total",
+                        "isAlternate": False,
+                        "prices": [
+                            {"designation": "over", "points": 148.5, "price": -115},
+                            {"designation": "under", "points": 148.5, "price": -107},
+                        ],
+                    }
+                ],
+            }
+            (cdir / "pinnacle_direct_ncaab.json").write_text(json.dumps(pinnacle_direct), encoding="utf-8")
+            plays = [scored]
+            enrich_model_plays_with_cached_pinnacle(plays, cache_dir=cdir)
+            self.assertIsNone(plays[0]["sharp_prob"])
+            self.assertIsNone(plays[0]["pinnacle_prob"])
+            self.assertTrue(plays[0]["pinnacle_line_moved"])
+            self.assertEqual(plays[0]["pinnacle_main_line"], 148.5)
+
 
 if __name__ == "__main__":
     unittest.main()

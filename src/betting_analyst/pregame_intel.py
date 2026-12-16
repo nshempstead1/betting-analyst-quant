@@ -515,6 +515,7 @@ def fetch_nhl_goalie_impacts(
             "starter": starter,
             "backup": backup,
             "top_goalie_out": top_out["name"] if top_out else None,
+            "baseline_starter_gsax": round(float(top_out["gsax_pg"] if top_out else starter["gsax_pg"]), 3),
             "league_sv": round(league_sv, 4),
         }
     return out
@@ -732,6 +733,7 @@ def build_auto_game_override(
         if hg_info:
             st_g = float(hg_info["starter"]["gsax_pg"])
             bk_g = float(hg_info["backup"]["gsax_pg"])
+            base_g = float(hg_info.get("baseline_starter_gsax", st_g))
             if home_rest <= 1.0:
                 bk_prob = 0.80
                 h_gsax = bk_prob * bk_g + (1.0 - bk_prob) * st_g
@@ -740,16 +742,20 @@ def build_auto_game_override(
                 bk_prob = 0.0
                 h_gsax = st_g
                 g_label = str(hg_info["starter"]["name"])
+            # Apply ONLY the incremental delta vs baseline starter (rolling starter GSAx is already
+            # trained into nhl_v4's home_goalie_gsax_pre feature — avoid double-counting!)
+            h_delta_gsax = h_gsax - base_g
             auto["home_goalie_mixture"] = {"starter_gsax": round(st_g, 3), "backup_gsax": round(bk_g, 3), "backup_prob": bk_prob}
-            if abs(h_gsax) >= 0.03:
-                # Positive home goalie GSAx lowers away expected goals
-                auto["away_score_adj_pts"] = round(float(np.clip(-h_gsax, -0.38, 0.38)), 3)
-            g_notes.append(f"{home_team}:{g_label} ({h_gsax:+.2f})")
+            if abs(h_delta_gsax) >= 0.03:
+                # Positive goalie upgrade lowers away expected goals; backup downgrade raises away expected goals
+                auto["away_score_adj_pts"] = round(float(np.clip(-h_delta_gsax, -0.38, 0.38)), 3)
+            g_notes.append(f"{home_team}:{g_label} ({h_gsax:+.2f}" + (f", Δ{h_delta_gsax:+.2f})" if abs(h_delta_gsax) >= 0.03 else ")"))
             if hg_info.get("top_goalie_out"):
                 g_notes.append(f"{home_team} #1G {hg_info['top_goalie_out']} OUT")
         if ag_info:
             st_g = float(ag_info["starter"]["gsax_pg"])
             bk_g = float(ag_info["backup"]["gsax_pg"])
+            base_g = float(ag_info.get("baseline_starter_gsax", st_g))
             if away_rest <= 1.0:
                 bk_prob = 0.80
                 a_gsax = bk_prob * bk_g + (1.0 - bk_prob) * st_g
@@ -758,11 +764,11 @@ def build_auto_game_override(
                 bk_prob = 0.0
                 a_gsax = st_g
                 g_label = str(ag_info["starter"]["name"])
+            a_delta_gsax = a_gsax - base_g
             auto["away_goalie_mixture"] = {"starter_gsax": round(st_g, 3), "backup_gsax": round(bk_g, 3), "backup_prob": bk_prob}
-            if abs(a_gsax) >= 0.03:
-                # Positive away goalie GSAx lowers home expected goals
-                auto["home_score_adj_pts"] = round(float(np.clip(-a_gsax, -0.38, 0.38)), 3)
-            g_notes.append(f"{away_team}:{g_label} ({a_gsax:+.2f})")
+            if abs(a_delta_gsax) >= 0.03:
+                auto["home_score_adj_pts"] = round(float(np.clip(-a_delta_gsax, -0.38, 0.38)), 3)
+            g_notes.append(f"{away_team}:{g_label} ({a_gsax:+.2f}" + (f", Δ{a_delta_gsax:+.2f})" if abs(a_delta_gsax) >= 0.03 else ")"))
             if ag_info.get("top_goalie_out"):
                 g_notes.append(f"{away_team} #1G {ag_info['top_goalie_out']} OUT")
         if g_notes:

@@ -22,6 +22,8 @@ import json
 import math
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -486,7 +488,201 @@ def fetch_raw_ncaab_season_sdv(season: int, timeout: int = 35) -> list[dict[str,
                 "h_ftm": h_ftm, "h_fta": h_fta, "h_orb": h_orb, "h_drb": h_drb, "h_tov": h_tov,
             }
         )
+
+    # Supplement current season with ESPN live D1 scoreboard + boxscores for the last 4 days
+    # so recent completed games never lag behind SportsDataverse nightly parquet releases.
+    now_utc = datetime.now(timezone.utc)
+    cur_ncaab_season = now_utc.year + 1 if now_utc.month >= 10 else now_utc.year
+    if season == cur_ncaab_season:
+        seen_raw_gids = {str(r.get("game_id") or "") for r in merged.to_dict("records")}
+        gap_games = _fetch_espn_ncaab_recent_gap_games(
+            season=season,
+            d1_teams=d1_teams,
+            seen_raw_gids=seen_raw_gids,
+            team_conf_fallback=team_conf_fallback,
+            days_back=4,
+            timeout=min(timeout, 12),
+        )
+        if gap_games:
+            games.extend(gap_games)
+            print(f"[NCAAB ESPN Live Gap-Fill] Appended {len(gap_games)} recent completed D1 games for season {season}.")
     return games
+
+
+def _parse_espn_made_att(val: Any) -> tuple[float, float]:
+    """Parse ESPN '27-66' boxscore string into (made, attempted)."""
+    s = str(val or "").strip()
+    if "-" not in s:
+        return np.nan, np.nan
+    parts = s.split("-", 1)
+    try:
+        return float(parts[0]), float(parts[1])
+    except ValueError:
+        return np.nan, np.nan
+
+
+def _fetch_espn_ncaab_recent_gap_games(
+    season: int,
+    d1_teams: set[str],
+    seen_raw_gids: set[str],
+    team_conf_fallback: dict[str, str],
+    days_back: int = 4,
+    timeout: int = 12,
+) -> list[dict[str, Any]]:
+    """Fetch completed D1 NCAAB games from the last `days_back` days via ESPN live scoreboard + summary API."""
+    now_utc = datetime.now(timezone.utc)
+    pending_events: list[dict[str, Any]] = []
+    seen_local: set[str] = set(seen_raw_gids)
+
+    for delta in range(days_back + 1):
+        day_dt = now_utc - timedelta(days=delta)
+        ymd = day_dt.strftime("%Y%m%d")
+        iso_default = day_dt.strftime("%Y-%m-%d")
+        url = (
+            "https://site.api.espn.com/apis/site/v2/sports/basketball/"
+            f"mens-college-basketball/scoreboard?dates={ymd}&groups=50&limit=500"
+        )
+        try:
+            resp = requests.get(url, headers={"User-Agent": "betting-analyst-quant/1.0"}, timeout=timeout)
+            if resp.status_code != 200:
+                continue
+            data = resp.json() or {}
+        except Exception:
+            continue
+
+        for ev in data.get("events") or []:
+            eid = str(ev.get("id") or "").strip()
+            if not eid or eid in seen_local:
+                continue
+            status_type = ((ev.get("status") or {}).get("type") or {})
+            if not bool(status_type.get("completed", False)):
+                continue
+            comp = (ev.get("competitions") or [{}])[0]
+            competitors = comp.get("competitors") or []
+            h_rec = next((c for c in competitors if c.get("homeAway") == "home"), None)
+            a_rec = next((c for c in competitors if c.get("homeAway") == "away"), None)
+            if not h_rec or not a_rec:
+                continue
+
+            h_loc = str((h_rec.get("team") or {}).get("location") or (h_rec.get("team") or {}).get("displayName") or "")
+            a_loc = str((a_rec.get("team") or {}).get("location") or (a_rec.get("team") or {}).get("displayName") or "")
+            home_team = _canonicalize_sdv_team(h_loc)
+            away_team = _canonicalize_sdv_team(a_loc)
+            if not home_team or not away_team or home_team == away_team:
+                continue
+            if home_team not in d1_teams or away_team not in d1_teams:
+                continue
+
+            try:
+                home_score = float(h_rec.get("score") or 0.0)
+                away_score = float(a_rec.get("score") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if home_score <= 0 or away_score <= 0:
+                continue
+
+            # Convert UTC tip time to US Eastern game date so late-night West Coast games land on the right date
+            raw_dt = str(ev.get("date") or "")
+            iso_date = iso_default
+            if len(raw_dt) >= 16:
+                try:
+                    dt_utc = datetime.fromisoformat(raw_dt.replace("Z", "+00:00"))
+                    iso_date = (dt_utc - timedelta(hours=5)).strftime("%Y-%m-%d")
+                except ValueError:
+                    iso_date = raw_dt[:10]
+
+            h_cid = (h_rec.get("team") or {}).get("conferenceId")
+            a_cid = (a_rec.get("team") or {}).get("conferenceId")
+            home_conf = f"CONF_{int(h_cid)}" if str(h_cid or "").isdigit() else team_conf_fallback.get(home_team, "D1")
+            away_conf = f"CONF_{int(a_cid)}" if str(a_cid or "").isdigit() else team_conf_fallback.get(away_team, "D1")
+            seen_local.add(eid)
+            pending_events.append(
+                {
+                    "eid": eid,
+                    "iso_date": iso_date,
+                    "home_team": home_team,
+                    "away_team": away_team,
+                    "home_conf": home_conf,
+                    "away_conf": away_conf,
+                    "home_score": home_score,
+                    "away_score": away_score,
+                    "neutral_site": 1 if bool(comp.get("neutralSite", False)) else 0,
+                }
+            )
+
+    if not pending_events:
+        return []
+
+    def _hydrate_event(item: dict[str, Any]) -> dict[str, Any]:
+        h_fgm = h_fga = h_3pm = h_3pa = h_ftm = h_fta = h_orb = h_drb = h_tov = np.nan
+        a_fgm = a_fga = a_3pm = a_3pa = a_ftm = a_fta = a_orb = a_drb = a_tov = np.nan
+        try:
+            s_url = (
+                "https://site.api.espn.com/apis/site/v2/sports/basketball/"
+                f"mens-college-basketball/summary?event={item['eid']}"
+            )
+            s_resp = requests.get(s_url, headers={"User-Agent": "betting-analyst-quant/1.0"}, timeout=timeout)
+            if s_resp.status_code == 200:
+                s_data = s_resp.json() or {}
+                for t in ((s_data.get("boxscore") or {}).get("teams") or []):
+                    ha = str(t.get("homeAway") or "").lower()
+                    st = {str(x.get("name") or ""): x.get("displayValue") for x in (t.get("statistics") or [])}
+                    fgm, fga = _parse_espn_made_att(st.get("fieldGoalsMade-fieldGoalsAttempted"))
+                    tpm, tpa = _parse_espn_made_att(st.get("threePointFieldGoalsMade-threePointFieldGoalsAttempted"))
+                    ftm, fta = _parse_espn_made_att(st.get("freeThrowsMade-freeThrowsAttempted"))
+                    def _sf(k: str) -> float:
+                        v = st.get(k)
+                        try:
+                            return float(v) if v is not None else np.nan
+                        except ValueError:
+                            return np.nan
+                    orb = _sf("offensiveRebounds")
+                    drb = _sf("defensiveRebounds")
+                    tov = _sf("totalTurnovers")
+                    if np.isnan(tov):
+                        tov = _sf("turnovers")
+                    if ha == "home":
+                        h_fgm, h_fga, h_3pm, h_3pa, h_ftm, h_fta, h_orb, h_drb, h_tov = (
+                            fgm, fga, tpm, tpa, ftm, fta, orb, drb, tov
+                        )
+                    elif ha == "away":
+                        a_fgm, a_fga, a_3pm, a_3pa, a_ftm, a_fta, a_orb, a_drb, a_tov = (
+                            fgm, fga, tpm, tpa, ftm, fta, orb, drb, tov
+                        )
+        except Exception:
+            pass
+
+        poss_vals: list[float] = []
+        for fga_v, orb_v, tov_v, fta_v in ((h_fga, h_orb, h_tov, h_fta), (a_fga, a_orb, a_tov, a_fta)):
+            if not any(np.isnan(v) for v in (fga_v, orb_v, tov_v, fta_v)):
+                p_est = fga_v - orb_v + tov_v + 0.44 * fta_v
+                if 45.0 <= p_est <= 110.0:
+                    poss_vals.append(p_est)
+        tempo = float(np.mean(poss_vals)) if poss_vals else 68.0
+        return {
+            "game_id": f"{season}_espn_{item['eid']}",
+            "season": season,
+            "game_date": item["iso_date"],
+            "away_team": item["away_team"],
+            "home_team": item["home_team"],
+            "away_conf": item["away_conf"],
+            "home_conf": item["home_conf"],
+            "away_score": item["away_score"],
+            "home_score": item["home_score"],
+            "home_win": int(item["home_score"] > item["away_score"]),
+            "margin_home": item["home_score"] - item["away_score"],
+            "total_points": item["home_score"] + item["away_score"],
+            "actual_pace": round(tempo, 2),
+            "neutral_site": item["neutral_site"],
+            "bt_public_home_prob": np.nan,
+            "a_fgm": a_fgm, "a_fga": a_fga, "a_3pm": a_3pm, "a_3pa": a_3pa,
+            "a_ftm": a_ftm, "a_fta": a_fta, "a_orb": a_orb, "a_drb": a_drb, "a_tov": a_tov,
+            "h_fgm": h_fgm, "h_fga": h_fga, "h_3pm": h_3pm, "h_3pa": h_3pa,
+            "h_ftm": h_ftm, "h_fta": h_fta, "h_orb": h_orb, "h_drb": h_drb, "h_tov": h_tov,
+        }
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return list(pool.map(_hydrate_event, pending_events))
 
 
 # High-altitude D1 home venues (>= 3,700 ft elevation) with empirically elevated NCAAB HCA
@@ -984,6 +1180,16 @@ def load_optional_kenpom_csv(
             rec["kp_adjem"] = round(rec["kp_adjo"] - rec["kp_adjd"], 3)
         if rec:
             out[canon] = rec
+
+    # Attach exact season-specific D1 league averages when a full D1 table (>=100 teams) is loaded
+    # so project_kenpom_matchup never suffers from stale hardcoded baselines (e.g. 2026-27 mean 107.36 vs 106.0).
+    adjo_vals = [v["kp_adjo"] for v in out.values() if "kp_adjo" in v]
+    adjt_vals = [v["kp_adjt"] for v in out.values() if "kp_adjt" in v]
+    league_eff = round(float(np.mean(adjo_vals)), 3) if len(adjo_vals) >= 100 else 107.0
+    league_tempo = round(float(np.mean(adjt_vals)), 3) if len(adjt_vals) >= 100 else 68.0
+    for rec in out.values():
+        rec["kp_league_eff"] = league_eff
+        rec["kp_league_tempo"] = league_tempo
     return out
 
 
@@ -1135,8 +1341,8 @@ def project_kenpom_matchup(
         return None
     if not ({"kp_adjo", "kp_adjd"}.issubset(home_kp) and {"kp_adjo", "kp_adjd"}.issubset(away_kp)):
         return None
-    avg_eff = 106.0
-    avg_tempo = 68.0
+    avg_eff = float(home_kp.get("kp_league_eff") or away_kp.get("kp_league_eff") or 107.0)
+    avg_tempo = float(home_kp.get("kp_league_tempo") or away_kp.get("kp_league_tempo") or 68.0)
     h_t = float(home_kp.get("kp_adjt", avg_tempo))
     a_t = float(away_kp.get("kp_adjt", avg_tempo))
     exp_tempo = max(55.0, min(82.0, h_t + a_t - avg_tempo))

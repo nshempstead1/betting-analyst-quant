@@ -1,8 +1,8 @@
 {
   "schema_version": "quant_lab_v2.incumbent_freeze.v1",
-  "frozen_utc": "2026-12-16T20:13:55Z",
-  "base_commit_sha": "e6dd7d76cb0e3598ffd3aad675b5d5b87fbf6289",
-  "verified_deployed_server_sha": "e6dd7d76cb0e3598ffd3aad675b5d5b87fbf6289",
+  "frozen_utc": "2026-12-16T21:12:29Z",
+  "base_commit_sha": "d9d28c5f2e8a6109ba703b14a23db1276821d1a4",
+  "verified_deployed_server_sha": "d9d28c5f2e8a6109ba703b14a23db1276821d1a4",
   "verified_deployed_host": "seeker-02",
   "policy": {
     "immutable_incumbents": true,

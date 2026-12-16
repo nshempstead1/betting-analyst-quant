@@ -1796,8 +1796,8 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="sport-pills" id="cv-sports"></div>
       <div class="ctrl-row">
         <select id="cv-sort" onchange="renderClaude()" aria-label="Sort picks by">
-          <option value="edge" selected>Sort by taker edge</option>
-          <option value="maker_edge">Sort by maker edge</option>
+          <option value="edge" selected>Sort by taker EV</option>
+          <option value="maker_edge">Sort by maker EV</option>
         </select>
         <select id="cv-show" onchange="renderClaude()" aria-label="Which picks to show">
           <option value="EDGE" selected>Any edge</option>
@@ -2274,6 +2274,11 @@ const cvPct = v => v == null ? '–' : (100 * v).toFixed(1) + '%';
 const cvSigned = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
 const cvEdge = v => v == null ? '–' : (v >= 0 ? '+' : '−') + Math.abs(100 * v).toFixed(1) + '¢';
 
+// EV: expected profit as a share of what you pay (price plus fee for a taker, the bid alone for a maker).
+const cvTakerEv = (m, edge) => edge == null ? null : edge / (m.ask + m.fee);
+const cvMakerEv = (m, edge) => edge == null || !m.maker_bid ? null : edge / m.maker_bid;
+const cvEv = v => v == null ? '–' : cvSigned(100 * v) + '%';
+
 async function loadClaude() {
   if (window.__STATIC_OVERVIEW__) { document.getElementById('nt-claude')?.classList.add('hidden'); return; }
   try {
@@ -2321,7 +2326,7 @@ function cvPlays(now) {
     if (!(age <= CV_MAX_AGE_MIN) || !/^pinnacle_direct_(live|cache)/.test(v.pinnacle || '')) { old.push(s); continue; }
     for (const g of v.games || []) if (Date.parse(g.start_utc) > now) for (const m of g.markets) if (m.pinnacle != null && m.fair_edge > CV_MIN_EDGE) plays.push({ s, g, m, age });
   }
-  return { plays: plays.sort((a, b) => b.m.fair_edge - a.m.fair_edge), old };
+  return { plays: plays.sort((a, b) => cvTakerEv(b.m, b.m.fair_edge) - cvTakerEv(a.m, a.m.fair_edge)), old };
 }
 function renderClaudePlays(now) {
   const box = document.getElementById('cv-plays'), names = { NBA: 'NBA', NCAAB: 'College', NFL: 'NFL', NHL: 'NHL' };
@@ -2334,13 +2339,13 @@ function renderClaudePlays(now) {
     const when = new Date(g.start_utc).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
     const flags = [m.fair_edge > CV_BIG_EDGE ? 'Unusually big: one price may be out of date' : '', m.type === 'ML' ? '' : 'Spreads and totals were not tested'].filter(Boolean);
     return `<tr><td><b style="font-size:15px;">${escHtml(m.pick)}</b>${m.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(g.away)} at ${escHtml(g.home)} · ${when} ET</div>${flags.map(f => `<div class="sub warn">${f}</div>`).join('')}</td>
-      <td class="num"><b>${c(m.ask)}</b><div class="sub">${age} min ago</div></td><td class="num"><b>${c(cvMostToPay(m.fair))}</b></td><td class="num">${c(m.fair)}</td><td class="num pos"><b>${cvEdge(m.fair_edge)}</b></td></tr>`;
+      <td class="num"><b>${c(m.ask)}</b><div class="sub">${age} min ago</div></td><td class="num"><b>${c(cvMostToPay(m.fair))}</b></td><td class="num">${c(m.fair)}</td><td class="num pos"><b style="font-size:15px;">${cvEv(cvTakerEv(m, m.fair_edge))}</b><div class="sub">${cvEdge(m.fair_edge)} each</div></td></tr>`;
   }).join('');
   box.innerHTML = `<b style="font-size:16px;">Plays right now: ${plays.length || 'none'}</b>` +
-    (plays.length ? `<div class="scroll" style="margin-top:8px;"><table><tr><th>Buy</th><th class="num">Price</th><th class="num">Most to pay</th><th class="num">Fair price</th><th class="num">Edge after fee</th></tr>${rows}</table></div>
+    (plays.length ? `<div class="scroll" style="margin-top:8px;"><table><tr><th>Buy</th><th class="num">Price</th><th class="num">Most to pay</th><th class="num">Fair price</th><th class="num">EV after fee</th></tr>${rows}</table></div>
       <div class="sub" style="margin-top:8px;">Check the price on Polymarket first. If it is above "Most to pay", skip it. Similar moneyline edges only broke even in testing, so these are not proven winners.</div>`
       : ages.length ? `<div style="margin-top:4px;">No NBA or college pick beats Pinnacle by more than 1¢ after the fee. Prices checked ${Math.max(...ages)} min ago.</div>` : '') + stale +
-    '<div class="sub" style="margin-top:6px;">NBA and college only. NFL and NHL are left out because their edges come from our model, which is not proven. Prices refresh about every 15 to 30 minutes.</div>';
+    '<div class="sub" style="margin-top:6px;">EV is the expected profit for each dollar you spend, if Pinnacle is right. NBA and college only. NFL and NHL are left out because their edges come from our model, which is not proven. Prices refresh about every 15 to 30 minutes.</div>';
 }
 
 function setCvSport(s) { CUR_CV_SPORT = s; renderClaude(); }
@@ -2379,10 +2384,11 @@ function renderClaude() {
     `<button class="sp-btn ${s === CUR_CV_SPORT ? 'active' : ''}" onclick="setCvSport('${s}')">${s === 'ALL' ? 'All' : names[s]} <span style="opacity:.7;">(${games.filter(g => s === 'ALL' || g.sport === s).length})</span></button>`).join('');
   const show = document.getElementById('cv-show').value;
   const key = document.getElementById('cv-sort').value === 'maker_edge' ? 'maker_edge' : 'edge';
+  const ev = m => key === 'edge' ? cvTakerEv(m, m.edge) : cvMakerEv(m, m.maker_edge);
   const rank = { TAKER: 0, MAKER: 1, NONE: 2, NO: 3, NEWS: 4 };
   const group = m => cvAgrees(m) ? rank[cvCheck(m)] : Math.max(2, rank[cvCheck(m)]);
-  const list = rows.filter(r => inSport(r) && (CV_SHOW[show] || CV_SHOW.ALL)(r.m)).sort((a, b) => group(a.m) - group(b.m) || (b.m[key] ?? -9) - (a.m[key] ?? -9));
-  document.getElementById('cv-tbl').innerHTML = `<tr><th>Pick</th><th class="num">Fair price</th><th class="num">Taker edge</th><th class="num">Maker edge, if filled</th><th class="num">Pinnacle, and its edge</th><th>Pinnacle check</th></tr>` +
+  const list = rows.filter(r => inSport(r) && (CV_SHOW[show] || CV_SHOW.ALL)(r.m)).sort((a, b) => group(a.m) - group(b.m) || (ev(b.m) ?? -9) - (ev(a.m) ?? -9));
+  document.getElementById('cv-tbl').innerHTML = `<tr><th>Pick</th><th class="num">Fair price</th><th class="num">Taker EV</th><th class="num">Maker EV, if filled</th><th class="num">Pinnacle, and its EV</th><th>Pinnacle check</th></tr>` +
     (list.map(({ g, m }) => {
       const [c, label, why] = m.anchored && m.pinnacle != null ? ['b-spt', 'Sets the price', 'Pinnacle sets the fair price in this sport, so this is not a second opinion'] : CV_CHECK[cvCheck(m)];
       const fill = m.first_in_line ? ', first in line' : ', joins queue';
@@ -2391,9 +2397,9 @@ function renderClaude() {
       const kp = g.kenpom_margin == null ? '' : ` · KenPom ${g.kenpom_margin >= 0 ? g.home : g.away} by ${Math.abs(g.kenpom_margin).toFixed(1)}`;
       return `<tr><td><b>${escHtml(m.pick)}</b>${m.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(g.away)} at ${escHtml(g.home)}${g.neutral ? ' (neutral)' : ''} · ${when} ET</div><div class="sub">Model: ${escHtml(lean)}, total ${g.total.toFixed(1)}${escHtml(kp)}</div></td>
         <td class="num"><b>${cvPct(m.model)}</b>${m.anchored ? `<div class="sub">our model ${cvPct(m.raw)}</div>` : ''}</td>
-        <td class="num ${cls(m.edge)}"><b>${cvEdge(m.edge)}</b><div class="sub">buy at ${(100 * m.ask).toFixed(1)}¢</div></td>
-        <td class="num ${cls(m.maker_edge)}"><b>${cvEdge(m.maker_edge)}</b><div class="sub">${m.maker_bid == null ? '' : `bid ${(100 * m.maker_bid).toFixed(1)}¢${fill}`}</div></td>
-        <td class="num">${cvPct(m.pinnacle)}<div class="sub">${m.pinnacle_edge == null ? '' : `${cvEdge(m.pinnacle_edge)} taker, ${cvEdge(m.pinnacle_maker_edge)} maker`}</div></td><td><span class="badge ${c}" title="${why}">${label}</span></td></tr>`;
+        <td class="num ${cls(m.edge)}"><b>${cvEv(cvTakerEv(m, m.edge))}</b><div class="sub">${cvEdge(m.edge)}, buy at ${(100 * m.ask).toFixed(1)}¢</div></td>
+        <td class="num ${cls(m.maker_edge)}"><b>${cvEv(cvMakerEv(m, m.maker_edge))}</b><div class="sub">${m.maker_bid == null ? '' : `${cvEdge(m.maker_edge)}, bid ${(100 * m.maker_bid).toFixed(1)}¢${fill}`}</div></td>
+        <td class="num">${cvPct(m.pinnacle)}<div class="sub">${m.pinnacle_edge == null ? '' : `${cvEv(cvTakerEv(m, m.pinnacle_edge))} taker, ${cvEv(cvMakerEv(m, m.pinnacle_maker_edge))} maker`}</div></td><td><span class="badge ${c}" title="${why}">${label}</span></td></tr>`;
     }).join('') || `<tr><td colspan="6" class="sub" style="padding:18px;">No picks match these filters right now.</td></tr>`);
   const quotes = Object.entries(CLAUDE.sports).map(([s, v]) => `${names[s]} ${String(v.quotes_utc || '').slice(11, 16)}`).join(', ');
   const kpd = (CLAUDE.sports.NCAAB || {}).kenpom_date;

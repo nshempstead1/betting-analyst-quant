@@ -95,10 +95,10 @@ SPORT_SERIES_MAP: dict[str, str] = {
 }
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
-    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v4.json",
-    "NBA": DEFAULT_CONFIGS_DIR / "nba_v4.json",
-    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v4.json",
-    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v6.json",
+    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v5.json",
+    "NBA": DEFAULT_CONFIGS_DIR / "nba_v5.json",
+    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v5.json",
+    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v7.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {

@@ -135,8 +135,10 @@ class TestNoFutureFeaturesAndParity(unittest.TestCase):
     def test_no_forbidden_outcome_or_market_columns_in_any_model_config(self) -> None:
         """Guard every JSON config in configs/models/ against accidental outcome/market feature leakage."""
         for cfg_path in sorted(DEFAULT_CONFIGS_DIR.glob("*.json")):
+            if cfg_path.name == "INCUMBENT_FREEZE.json":
+                continue
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-            feats = set(cfg.get("features") or [])
+            feats = set(cfg.get("features") or []) | set(cfg.get("total_features") or [])
             leaked = feats & FORBIDDEN_OUTCOME_FEATURES
             self.assertEqual(leaked, set(), f"Forbidden outcome/market feature(s) in {cfg_path.name}: {leaked}")
             for f in feats:
@@ -301,6 +303,50 @@ class TestNoFutureFeaturesAndParity(unittest.TestCase):
         self.assertAlmostEqual(float(nfl_d["early_down_epa_net_edge_home"].iloc[0]), 0.19, places=4)
         self.assertAlmostEqual(float(nfl_d["st_epa_diff_home"].iloc[0]), 1.3, places=4)
         self.assertAlmostEqual(float(nfl_d["neutral_pass_rate_sum"].iloc[0]), 1.18, places=4)
+
+    def test_decoupled_total_features_preserves_margin_and_ml(self) -> None:
+        """Decoupled total_features must leave ML & Margin predictions bit-for-bit identical while driving Totals."""
+        rng = np.random.default_rng(123)
+        n = 180
+        elo_diff = rng.normal(0.0, 90.0, size=n)
+        wind = rng.uniform(0.0, 22.0, size=n)
+        qb_sum = rng.normal(0.0, 0.25, size=n)
+        margin = 0.04 * elo_diff + rng.normal(0.0, 10.0, size=n)
+        total = 45.0 - 0.35 * wind + 14.0 * qb_sum + rng.normal(0.0, 8.0, size=n)
+        df = pd.DataFrame(
+            {
+                "elo_diff_home": elo_diff,
+                "elo_prob_home": 1.0 / (1.0 + np.power(10.0, -elo_diff / 400.0)),
+                "ridge_margin_home": 0.035 * elo_diff,
+                "ridge_total_exp": np.full(n, 45.0),
+                "is_dome": np.zeros(n),
+                "wind_mph": wind,
+                "home_qb_value_pre": 0.5 * qb_sum,
+                "away_qb_value_pre": 0.5 * qb_sum,
+                "home_win": (margin > 0).astype(int),
+                "margin_home": margin,
+                "total_points": total,
+            }
+        )
+        base_cfg = {
+            "model_version": "nfl_test_base",
+            "sport": "NFL",
+            "features": ["elo_diff_home", "elo_prob_home", "ridge_margin_home"],
+            "ensemble": {"xgb_n_estimators": 20, "xgb_max_depth": 2, "use_margin_prob_pillar": True, "opt_score_weights": True},
+        }
+        dtot_cfg = dict(base_cfg, model_version="nfl_test_dtot", total_features=["ridge_total_exp", "wind_mph", "qb_value_sum"])
+        tr, va = df.iloc[:140], df.iloc[140:]
+        m_base = ConfigurableEnsemble(base_cfg, random_state=42).fit(tr)
+        m_dtot = ConfigurableEnsemble(dtot_cfg, random_state=42).fit(tr)
+        p_base = m_base.predict_frame(va)
+        p_dtot = m_dtot.predict_frame(va)
+        np.testing.assert_allclose(p_base["prob_ensemble"].to_numpy(), p_dtot["prob_ensemble"].to_numpy(), atol=1e-9)
+        np.testing.assert_allclose(p_base["pred_margin_home"].to_numpy(), p_dtot["pred_margin_home"].to_numpy(), atol=1e-9)
+        self.assertEqual(m_dtot.total_feature_cols, ["ridge_total_exp", "wind_mph", "qb_value_sum"])
+        # Decoupled total model must capture wind + qb_value_sum and beat base Total MAE
+        mae_base = float(np.mean(np.abs(va["total_points"] - p_base["pred_total"])))
+        mae_dtot = float(np.mean(np.abs(va["total_points"] - p_dtot["pred_total"])))
+        self.assertLess(mae_dtot, mae_base)
 
 
 if __name__ == "__main__":

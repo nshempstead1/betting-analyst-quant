@@ -1067,6 +1067,10 @@ def fetch_public_book_metrics(slug: str, client: Any | None = None, timeout: flo
     if top_bid_px > 0 and top_ask_px > top_bid_px and (top_bid_qty + top_ask_qty) > 0:
         microprice = (top_bid_px * top_ask_qty + top_ask_px * top_bid_qty) / (top_bid_qty + top_ask_qty)
 
+    stats = md.get("stats") if isinstance(md.get("stats"), dict) else {}
+    shares_traded = _quote_float(stats.get("sharesTraded")) if stats else None
+    open_interest = _quote_float(stats.get("openInterest")) if stats else None
+
     return {
         "yes_bid": top_bid_px if top_bid_px > 0 else None,
         "yes_ask": top_ask_px if top_ask_px > 0 else None,
@@ -1075,9 +1079,43 @@ def fetch_public_book_metrics(slug: str, client: Any | None = None, timeout: flo
         "bid_depth_top3_usd": round(bid_depth_usd, 2),
         "ask_depth_top3_usd": round(ask_depth_usd, 2),
         "total_depth_top3_usd": round(total_depth, 2),
+        "shares_traded": round(float(shares_traded), 2) if shares_traded is not None else None,
+        "open_interest": round(float(open_interest), 2) if open_interest is not None else None,
         "obi": round(float(_clip(obi, -1.0, 1.0)), 4),
         "microprice_yes": round(float(microprice), 4) if microprice is not None else None,
     }
+
+
+def evaluate_ghost_book(
+    *,
+    book_verified: bool,
+    has_external_anchor: bool,
+    bid_depth_top3_usd: float | None = None,
+    ask_depth_top3_usd: float | None = None,
+    total_depth_top3_usd: float | None = None,
+    shares_traded: float | None = None,
+    min_side_depth_usd: float = 25.0,
+    min_total_depth_usd: float = 100.0,
+) -> tuple[bool, str | None]:
+    """Detect paper-thin / $0-volume / unverified unanchored ghost books so MM never badges them UNCROWDED."""
+    if book_verified:
+        bd = float(bid_depth_top3_usd or 0.0)
+        ad = float(ask_depth_top3_usd or 0.0)
+        td = float(total_depth_top3_usd if total_depth_top3_usd is not None else (bd + ad))
+        if min(bd, ad) < float(min_side_depth_usd) or td < float(min_total_depth_usd):
+            return True, f"GHOST_BOOK (Bid ${bd:,.0f} / Ask ${ad:,.0f} top-3 depth)"
+        if (
+            shares_traded is not None
+            and float(shares_traded) <= 0.0
+            and td < 250.0
+            and not has_external_anchor
+        ):
+            return True, f"GHOST_BOOK (0 shares traded & thin unanchored book ${td:,.0f})"
+        return False, None
+
+    if not has_external_anchor:
+        return True, "UNVERIFIED_UNANCHORED (L2 depth unverified & no sharp/model anchor)"
+    return False, None
 
 
 def _classify_market_universe(sport: str, event_slug: str, smt: str, is_single_game: bool) -> tuple[str, str]:
@@ -1375,17 +1413,35 @@ def _score_candidate_row(
         no_top_bid_usd=(book_metrics or {}).get("no_top_bid_usd") if (book_metrics or {}).get("no_top_bid_usd") is not None else (book_metrics or {}).get("top_ask_usd"),
     )
 
+    book_verified = book_metrics is not None
+    bid_d3 = (book_metrics or {}).get("bid_depth_top3_usd")
+    ask_d3 = (book_metrics or {}).get("ask_depth_top3_usd")
+    sh_tr = (book_metrics or {}).get("shares_traded")
+    is_ghost, ghost_reason = evaluate_ghost_book(
+        book_verified=book_verified,
+        has_external_anchor=bool(fair_info["has_external_anchor"]),
+        bid_depth_top3_usd=bid_d3,
+        ask_depth_top3_usd=ask_d3,
+        total_depth_top3_usd=depth_usd,
+        shares_traded=sh_tr,
+    )
+    if is_ghost and isinstance(as_q.get("two_sided"), dict):
+        as_q["two_sided"]["uncrowded_sweet_spot"] = False
+
     return {
         **cand,
         "yes_bid": round(yb, 4),
         "yes_ask": round(ya, 4),
         "no_bid": round(1.0 - ya, 4),
         "no_ask": round(1.0 - yb, 4),
-        "book_verified": book_metrics is not None,
-        "book_source": (book_metrics or {}).get("book_source") or ("REST_L2" if book_metrics is not None else "EVENT_BBO"),
-        "bid_depth_top3_usd": (book_metrics or {}).get("bid_depth_top3_usd"),
-        "ask_depth_top3_usd": (book_metrics or {}).get("ask_depth_top3_usd"),
+        "book_verified": book_verified,
+        "book_source": (book_metrics or {}).get("book_source") or ("REST_L2" if book_verified else "EVENT_BBO"),
+        "bid_depth_top3_usd": bid_d3,
+        "ask_depth_top3_usd": ask_d3,
         "total_depth_top3_usd": depth_usd,
+        "shares_traded": sh_tr,
+        "ghost_book": is_ghost,
+        "ghost_book_reason": ghost_reason,
         "obi": round(obi, 4),
         "sharp_prob_yes": round(float(s_anc["sharp_prob_yes"]), 4) if s_anc.get("sharp_prob_yes") is not None else None,
         "sharp_label": s_anc.get("book_label"),
@@ -1517,12 +1573,14 @@ def run_mm_scan(
         except Exception:
             continue
 
-    # Re-score REST-verified candidates with true `/book` depth, OBI, microprice & Anti-Wall queue check
+    # Re-score REST-verified candidates with true `/book` depth, OBI, microprice & Anti-Wall / Ghost-Book checks
     cand_by_slug = {c["market_slug"]: c for c in candidates}
     final_all: list[dict[str, Any]] = []
+    ghost_blocked_count = 0
     for r in scored_pass1:
         slug = r["market_slug"]
         bm = book_by_slug.get(slug)
+        cand_row = r
         if bm is not None and not r.get("book_verified"):
             r2 = _score_candidate_row(
                 cand_by_slug[slug],
@@ -1542,10 +1600,14 @@ def run_mm_scan(
                 "toxicity_score": r2["toxicity_score"],
                 "checked_utc": generated_utc,
             }
-            if r2["strategy_type"] != "NONE":
-                final_all.append(r2)
-        else:
-            final_all.append(r)
+            cand_row = r2
+        if cand_row["strategy_type"] == "NONE":
+            continue
+        # Block paper-thin / unverified unanchored ghost books from TWO_SIDED_SPREAD recommendations & Shadow MM
+        if cand_row.get("ghost_book") and cand_row.get("strategy_type") == "TWO_SIDED_SPREAD":
+            ghost_blocked_count += 1
+            continue
+        final_all.append(cand_row)
 
     final_all.sort(
         key=lambda r: (
@@ -1593,6 +1655,7 @@ def run_mm_scan(
         "books_verified": sum(1 for q in final_quotes if q.get("book_verified")),
         "ws_books_used": ws_books_used,
         "wall_blocked_count": wall_blocked_count,
+        "ghost_blocked_count": ghost_blocked_count,
         "rate_limited": rate_limited,
         "ws_status": ws_status,
         "total_quotes": len(final_quotes),

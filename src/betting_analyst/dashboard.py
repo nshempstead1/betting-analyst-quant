@@ -1587,12 +1587,16 @@ DASHBOARD_HTML = """<!doctype html>
           <option value="50" selected>Safe Only (Tox &lt; 50)</option>
           <option value="69">Include Caution (&lt; 70)</option>
         </select>
-        <select id="mm-ladder-mode" onchange="renderMarketMaker()" title="1-Level quotes full leg at touch; 2-Level splits 25% L1 (touch) + 75% L2 (1–2 ticks deeper)">
-          <option value="2level" selected>2-Level Ladder (25/75%)</option>
-          <option value="1level">1-Level Touch Only</option>
+        <select id="mm-book-filter" onchange="renderMarketMaker()" title="Hide unverified/unanchored or paper-thin ghost books">
+          <option value="REAL" selected>Real Books Only (Hide Ghost)</option>
+          <option value="ALL">Show All (Incl. Unverified)</option>
         </select>
-        <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);">Stake/Leg $
-          <input id="mm-leg-usd" type="number" value="50" min="10" step="10" style="width:68px;" oninput="renderMarketMaker()"/>
+        <select id="mm-ladder-mode" onchange="renderMarketMaker()" title="1-Level quotes full leg at touch; 2-Level splits 25% L1 (touch) + 75% L2 (1–2 ticks deeper)">
+          <option value="1level" selected>1-Level Touch (Equal Qty)</option>
+          <option value="2level">2-Level Ladder (25/75%)</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);" title="Total budget for a 2-sided pair (sized in equal contracts across YES & NO) or single directional leg">Budget $
+          <input id="mm-leg-usd" type="number" value="100" min="10" step="10" style="width:68px;" oninput="renderMarketMaker()"/>
         </label>
         <input id="mm-search" type="text" placeholder="Search team, player, award..." oninput="renderMarketMaker()" style="width:160px;"/>
       </div>
@@ -4255,8 +4259,9 @@ function renderMarketMaker() {
       ? `WS LIVE (${ws.l2_books_live||0} L2 • ${(ws.total_trades_seen||0).toLocaleString()} trades)`
       : (ws.l2_books_live ? `WS Cached (${ws.l2_books_live} L2)` : 'WS Standby');
     const wallTxt = (mm.wall_blocked_count || 0) > 0 ? ` • Anti-Wall filtered ${mm.wall_blocked_count}` : '';
+    const ghostTxt = (mm.ghost_blocked_count || 0) > 0 ? ` • Ghost-Book filtered ${mm.ghost_blocked_count}` : '';
     metaEl.textContent = mm.generated_utc
-      ? `${wsTxt} • Scanned ${(mm.candidates_scanned||0).toLocaleString()} mkts • ${mm.books_verified||0} L2 verified${wallTxt} • ${String(mm.generated_utc).slice(11,16)} UTC`
+      ? `${wsTxt} • Scanned ${(mm.candidates_scanned||0).toLocaleString()} mkts • ${mm.books_verified||0} L2 verified${wallTxt}${ghostTxt} • ${String(mm.generated_utc).slice(11,16)} UTC`
       : `${wsTxt} • No Maker scan yet — click Scan Maker Books.`;
   }
 
@@ -4303,17 +4308,33 @@ function renderMarketMaker() {
     }
   }
 
-  // 2. Filter quotes
+  // 2. Filter quotes (with Ghost-Book protection on both fresh and cached scans)
   const modeF = document.getElementById('mm-mode')?.value || 'ALL';
   const maxTox = parseInt(document.getElementById('mm-tox')?.value || '50', 10);
-  const ladderMode = document.getElementById('mm-ladder-mode')?.value || '2level';
+  const bookF = document.getElementById('mm-book-filter')?.value || 'REAL';
+  const ladderMode = document.getElementById('mm-ladder-mode')?.value || '1level';
   const qStr = (document.getElementById('mm-search')?.value || '').trim().toLowerCase();
-  const legUsd = Math.max(10, parseFloat(document.getElementById('mm-leg-usd')?.value || '50') || 50);
+  const pairBudget = Math.max(10, parseFloat(document.getElementById('mm-leg-usd')?.value || '100') || 100);
+
+  const _isGhostQuote = (q) => {
+    if (q.ghost_book) return true;
+    const verified = Boolean(q.book_verified);
+    const anchored = Boolean(q.has_external_anchor);
+    if (!verified && !anchored) return true;
+    if (verified) {
+      const bd = Number(q.bid_depth_top3_usd ?? 0);
+      const ad = Number(q.ask_depth_top3_usd ?? 0);
+      const td = Number(q.total_depth_top3_usd ?? (bd + ad));
+      if (Math.min(bd, ad) < 25 || td < 100) return true;
+    }
+    return false;
+  };
 
   const filtered = allQuotes.filter(q => {
     if (CUR_MM_UNIV !== 'ALL' && q.universe !== CUR_MM_UNIV) return false;
     if (modeF !== 'ALL' && q.strategy_type !== modeF) return false;
     if (Number(q.toxicity_score || 0) > maxTox) return false;
+    if (bookF === 'REAL' && _isGhostQuote(q)) return false;
     if (qStr) {
       const hay = `${q.question||''} ${q.event_title||''} ${q.sport||''} ${q.market_slug||''}`.toLowerCase();
       if (!qStr.split(/\\s+/).every(tok => hay.includes(tok))) return false;
@@ -4335,6 +4356,7 @@ function renderMarketMaker() {
       <th style="text-align:center;">Action</th>
     </tr></thead><tbody>${filtered.map((q, idx) => {
       const is2 = q.strategy_type === 'TWO_SIDED_SPREAD' && q.two_sided;
+      const isGhost = _isGhostQuote(q);
       const ts = q.two_sided;
       const dm = q.directional;
       const stratBadge = is2
@@ -4352,8 +4374,11 @@ function renderMarketMaker() {
       const verBadge = q.book_verified
         ? `<span class="badge ${q.book_source==='WS_L2'?'b-ap':'b-a'}" title="${q.book_source==='WS_L2'?'Real-time WebSocket L2 depth verified':'Live REST /book L2 depth verified'}">${q.book_source==='WS_L2'?'WS L2':'L2'}</span>`
         : '';
-      const sweetBadge = (is2 && ts.uncrowded_sweet_spot)
-        ? `<span class="badge b-ap" title="Uncrowded 3c+ spread with <=$1,500 queue ahead — ideal for small bankroll">UNCROWDED</span>`
+      const ghostBadge = isGhost
+        ? `<span class="badge b-inj" title="${escHtml(q.ghost_book_reason||'Unverified or paper-thin ghost book — inspect live book before quoting')}">GHOST BOOK</span>`
+        : '';
+      const sweetBadge = (!isGhost && is2 && ts.uncrowded_sweet_spot)
+        ? `<span class="badge b-ap" title="Verified uncrowded 3c+ spread with <=$1,500 queue ahead">UNCROWDED</span>`
         : (q.wall_blocked ? `<span class="badge b-gold" title="${escHtml(q.wall_block_reason||'Crowded wall filtered from 2-sided quoting')}">WALL-SKIP</span>` : '');
       const rewBadge = q.reward_eligible ? `<span class="badge b-mod" title="Polymarket US sports liquidity-reward market family (excluded from raw PnL)">REWARD</span>` : '';
       const cohBadge = (q.event_overround != null)
@@ -4371,9 +4396,12 @@ function renderMarketMaker() {
         const nPrio = String(ts.no_queue_priority||'').startsWith('FRONT') ? '#1' : 'Join';
         const yL = Array.isArray(ts.yes_ladder) ? ts.yes_ladder : [];
         const nL = Array.isArray(ts.no_ladder) ? ts.no_ladder : [];
+        const comb = Number(ts.combined_cost || (Number(ts.yes_bid_quote||0.5) + Number(ts.no_bid_quote||0.5)));
+        const eqQty = comb > 0 ? Math.floor(pairBudget / comb) : 0;
+        const lockedUsd = eqQty * Math.max(0, 1 - comb);
         const ladSub = (use2L && yL.length >= 2 && nL.length >= 2)
           ? `L1(25%): Y ${(yL[0].price*100).toFixed(1)}c / N ${(nL[0].price*100).toFixed(1)}c &bull; L2(75%): Y ${(yL[1].price*100).toFixed(1)}c / N ${(nL[1].price*100).toFixed(1)}c`
-          : `Combined ${(ts.combined_cost*100).toFixed(1)}c &bull; $${legUsd}/leg ($0 fee)`;
+          : `Equal ${eqQty} qty/side ($${(eqQty*Number(ts.yes_bid_quote||0)).toFixed(0)} Y + $${(eqQty*Number(ts.no_bid_quote||0)).toFixed(0)} N) &rarr; +$${lockedUsd.toFixed(2)} locked`;
         quoteHtml = `<div><b class="pos">YES ${(ts.yes_bid_quote*100).toFixed(1)}c</b> <span class="sub">(${yPrio})</span> + <b class="blue">NO ${(ts.no_bid_quote*100).toFixed(1)}c</b> <span class="sub">(${nPrio})</span></div>
           <div class="pk-tiny">${ladSub}</div>`;
         edgeHtml = `<div class="pk-big pos">+${Number(ts.spread_capture_cents||0).toFixed(1)}&cent;</div>
@@ -4395,17 +4423,18 @@ function renderMarketMaker() {
       const toxCls = tox >= 70 ? 'b-inj' : (tox >= 40 ? 'b-gold' : 'b-ap');
       const toxSub = (q.toxicity_reasons || []).slice(0,2).join(', ') || 'Clean';
       const btnLabel = is2
-        ? (use2L ? `Preview 4 Rungs &rarr;` : `Preview 2 Legs &rarr;`)
-        : (use2L ? `Preview 2 Rungs &rarr;` : `Preview Maker &rarr;`);
+        ? (use2L ? `4 Rungs &rarr;` : `2-Sided &rarr;`)
+        : (use2L ? `2 Rungs &rarr;` : `Maker &rarr;`);
+      const bookBtn = `<button class="qbtn" style="padding:6px 8px;" onclick="showTab('trade');loadTradeBook('${escHtml(q.market_slug)}','YES')" title="Inspect full live YES/NO order book before quoting">Book</button>`;
       const actBtn = acctOk
-        ? `<button class="bet-btn" onclick="previewMmQuote(${idx}, this)">${btnLabel}</button>`
-        : `<span class="sub">Read-Only</span>`;
+        ? `<div style="display:flex;gap:5px;justify-content:center;">${bookBtn}<button class="bet-btn" style="width:auto;padding:6px 9px;" onclick="previewMmQuote(${idx}, this)">${btnLabel}</button></div>`
+        : bookBtn;
       const pinNote = q.pinnacle_quote_str ? ` &bull; Pin ${escHtml(q.pinnacle_quote_str)}` : '';
       const dispNote = Number(q.book_dispersion_pct||0) > 0 ? ` &bull; Disp ${Number(q.book_dispersion_pct).toFixed(1)}%` : '';
 
       return `<tr>
         <td>
-          <div style="font-weight:700;color:#fff;">${escHtml(q.question || q.market_slug)} ${verBadge} ${sweetBadge} ${rewBadge} ${invBadge} ${corrBadge} ${cohBadge}</div>
+          <div style="font-weight:700;color:#fff;">${escHtml(q.question || q.market_slug)} ${verBadge} ${ghostBadge} ${sweetBadge} ${rewBadge} ${invBadge} ${corrBadge} ${cohBadge}</div>
           <div class="pk-tiny"><span class="badge b-spt">${escHtml(univTag)}</span> &bull; Score <b>${Number(q.mm_score||0).toFixed(0)}</b>${q.minutes_to_start!=null ? ` &bull; Starts in ${Math.round(q.minutes_to_start/60*10)/10}h` : ''}${pinNote}${dispNote}</div>
         </td>
         <td>${stratBadge}<div class="pk-tiny">${escHtml(q.anchor_source||'')}</div></td>
@@ -4416,9 +4445,9 @@ function renderMarketMaker() {
         <td>${quoteHtml}</td>
         <td class="num">${edgeHtml}</td>
         <td class="num"><span class="badge ${toxCls}">${tox}</span><div class="pk-tiny">${escHtml(toxSub)}</div></td>
-        <td style="text-align:center;min-width:136px;">${actBtn}</td>
+        <td style="text-align:center;min-width:152px;">${actBtn}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="7" style="color:var(--muted);padding:24px;text-align:center;">No Maker quotes match this filter. Click <b>&#8635; Scan Maker Books</b> to scan Games, Alt Lines, NFL Props &amp; Futures.</td></tr>`}</tbody>`;
+    }).join('') || `<tr><td colspan="7" style="color:var(--muted);padding:24px;text-align:center;">No verified Maker quotes match this filter. Click <b>&#8635; Scan Maker Books</b> or inspect books in <b>Trade (API)</b>.</td></tr>`}</tbody>`;
   }
 
   // 3. Multi-Horizon Markouts (+5s/+30s/+5m/+30m/+60m/Final) + Go/No-Go Fill Diagnostics
@@ -4486,15 +4515,15 @@ function renderMarketMaker() {
 async function previewMmQuote(idx, btnEl) {
   const q = LAST_MM_QUOTES[idx];
   if (!q) return;
-  const legUsd = Math.max(10, parseFloat(document.getElementById('mm-leg-usd')?.value || '50') || 50);
-  const use2L = (document.getElementById('mm-ladder-mode')?.value || '2level') === '2level';
+  const budgetUsd = Math.max(10, parseFloat(document.getElementById('mm-leg-usd')?.value || '100') || 100);
+  const use2L = (document.getElementById('mm-ladder-mode')?.value || '1level') === '2level';
   const items = [];
   let heading = 'Maker Quote Preview ($0 Fee • Post-Only GTC)';
 
-  const pushSide = (sideLbl, pxStr, ladderArr) => {
+  const pushSide = (sideLbl, pxStr, ladderArr, sideBudgetUsd) => {
     if (use2L && Array.isArray(ladderArr) && ladderArr.length >= 2) {
       ladderArr.forEach(lv => {
-        const sUsd = Number((legUsd * (Number(lv.weight_pct || 50) / 100)).toFixed(2));
+        const sUsd = Number((sideBudgetUsd * (Number(lv.weight_pct || 50) / 100)).toFixed(2));
         if (sUsd >= 1.0) {
           items.push({
             market_slug: q.market_slug,
@@ -4511,7 +4540,7 @@ async function previewMmQuote(idx, btnEl) {
       items.push({
         market_slug: q.market_slug,
         side: sideLbl,
-        stake_usd: legUsd,
+        stake_usd: Number(sideBudgetUsd.toFixed(2)),
         price_paid: pxStr,
         selection: `${q.question} — ${sideLbl} Maker`,
         sport: q.sport,
@@ -4521,11 +4550,18 @@ async function previewMmQuote(idx, btnEl) {
   };
 
   if (q.strategy_type === 'TWO_SIDED_SPREAD' && q.two_sided) {
-    pushSide('YES', q.two_sided.yes_bid_str, q.two_sided.yes_ladder);
-    pushSide('NO', q.two_sided.no_bid_str, q.two_sided.no_ladder);
-    heading = `2-Sided ${use2L?'Ladder ':'Spread '}Preview (+${Number(q.two_sided.spread_capture_cents||0).toFixed(1)}c Capture • $0 Fee)`;
+    // Size BOTH legs in EQUAL CONTRACT COUNTS so the pair is truly market-neutral!
+    const yPx = Number(q.two_sided.yes_bid_quote || 0.5);
+    const nPx = Number(q.two_sided.no_bid_quote || 0.5);
+    const comb = Math.max(0.02, yPx + nPx);
+    const eqQty = Math.max(1, Math.floor(budgetUsd / comb));
+    const yUsd = Math.max(1.0, eqQty * yPx);
+    const nUsd = Math.max(1.0, eqQty * nPx);
+    pushSide('YES', q.two_sided.yes_bid_str, q.two_sided.yes_ladder, yUsd);
+    pushSide('NO', q.two_sided.no_bid_str, q.two_sided.no_ladder, nUsd);
+    heading = `2-Sided Equal-Qty (${eqQty} ct/side • +${Number(q.two_sided.spread_capture_cents||0).toFixed(1)}c Capture • $0 Fee)`;
   } else if (q.directional) {
-    pushSide(q.directional.side, q.directional.bid_str, q.directional.ladder);
+    pushSide(q.directional.side, q.directional.bid_str, q.directional.ladder, budgetUsd);
     heading = `Directional Maker ${use2L?'Ladder ':''}Preview (+${Number(q.directional.maker_ev_pct||0).toFixed(1)}% EV • $0 Fee)`;
   }
   if (!items.length) return;

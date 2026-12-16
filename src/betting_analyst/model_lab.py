@@ -16,7 +16,8 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
-from scipy.stats import norm as scipy_norm
+from scipy.stats import norm as scipy_norm, t as scipy_t
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression, LogisticRegressionCV, Ridge, RidgeCV
 from sklearn.model_selection import TimeSeriesSplit
@@ -137,6 +138,35 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["ortg_drtg_short_sum"] = (
                 work["home_ortg_short"] + work["away_ortg_short"] + work["home_drtg_short"] + work["away_drtg_short"]
             )
+        if {"cur_ortg_ridge_home", "cur_ortg_ridge_away"}.issubset(work.columns):
+            work["cur_ortg_ridge_sum"] = work["cur_ortg_ridge_home"] + work["cur_ortg_ridge_away"]
+            if "pace_ridge_expected" in work.columns:
+                work["cur_pace_x_ortg_total_exp"] = work["pace_ridge_expected"] * work["cur_ortg_ridge_sum"] / 100.0
+        if {"pace_ridge_home", "pace_ridge_away"}.issubset(work.columns) and "pace_ridge_expected" not in work.columns:
+            work["pace_ridge_expected"] = 0.5 * (work["pace_ridge_home"] + work["pace_ridge_away"])
+        if {"sd_ortg_ridge_home", "sd_ortg_ridge_away", "pace_ridge_expected"}.issubset(work.columns):
+            work["sd_pace_x_ortg_total"] = (
+                work["pace_ridge_expected"] * (work["sd_ortg_ridge_home"] + work["sd_ortg_ridge_away"]) / 100.0
+            )
+            work["sd_pace_x_ortg_margin"] = (
+                work["pace_ridge_expected"] * (work["sd_ortg_ridge_home"] - work["sd_ortg_ridge_away"]) / 100.0
+            )
+        if {"home_efg_pct_ewma", "away_efg_pct_ewma", "home_opp_efg_pct_ewma", "away_opp_efg_pct_ewma"}.issubset(work.columns):
+            work["efg_sum"] = (
+                work["home_efg_pct_ewma"]
+                + work["away_efg_pct_ewma"]
+                + work["home_opp_efg_pct_ewma"]
+                + work["away_opp_efg_pct_ewma"]
+            )
+        if {"home_tov_pct_ewma", "away_tov_pct_ewma", "home_opp_tov_pct_ewma", "away_opp_tov_pct_ewma"}.issubset(work.columns):
+            work["tov_sum"] = (
+                work["home_tov_pct_ewma"]
+                + work["away_tov_pct_ewma"]
+                + work["home_opp_tov_pct_ewma"]
+                + work["away_opp_tov_pct_ewma"]
+            )
+        if {"home_orb_pct_ewma", "away_orb_pct_ewma"}.issubset(work.columns):
+            work["orb_sum"] = work["home_orb_pct_ewma"] + work["away_orb_pct_ewma"]
     elif s == "NFL":
         if {"home_off_epa_play_ewma", "home_def_epa_allowed_ewma", "away_off_epa_play_ewma", "away_def_epa_allowed_ewma"}.issubset(work.columns):
             work["epa_net_edge_home"] = (work["home_off_epa_play_ewma"] - work["home_def_epa_allowed_ewma"]) - (
@@ -148,6 +178,26 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
                 + work["home_def_epa_allowed_ewma"]
                 + work["away_def_epa_allowed_ewma"]
             )
+        if {"home_clean_off_epa_ewma", "home_def_clean_epa_ewma", "away_clean_off_epa_ewma", "away_def_clean_epa_ewma"}.issubset(work.columns):
+            work["clean_epa_net_edge_home"] = (work["home_clean_off_epa_ewma"] - work["home_def_clean_epa_ewma"]) - (
+                work["away_clean_off_epa_ewma"] - work["away_def_clean_epa_ewma"]
+            )
+        if {"home_clean_pass_epa_ewma", "home_def_clean_pass_epa_ewma", "away_clean_pass_epa_ewma", "away_def_clean_pass_epa_ewma"}.issubset(work.columns):
+            work["clean_pass_epa_net_edge_home"] = (work["home_clean_pass_epa_ewma"] - work["home_def_clean_pass_epa_ewma"]) - (
+                work["away_clean_pass_epa_ewma"] - work["away_def_clean_pass_epa_ewma"]
+            )
+            work["clean_pass_epa_sum"] = (
+                work["home_clean_pass_epa_ewma"]
+                + work["away_clean_pass_epa_ewma"]
+                + work["home_def_clean_pass_epa_ewma"]
+                + work["away_def_clean_pass_epa_ewma"]
+            )
+        if {"home_clean_cpoe_ewma", "home_def_clean_cpoe_ewma", "away_clean_cpoe_ewma", "away_def_clean_cpoe_ewma"}.issubset(work.columns):
+            work["clean_cpoe_net_edge_home"] = (work["home_clean_cpoe_ewma"] - work["home_def_clean_cpoe_ewma"]) - (
+                work["away_clean_cpoe_ewma"] - work["away_def_clean_cpoe_ewma"]
+            )
+        if {"pass_epa_ridge_home", "pass_epa_ridge_away"}.issubset(work.columns):
+            work["pass_epa_ridge_sum"] = work["pass_epa_ridge_home"] + work["pass_epa_ridge_away"]
         if {"home_pass_epa_play_ewma", "home_def_pass_epa_allowed_ewma", "away_pass_epa_play_ewma", "away_def_pass_epa_allowed_ewma"}.issubset(work.columns):
             work["pass_epa_net_edge_home"] = (work["home_pass_epa_play_ewma"] - work["home_def_pass_epa_allowed_ewma"]) - (
                 work["away_pass_epa_play_ewma"] - work["away_def_pass_epa_allowed_ewma"]
@@ -254,6 +304,28 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             )
         if {"shots_ridge_home", "shots_ridge_away"}.issubset(work.columns):
             work["shots_expected_total"] = work["shots_ridge_home"] + work["shots_ridge_away"]
+        if {"xg_ridge_home", "xg_ridge_away"}.issubset(work.columns):
+            work["xg_ridge_margin_home"] = work["xg_ridge_home"] - work["xg_ridge_away"]
+            work["xg_ridge_total_exp"] = work["xg_ridge_home"] + work["xg_ridge_away"]
+        if {"home_xg_diff_ewma", "away_xg_diff_ewma"}.issubset(work.columns):
+            work["xg_diff_edge_home"] = work["home_xg_diff_ewma"] - work["away_xg_diff_ewma"]
+        if {"home_xg_share_5v5_ewma", "away_xg_share_5v5_ewma"}.issubset(work.columns):
+            work["xg_share_5v5_diff"] = work["home_xg_share_5v5_ewma"] - work["away_xg_share_5v5_ewma"]
+        if {"home_hdxg_share_5v5_ewma", "away_hdxg_share_5v5_ewma"}.issubset(work.columns):
+            work["hdxg_share_5v5_diff"] = work["home_hdxg_share_5v5_ewma"] - work["away_hdxg_share_5v5_ewma"]
+        if {"home_hdxg_diff_ewma", "away_hdxg_diff_ewma"}.issubset(work.columns):
+            work["hdxg_diff_edge_home"] = work["home_hdxg_diff_ewma"] - work["away_hdxg_diff_ewma"]
+        if {"home_xg_for_ewma", "away_xg_against_ewma", "away_xg_for_ewma", "home_xg_against_ewma"}.issubset(work.columns):
+            work["xg_total_ewma"] = 0.5 * (
+                work["home_xg_for_ewma"]
+                + work["away_xg_against_ewma"]
+                + work["away_xg_for_ewma"]
+                + work["home_xg_against_ewma"]
+            )
+        if {"home_goals_above_xg_ewma", "home_gsax_team_xg_ewma", "away_goals_above_xg_ewma", "away_gsax_team_xg_ewma"}.issubset(work.columns):
+            work["xg_luck_diff_home"] = (work["home_goals_above_xg_ewma"] + work["home_gsax_team_xg_ewma"]) - (
+                work["away_goals_above_xg_ewma"] + work["away_gsax_team_xg_ewma"]
+            )
         if {"home_goals_for_ewma", "away_goals_against_ewma", "away_goals_for_ewma", "home_goals_against_ewma"}.issubset(work.columns):
             work["goals_matchup_edge"] = (work["home_goals_for_ewma"] + work["away_goals_against_ewma"]) - (
                 work["away_goals_for_ewma"] + work["home_goals_against_ewma"]
@@ -278,8 +350,37 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
     return work
 
 
+class _BlendedTreePipe:
+    """Blend an XGBoost Pipeline with a HistGradientBoosting Pipeline for tree-family ensemble diversity."""
+
+    def __init__(self, primary: Pipeline, secondary: Pipeline, secondary_weight: float) -> None:
+        self.primary = primary
+        self.secondary = secondary
+        self.w_sec = float(np.clip(secondary_weight, 0.0, 0.9))
+        self.w_pri = 1.0 - self.w_sec
+        self.named_steps = primary.named_steps
+
+    def fit(self, x: np.ndarray, y: np.ndarray, **kwargs: Any) -> "_BlendedTreePipe":
+        sw = None
+        for k, v in kwargs.items():
+            if k.endswith("__sample_weight"):
+                sw = v
+        self.primary.fit(x, y, **kwargs)
+        if sw is not None:
+            self.secondary.fit(x, y, est__sample_weight=sw)
+        else:
+            self.secondary.fit(x, y)
+        return self
+
+    def predict_proba(self, x: np.ndarray) -> np.ndarray:
+        return self.w_pri * self.primary.predict_proba(x) + self.w_sec * self.secondary.predict_proba(x)
+
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        return self.w_pri * self.primary.predict(x) + self.w_sec * self.secondary.predict(x)
+
+
 class ConfigurableEnsemble:
-    """Config-driven 3/4-pillar stacked ensemble (Structural Elo/Ridge + Linear/RidgeCV + XGBoost + optional Margin-Implied Prob)."""
+    """Config-driven 3/4-pillar stacked ensemble (Structural Elo/Ridge + Linear/RidgeCV + XGBoost/HistGBT + optional Margin-Implied Prob)."""
 
     def __init__(self, config: dict[str, Any], random_state: int = 42) -> None:
         self.config = config
@@ -292,6 +393,10 @@ class ConfigurableEnsemble:
         self.total_feature_cols: list[str] = []
         self.mc_blend_weight: float = float(ens_cfg.get("mc_blend_weight", 0.35))
         self.use_margin_prob_pillar: bool = bool(ens_cfg.get("use_margin_prob_pillar", False))
+        self.margin_prob_df: float | None = (
+            float(ens_cfg["margin_prob_df"]) if ens_cfg.get("margin_prob_df") is not None else None
+        )
+        self.hgb_blend_weight: float = float(ens_cfg.get("hgb_blend_weight", 0.0))
         self.sample_decay_half_life: float = float(ens_cfg.get("sample_decay_half_life", 0.0))
         self.margin_clip_sigma: float = float(ens_cfg.get("margin_clip_sigma", 0.0))
         self.opt_score_weights: bool = bool(ens_cfg.get("opt_score_weights", False))
@@ -316,7 +421,7 @@ class ConfigurableEnsemble:
                 ),
             ]
         )
-        self.win_xgb = Pipeline(
+        self.win_xgb: Any = Pipeline(
             [
                 ("imputer", SimpleImputer(strategy="median")),
                 (
@@ -344,7 +449,7 @@ class ConfigurableEnsemble:
                 ("reg", RidgeCV(alphas=alphas, cv=TimeSeriesSplit(n_splits=4), scoring="neg_mean_squared_error")),
             ]
         )
-        self.margin_xgb = Pipeline(
+        self.margin_xgb: Any = Pipeline(
             [
                 ("imputer", SimpleImputer(strategy="median")),
                 (
@@ -371,7 +476,7 @@ class ConfigurableEnsemble:
                 ("reg", RidgeCV(alphas=alphas, cv=TimeSeriesSplit(n_splits=4), scoring="neg_mean_squared_error")),
             ]
         )
-        self.total_xgb = Pipeline(
+        self.total_xgb: Any = Pipeline(
             [
                 ("imputer", SimpleImputer(strategy="median")),
                 (
@@ -391,6 +496,63 @@ class ConfigurableEnsemble:
                 ),
             ]
         )
+        if self.hgb_blend_weight > 0.0:
+            hgb_depth = int(ens_cfg.get("hgb_max_depth", ens_cfg.get("xgb_max_depth", 2)))
+            hgb_iter = int(ens_cfg.get("hgb_max_iter", 150))
+            hgb_lr = float(ens_cfg.get("hgb_learning_rate", 0.025))
+            hgb_l2 = float(ens_cfg.get("hgb_l2_regularization", 25.0))
+            hgb_leaf = int(ens_cfg.get("hgb_min_samples_leaf", 30))
+            hgb_clf = Pipeline(
+                [
+                    ("imputer", SimpleImputer(strategy="median")),
+                    (
+                        "est",
+                        HistGradientBoostingClassifier(
+                            max_iter=hgb_iter,
+                            max_depth=hgb_depth,
+                            learning_rate=hgb_lr,
+                            l2_regularization=hgb_l2,
+                            min_samples_leaf=hgb_leaf,
+                            random_state=random_state,
+                        ),
+                    ),
+                ]
+            )
+            hgb_reg_m = Pipeline(
+                [
+                    ("imputer", SimpleImputer(strategy="median")),
+                    (
+                        "est",
+                        HistGradientBoostingRegressor(
+                            max_iter=hgb_iter,
+                            max_depth=hgb_depth,
+                            learning_rate=hgb_lr,
+                            l2_regularization=hgb_l2,
+                            min_samples_leaf=hgb_leaf,
+                            random_state=random_state,
+                        ),
+                    ),
+                ]
+            )
+            hgb_reg_t = Pipeline(
+                [
+                    ("imputer", SimpleImputer(strategy="median")),
+                    (
+                        "est",
+                        HistGradientBoostingRegressor(
+                            max_iter=hgb_iter,
+                            max_depth=hgb_depth,
+                            learning_rate=hgb_lr,
+                            l2_regularization=hgb_l2,
+                            min_samples_leaf=hgb_leaf,
+                            random_state=random_state,
+                        ),
+                    ),
+                ]
+            )
+            self.win_xgb = _BlendedTreePipe(self.win_xgb, hgb_clf, self.hgb_blend_weight)
+            self.margin_xgb = _BlendedTreePipe(self.margin_xgb, hgb_reg_m, self.hgb_blend_weight)
+            self.total_xgb = _BlendedTreePipe(self.total_xgb, hgb_reg_t, self.hgb_blend_weight)
         self.prob_weights: tuple[float, ...] = (0.25, 0.25, 0.20, 0.30) if self.use_margin_prob_pillar else (0.34, 0.38, 0.28)
         self.margin_weights: tuple[float, float, float] = (0.20, 0.55, 0.25)
         self.total_weights: tuple[float, float, float] = (0.20, 0.55, 0.25)
@@ -590,7 +752,7 @@ class ConfigurableEnsemble:
                 self.calibrator.reg_strength = max(cal_base_reg, 12.0 / max(40, len(yv_cal))) if len(yv_cal) < 400 else cal_base_reg
 
                 if self.use_margin_prob_pillar and math.isfinite(sd_m_st) and sd_m_st > 0.5:
-                    pm_st = np.clip(scipy_norm.cdf(oof_m_st / sd_m_st), 0.02, 0.98)
+                    pm_st = np.clip(self._margin_cdf(oof_m_st / sd_m_st), 0.02, 0.98)
                     lm_st = _logit(pm_st)
 
                     def stack_loss4(w: np.ndarray) -> float:
@@ -606,7 +768,7 @@ class ConfigurableEnsemble:
                     # 3. Fit TemperatureCalibrator strictly on future cal_folds!
                     m_mat_cal = np.column_stack([_cat(cal_folds, "ms"), _cat(cal_folds, "mr"), _cat(cal_folds, "mx")])
                     oof_m_cal = m_mat_cal @ np.array(self.margin_weights, dtype=np.float64)
-                    pm_cal = np.clip(scipy_norm.cdf(oof_m_cal / sd_m_st), 0.02, 0.98)
+                    pm_cal = np.clip(self._margin_cdf(oof_m_cal / sd_m_st), 0.02, 0.98)
                     lm_cal = _logit(pm_cal)
                     cal_in = _sigmoid(w_opt[0] * ls_cal + w_opt[1] * ll_cal + w_opt[2] * lx_cal + w_opt[3] * lm_cal)
                     self.calibrator.fit(cal_in, yv_cal)
@@ -659,6 +821,13 @@ class ConfigurableEnsemble:
             self.total_std = oof_total_std
         return self
 
+    def _margin_cdf(self, z: np.ndarray) -> np.ndarray:
+        """Convert standardized margin z-score to win probability via Normal or unit-variance Student-t CDF."""
+        if self.margin_prob_df is not None and self.margin_prob_df > 2.5:
+            scale = math.sqrt(self.margin_prob_df / (self.margin_prob_df - 2.0))
+            return scipy_t.cdf(z * scale, df=self.margin_prob_df)
+        return scipy_norm.cdf(z)
+
     def predict_frame(self, df_eval: pd.DataFrame) -> pd.DataFrame:
         work = derive_sport_features(df_eval, self.sport)
         x = work[self.feature_cols].to_numpy(dtype=np.float64)
@@ -676,7 +845,7 @@ class ConfigurableEnsemble:
         exp_home = 0.5 * (pred_total + pred_margin)
         exp_away = 0.5 * (pred_total - pred_margin)
 
-        p_margin = np.clip(scipy_norm.cdf(pred_margin / max(0.5, self.margin_std)), 0.02, 0.98)
+        p_margin = np.clip(self._margin_cdf(pred_margin / max(0.5, self.margin_std)), 0.02, 0.98)
         if self.use_margin_prob_pillar and len(self.prob_weights) == 4:
             ws, wl, wx, wm = self.prob_weights
             raw_prob = np.clip(_sigmoid(ws * _logit(p_struct) + wl * _logit(p_lin) + wx * _logit(p_xgb) + wm * _logit(p_margin)), 0.01, 0.99)

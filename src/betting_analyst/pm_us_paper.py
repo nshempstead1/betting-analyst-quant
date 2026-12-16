@@ -60,6 +60,10 @@ from betting_analyst.sharp_consensus import (
 )
 from betting_analyst.stage3_ingest import (
     DEFAULT_CACHE_DIR,
+    NBA_ARENA_GEO,
+    _damp_blowout_pair_pts,
+    _haversine_miles,
+    _reweight_obs_by_season,
     fetch_and_cache_nba,
     fetch_and_cache_nfl,
     fetch_and_cache_nhl,
@@ -95,10 +99,10 @@ SPORT_SERIES_MAP: dict[str, str] = {
 }
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
-    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v5.json",
-    "NBA": DEFAULT_CONFIGS_DIR / "nba_v5.json",
-    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v5.json",
-    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v7.json",
+    "NFL": DEFAULT_CONFIGS_DIR / "nfl_v6.json",
+    "NBA": DEFAULT_CONFIGS_DIR / "nba_v6.json",
+    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v6.json",
+    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v8.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {
@@ -575,6 +579,20 @@ def _build_latest_sport_state(
     team_home_res_cnt: dict[str, int] = {}
     team_cur_season_games: dict[str, int] = {}
 
+    nba_sd_ortg_hist: list[tuple[int, GameScoreObs]] = []
+    nba_cur_ortg_obs: list[GameScoreObs] = []
+    nba_pace_hist: list[tuple[int, GameScoreObs]] = []
+    nba_last_loc: dict[str, str] = {}
+    nba_road_streak: dict[str, int] = {}
+    nba_home_streak: dict[str, int] = {}
+    nba_cur_s: int | None = None
+
+    nfl_clean_epa_hist: list[tuple[int, GameScoreObs]] = []
+    nfl_pass_epa_hist: list[tuple[int, GameScoreObs]] = []
+
+    nhl_xg_hist: list[tuple[int, GameScoreObs]] = []
+    nhl_xg5_hist: list[tuple[int, GameScoreObs]] = []
+
     for _, r in work.iterrows():
         h_t, a_t = str(r["home_team"]), str(r["away_team"])
         h_s, a_s = float(r["home_score"]), float(r["away_score"])
@@ -634,6 +652,47 @@ def _build_latest_sport_state(
                 am = pd.to_numeric(r.get(eff_cols[1]), errors="coerce")
                 if pd.notna(hm) and pd.notna(am):
                     eff_obs.append(GameScoreObs(h_t, a_t, float(hm), float(am), neutral_site=neutral))
+            if s == "NBA":
+                if nba_cur_s is not None and season_i != nba_cur_s:
+                    nba_last_loc.clear()
+                    nba_road_streak.clear()
+                    nba_home_streak.clear()
+                nba_cur_s = season_i
+                nba_last_loc[h_t] = h_t
+                nba_last_loc[a_t] = h_t
+                nba_home_streak[h_t] = nba_home_streak.get(h_t, 0) + 1
+                nba_road_streak[h_t] = 0
+                nba_road_streak[a_t] = nba_road_streak.get(a_t, 0) + 1
+                nba_home_streak[a_t] = 0
+                ho = pd.to_numeric(r.get("raw_game_ortg_home"), errors="coerce")
+                ao = pd.to_numeric(r.get("raw_game_ortg_away"), errors="coerce")
+                pc = pd.to_numeric(r.get("actual_pace"), errors="coerce")
+                if pd.notna(ho) and pd.notna(ao):
+                    ho_d, ao_d = _damp_blowout_pair_pts(float(ho), float(ao), cap=20.0, scale=10.0)
+                    oo = GameScoreObs(h_t, a_t, ho_d, ao_d, False)
+                    nba_sd_ortg_hist.append((season_i, oo))
+                    if season_i == max_season:
+                        nba_cur_ortg_obs.append(oo)
+                if pd.notna(pc):
+                    nba_pace_hist.append((season_i, GameScoreObs(h_t, a_t, float(pc), float(pc), True)))
+            elif s == "NFL":
+                ch = pd.to_numeric(r.get("raw_clean_epa_home"), errors="coerce")
+                ca = pd.to_numeric(r.get("raw_clean_epa_away"), errors="coerce")
+                if pd.notna(ch) and pd.notna(ca):
+                    nfl_clean_epa_hist.append((season_i, GameScoreObs(h_t, a_t, float(ch), float(ca), neutral)))
+                ph_e = pd.to_numeric(r.get("raw_pass_epa_home"), errors="coerce")
+                pa_e = pd.to_numeric(r.get("raw_pass_epa_away"), errors="coerce")
+                if pd.notna(ph_e) and pd.notna(pa_e):
+                    nfl_pass_epa_hist.append((season_i, GameScoreObs(h_t, a_t, float(ph_e), float(pa_e), neutral)))
+            elif s == "NHL":
+                xh = pd.to_numeric(r.get("raw_game_xg_home"), errors="coerce")
+                xa = pd.to_numeric(r.get("raw_game_xg_away"), errors="coerce")
+                if pd.notna(xh) and pd.notna(xa):
+                    nhl_xg_hist.append((season_i, GameScoreObs(h_t, a_t, float(xh), float(xa), False)))
+                x5h = pd.to_numeric(r.get("raw_game_xg5_home"), errors="coerce")
+                x5a = pd.to_numeric(r.get("raw_game_xg5_away"), errors="coerce")
+                if pd.notna(x5h) and pd.notna(x5a):
+                    nhl_xg5_hist.append((season_i, GameScoreObs(h_t, a_t, float(x5h), float(x5a), False)))
 
     r_cfg = config.get("ridge", {})
     default_alpha = {"NFL": 12.0, "NBA": 18.0, "NHL": 26.0, "NCAAB": 10.0}[s]
@@ -647,6 +706,11 @@ def _build_latest_sport_state(
 
     eff_ridge = None
     eff_prefix = eff_cols[2] if eff_cols is not None else None
+    sd_ortg_ridge = None
+    clean_epa_ridge = None
+    pass_epa_ridge = None
+    xg_ridge = None
+    xg5_ridge = None
     if s == "NCAAB":
         score_ridge = fit_ridge_efficiency(_reweight_by_season(ncaab_score_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl)
         ortg_ridge = fit_ridge_efficiency(_reweight_by_season(ortg_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl) if ortg_hist else None
@@ -663,6 +727,23 @@ def _build_latest_sport_state(
             eff_ridge = fit_ridge_efficiency(eff_obs[-win:], alpha=alpha, decay_half_life=hl)
         ortg_ridge = cur_ortg_ridge = pace_ridge = conf_ridge = None
         efg_ridge = tov_ridge = orb_ridge = ftr_ridge = None
+        if s == "NBA":
+            if len(nba_sd_ortg_hist) >= 40:
+                sd_ortg_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nba_sd_ortg_hist[-900:], max_season, 0.25), alpha=18.0, decay_half_life=220.0)
+            if len(nba_cur_ortg_obs) >= 35:
+                cur_ortg_ridge = fit_ridge_efficiency(nba_cur_ortg_obs, alpha=20.0, decay_half_life=300.0)
+            if len(nba_pace_hist) >= 40:
+                pace_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nba_pace_hist[-900:], max_season, 0.30), alpha=24.0, decay_half_life=240.0)
+        elif s == "NFL":
+            if len(nfl_clean_epa_hist) >= 24:
+                clean_epa_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nfl_clean_epa_hist[-360:], max_season, 0.25), alpha=14.0, decay_half_life=75.0)
+            if len(nfl_pass_epa_hist) >= 24:
+                pass_epa_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nfl_pass_epa_hist[-360:], max_season, 0.25), alpha=16.0, decay_half_life=75.0)
+        elif s == "NHL":
+            if len(nhl_xg_hist) >= 40:
+                xg_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nhl_xg_hist[-1000:], max_season, 0.25), alpha=26.0, decay_half_life=240.0)
+            if len(nhl_xg5_hist) >= 40:
+                xg5_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nhl_xg5_hist[-1000:], max_season, 0.25), alpha=26.0, decay_half_life=240.0)
 
     # Build baseline snapshots from work rows, then update with final-game results so EWMAs aren't 1-game stale
     ewma_span_map = {"NFL": 10.0, "NBA": 18.0, "NHL": 22.0, "NCAAB": 14.0}
@@ -750,6 +831,7 @@ def _build_latest_sport_state(
         "eff_ridge": eff_ridge,
         "eff_prefix": eff_prefix,
         "ortg_ridge": ortg_ridge,
+        "sd_ortg_ridge": sd_ortg_ridge,
         "cur_ortg_ridge": cur_ortg_ridge,
         "pace_ridge": pace_ridge,
         "conf_ridge": conf_ridge,
@@ -757,6 +839,13 @@ def _build_latest_sport_state(
         "tov_ridge": tov_ridge,
         "orb_ridge": orb_ridge,
         "ftr_ridge": ftr_ridge,
+        "clean_epa_ridge": clean_epa_ridge,
+        "pass_epa_ridge": pass_epa_ridge,
+        "xg_ridge": xg_ridge,
+        "xg5_ridge": xg5_ridge,
+        "nba_last_loc": nba_last_loc,
+        "nba_road_streak": nba_road_streak,
+        "nba_home_streak": nba_home_streak,
         "team_home_res_sum": team_home_res_sum,
         "team_home_res_cnt": team_home_res_cnt,
         "team_cur_season_games": team_cur_season_games,
@@ -994,8 +1083,63 @@ def _project_sport_matchup(
                 row["away_qb_injury_delta"] = float(ov.get("away_qb_injury_delta", 0.0))
                 qb_elo_ov = (row["home_qb_injury_delta"] - row["away_qb_injury_delta"]) * 750.0
                 row["qb_elo_adj_home"] = round(float(np.clip(extra_home_elo + qb_elo_ov, -180.0, 180.0)), 2)
+            cepa_r = state.get("clean_epa_ridge")
+            if cepa_r is not None:
+                row["clean_epa_ridge_net_diff"] = round(cepa_r.net_rating(home) - cepa_r.net_rating(away), 4)
+            pepa_r = state.get("pass_epa_ridge")
+            if pepa_r is not None:
+                row["pass_epa_ridge_home"] = round(
+                    pepa_r.league_avg_score + pepa_r.offense.get(home, 0.0) + pepa_r.defense.get(away, 0.0), 4
+                )
+                row["pass_epa_ridge_away"] = round(
+                    pepa_r.league_avg_score + pepa_r.offense.get(away, 0.0) + pepa_r.defense.get(home, 0.0), 4
+                )
+                row["pass_epa_ridge_net_diff"] = round(pepa_r.net_rating(home) - pepa_r.net_rating(away), 4)
         elif s == "NBA":
             row["altitude_home"] = int(home in {"DEN", "UTA"})
+            har = NBA_ARENA_GEO.get(home, (39.0, -95.0, -6, 500))
+            last_loc = state.get("nba_last_loc") or {}
+            road_st = state.get("nba_road_streak") or {}
+            home_st = state.get("nba_home_streak") or {}
+            apar = NBA_ARENA_GEO.get(last_loc.get(away, away), NBA_ARENA_GEO.get(away, (39.0, -95.0, -6, 500)))
+            hpar = NBA_ARENA_GEO.get(last_loc.get(home, home), har)
+            am = _haversine_miles(apar[0], apar[1], har[0], har[1]) / 1000.0
+            hm = _haversine_miles(hpar[0], hpar[1], har[0], har[1]) / 1000.0
+            a_east, h_east = max(0, har[2] - apar[2]), max(0, har[2] - hpar[2])
+            a_abs, h_abs = abs(har[2] - apar[2]), abs(har[2] - hpar[2])
+            row["travel_diff_home"] = round(am - hm, 4)
+            row["tz_shift_edge_home"] = float(a_east - h_east) + 0.5 * float(a_abs - h_abs)
+            row["away_road_trip_len"] = float(min(8, int(road_st.get(away, 0)) + 1))
+            row["home_homestand_len"] = float(min(8, int(home_st.get(home, 0)) + 1))
+            row["away_b2b_travel"] = round(float(a_b2b) * am, 4)
+            sd_r = state.get("sd_ortg_ridge")
+            if sd_r is not None:
+                sd_h, sd_a = sd_r.project_scores(home, away, neutral_site=neutral_site)
+                sd_net = sd_r.net_rating(home) - sd_r.net_rating(away)
+                row["sd_ortg_ridge_home"] = round(sd_h, 3)
+                row["sd_ortg_ridge_away"] = round(sd_a, 3)
+                row["sd_ortg_ridge_net_diff"] = round(sd_net, 3)
+            cur_r = state.get("cur_ortg_ridge")
+            if cur_r is not None:
+                row["cur_ortg_ridge_net_diff"] = round(cur_r.net_rating(home) - cur_r.net_rating(away), 3)
+            elif "sd_ortg_ridge_net_diff" in row:
+                row["cur_ortg_ridge_net_diff"] = row["sd_ortg_ridge_net_diff"]
+            p_r = state.get("pace_ridge")
+            if p_r is not None:
+                row["pace_ridge_home"] = round(p_r.league_avg_score + p_r.offense.get(home, 0.0), 2)
+                row["pace_ridge_away"] = round(p_r.league_avg_score + p_r.offense.get(away, 0.0), 2)
+        elif s == "NHL":
+            xg_r = state.get("xg_ridge")
+            if xg_r is not None:
+                xh, xa = xg_r.project_scores(home, away, neutral_site=neutral_site)
+                row["xg_ridge_home"] = round(xh, 4)
+                row["xg_ridge_away"] = round(xa, 4)
+                row["xg_ridge_net_diff"] = round(xg_r.net_rating(home) - xg_r.net_rating(away), 4)
+            xg5_r = state.get("xg5_ridge")
+            if xg5_r is not None:
+                row["xg5_ridge_net_diff"] = round(xg5_r.net_rating(home) - xg5_r.net_rating(away), 4)
+            elif "xg_ridge_net_diff" in row:
+                row["xg5_ridge_net_diff"] = row["xg_ridge_net_diff"]
 
     if game_override and "neutral_site" in game_override:
         row["neutral_site"] = int(bool(game_override["neutral_site"]))

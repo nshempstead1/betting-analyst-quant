@@ -1057,6 +1057,11 @@ class TestMarketMakerEngine(unittest.TestCase):
             "mob-nav",
             "btn-install-pwa",
             "navigator.serviceWorker.register",
+            "openClaudePlay",
+            "previewClaudeOrder",
+            "sortTable",
+            "openRow",
+            "mn-claude",
         ]:
             self.assertIn(marker, DASHBOARD_HTML, f"Missing marker in DASHBOARD_HTML: {marker}")
 

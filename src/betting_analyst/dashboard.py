@@ -1389,11 +1389,16 @@ DASHBOARD_HTML = """<!doctype html>
     <div class="bar">
       <div class="sport-pills" id="cv-sports"></div>
       <div class="ctrl-row">
+        <select id="cv-sort" onchange="renderClaude()" aria-label="Sort picks by">
+          <option value="edge" selected>Sort by taker edge</option>
+          <option value="maker_edge">Sort by maker edge</option>
+        </select>
         <select id="cv-show" onchange="renderClaude()" aria-label="Which picks to show">
-          <option value="ALL" selected>All markets</option>
-          <option value="VALUE">Price beats fair only</option>
-          <option value="LEAN">Leans only</option>
-          <option value="MODEL_ONLY">Model disagrees only</option>
+          <option value="EDGE" selected>Any model edge</option>
+          <option value="TAKER">Taker edge</option>
+          <option value="MAKER">Maker edge only</option>
+          <option value="AGREE">Pinnacle agrees</option>
+          <option value="ALL">All markets</option>
         </select>
       </div>
     </div>
@@ -1707,15 +1712,24 @@ function showTab(t) {
 // Claude v1 board: its own read-only file, its own endpoint, no order controls.
 let CLAUDE = null;
 let CUR_CV_SPORT = 'ALL';
-const CV_LABEL = {
-  VALUE: ['b-ap', 'Price beats fair', 'Polymarket is cheaper than the fair price, after the fee'],
-  LEAN: ['b-a', 'Lean, unproven', 'Clears the cost only with the model moving the fair price. Promising in testing, not proven'],
-  CHECK_NEWS: ['b-inj', 'Check news', 'Model and Pinnacle are more than 12 points apart, so something is probably missing from the model'],
-  MODEL_ONLY: ['b-mod', 'Model only', 'Only the model likes this. In testing, these gaps were mostly the model being wrong'],
-  NO_PINNACLE: ['b-spt', 'No Pinnacle price', 'Pinnacle has no price on this line, so there is no fair price'],
-  NO_EDGE: ['b-spt', 'No edge', 'Costs as much as it is worth, or more'],
+const CV_CHECK = {
+  TAKER: ['b-ap', 'Agrees', 'Pinnacle also makes this cheap at the ask, after the fee'],
+  MAKER: ['b-a', 'Agrees as maker', 'Pinnacle also makes this cheap, but only at the maker price'],
+  NEWS: ['b-inj', 'Check news', 'Model and Pinnacle are more than 12 points apart, so the model is probably missing something'],
+  NO: ['b-mod', 'Disagrees', 'Pinnacle says this is not cheap at either price. In testing, the market was usually right'],
+  NONE: ['b-spt', 'No price', 'Pinnacle has no price on this line'],
+};
+const cvCheck = m => m.pinnacle == null ? 'NONE' : Math.abs(m.model - m.pinnacle) > 0.12 ? 'NEWS' : m.pinnacle_edge > 0 ? 'TAKER' : m.pinnacle_maker_edge > 0 ? 'MAKER' : 'NO';
+const cvAgrees = m => (m.edge > 0 && cvCheck(m) === 'TAKER') || (m.maker_edge > 0 && ['TAKER', 'MAKER'].includes(cvCheck(m)));
+const CV_SHOW = {
+  EDGE: m => m.edge > 0 || m.maker_edge > 0,
+  TAKER: m => m.edge > 0,
+  MAKER: m => m.maker_edge > 0 && !(m.edge > 0),
+  AGREE: cvAgrees,
+  ALL: () => true,
 };
 const cvPct = v => v == null ? '–' : (100 * v).toFixed(1) + '%';
+const cvSigned = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
 const cvEdge = v => v == null ? '–' : (v >= 0 ? '+' : '−') + Math.abs(100 * v).toFixed(1) + '¢';
 
 async function loadClaude() {
@@ -1733,7 +1747,7 @@ function renderClaude() {
   const now = Date.now();
   const games = Object.values((CLAUDE && CLAUDE.sports) || {}).flatMap(s => s.games || []).filter(g => Date.parse(g.start_utc) > now);
   const rows = games.flatMap(g => g.markets.map(m => ({ g, m })));
-  document.getElementById('cv-cnt').textContent = rows.filter(r => r.m.verdict === 'VALUE').length;
+  document.getElementById('cv-cnt').textContent = rows.filter(r => r.m.edge > 0 && cvCheck(r.m) === 'TAKER').length;
   if (CUR_TAB !== 'claude') return;
   const note = document.getElementById('cv-note');
   if (!CLAUDE || !CLAUDE.sports) {
@@ -1741,12 +1755,14 @@ function renderClaude() {
     return;
   }
   const age = Math.round((now - Date.parse(CLAUDE.generated_utc)) / 60000);
-  note.innerHTML = `<b>Fair price = Pinnacle, adjusted by the Claude model on moneylines only, by the weight it earned in testing.</b> On its own, the model does not beat the closing line in any sport tested, so a model-only gap is not an edge. Read-only: this tab cannot place orders.
+  note.innerHTML = `<b>Our model against live Polymarket prices.</b> <b>Taker</b>: buy now at the ask and pay the fee. <b>Maker</b>: post a bid one tick under the ask, pay no fee, and wait; it may never fill, and bids tend to fill when the price is moving against you.
+    The model alone has not beaten the closing line in any sport, so picks Pinnacle agrees with are listed first. This tab cannot place orders.
     <span class="${age > 40 ? 'warn' : 'sub'}">Updated ${age} min ago${age > 40 ? ': prices are stale' : ''}.</span>`;
   const names = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College' };
   document.getElementById('cv-test').innerHTML = Object.entries(CLAUDE.market_test || {}).map(([s, t]) => {
     const rec = ((CLAUDE.record || {})[s] || {}).moneyline;
-    return `<div class="kpi"><div class="kpi-l">${names[s] || s} vs closing line</div><div class="kpi-v">${(100 * t.weight).toFixed(0)}% <span style="font-size:12px;font-weight:600;color:var(--muted);">model weight</span></div>
+    return `<div class="kpi"><div class="kpi-l">${names[s] || s}: past return, model alone</div><div class="kpi-v">${t.open_bets ? cvSigned(t.open_bets.roi_pct) + '%' : 'Not tested'}</div>
+      <div class="kpi-s">${t.open_bets ? `${Number(t.open_bets.n).toLocaleString()} sportsbook bets at opening prices; range ${cvSigned(t.open_bets.ci95_pct[0])}% to ${cvSigned(t.open_bets.ci95_pct[1])}%` : 'No past opening prices tested'}</div>
       <div class="kpi-s">${escHtml((((CLAUDE.sports || {})[s] || {}).version || t.version || 'claude_v1').replace('_', ' '))}${(((CLAUDE.sports || {})[s] || {}).version || t.version) !== t.version ? ' <span class="warn">(fallback: past lines missing)</span>' : t.version === 'claude_v2' ? ', learns from past closing lines' : ''}</div>
       <div class="kpi-s">Log loss ${t.model.toFixed(3)} vs ${t.close.toFixed(3)} for the line, ${Number(t.n).toLocaleString()} past games</div>
       <div class="kpi-s">${rec ? `Live: ${rec.claude_v1.toFixed(3)} vs Pinnacle ${rec.pinnacle.toFixed(3)} on ${rec.n} games` : 'Live: no finished games yet'}</div></div>`;
@@ -1755,22 +1771,27 @@ function renderClaude() {
   document.getElementById('cv-sports').innerHTML = ['ALL', 'NFL', 'NBA', 'NHL', 'NCAAB'].map(s =>
     `<button class="sp-btn ${s === CUR_CV_SPORT ? 'active' : ''}" onclick="setCvSport('${s}')">${s === 'ALL' ? 'All' : names[s]} <span style="opacity:.7;">(${games.filter(g => s === 'ALL' || g.sport === s).length})</span></button>`).join('');
   const show = document.getElementById('cv-show').value;
-  const best = v => v == null ? -9 : v;
-  const list = rows.filter(r => inSport(r) && (show === 'ALL' || r.m.verdict === show)).sort((a, b) => best(b.m.fair_edge) - best(a.m.fair_edge));
-  document.getElementById('cv-tbl').innerHTML = `<tr><th>Pick</th><th class="num">Model</th><th class="num">Pinnacle</th><th class="num">Fair</th><th class="num">Polymarket ask</th><th class="num">Edge after fee</th><th class="num">Model-only gap</th><th></th></tr>` +
+  const key = document.getElementById('cv-sort').value === 'maker_edge' ? 'maker_edge' : 'edge';
+  const rank = { TAKER: 0, MAKER: 1, NONE: 2, NO: 3, NEWS: 4 };
+  const group = m => cvAgrees(m) ? rank[cvCheck(m)] : Math.max(2, rank[cvCheck(m)]);
+  const list = rows.filter(r => inSport(r) && (CV_SHOW[show] || CV_SHOW.ALL)(r.m)).sort((a, b) => group(a.m) - group(b.m) || (b.m[key] ?? -9) - (a.m[key] ?? -9));
+  document.getElementById('cv-tbl').innerHTML = `<tr><th>Pick</th><th class="num">Model</th><th class="num">Taker edge</th><th class="num">Maker edge, if filled</th><th class="num">Pinnacle, and its edge</th><th>Pinnacle check</th></tr>` +
     (list.map(({ g, m }) => {
-      const [c, label, why] = CV_LABEL[m.verdict] || CV_LABEL.NO_EDGE;
+      const [c, label, why] = CV_CHECK[cvCheck(m)];
+      const fill = m.first_in_line ? ', first in line' : ', joins queue';
       const when = new Date(g.start_utc).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
       const lean = g.margin >= 0 ? `${g.home} by ${g.margin.toFixed(1)}` : `${g.away} by ${(-g.margin).toFixed(1)}`;
       const kp = g.kenpom_margin == null ? '' : ` · KenPom ${g.kenpom_margin >= 0 ? g.home : g.away} by ${Math.abs(g.kenpom_margin).toFixed(1)}`;
       return `<tr><td><b>${escHtml(m.pick)}</b>${m.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(g.away)} at ${escHtml(g.home)}${g.neutral ? ' (neutral)' : ''} · ${when} ET</div><div class="sub">Model: ${escHtml(lean)}, total ${g.total.toFixed(1)}${escHtml(kp)}</div></td>
-        <td class="num">${cvPct(m.model)}</td><td class="num">${cvPct(m.pinnacle)}</td><td class="num"><b>${cvPct(m.fair)}</b></td><td class="num">${(100 * m.ask).toFixed(1)}¢</td>
-        <td class="num ${cls(m.fair_edge)}"><b>${cvEdge(m.fair_edge)}</b></td><td class="num" style="color:var(--muted);">${cvEdge(m.edge)}</td><td><span class="badge ${c}" title="${why}">${label}</span></td></tr>`;
-    }).join('') || `<tr><td colspan="8" class="sub" style="padding:18px;">No picks match. When this is empty, Polymarket is not cheaper than fair on any main line right now.</td></tr>`);
+        <td class="num"><b>${cvPct(m.model)}</b></td>
+        <td class="num ${cls(m.edge)}"><b>${cvEdge(m.edge)}</b><div class="sub">buy at ${(100 * m.ask).toFixed(1)}¢</div></td>
+        <td class="num ${cls(m.maker_edge)}"><b>${cvEdge(m.maker_edge)}</b><div class="sub">${m.maker_bid == null ? '' : `bid ${(100 * m.maker_bid).toFixed(1)}¢${fill}`}</div></td>
+        <td class="num">${cvPct(m.pinnacle)}<div class="sub">${m.pinnacle_edge == null ? '' : `${cvEdge(m.pinnacle_edge)} taker, ${cvEdge(m.pinnacle_maker_edge)} maker`}</div></td><td><span class="badge ${c}" title="${why}">${label}</span></td></tr>`;
+    }).join('') || `<tr><td colspan="6" class="sub" style="padding:18px;">No picks match these filters right now.</td></tr>`);
   const quotes = Object.entries(CLAUDE.sports).map(([s, v]) => `${names[s]} ${String(v.quotes_utc || '').slice(11, 16)}`).join(', ');
   const kpd = (CLAUDE.sports.NCAAB || {}).kenpom_date;
   const errs = Object.keys(CLAUDE.errors || {});
-  document.getElementById('cv-foot').innerHTML = `Polymarket best ask, read at (UTC): ${quotes}. Fee 0.0695 × price × (1 − price), the API rate before its 70% rebate; small app accounts pay 0.11. Main lines only.${kpd ? ` KenPom ratings are from ${kpd} and are shown for comparison, not used in the model.` : ''}${errs.length ? ` <span class="warn">Not refreshed: ${escHtml(errs.join(', '))}.</span>` : ''}`;
+  document.getElementById('cv-foot').innerHTML = `Polymarket prices read at (UTC): ${quotes}. Taker fee: 0.0695 × price × (1 − price), the API rate before its 70% rebate. In the app, small accounts pay 0.11, up to 1¢ more per contract. Maker fee: none. "First in line" means your bid would be the best one; "joins queue" means others are already bidding that price and fill first. Main lines only.${kpd ? ` KenPom ratings are from ${kpd} and are shown for comparison, not used in the model.` : ''}${errs.length ? ` <span class="warn">Not refreshed: ${escHtml(errs.join(', '))}.</span>` : ''}`;
 }
 
 function _matchesSport(p, sp) {

@@ -11,20 +11,44 @@
     "n": 2918,
     "model": 0.59166,
     "close": 0.57669,
-    "weight": 0.0261
+    "weight": 0.0261,
+    "open_bets": {
+      "n": 1540,
+      "roi_pct": 3.64,
+      "ci95_pct": [
+        -3.98,
+        11.38
+      ]
+    }
   },
   "NHL": {
     "version": "claude_v1",
     "n": 3166,
     "model": 0.66821,
     "close": 0.6663,
-    "weight": 0.3028
+    "weight": 0.3028,
+    "open_bets": {
+      "n": 1418,
+      "roi_pct": 3.73,
+      "ci95_pct": [
+        -1.17,
+        8.4
+      ]
+    }
   },
   "NCAAB": {
     "version": "claude_v2",
     "n": 7043,
     "model": 0.53231,
     "close": 0.5231,
-    "weight": 0
+    "weight": 0,
+    "open_bets": {
+      "n": 2765,
+      "roi_pct": -3.28,
+      "ci95_pct": [
+        -9.37,
+        2.96
+      ]
+    }
   }
 }

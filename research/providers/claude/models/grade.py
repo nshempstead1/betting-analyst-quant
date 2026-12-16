@@ -67,9 +67,10 @@ def grade_board(games: list[dict], sport: str, cache: Path) -> dict:
                  left_on=["game_date", "home", "away"], right_on=["game_date", "home_team", "away_team"])
     ours, pin, y, paper = [], [], [], {}
     for r in g.itertuples():
+        first_ml = next((m for m in r.markets if m["type"] == "ML"), None)  # both sides may be listed
         for m in r.markets:
             result = won(m, r.margin_home, r.total_points)
-            if m["type"] == "ML" and m["pinnacle"] is not None:
+            if m is first_ml and m["pinnacle"] is not None:
                 ours.append(m["model"])
                 pin.append(m["pinnacle"])
                 y.append(int(result or 0))

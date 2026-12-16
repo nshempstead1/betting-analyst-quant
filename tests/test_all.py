@@ -1667,7 +1667,7 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertGreater(ranked_slate[0]["est_contracts"], 0)
         txt = format_best_value_board(ranked, balance_usd=500.0)
         self.assertIn("GOLD: MODEL+SHARP", txt)
-        self.assertIn("Best Value Bets", DASHBOARD_HTML)
+        self.assertIn("Model Plays", DASHBOARD_HTML)
 
     def test_dashboard_readonly_account_with_fake_client(self) -> None:
         from datetime import datetime, timezone
@@ -1880,8 +1880,26 @@ class TestBettingAnalyst(unittest.TestCase):
             }
         }
         ov_nhl = build_auto_game_override("NHL", "NYR", "CAR", home_rest=2.0, away_rest=1.0, intel=nhl_intel)
-        self.assertAlmostEqual(ov_nhl["away_score_adj_pts"], -0.25, places=3)
+        # Rested healthy CAR starter is already priced into nhl_v4's home_goalie_gsax_pre (zero double-counting)
+        self.assertNotIn("away_score_adj_pts", ov_nhl)
+        # B2B NYR backup dropoff: 0.80 * (-0.05 - 0.30) = -0.28 -> +0.28 expected goals for home CAR
+        self.assertAlmostEqual(ov_nhl["home_score_adj_pts"], 0.28, places=3)
         self.assertIn("B2B", ov_nhl["notes"])
+
+        # Injured #1G case: baseline starter (+0.30) is out, healthy replacement is +0.05 -> delta -0.25 -> +0.25 opp goals
+        nhl_inj_intel = {
+            "nhl_goalies": {
+                "CAR": {
+                    "starter": {"name": "Brandon Bussi", "gsax_pg": 0.05},
+                    "backup": {"name": "Third String", "gsax_pg": -0.10},
+                    "top_goalie_out": "Pyotr Kochetkov",
+                    "baseline_starter_gsax": 0.30,
+                }
+            }
+        }
+        ov_nhl_inj = build_auto_game_override("NHL", "NYR", "CAR", home_rest=2.0, away_rest=2.0, intel=nhl_inj_intel)
+        self.assertAlmostEqual(ov_nhl_inj["away_score_adj_pts"], 0.25, places=3)
+        self.assertIn("OUT", ov_nhl_inj["notes"])
 
         # 3. NFL dome + QB injury override (no network needed for dome stadium)
         nfl_intel = {

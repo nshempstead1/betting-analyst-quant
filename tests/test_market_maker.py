@@ -1198,6 +1198,25 @@ class TestMarketMakerEngine(unittest.TestCase):
         self.assertEqual(m_nfc["gap_tick_bid"], 0.17)
         self.assertEqual(m_nfc["bid_imbalance_pct"], 80.0)
 
+        # 4b. Transient L2 failure (book_ok=False) must NEVER falsely trigger empty_bid_queue
+        snap_err = _fetch_reset_watch_snapshot(
+            ["aec-nfl-chi-buf-2026-12-19"],
+            book_fetcher=lambda s: {
+                "ok": True,
+                "book_ok": False,
+                "market_slug": s,
+                "yes_bid": 0.41,
+                "yes_ask": 0.4125,
+                "yes_bids": [],
+                "yes_asks": [],
+            },
+            now_utc=datetime(2026, 12, 16, 22, 50, 0, tzinfo=timezone.utc),
+        )
+        m_err = snap_err["markets"][0]
+        self.assertFalse(m_err["book_ok"])
+        self.assertFalse(m_err["empty_bid_queue"])
+        self.assertIsNone(m_err["best_bid_qty"])
+
         # 5. Dashboard HTML wires Reset Watch Strip strictly as human-confirmed prefill
         for marker in (
             'id="rw-panel"',

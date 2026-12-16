@@ -1,8 +1,8 @@
 {
   "schema_version": "quant_lab_v2.incumbent_freeze.v1",
-  "frozen_utc": "2026-12-15T20:56:15Z",
-  "base_commit_sha": "f2649f68d49215f44731d6a7d53381666c3b2dee",
-  "verified_deployed_server_sha": "f2649f68d49215f44731d6a7d53381666c3b2dee",
+  "frozen_utc": "2026-12-16T15:51:03Z",
+  "base_commit_sha": "cc1f8067562f7fa1a3de51eaaacf23b61b9f8412",
+  "verified_deployed_server_sha": "cc1f8067562f7fa1a3de51eaaacf23b61b9f8412",
   "verified_deployed_host": "seeker-02",
   "policy": {
     "immutable_incumbents": true,
@@ -12,32 +12,32 @@
   },
   "active_incumbents": {
     "NBA": {
-      "model_id": "nba_v4",
-      "config_path": "configs/models/nba_v4.json",
-      "sha256": "feacbf1c6dc2a9fe1656a5ab7756be92da6c71ab0b95afb966cfc9d8f0972e57",
-      "bytes": 3200,
+      "model_id": "nba_v5",
+      "config_path": "configs/models/nba_v5.json",
+      "sha256": "83127ff07e1f9e5f8c74adc9e934bf4a5f86318269a04d29c54c18e09cfc7e4b",
+      "bytes": 3640,
       "sport_field": "NBA",
-      "description": "Calibrated NBA v4 (walk-forward verified vs nba_v3 across 2,918 OOS games: LL 0.60549->0.60102, Brier 0.20925->0.20719, Margin MAE 11.268->11.161): strictly pre-game SportsDataverse player-rotation & missing-player impact features, 1800-game recency decay, 4-pillar ensemble with 1-param temperature scaling, and calibrated Spread/Total MC",
+      "description": "Calibrated NBA v5 (walk-forward OOS verified vs nba_v4 across 2,919 games: LL 0.60149->0.59978 [-0.00171], Brier 0.20743->0.20672 [-0.00071], ECE 0.02142->0.01526 [-28.8%], Margin MAE 11.155->11.129 [-0.026], Total MAE 14.989->14.969 [-0.020]): removes Huber margin clipping (margin_clip_sigma=0.0), cal_reg_strength=0.05, prunes redundant 3-in-4/4-in-6 flags (credit: claude-nba-r1-v1), and adds decoupled 16-feature scoring-environment total_features.",
       "agents_md_legacy_path": "configs/models/nba_v1.json",
       "reconciled_drift": true
     },
     "NCAAB": {
-      "model_id": "ncaab_v6",
-      "config_path": "configs/models/ncaab_v6.json",
-      "sha256": "93ffbeca64eb3b6b2c48aecddd8923955a9914e46926c73095373ab2598249d4",
-      "bytes": 4096,
+      "model_id": "ncaab_v7",
+      "config_path": "configs/models/ncaab_v7.json",
+      "sha256": "33592fadff74a6d064ae39d25c0d345f06d65490a9fbc5642bd5b4596e9e1bec",
+      "bytes": 4108,
       "sport_field": "NCAAB",
-      "description": "KenPom-Plus v6 (walk-forward verified vs ncaab_v5 across 7,353 OOS games: LL 0.53037->0.52904, Brier 0.18049->0.18004, ECE 0.02702->0.02169, Margin MAE 9.622->9.601): real 33-conference & 1,757 neutral-site ESPN schedule join, pace x PPP decomposition, 4-pillar ensemble (+margin-implied prob), 1-param temperature scaling, and OOS-calibrated MC variance",
+      "description": "KenPom-Plus NCAAB v7 (walk-forward OOS verified vs ncaab_v6 across 7,372 D1 games: LL 0.52745->0.52685 [-0.00060], Margin MAE 9.584->9.487 [-0.097 pts], ECE 0.02355->0.02297): removes Huber margin target clipping (margin_clip_sigma=0.0) and sets cal_reg_strength=0.05.",
       "agents_md_legacy_path": "configs/models/ncaab_v5.json",
       "reconciled_drift": true
     },
     "NFL": {
-      "model_id": "nfl_v4",
-      "config_path": "configs/models/nfl_v4.json",
-      "sha256": "bd8150fad42f219850afe8a1e601a89dff3010b15ebae8e773f0f457cf208eb4",
-      "bytes": 2506,
+      "model_id": "nfl_v5",
+      "config_path": "configs/models/nfl_v5.json",
+      "sha256": "3dde7236969a675caf02303c58b0c520578f69f505ea2a8b4444ba9433b5a5f2",
+      "bytes": 2964,
       "sport_field": "NFL",
-      "description": "Calibrated NFL v4 (walk-forward verified vs nfl_v3 across 1,046 OOS games: LL 0.62051->0.61798, Margin MAE 9.924 vs Vegas 9.937, Spread ATS LL 0.69281): real nflreadpy PBP early-down EPA, PBP success rate, explosive play rate, special teams EPA, neutral pass rate, 4-pillar ensemble with margin-implied prob, 1-param temperature scaling, and Student-t key-number MC",
+      "description": "Calibrated NFL v5 (walk-forward OOS verified vs nfl_v4 across 1,046 games: LL 0.61818->0.61762 [-0.00056], Brier 0.21474->0.21452 [-0.00022], Margin MAE 9.924->9.912 vs Vegas 9.937, Total MAE 10.567->10.485 [-0.085 pts]): student_t_df=4.0, margin_clip_sigma=0.0, pass_epa_short_diff_home, cal_reg_strength=0.04, and decoupled 15-feature scoring-environment total_features.",
       "agents_md_legacy_path": "configs/models/nfl_v1.json",
       "reconciled_drift": true
     },
@@ -52,17 +52,17 @@
       "reconciled_drift": true
     },
     "NHL": {
-      "model_id": "nhl_v4",
-      "config_path": "configs/models/nhl_v4.json",
-      "sha256": "4017b03ee808d8566be8a9e4400cdd2188df61eac57b307c5b99622c73dfe890",
-      "bytes": 2927,
+      "model_id": "nhl_v5",
+      "config_path": "configs/models/nhl_v5.json",
+      "sha256": "4bc90e42488c335523e64cb9c4d8d5a4bebe4bedb6a38c96310e7889cd45716f",
+      "bytes": 3064,
       "sport_field": "NHL",
-      "description": "Calibrated NHL v4 (walk-forward verified vs nhl_v3 across 3,177 OOS games: LL 0.66985->0.66931, Brier 0.23873->0.23848, Acc 57.54%->57.92%, ECE 0.02556->0.02069): official NHL API 5v5 Fenwick%, Corsi Close%, 5v5 PDO, strictly pre-game Empirical-Bayes Goalie GSAx, 1-param temperature scaling, and overdispersed bivariate Poisson OT/SO MC",
+      "description": "Calibrated NHL v5 (walk-forward OOS verified vs nhl_v4 across 3,183 games: LL 0.66959->0.66945 [-0.00014], Brier 0.23860->0.23852 [-0.00008], Margin MAE 2.082->2.081): shared_log_sigma=0.18 overdispersion, margin_clip_sigma=0.0, sample_decay_half_life=1600, stronger XGB regularization (lambda=55, alpha=2.5, min_child=55), and cal_reg_strength=0.05.",
       "agents_md_legacy_path": "configs/models/nhl_v1.json",
       "reconciled_drift": true
     }
   },
-  "all_versioned_configs_count": 21,
+  "all_versioned_configs_count": 25,
   "all_versioned_configs": {
     "nba_v1": {
       "config_path": "configs/models/nba_v1.json",
@@ -83,6 +83,11 @@
       "config_path": "configs/models/nba_v4.json",
       "sha256": "feacbf1c6dc2a9fe1656a5ab7756be92da6c71ab0b95afb966cfc9d8f0972e57",
       "bytes": 3200
+    },
+    "nba_v5": {
+      "config_path": "configs/models/nba_v5.json",
+      "sha256": "83127ff07e1f9e5f8c74adc9e934bf4a5f86318269a04d29c54c18e09cfc7e4b",
+      "bytes": 3640
     },
     "ncaab_v1": {
       "config_path": "configs/models/ncaab_v1.json",
@@ -113,6 +118,11 @@
       "config_path": "configs/models/ncaab_v6.json",
       "sha256": "93ffbeca64eb3b6b2c48aecddd8923955a9914e46926c73095373ab2598249d4",
       "bytes": 4096
+    },
+    "ncaab_v7": {
+      "config_path": "configs/models/ncaab_v7.json",
+      "sha256": "33592fadff74a6d064ae39d25c0d345f06d65490a9fbc5642bd5b4596e9e1bec",
+      "bytes": 4108
     },
     "nfl_props_v1": {
       "config_path": "configs/models/nfl_props_v1.json",
@@ -149,6 +159,11 @@
       "sha256": "bd8150fad42f219850afe8a1e601a89dff3010b15ebae8e773f0f457cf208eb4",
       "bytes": 2506
     },
+    "nfl_v5": {
+      "config_path": "configs/models/nfl_v5.json",
+      "sha256": "3dde7236969a675caf02303c58b0c520578f69f505ea2a8b4444ba9433b5a5f2",
+      "bytes": 2964
+    },
     "nhl_v1": {
       "config_path": "configs/models/nhl_v1.json",
       "sha256": "e20021b56d21015963ce8c2938449927c5cf1ccf574a932a3b54271db40669b6",
@@ -168,12 +183,17 @@
       "config_path": "configs/models/nhl_v4.json",
       "sha256": "4017b03ee808d8566be8a9e4400cdd2188df61eac57b307c5b99622c73dfe890",
       "bytes": 2927
+    },
+    "nhl_v5": {
+      "config_path": "configs/models/nhl_v5.json",
+      "sha256": "4bc90e42488c335523e64cb9c4d8d5a4bebe4bedb6a38c96310e7889cd45716f",
+      "bytes": 3064
     }
   },
   "serving_module_hashes": {
-    "src/betting_analyst/pm_us_paper.py": "af65b8dc96c479e446a95ee78b5288de7da76d2b237a2f78e64766266a5b0dda",
+    "src/betting_analyst/pm_us_paper.py": "ed37c7bfe4828f663627b965bf02fcbcc0b73aab0e11f38e48945bf5764603bc",
     "src/betting_analyst/pm_us_props.py": "99e483361a8126b1331cd2f162cba20049eda863c140f7a4cd6720977c9ba2ed",
     "src/betting_analyst/best_value.py": "6f669d2a73666f6f69990d5152182dfda81a0a59ed585bce9aac9e5f7ab1f4ab",
-    "src/betting_analyst/model_lab.py": "76d1efe2da9aa4e842498f6e43b5057ef698a3e9180211dcd6bf6eb7bb1647d2"
+    "src/betting_analyst/model_lab.py": "4d66880a5e9b8ebf12ee0b26a8ad647d5782815876898bf632013ef27eafc0b0"
   }
 }

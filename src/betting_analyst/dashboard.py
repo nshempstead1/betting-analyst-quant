@@ -547,7 +547,7 @@ _LIVE_POLLER_META: dict[str, Any] = {
 }
 _LIVE_BBO_TTL_SEC = 45.0
 _LIVE_PINNACLE_TTL_SEC = 180.0
-_LIVE_BBO_SLEEP_BETWEEN_REQ = 0.35
+_LIVE_BBO_SLEEP_BETWEEN_REQ = 1.25
 
 
 def _register_live_watch_plays(
@@ -604,7 +604,7 @@ def _best_live_quote_for_slug(
 
     if isinstance(cand_ws, dict):
         yb, ya = cand_ws.get("yes_bid"), cand_ws.get("yes_ask")
-        ts = str(cand_ws.get("ts_utc") or cand_ws.get("checked_utc") or "")
+        ts = str(cand_ws.get("received_utc") or cand_ws.get("ts_utc") or cand_ws.get("checked_utc") or "")
         if yb is not None and ya is not None and 0.01 <= float(yb) < float(ya) <= 0.99 and ts >= best_ts:
             best = {"yes_bid": round(float(yb), 4), "yes_ask": round(float(ya), 4), "checked_utc": ts, "source": "live_ws_l2"}
 
@@ -719,10 +719,24 @@ def start_live_quote_poller() -> bool:
                 slugs = list(_LIVE_WATCH_SLUGS)
                 sports = sorted(_LIVE_WATCH_SPORTS)
 
-            # 1. Refresh live Polymarket US BBO gently (<= ~2.8 req/s) with immediate backoff on 429/1015
+            # Skip slugs already streamed fresh via WebSocket L2 (zero REST calls needed for them!)
+            ws_covered: set[str] = set()
+            try:
+                from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
+
+                ws_books, _ = load_fresh_ws_books(max_age_seconds=300.0)
+                ws_covered = set(ws_books.keys())
+                with _LIVE_BBO_LOCK:
+                    _LIVE_POLLER_META["ws_live_slugs"] = len(ws_covered)
+            except Exception:
+                pass
+
+            # 1. Refresh REST fallback BBO ONLY for slugs not already covered by WebSocket L2 (paced 1.25s)
             if slugs and now_ep >= backoff_until:
                 refreshed = 0
                 for slug in slugs:
+                    if slug in ws_covered:
+                        continue
                     with _LIVE_BBO_LOCK:
                         prev = _LIVE_BBO_CACHE.get(slug)
                     if prev and (time.time() - float(prev.get("epoch") or 0.0)) < _LIVE_BBO_TTL_SEC:

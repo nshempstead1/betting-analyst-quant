@@ -42,6 +42,10 @@ class Board(unittest.TestCase):
         self.assertEqual((row["pick"], row["side"], row["ask"]), ("B", "NO", 0.55))
         self.assertAlmostEqual(row["fee"], 0.0695 * 0.55 * 0.45, places=4)
         self.assertEqual(row["verdict"], "NO_PINNACLE")
+        # Sports priced from the market keep both sides, the raw model's choice first.
+        both = board.rows_for(market("ML", None, 0.45, 0.46), FC, Model, {}, "NBA")
+        self.assertEqual({r["side"] for r in both}, {"YES", "NO"})
+        self.assertGreaterEqual(both[0]["edge"], both[1]["edge"])
 
     def test_maker_bids_inside_a_wide_spread_and_pays_no_fee(self) -> None:
         wide = board.side_row(market("ML", None, 0.36, 0.40), "YES", 0.42, {}, "NBA")

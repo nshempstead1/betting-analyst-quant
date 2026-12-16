@@ -117,10 +117,14 @@ def side_row(m: dict, side: str, yes: float, sharp: dict, sport: str) -> dict:
 
 
 def rows_for(m: dict, fc: dict, model, sharp: dict, sport: str) -> list[dict]:
-    """The side our model prefers, plus the other side when Pinnacle says it is cheap."""
+    """The side our model prefers, plus the other side when Pinnacle says it is cheap.
+
+    Sports marked `anchor` are priced from the market (claude_v3), which may favour either side, so both
+    are kept. `edge` and `maker_edge` stay the raw model's: the paper maker bids depend on them.
+    """
     yes = yes_prob(m, fc, model)
     a, b = sorted((side_row(m, s, yes, sharp, sport) for s in ("YES", "NO")), key=lambda r: -r["edge"])
-    return [a, b] if b["verdict"] in ("VALUE", "LEAN", "CHECK_NEWS") else [a]
+    return [a, b] if MARKET_TEST[sport].get("anchor") or b["verdict"] in ("VALUE", "LEAN", "CHECK_NEWS") else [a]
 
 
 def scan(sport: str, cache: Path, kenpom_csv: Path, now: datetime) -> dict:

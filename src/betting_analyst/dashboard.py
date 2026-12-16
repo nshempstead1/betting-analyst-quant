@@ -1632,7 +1632,7 @@ DASHBOARD_HTML = """<!doctype html>
           <option value="maker_edge">Sort by maker edge</option>
         </select>
         <select id="cv-show" onchange="renderClaude()" aria-label="Which picks to show">
-          <option value="EDGE" selected>Any model edge</option>
+          <option value="EDGE" selected>Any edge</option>
           <option value="TAKER">Taker edge</option>
           <option value="MAKER">Maker edge only</option>
           <option value="AGREE">Pinnacle agrees</option>
@@ -2090,6 +2090,9 @@ const CV_CHECK = {
   NO: ['b-mod', 'Disagrees', 'Pinnacle says this is not cheap at either price. In testing, the market was usually right'],
   NONE: ['b-spt', 'No price', 'Pinnacle has no price on this line'],
 };
+// claude_v3: where our model added nothing to the market in testing, the fair price is the market's.
+const cvAnchored = s => !!(((CLAUDE || {}).market_test || {})[s] || {}).anchor;
+const cvPriced = (g, m) => !cvAnchored(g.sport) ? m : { ...m, anchored: true, raw: m.model, model: m.fair, edge: m.fair_edge, maker_edge: m.fair == null || m.maker_bid == null ? null : m.fair - m.maker_bid };
 const cvCheck = m => m.pinnacle == null ? 'NONE' : Math.abs(m.model - m.pinnacle) > 0.12 ? 'NEWS' : m.pinnacle_edge > 0 ? 'TAKER' : m.pinnacle_maker_edge > 0 ? 'MAKER' : 'NO';
 const cvAgrees = m => (m.edge > 0 && cvCheck(m) === 'TAKER') || (m.maker_edge > 0 && ['TAKER', 'MAKER'].includes(cvCheck(m)));
 const CV_SHOW = {
@@ -2126,7 +2129,7 @@ function renderClaudeMaker() {
     <td><span class="badge ${badge[b.status][0]}">${badge[b.status][1]}</span></td><td>${b.agrees ? 'Agrees' : '–'}</td><td>${b.won == null ? '–' : b.won ? 'Won' : 'Lost'}</td></tr>`).join('');
   const file = mk.last_file ? `${mk.last_file.slice(4, 6)}/${mk.last_file.slice(6)}` : null;
   box.innerHTML = `<b>Paper maker bids: would they have filled?</b>
-    <div class="sub" style="margin:4px 0 10px;">No real orders. For each game and market type, a pretend ${mk.size}-contract bid goes in at the first maker price shown. It stays until the game starts or the model's edge is gone, then is checked against every real Polymarket trade.
+    <div class="sub" style="margin:4px 0 10px;">No real orders. For each game and market type, a pretend ${mk.size}-contract bid goes in at the first maker price shown. It stays until the game starts or the model's edge is gone, then is checked against every real Polymarket trade. These bids follow our model alone in every sport, so the test stays the same throughout.
       ${file ? `Trades checked through 5 PM ET on ${file}.` : 'No trades checked yet.'} Polymarket posts each day's trades around 6:30 PM ET, so night games show up the next evening.</div>
     <div class="scroll"><table><tr><th>Our picks</th><th class="num">Checked</th><th class="num">Filled</th><th class="num">Maybe</th><th class="num">Not filled</th><th class="num">Fills vs Pinnacle close</th><th class="num">Return on fills</th><th class="num">Return if all filled</th></tr>
       ${line('Pinnacle agrees', mk.groups.agrees)}${line('All other picks', mk.groups.other)}</table></div>
@@ -2139,7 +2142,7 @@ function setCvSport(s) { CUR_CV_SPORT = s; renderClaude(); }
 function renderClaude() {
   const now = Date.now();
   const games = Object.values((CLAUDE && CLAUDE.sports) || {}).flatMap(s => s.games || []).filter(g => Date.parse(g.start_utc) > now);
-  const rows = games.flatMap(g => g.markets.map(m => ({ g, m })));
+  const rows = games.flatMap(g => g.markets.map(m => ({ g, m: cvPriced(g, m) })));
   document.getElementById('cv-cnt').textContent = rows.filter(r => r.m.edge > 0 && cvCheck(r.m) === 'TAKER').length;
   if (CUR_TAB !== 'claude') return;
   renderClaudeMaker();
@@ -2150,14 +2153,16 @@ function renderClaude() {
   }
   const age = Math.round((now - Date.parse(CLAUDE.generated_utc)) / 60000);
   note.innerHTML = `<b>Our model against live Polymarket prices.</b> <b>Taker</b>: buy now at the ask and pay the fee. <b>Maker</b>: post a bid one tick under the ask, pay no fee, and wait; it may never fill, and bids tend to fill when the price is moving against you.
-    The model alone has not beaten the closing line in any sport, so picks Pinnacle agrees with are listed first. This tab cannot place orders.
+    <div style="margin:6px 0;"><b class="warn">Our model has not beaten Polymarket in any sport.</b> ${['NBA', 'NCAAB'].every(cvAnchored) ? `In NBA and college its edges lost money, so those fair prices now come from Pinnacle, and our own forecast is shown only for comparison. NFL and NHL still use our model, which is not proven there. In a past test, small edges against sportsbook prices lost money too.` : ''}</div>
+    This tab cannot place orders.
     <span class="${age > 40 ? 'warn' : 'sub'}">Updated ${age} min ago${age > 40 ? ': prices are stale' : ''}.</span>`;
   const names = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College' };
   document.getElementById('cv-test').innerHTML = Object.entries(CLAUDE.market_test || {}).map(([s, t]) => {
     const rec = ((CLAUDE.record || {})[s] || {}).moneyline;
-    return `<div class="kpi"><div class="kpi-l">${names[s] || s}: past return, model alone</div><div class="kpi-v">${t.open_bets ? cvSigned(t.open_bets.roi_pct) + '%' : 'Not tested'}</div>
-      <div class="kpi-s">${t.open_bets ? `${Number(t.open_bets.n).toLocaleString()} sportsbook bets at opening prices; range ${cvSigned(t.open_bets.ci95_pct[0])}% to ${cvSigned(t.open_bets.ci95_pct[1])}%` : 'No past opening prices tested'}</div>
+    return `<div class="kpi"><div class="kpi-l">${names[s] || s}: ${t.polymarket ? 'model alone on Polymarket' : 'past return, model alone'}</div><div class="kpi-v">${t.polymarket ? cvSigned(t.polymarket.roi_pct) + '%' : t.open_bets ? cvSigned(t.open_bets.roi_pct) + '%' : 'Not tested'}</div>
+      <div class="kpi-s">${t.polymarket ? `${Number(t.polymarket.n).toLocaleString()} past moneyline taker bets; likely range ${cvSigned(t.polymarket.ci95_pct[0])}% to ${cvSigned(t.polymarket.ci95_pct[1])}%` : t.open_bets ? `${Number(t.open_bets.n).toLocaleString()} sportsbook bets at opening prices; range ${cvSigned(t.open_bets.ci95_pct[0])}% to ${cvSigned(t.open_bets.ci95_pct[1])}%` : 'No past opening prices tested'}</div>
       <div class="kpi-s">${escHtml((((CLAUDE.sports || {})[s] || {}).version || t.version || 'claude_v1').replace('_', ' '))}${(((CLAUDE.sports || {})[s] || {}).version || t.version) !== t.version ? ' <span class="warn">(fallback: past lines missing)</span>' : t.version === 'claude_v2' ? ', learns from past closing lines' : ''}</div>
+      ${t.polymarket ? `<div class="kpi-s"><b>${t.anchor ? 'Fair price now: Pinnacle' : 'Fair price: our model, not proven'}</b></div>` : ''}
       <div class="kpi-s">Log loss ${t.model.toFixed(3)} vs ${t.close.toFixed(3)} for the line, ${Number(t.n).toLocaleString()} past games</div>
       <div class="kpi-s">${rec ? `Live: ${rec.claude_v1.toFixed(3)} vs Pinnacle ${rec.pinnacle.toFixed(3)} on ${rec.n} games` : 'Live: no finished games yet'}</div></div>`;
   }).join('');
@@ -2169,15 +2174,15 @@ function renderClaude() {
   const rank = { TAKER: 0, MAKER: 1, NONE: 2, NO: 3, NEWS: 4 };
   const group = m => cvAgrees(m) ? rank[cvCheck(m)] : Math.max(2, rank[cvCheck(m)]);
   const list = rows.filter(r => inSport(r) && (CV_SHOW[show] || CV_SHOW.ALL)(r.m)).sort((a, b) => group(a.m) - group(b.m) || (b.m[key] ?? -9) - (a.m[key] ?? -9));
-  document.getElementById('cv-tbl').innerHTML = `<tr><th>Pick</th><th class="num">Model</th><th class="num">Taker edge</th><th class="num">Maker edge, if filled</th><th class="num">Pinnacle, and its edge</th><th>Pinnacle check</th></tr>` +
+  document.getElementById('cv-tbl').innerHTML = `<tr><th>Pick</th><th class="num">Fair price</th><th class="num">Taker edge</th><th class="num">Maker edge, if filled</th><th class="num">Pinnacle, and its edge</th><th>Pinnacle check</th></tr>` +
     (list.map(({ g, m }) => {
-      const [c, label, why] = CV_CHECK[cvCheck(m)];
+      const [c, label, why] = m.anchored && m.pinnacle != null ? ['b-spt', 'Sets the price', 'Pinnacle sets the fair price in this sport, so this is not a second opinion'] : CV_CHECK[cvCheck(m)];
       const fill = m.first_in_line ? ', first in line' : ', joins queue';
       const when = new Date(g.start_utc).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
       const lean = g.margin >= 0 ? `${g.home} by ${g.margin.toFixed(1)}` : `${g.away} by ${(-g.margin).toFixed(1)}`;
       const kp = g.kenpom_margin == null ? '' : ` · KenPom ${g.kenpom_margin >= 0 ? g.home : g.away} by ${Math.abs(g.kenpom_margin).toFixed(1)}`;
       return `<tr><td><b>${escHtml(m.pick)}</b>${m.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(g.away)} at ${escHtml(g.home)}${g.neutral ? ' (neutral)' : ''} · ${when} ET</div><div class="sub">Model: ${escHtml(lean)}, total ${g.total.toFixed(1)}${escHtml(kp)}</div></td>
-        <td class="num"><b>${cvPct(m.model)}</b></td>
+        <td class="num"><b>${cvPct(m.model)}</b>${m.anchored ? `<div class="sub">our model ${cvPct(m.raw)}</div>` : ''}</td>
         <td class="num ${cls(m.edge)}"><b>${cvEdge(m.edge)}</b><div class="sub">buy at ${(100 * m.ask).toFixed(1)}¢</div></td>
         <td class="num ${cls(m.maker_edge)}"><b>${cvEdge(m.maker_edge)}</b><div class="sub">${m.maker_bid == null ? '' : `bid ${(100 * m.maker_bid).toFixed(1)}¢${fill}`}</div></td>
         <td class="num">${cvPct(m.pinnacle)}<div class="sub">${m.pinnacle_edge == null ? '' : `${cvEdge(m.pinnacle_edge)} taker, ${cvEdge(m.pinnacle_maker_edge)} maker`}</div></td><td><span class="badge ${c}" title="${why}">${label}</span></td></tr>`;

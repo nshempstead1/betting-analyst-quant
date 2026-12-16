@@ -799,8 +799,31 @@ def build_dashboard_payload(
     for t in settled_chrono:
         k = (str(t.get("market_slug") or t.get("trade_id") or ""), str(t.get("side") or ""))
         dedup_settled[k] = t
-    recent_settled = list(reversed(list(dedup_settled.values())[-150:]))
-    clean_settled_unique = [t for t in recent_settled if t.get("confidence_tier") != "CHECK INJURY"]
+    from betting_analyst.best_value import compute_projection_vs_line
+
+    def _enrich_settled(rec: dict[str, Any]) -> dict[str, Any]:
+        row = dict(rec)
+        pc = compute_projection_vs_line(row)
+        row.update(pc)
+        mt = str(row.get("market_type") or row.get("prop_type") or "").upper()
+        sp = str(row.get("sport") or "").upper()
+        row["bet_type"] = "PROPS" if (sp == "NFL_PROPS" or mt not in {"ML", "SPREAD", "TOTAL"}) else mt
+        # Canonical closing price on the picked side (None if closing BBO wasn't recorded)
+        cb, ca = row.get("closing_yes_bid"), row.get("closing_yes_ask")
+        c_side = None
+        try:
+            if str(row.get("side") or "YES").upper() == "YES":
+                c_side = float(ca) if ca is not None else (float(cb) if cb is not None else None)
+            else:
+                c_side = round(1.0 - float(cb), 4) if cb is not None else (round(1.0 - float(ca), 4) if ca is not None else None)
+        except Exception:
+            c_side = None
+        row["closing_side_price"] = round(c_side, 4) if c_side is not None else None
+        return row
+
+    all_settled_unique = [_enrich_settled(t) for t in reversed(list(dedup_settled.values()))]
+    recent_settled = all_settled_unique[:150]
+    clean_settled_unique = [t for t in all_settled_unique if t.get("confidence_tier") != "CHECK INJURY"]
     by_sport_clean = {
         sp: _summarize_bucket([t for t in clean_trades if str(t.get("sport", "UNK")).upper() == sp])
         for sp in sorted({str(t.get("sport", "UNK")).upper() for t in clean_trades})
@@ -908,24 +931,38 @@ DASHBOARD_HTML = """<!doctype html>
   .qbtn:hover { color:var(--txt); border-color:var(--blue); }
   .qbtn.active { background:rgba(56,189,248,0.18); border-color:var(--blue); color:#e0f2fe; }
 
-  /* Clean Ranked Picks Table (5 Clear Data Columns + Action) */
+  /* Clean Ranked Picks Table (Projection + Exact Reconciling Edge + Sortable Columns) */
   .board-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
-  .pick-head { display:grid; grid-template-columns:minmax(0,1fr) 84px 76px 84px 84px 78px; gap:10px; padding:10px 16px; border-bottom:1px solid var(--border); font-size:11px; text-transform:uppercase; letter-spacing:0.6px; color:var(--dim); font-weight:700; }
-  .pick-row { display:grid; grid-template-columns:minmax(0,1fr) 84px 76px 84px 84px 78px; gap:10px; padding:13px 16px; border-bottom:1px solid var(--border-soft); align-items:center; cursor:pointer; transition:background .12s; }
+  .pick-head { display:grid; grid-template-columns:minmax(185px,1.4fr) 144px 70px 68px 92px 72px 86px 68px; gap:8px; padding:10px 14px; border-bottom:1px solid var(--border); font-size:10.5px; text-transform:uppercase; letter-spacing:0.5px; color:var(--dim); font-weight:700; align-items:center; }
+  .pick-row { display:grid; grid-template-columns:minmax(185px,1.4fr) 144px 70px 68px 92px 72px 86px 68px; gap:8px; padding:12px 14px; border-bottom:1px solid var(--border-soft); align-items:center; cursor:pointer; transition:background .12s; }
   .pick-row:last-child { border-bottom:none; }
   .pick-row:hover { background:var(--hover); }
   .pick-row.selected { background:rgba(37,99,235,0.14); box-shadow:inset 3px 0 0 var(--blue); }
+  .sort-th { cursor:pointer; user-select:none; display:inline-flex; align-items:center; gap:3px; transition:color .12s; }
+  .sort-th:hover { color:var(--txt); }
+  .sort-th.active { color:var(--blue); }
+  .sort-th.r { justify-content:flex-end; width:100%; }
+  .group-hdr { padding:7px 14px; background:rgba(56,189,248,0.07); border-bottom:1px solid var(--border-soft); border-top:1px solid var(--border-soft); font-size:11.5px; font-weight:800; color:var(--blue); letter-spacing:0.4px; display:flex; justify-content:space-between; align-items:center; }
+  .seg-toggle { display:inline-flex; background:var(--bg); border:1px solid var(--border); border-radius:9px; padding:2px; gap:2px; }
+  .seg-btn { cursor:pointer; border:none; background:transparent; color:var(--muted); padding:5px 10px; border-radius:7px; font-size:12px; font-weight:700; transition:all .12s; white-space:nowrap; }
+  .seg-btn:hover { color:var(--txt); }
+  .seg-btn.active { background:var(--accent); color:#fff; }
+  .min-edge-wrap { display:inline-flex; align-items:center; gap:6px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:4px 9px; font-size:12px; color:var(--muted); }
+  .min-edge-wrap input[type=range] { width:78px; accent-color:var(--blue); cursor:pointer; }
   .pk-main { min-width:0; }
-  .pk-title { font-size:15px; font-weight:700; color:#fff; display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
-  .pk-sub { font-size:12px; color:var(--muted); margin-top:2px; }
-  .pk-intel { font-size:11.5px; color:#7dd3fc; margin-top:4px; }
+  .pk-title { font-size:14px; font-weight:700; color:#fff; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .pk-sub { font-size:11.5px; color:var(--muted); margin-top:2px; }
+  .pk-intel { font-size:11px; color:#7dd3fc; margin-top:3px; }
+  .pk-proj { text-align:right; font-variant-numeric:tabular-nums; }
+  .pk-proj-main { font-size:12.5px; font-weight:700; color:#e2e8f0; white-space:nowrap; }
+  .pk-proj-gap { font-size:11.5px; font-weight:800; margin-top:1px; }
   .pk-cell { text-align:right; font-variant-numeric:tabular-nums; }
   .pk-big { font-size:15px; font-weight:800; }
   .pk-tiny { font-size:11px; color:var(--muted); margin-top:1px; }
-  @media (max-width:680px) {
+  @media (max-width:960px) {
     .pick-head { display:none; }
     .pick-row { grid-template-columns:1fr auto; gap:8px; }
-    .pk-cell { text-align:left; }
+    .pk-cell, .pk-proj { text-align:left; }
   }
   .bet-btn { cursor:pointer; width:100%; background:var(--card); border:1px solid var(--border); color:#e2e8f0; padding:7px 10px; border-radius:8px; font-size:12px; font-weight:700; transition:all .12s; }
   .bet-btn:hover { border-color:var(--blue); color:#fff; }
@@ -1022,7 +1059,7 @@ DASHBOARD_HTML = """<!doctype html>
         <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
         <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
-        <button id="nt-record" class="ntab" onclick="showTab('record')">Record</button>
+        <button id="nt-record" class="ntab" onclick="showTab('record')">Model Tracking</button>
       </nav>
     </div>
     <div class="top-right">
@@ -1044,8 +1081,14 @@ DASHBOARD_HTML = """<!doctype html>
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
-          <span id="mode-banner-txt"><b>Model Plays (Tracked in Record)</b> &mdash; Every play shown here is tracked &amp; graded in the Record tab. Total Edge = Our Win % &minus; Active Bid/Ask Price.</span>
-          <button id="btn-scan-books" class="qbtn active hidden" onclick="triggerBookScan()" title="Fast live Pinnacle / Book Scanner sweep (zero model)">&#8635; Scan Pinnacle</button>
+          <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="seg-toggle" title="Switch displayed price & edge between resting Maker bid ($0 fee) and instant Fill Now (Ask + net API fee)">
+              <button id="pm-btn-bid" class="seg-btn active" onclick="setPriceMode('bid')">At my bid</button>
+              <button id="pm-btn-now" class="seg-btn" onclick="setPriceMode('now')">Fill now</button>
+            </div>
+            <button id="btn-scan-books" class="qbtn active hidden" onclick="triggerBookScan()" title="Fast live Pinnacle / Book Scanner sweep (zero model)">&#8635; Scan Pinnacle</button>
+          </div>
         </div>
 
         <div class="bar">
@@ -1060,13 +1103,17 @@ DASHBOARD_HTML = """<!doctype html>
             <select id="bv-date" onchange="renderBestValue()">
               <option value="ALL">All Days</option>
             </select>
-            <input id="bv-search" type="text" placeholder="Search team or player..." oninput="renderBestValue()" style="width:155px;"/>
-            <select id="bv-sort" onchange="renderBestValue()">
-              <option value="edge">Total Edge (Win% &minus; Price)</option>
-              <option value="maker">Maker Edge ($0 Fee)</option>
-              <option value="pinnacle">Pinnacle Edge</option>
-              <option value="date">By Day (Soonest)</option>
+            <select id="bv-group" onchange="setGroupBy(this.value)" title="Group rows by sport or game day">
+              <option value="none">No Grouping</option>
+              <option value="sport">Group by Sport</option>
+              <option value="day">Group by Day</option>
             </select>
+            <div class="min-edge-wrap" title="Filter plays by minimum edge in active pricing mode">
+              <span>Min Edge</span>
+              <input id="bv-min-edge" type="range" min="0" max="15" step="0.5" value="0" oninput="setMinEdge(this.value)"/>
+              <b id="bv-min-edge-v" style="color:var(--txt);min-width:34px;text-align:right;">0.0%</b>
+            </div>
+            <input id="bv-search" type="text" placeholder="Search team or player..." oninput="renderBestValue()" style="width:140px;"/>
             <select id="bv-limit" onchange="setBoardLimit(this.value)">
               <option value="8">Show Top 8</option>
               <option value="20" selected>Show Top 20</option>
@@ -1078,11 +1125,13 @@ DASHBOARD_HTML = """<!doctype html>
 
         <div class="board-card">
           <div class="pick-head">
-            <div id="col-title-hdr">Model Plays (Tracked in Record) &bull; Click any play for exact math</div>
-            <div style="text-align:right;" id="col-px-hdr">Maker ($0)</div>
-            <div style="text-align:right;" id="col-fair-hdr">Our Win %</div>
-            <div style="text-align:right;" id="col-edge-hdr">Total Edge</div>
-            <div style="text-align:right;" id="col-pin-hdr">Pin Edge</div>
+            <div id="col-title-hdr" class="sort-th" onclick="toggleSort('start')" title="Sort by game start time">Play / Start <span class="s-arr" data-col="start"></span></div>
+            <div id="col-proj-hdr" class="sort-th r" onclick="toggleSort('proj_gap')" title="Sort by projection gap vs market line">Projection <span class="s-arr" data-col="proj_gap"></span></div>
+            <div id="col-px-hdr" class="sort-th r" onclick="toggleSort('price')" title="Sort by price you pay">Bid <span class="s-arr" data-col="price"></span></div>
+            <div id="col-fair-hdr" class="sort-th r" onclick="toggleSort('fair')" title="Sort by model win probability">Model % <span class="s-arr" data-col="fair"></span></div>
+            <div id="col-edge-hdr" class="sort-th r active" onclick="toggleSort('edge')" title="Sort by edge = Model % minus Price">Edge (at my bid) <span class="s-arr" data-col="edge">▼</span></div>
+            <div id="col-pin-hdr" class="sort-th r" onclick="toggleSort('pin_edge')" title="Sort by Pinnacle edge vs active price">Pin Edge <span class="s-arr" data-col="pin_edge"></span></div>
+            <div id="col-liq-hdr" class="sort-th r" onclick="toggleSort('liquidity')" title="Sort by market traded volume / liquidity">Liquidity <span class="s-arr" data-col="liquidity"></span></div>
             <div style="text-align:center;">Action</div>
           </div>
           <div id="picks-list"></div>
@@ -1147,10 +1196,10 @@ DASHBOARD_HTML = """<!doctype html>
                 <button class="qbtn" onclick="autoSplitCustomStakes('equal')">Equal</button>
               </div>
             </div>
-            <select id="slate-style" style="width:100%;" onchange="renderBestValue()">
+            <select id="slate-style" style="width:100%;" onchange="setPriceMode(this.value==='ioc'?'now':'bid', true)">
               <option value="split">Split 50/50 (50% IOC + 50% $0 Maker)</option>
-              <option value="maker" selected>Maker Limit (GTC &bull; $0 Fee)</option>
-              <option value="ioc">Instant Fill (IOC &bull; 70% API Rebate)</option>
+              <option value="maker" selected>At my bid — Maker Limit (GTC &bull; $0 Fee)</option>
+              <option value="ioc">Fill now — Instant Fill (IOC &bull; 70% API Rebate)</option>
             </select>
           </div>
           <div id="straight-items" style="display:grid;gap:7px;"></div>
@@ -1351,47 +1400,72 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
-  <!-- TAB 3: MODEL RECORD (CLEAN GRADED PLAYS ONLY) -->
+  <!-- TAB 3: MODEL TRACKING (FILTERABLE BY MODEL, SPORT, BET TYPE & DATE) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
-    <div class="kpi-grid" id="kpis"></div>
-
-    <!-- Exact 1-to-1 Pending Queue Matching Tab 1 (Model Plays) -->
-    <div class="card">
-      <h2><span>Grading Next (<span id="pend-grade-cnt">0</span> Tracked Plays)</span> <span class="sub">Exact same list as Model Plays tab &mdash; grades automatically after final scores</span></h2>
-      <div class="scroll" style="max-height:260px;"><table id="pending-grade-tbl"></table></div>
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <b style="font-size:14px;">Model Tracking</b>
+        <span id="tr-scope-badge" class="pill">All Graded Plays</span>
+      </div>
+      <div class="ctrl-row">
+        <select id="tr-model" onchange="renderModelTracking()"><option value="ALL">All Models</option></select>
+        <select id="tr-sport" onchange="renderModelTracking()"><option value="ALL">All Sports</option><option value="NBA">NBA</option><option value="NHL">NHL</option><option value="NFL">NFL</option><option value="NFL_PROPS">NFL Props</option><option value="NCAAB">NCAAB</option></select>
+        <select id="tr-btype" onchange="renderModelTracking()"><option value="ALL">All Bet Types</option><option value="ML">Moneyline (ML)</option><option value="SPREAD">Spread</option><option value="TOTAL">Total (O/U)</option><option value="PROPS">Player Props</option></select>
+        <select id="tr-date" onchange="renderModelTracking()"><option value="ALL">All Dates</option><option value="LATEST">Latest Day</option></select>
+        <button class="qbtn" onclick="resetTrackingFilters()">Reset</button>
+      </div>
     </div>
 
-    <!-- Front-and-center Graded Plays (Date + Sport filters only) -->
-    <div class="card">
-      <h2>Graded Plays
-        <span class="ctrl-row">
-          <select id="gr-date" onchange="renderGradedHistory()"><option value="LATEST">Latest Day</option><option value="ALL">All Dates</option></select>
-          <select id="gr-sport" onchange="renderGradedHistory()"><option value="ALL">All Sports</option><option value="NBA">NBA</option><option value="NHL">NHL</option><option value="NFL">NFL</option><option value="NFL_PROPS">NFL Props</option><option value="NCAAB">NCAAB</option></select>
-        </span>
-      </h2>
-      <div id="gr-summary" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;"></div>
-      <div class="scroll" style="max-height:380px;"><table id="graded-hist-tbl"></table></div>
+    <div class="kpi-grid" id="kpis"></div>
+
+    <div class="two-col">
+      <div class="card">
+        <h2>Calibration Chart <span id="cal-brier-pill" class="pill">Predicted vs Actual Win %</span></h2>
+        <svg id="cal-chart" class="chart" viewBox="0 0 700 240"></svg>
+      </div>
+      <div class="card">
+        <h2>Cumulative Return Curve <span style="font-size:11px;font-weight:500;"><span class="pos">&#9632; At my bid ($0)</span> &nbsp; <span class="blue">&#9632; Fill now</span></span></h2>
+        <svg id="eq-chart" class="chart" viewBox="0 0 700 240"></svg>
+      </div>
     </div>
 
     <div class="two-col">
       <div class="card">
-        <h2>Model Return Curve <span style="font-size:11px;font-weight:500;"><span class="pos">&#9632; Maker ($0 fee)</span> &nbsp; <span class="blue">&#9632; Instant Fill</span></span></h2>
-        <svg id="eq-chart" class="chart" viewBox="0 0 700 220"></svg>
+        <h2>Results by Edge Bucket <span class="sub">Model Win % &minus; Bid Price</span></h2>
+        <div class="scroll"><table id="edge-bucket-tbl"></table></div>
+      </div>
+      <div class="card">
+        <h2>Projection Accuracy vs Final Scores <span class="sub">MAE &amp; Bias (Model &minus; Actual)</span></h2>
+        <div class="scroll"><table id="proj-acc-tbl"></table></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Graded Plays <span id="gr-summary" style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;"></span></h2>
+      <div class="scroll" style="max-height:420px;"><table id="graded-hist-tbl"></table></div>
+    </div>
+
+    <!-- Pending Queue Matching Tab 1 (Model Plays) -->
+    <div class="card">
+      <h2><span>Grading Next (<span id="pend-grade-cnt">0</span> Active Plays)</span> <span class="sub">Grades automatically after final scores</span></h2>
+      <div class="scroll" style="max-height:240px;"><table id="pending-grade-tbl"></table></div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <h2>Breakdown
+          <span class="qbtns">
+            <button class="qbtn active" onclick="switchBreak('by_sport_clean', this)">By Sport</button>
+            <button class="qbtn" onclick="switchBreak('by_market_clean', this)">By Bet Type</button>
+            <button class="qbtn" onclick="switchBreak('by_model_clean', this)">By Model</button>
+          </span>
+        </h2>
+        <div class="scroll"><table id="break-tbl"></table></div>
       </div>
       <div class="card">
         <h2>Model Health <span id="daemon-pill" class="pill"></span></h2>
         <div id="recs"></div>
       </div>
-    </div>
-    <div class="card">
-      <h2>Breakdown
-        <span class="qbtns">
-          <button class="qbtn active" onclick="switchBreak('by_sport_clean', this)">By Sport</button>
-          <button class="qbtn" onclick="switchBreak('by_market_clean', this)">By Market</button>
-          <button class="qbtn" onclick="switchBreak('by_model_clean', this)">By Model</button>
-        </span>
-      </h2>
-      <div class="scroll"><table id="break-tbl"></table></div>
     </div>
 
     <!-- Compact How Edge Works & Calculator Drawer -->
@@ -1474,6 +1548,80 @@ let CUR_COMBO_QUOTE = null;
 let REFRESH_POLL_TIMER = null;
 let BOOK_SCAN_POLL_TIMER = null;
 let MM_SCAN_POLL_TIMER = null;
+
+// Sticky Plays-table preferences (survive auto-refresh & full page reload)
+const _PREFS_KEY = 'edge_dash_prefs_v1';
+function _loadPrefs() {
+  try { return JSON.parse(localStorage.getItem(_PREFS_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+const _INIT_PREFS = _loadPrefs();
+let PRICE_MODE = (_INIT_PREFS.priceMode === 'now') ? 'now' : 'bid'; // 'bid' (At my bid) | 'now' (Fill now)
+let SORT_COL = _INIT_PREFS.sortCol || 'edge';
+let SORT_DIR = (_INIT_PREFS.sortDir === 'asc') ? 'asc' : 'desc';
+let GROUP_BY = ['none', 'sport', 'day'].includes(_INIT_PREFS.groupBy) ? _INIT_PREFS.groupBy : 'none';
+let MIN_EDGE = Number.isFinite(Number(_INIT_PREFS.minEdge)) ? Math.max(0, Math.min(15, Number(_INIT_PREFS.minEdge))) : 0.0;
+
+function _savePrefs() {
+  try {
+    localStorage.setItem(_PREFS_KEY, JSON.stringify({
+      priceMode: PRICE_MODE,
+      sortCol: SORT_COL,
+      sortDir: SORT_DIR,
+      groupBy: GROUP_BY,
+      minEdge: MIN_EDGE,
+    }));
+  } catch (e) {}
+}
+
+function setPriceMode(mode, fromSlip) {
+  PRICE_MODE = (mode === 'now') ? 'now' : 'bid';
+  document.getElementById('pm-btn-bid')?.classList.toggle('active', PRICE_MODE === 'bid');
+  document.getElementById('pm-btn-now')?.classList.toggle('active', PRICE_MODE === 'now');
+  if (!fromSlip) {
+    const sel = document.getElementById('slate-style');
+    if (sel) sel.value = (PRICE_MODE === 'now') ? 'ioc' : 'maker';
+  }
+  _savePrefs();
+  if (DATA) renderBestValue();
+}
+
+function toggleSort(col) {
+  if (SORT_COL === col) {
+    SORT_DIR = (SORT_DIR === 'desc') ? 'asc' : 'desc';
+  } else {
+    SORT_COL = col;
+    SORT_DIR = (col === 'start' || col === 'price') ? 'asc' : 'desc';
+  }
+  _savePrefs();
+  if (DATA) renderBestValue();
+}
+
+function setGroupBy(val) {
+  GROUP_BY = ['none', 'sport', 'day'].includes(val) ? val : 'none';
+  _savePrefs();
+  if (DATA) renderBestValue();
+}
+
+function setMinEdge(val) {
+  MIN_EDGE = Math.max(0, Math.min(15, parseFloat(val) || 0));
+  const lbl = document.getElementById('bv-min-edge-v');
+  if (lbl) lbl.textContent = `${MIN_EDGE.toFixed(1)}%`;
+  _savePrefs();
+  if (DATA) renderBestValue();
+}
+
+function _syncBoardControlsFromPrefs() {
+  document.getElementById('pm-btn-bid')?.classList.toggle('active', PRICE_MODE === 'bid');
+  document.getElementById('pm-btn-now')?.classList.toggle('active', PRICE_MODE === 'now');
+  const styleSel = document.getElementById('slate-style');
+  if (styleSel) styleSel.value = (PRICE_MODE === 'now') ? 'ioc' : 'maker';
+  const grpSel = document.getElementById('bv-group');
+  if (grpSel) grpSel.value = GROUP_BY;
+  const meInp = document.getElementById('bv-min-edge');
+  if (meInp) meInp.value = String(MIN_EDGE);
+  const meLbl = document.getElementById('bv-min-edge-v');
+  if (meLbl) meLbl.textContent = `${MIN_EDGE.toFixed(1)}%`;
+}
 let CUR_MM_UNIV = 'ALL';
 let LAST_MM_QUOTES = [];
 
@@ -2184,13 +2332,25 @@ function renderBestValue() {
   const allPlays = isBooks ? bookPool : modelPool;
 
   // Update mode banner & headers cleanly
+  _syncBoardControlsFromPrefs();
+  const showBid = (PRICE_MODE === 'bid');
   const bannerTxt = document.getElementById('mode-banner-txt');
   const scanBtn = document.getElementById('btn-scan-books');
   const bestBtn = document.getElementById('btn-best-only');
   const titleHdr = document.getElementById('col-title-hdr');
+  const projHdr = document.getElementById('col-proj-hdr');
+  const pxHdr = document.getElementById('col-px-hdr');
   const fairHdr = document.getElementById('col-fair-hdr');
   const edgeHdr = document.getElementById('col-edge-hdr');
   const pinHdr = document.getElementById('col-pin-hdr');
+  const liqHdr = document.getElementById('col-liq-hdr');
+  const _setSortHdr = (el, col, label) => {
+    if (!el) return;
+    const active = SORT_COL === col;
+    el.classList.toggle('active', active);
+    const arrow = active ? (SORT_DIR === 'asc' ? '▲' : '▼') : '';
+    el.innerHTML = `${label} <span class="s-arr" data-col="${col}">${arrow}</span>`;
+  };
   if (isBooks) {
     const meta = DATA.book_edge_meta || {};
     const byS = meta.by_sport || {};
@@ -2198,25 +2358,33 @@ function renderBestValue() {
     const pinTsList = Object.values(byS).map(v => v && v.pinnacle_fetched_utc).filter(Boolean).sort();
     const latestPinTs = pinTsList.length ? pinTsList[pinTsList.length - 1] : meta.generated_utc;
     const tsTxt = latestPinTs ? ` &bull; ${hasDirect ? 'Direct Pinnacle Live' : 'Scanned'} ${String(latestPinTs).slice(11,16)} UTC` : '';
-    const scopeTxt = (!BEST_ONLY && pinOnlyBooks.length) ? `Direct Pinnacle only (${pinOnlyBooks.length} lines incl. alts)` : `All sportsbooks (${pinOnlyBooks.length} Pinnacle + ${Math.max(0, bookListRaw.length - pinOnlyBooks.length)} other)`;
-    if (bannerTxt) bannerTxt.innerHTML = `<b>Pinnacle Edge (No Model &bull; Not Graded in Record)</b> &mdash; ${scopeTxt} vs. Polymarket US price${tsTxt}.`;
+    const scopeTxt = (!BEST_ONLY && pinOnlyBooks.length) ? `Direct Pinnacle (${pinOnlyBooks.length})` : `All sportsbooks (${bookListRaw.length})`;
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Pinnacle Edge (No Model)</b> &mdash; ${scopeTxt}${tsTxt}. Edge = Fair % &minus; ${showBid ? 'Bid' : 'Fill Now'}.`;
     if (scanBtn) scanBtn.classList.toggle('hidden', Boolean(window.__STATIC_OVERVIEW__));
     if (bestBtn) {
       bestBtn.classList.remove('hidden');
       bestBtn.innerHTML = BEST_ONLY ? '&#10003; Showing All Books' : '+ Include Other Books';
     }
-    if (titleHdr) titleHdr.innerHTML = 'Pinnacle Edge (Direct Live Pinnacle &bull; No Model) &bull; Click any play for book breakdown';
-    if (fairHdr) fairHdr.textContent = (!BEST_ONLY && pinOnlyBooks.length) ? 'Pin Fair %' : 'Book Fair %';
-    if (pinHdr) pinHdr.textContent = 'Edge ¢';
+    _setSortHdr(titleHdr, 'start', 'Play / Start');
+    _setSortHdr(projHdr, 'proj_gap', 'Line / Ref');
+    _setSortHdr(pxHdr, 'price', showBid ? 'At my bid' : 'Fill now');
+    _setSortHdr(fairHdr, 'fair', (!BEST_ONLY && pinOnlyBooks.length) ? 'Pin %' : 'Book %');
+    _setSortHdr(edgeHdr, 'edge', showBid ? 'Edge (at my bid)' : 'Edge (fill now)');
+    _setSortHdr(pinHdr, 'pin_edge', 'Rev Arb');
+    _setSortHdr(liqHdr, 'liquidity', 'Liquidity');
   } else {
     if (bannerTxt) {
-      bannerTxt.innerHTML = '<b>Model Plays (100% Pure Model &mdash; No Sportsbook Blend)</b> &mdash; <b>Model Edge = Pure Model % &minus; Active Bid/Ask Price</b>. Pinnacle Edge is shown separately in Column 5.';
+      bannerTxt.innerHTML = `<b>Model Plays</b> &mdash; Edge = Model Win % &minus; <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + fee)'}</b>. Click any column header to sort or any row for full math.`;
     }
     if (scanBtn) scanBtn.classList.add('hidden');
     if (bestBtn) bestBtn.classList.add('hidden');
-    if (titleHdr) titleHdr.innerHTML = `Model Plays (${allPlays.length} Tracked in Record) &bull; Click any play for exact math`;
-    if (fairHdr) fairHdr.textContent = 'Model %';
-    if (pinHdr) pinHdr.textContent = 'Pin Edge';
+    _setSortHdr(titleHdr, 'start', `Play / Start (${allPlays.length})`);
+    _setSortHdr(projHdr, 'proj_gap', 'Projection');
+    _setSortHdr(pxHdr, 'price', showBid ? 'At my bid' : 'Fill now');
+    _setSortHdr(fairHdr, 'fair', 'Model %');
+    _setSortHdr(edgeHdr, 'edge', showBid ? 'Edge (at my bid)' : 'Edge (fill now)');
+    _setSortHdr(pinHdr, 'pin_edge', 'Pin Edge');
+    _setSortHdr(liqHdr, 'liquidity', 'Liquidity');
   }
 
   // Clean single-row Sport Pills
@@ -2234,6 +2402,18 @@ function renderBestValue() {
   // Populate Day filter dropdown with Today / Tomorrow / Weekday labels
   const dateSel = document.getElementById('bv-date');
   const sportFilteredBase = [...allPlays].filter(p => _matchesSport(p, CUR_BV_SPORT));
+  const nowEt = new Date(Date.now() - 5 * 3600 * 1000);
+  const todayStr = nowEt.toISOString().slice(0, 10);
+  const tmrwStr = new Date(nowEt.getTime() + 86400 * 1000).toISOString().slice(0, 10);
+  const fmtDayLbl = d => {
+    if (!d) return 'TBD';
+    const dtObj = new Date(d + 'T12:00:00Z');
+    const wd = isNaN(dtObj.getTime()) ? '' : dtObj.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    const mmdd = d.slice(5).replace('-', '/');
+    if (d === todayStr) return `Today (${mmdd})`;
+    if (d === tmrwStr) return `Tomorrow (${mmdd})`;
+    return `${wd} ${mmdd}`;
+  };
   if (dateSel) {
     const prevDate = dateSel.value || 'ALL';
     const countsByDate = {};
@@ -2242,35 +2422,15 @@ function renderBestValue() {
       if (d) countsByDate[d] = (countsByDate[d] || 0) + 1;
     });
     const dates = Object.keys(countsByDate).sort();
-    const nowEt = new Date(Date.now() - 5 * 3600 * 1000);
-    const todayStr = nowEt.toISOString().slice(0, 10);
-    const tmrwStr = new Date(nowEt.getTime() + 86400 * 1000).toISOString().slice(0, 10);
-    const fmtDayLbl = d => {
-      const dtObj = new Date(d + 'T12:00:00Z');
-      const wd = isNaN(dtObj.getTime()) ? '' : dtObj.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-      const mmdd = d.slice(5).replace('-', '/');
-      if (d === todayStr) return `Today (${mmdd})`;
-      if (d === tmrwStr) return `Tomorrow (${mmdd})`;
-      return `${wd} ${mmdd}`;
-    };
     dateSel.innerHTML = `<option value="ALL">All Days (${sportFilteredBase.length})</option>` +
       dates.map(d => `<option value="${d}">${fmtDayLbl(d)} (${countsByDate[d]})</option>`).join('');
     dateSel.value = (prevDate !== 'ALL' && countsByDate[prevDate]) ? prevDate : 'ALL';
   }
   const dateFilter = dateSel ? dateSel.value : 'ALL';
-
-  const sortF = document.getElementById('bv-sort')?.value || 'edge';
   const searchQ = (document.getElementById('bv-search')?.value || '').trim().toLowerCase();
-  const style = document.getElementById('slate-style')?.value || 'maker';
-  const showMaker = (style === 'maker');
-  const showSplit = (style === 'split');
-  document.getElementById('col-px-hdr').textContent = showMaker ? 'Maker Bid ($0)' : (showSplit ? '50/50 Avg' : 'Ask + Net Fee');
-  if (edgeHdr) {
-    const pxMode = showMaker ? 'vs Bid' : (showSplit ? 'vs Split' : 'vs Ask');
-    edgeHdr.textContent = isBooks ? `Book Edge (${pxMode})` : `Model Edge (${pxMode})`;
-  }
 
-  // Strictly pure Model % on Model Plays (ZERO sportsbook blending); strictly Book Fair % on Pinnacle Edge
+  // Reconciled 1-decimal math: displayed Model % minus displayed Price ALWAYS equals displayed Edge!
+  const _r1 = x => Math.round(x * 10) / 10;
   const _fairFor = p => isBooks
     ? Number(p.book_fair_prob || p.combined_prob || 0.5)
     : Number(p.raw_model_prob || p.model_prob || p.combined_prob || 0.5);
@@ -2278,160 +2438,177 @@ function renderBestValue() {
     const ask = Number(p.price_paid || 0.5);
     const net = Number(p.net_effective_cost || p.effective_cost || ask);
     const mkr = Number(p.maker_bid_price || ask);
-    return showMaker ? mkr : (showSplit ? 0.5 * mkr + 0.5 * net : net);
+    return showBid ? mkr : net;
+  };
+  const _rowMetrics = p => {
+    const fairP = _fairFor(p);
+    const execPx = _pxFor(p);
+    const fairDisp = _r1(fairP * 100);
+    const pxDisp = _r1(execPx * 100);
+    const edgeDisp = _r1(fairDisp - pxDisp);
+    const pinRaw = p.pinnacle_prob != null ? Number(p.pinnacle_prob) : (p.sharp_prob != null ? Number(p.sharp_prob) : null);
+    const pinDisp = pinRaw != null ? _r1(pinRaw * 100) : null;
+    const pinEdgeDisp = isBooks
+      ? (showBid ? (p.reverse_maker_arb_cents != null ? _r1(Number(p.reverse_maker_arb_cents)) : null) : (p.reverse_arb_edge_cents != null ? _r1(Number(p.reverse_arb_edge_cents)) : null))
+      : (pinDisp != null ? _r1(pinDisp - pxDisp) : null);
+    const liqVal = p.market_volume_usd != null ? Number(p.market_volume_usd) : Number(p.top3_book_depth_usd || 0);
+    const projGap = p.proj_gap != null ? Number(p.proj_gap) : null;
+    const startKey = String(p.start_time || (p.event_date ? p.event_date + 'T23:59:59Z' : '9999'));
+    return { fairP, execPx, fairDisp, pxDisp, edgeDisp, pinRaw, pinDisp, pinEdgeDisp, liqVal, projGap, startKey };
   };
 
   let list = sportFilteredBase;
   if (dateFilter && dateFilter !== 'ALL') {
     list = list.filter(p => String(p.event_date || '').slice(0, 10) === dateFilter);
   }
-  if (searchQ) {
-    list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.book_label||''} ${p.pregame_notes||''}`.toLowerCase().includes(searchQ));
+  if (MIN_EDGE > 0) {
+    list = list.filter(p => _rowMetrics(p).edgeDisp >= MIN_EDGE - 1e-9);
   }
+  if (searchQ) {
+    list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.book_label||''} ${p.pregame_notes||''} ${p.proj_display||''}`.toLowerCase().includes(searchQ));
+  }
+
+  const _cmpNumNullLast = (va, vb, asc) => {
+    const na = (va == null || Number.isNaN(va));
+    const nb = (vb == null || Number.isNaN(vb));
+    if (na && nb) return 0;
+    if (na) return 1;
+    if (nb) return -1;
+    return asc ? (va - vb) : (vb - va);
+  };
+  const asc = (SORT_DIR === 'asc');
   list.sort((a, b) => {
-    if (sortF === 'pinnacle') {
-      const pa = Number(a.pinnacle_prob ?? a.sharp_prob ?? 0) - _pxFor(a);
-      const pb = Number(b.pinnacle_prob ?? b.sharp_prob ?? 0) - _pxFor(b);
-      return pb - pa;
+    const ma = _rowMetrics(a), mb = _rowMetrics(b);
+    let c = 0;
+    if (SORT_COL === 'start') {
+      c = asc ? ma.startKey.localeCompare(mb.startKey) : mb.startKey.localeCompare(ma.startKey);
+    } else if (SORT_COL === 'proj_gap') {
+      c = _cmpNumNullLast(ma.projGap, mb.projGap, asc);
+    } else if (SORT_COL === 'price') {
+      c = _cmpNumNullLast(ma.pxDisp, mb.pxDisp, asc);
+    } else if (SORT_COL === 'fair') {
+      c = _cmpNumNullLast(ma.fairDisp, mb.fairDisp, asc);
+    } else if (SORT_COL === 'pin_edge') {
+      c = _cmpNumNullLast(ma.pinEdgeDisp, mb.pinEdgeDisp, asc);
+    } else if (SORT_COL === 'liquidity') {
+      c = _cmpNumNullLast(ma.liqVal, mb.liqVal, asc);
+    } else {
+      c = _cmpNumNullLast(ma.edgeDisp, mb.edgeDisp, asc);
     }
-    if (sortF === 'maker') {
-      const ma = _fairFor(a) - Number(a.maker_bid_price || a.price_paid || 0.5);
-      const mb = _fairFor(b) - Number(b.maker_bid_price || b.price_paid || 0.5);
-      return mb - ma;
-    }
-    if (sortF === 'date') {
-      const dCmp = String(a.event_date||'9').localeCompare(String(b.event_date||'9'));
-      if (dCmp !== 0) return dCmp;
-      const tCmp = String(a.start_time||'9').localeCompare(String(b.start_time||'9'));
-      if (tCmp !== 0) return tCmp;
-    }
-    if (isBooks) return (b.has_pinnacle?1:0) - (a.has_pinnacle?1:0) || (_fairFor(b) - _pxFor(b)) - (_fairFor(a) - _pxFor(a));
-    return (_fairFor(b) - _pxFor(b)) - (_fairFor(a) - _pxFor(a));
+    if (c !== 0) return c;
+    return _cmpNumNullLast(ma.edgeDisp, mb.edgeDisp, false);
   });
 
   LAST_VISIBLE = list;
   const shown = list.slice(0, BOARD_LIMIT);
-
-  document.getElementById('picks-list').innerHTML = shown.map(p => {
-    const inSlip = SELECTED_SLUGS.has(p.market_slug);
-    const askPx = Number(p.price_paid || 0.5);
-    const effPx = Number(p.effective_cost || askPx);
-    const netEffPx = Number(p.net_effective_cost || effPx);
-    const netFeeC = Number(p.net_fee_cents != null ? p.net_fee_cents : (effPx - askPx) * 100);
-    const mkrPx = Number(p.maker_bid_price || askPx);
-    const splitPx = 0.5 * mkrPx + 0.5 * netEffPx;
-    const rebPct = Number(p.api_rebate_pct || 0);
-    const execPx = showMaker ? mkrPx : (showSplit ? splitPx : netEffPx);
-    const pxMain = showMaker ? `${(mkrPx*100).toFixed(1)}&cent;` : (showSplit ? `${(splitPx*100).toFixed(1)}&cent;` : `${(netEffPx*100).toFixed(1)}&cent;`);
-    const pxSub = showMaker
-      ? `Ask ${(askPx*100).toFixed(1)}c (+${netFeeC.toFixed(2)}c net)`
-      : (showSplit
-          ? `50% ${(askPx*100).toFixed(1)}c / 50% ${(mkrPx*100).toFixed(1)}c`
-          : `Ask ${(askPx*100).toFixed(1)}c + ${netFeeC.toFixed(2)}c${rebPct>0?' net':''}`);
-    const fairP = _fairFor(p);
-    // Exact Model Edge = Pure Model Probability - Active Bid/Take Price (in percentage points / cents per $1 contract)
-    const edgeProbPts = (fairP - execPx) * 100;
-    const roiPct = execPx > 0 ? ((fairP - execPx) / execPx) * 100 : 0;
-    const mkrEdgePts = (fairP - mkrPx) * 100;
-    const tkrEdgePts = (fairP - netEffPx) * 100;
-    const fillP = p.maker_fill_prob != null ? Number(p.maker_fill_prob) : null;
-    const fillPctTxt = fillP != null ? `${Math.round(fillP * 100)}%` : '';
-    const fillAdjRoi = fillP != null ? (fillP * (mkrPx > 0 ? ((fairP - mkrPx) / mkrPx) * 100 : 0)) : null;
-    const evMain = edgeProbPts;
-    const evAlt = showMaker
-      ? (fillP != null
-          ? `~${fillPctTxt} fill &bull; E[ROI] ${fmtPct(fillAdjRoi)} &bull; Tkr ${tkrEdgePts>=0?'+':''}${tkrEdgePts.toFixed(1)}%`
-          : `ROI ${fmtPct(roiPct)} &bull; Tkr ${tkrEdgePts>=0?'+':''}${tkrEdgePts.toFixed(1)}%`)
-      : (fillP != null
-          ? `ROI ${fmtPct(roiPct)} &bull; Mkr ${mkrEdgePts>=0?'+':''}${mkrEdgePts.toFixed(1)}% (~${fillPctTxt} fill)`
-          : `ROI ${fmtPct(roiPct)} &bull; Mkr ${mkrEdgePts>=0?'+':''}${mkrEdgePts.toFixed(1)}%`);
-    const fairSub = isBooks
-      ? (p.has_pinnacle && p.pinnacle_quote_str
-          ? `Pin ${escHtml(p.pinnacle_quote_str)} &bull; Fair ${probToAmerican(fairP)}`
-          : `Non-Pin (${escHtml(p.book_label || 'Book')}) &bull; Fair ${probToAmerican(fairP)}`)
-      : `Pure Model &bull; Fair ${probToAmerican(fairP)}`;
-
-    // Column 5: Separate unblended Pinnacle/Sharp Edge = Sharp Implied % - Active Bid/Take Price
-    let col5Html = '';
-    if (isBooks) {
-      const edgeC = (fairP - execPx) * 100;
-      const revArb = showMaker ? p.reverse_maker_arb_cents : p.reverse_arb_edge_cents;
-      const revSub = (revArb != null && Number(revArb) > 0)
-        ? `<span class="pos">REV ARB +${Number(revArb).toFixed(1)}c</span>`
-        : (showMaker ? 'vs Maker' : (rebPct>0 ? 'vs Net Ask' : 'vs Ask+Fee'));
-      col5Html = `<div class="pk-cell">
-        <div class="pk-big ${edgeC>=0?'pos':'neg'}">${edgeC>=0?'+':''}${edgeC.toFixed(1)}&cent;</div>
-        <div class="pk-tiny">${revSub}</div>
-      </div>`;
-    } else if (p.pinnacle_prob != null) {
-      const pinP = Number(p.pinnacle_prob);
-      const pinEdgePts = (pinP - execPx) * 100;
-      const pSrc = p.pinnacle_source === 'Pinnacle' ? 'Pin' : 'Shp';
-      const pQ = p.pinnacle_quote_str ? ` (${escHtml(p.pinnacle_quote_str)})` : '';
-      col5Html = `<div class="pk-cell">
-        <div class="pk-big ${pinEdgePts>=0?'pos':'neg'}">${pinEdgePts>=0?'+':''}${pinEdgePts.toFixed(1)}%</div>
-        <div class="pk-tiny">${pSrc} ${(pinP*100).toFixed(1)}%${pQ}</div>
-      </div>`;
-    } else if (p.sharp_prob != null) {
-      const shpP = Number(p.sharp_prob);
-      const shpEdgePts = (shpP - execPx) * 100;
-      col5Html = `<div class="pk-cell">
-        <div class="pk-big ${shpEdgePts>=0?'pos':'neg'}">${shpEdgePts>=0?'+':''}${shpEdgePts.toFixed(1)}%</div>
-        <div class="pk-tiny" style="white-space:nowrap;">Shp ${(shpP*100).toFixed(1)}%</div>
-      </div>`;
-    } else {
-      col5Html = `<div class="pk-cell"><div class="pk-big" style="color:var(--dim);">&mdash;</div><div class="pk-tiny">No Pin line</div></div>`;
+  const _fmtK = (v) => v >= 1000 ? `$${(v/1000).toFixed(1)}k` : `$${Math.round(v)}`;
+  const _fmtStart = (p) => {
+    const st = String(p.start_time || '');
+    if (st && st.includes('T')) {
+      const dt = new Date(st);
+      if (!isNaN(dt.getTime())) {
+        return dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+      }
     }
+    return '';
+  };
+
+  const _renderRow = (p) => {
+    const m = _rowMetrics(p);
+    const inSlip = SELECTED_SLUGS.has(p.market_slug);
+    const fillP = p.maker_fill_prob != null ? Number(p.maker_fill_prob) : null;
+    const fillPct = fillP != null ? Math.round(fillP * 100) : null;
+    const stTxt = _fmtStart(p);
+
+    // Column 2: Model projection against the line + signed gap (replaces old "Sim 68.3-76.9" text)
+    let projHtml = `<div class="pk-proj"><div class="pk-proj-main" style="color:var(--dim);">&mdash;</div></div>`;
+    if (!isBooks && p.proj_vs_line) {
+      const gap = m.projGap;
+      const gapTxt = gap != null ? `${gap >= 0 ? '+' : ''}${gap.toFixed(1)}` : '';
+      const gapCls = gap == null ? '' : (gap >= 0 ? 'pos' : 'neg');
+      projHtml = `<div class="pk-proj" title="${escHtml(p.proj_display || p.proj_vs_line)}">
+        <div class="pk-proj-main">${escHtml(p.proj_vs_line)}</div>
+        <div class="pk-proj-gap ${gapCls}">${gapTxt ? '&middot; ' + gapTxt : ''}</div>
+      </div>`;
+    } else if (isBooks && p.pinnacle_quote_str) {
+      projHtml = `<div class="pk-proj"><div class="pk-proj-main">${escHtml(p.pinnacle_quote_str)}</div><div class="pk-tiny">${escHtml(p.book_label || 'Pinnacle')}</div></div>`;
+    }
+
+    // Column 6: Pinnacle Edge (reconciled to exact Pin % minus Price) or Rev Arb on Books tab
+    let pinHtml = `<div class="pk-cell"><div class="pk-big" style="color:var(--dim);">&mdash;</div></div>`;
+    if (isBooks) {
+      if (m.pinEdgeDisp != null) {
+        pinHtml = `<div class="pk-cell"><div class="pk-big ${m.pinEdgeDisp>=0?'pos':'neg'}">${m.pinEdgeDisp>=0?'+':''}${m.pinEdgeDisp.toFixed(1)}&cent;</div></div>`;
+      }
+    } else if (m.pinEdgeDisp != null) {
+      pinHtml = `<div class="pk-cell" title="${escHtml(p.pinnacle_source||'Pin')} ${m.pinDisp.toFixed(1)}% minus ${m.pxDisp.toFixed(1)}¢">
+        <div class="pk-big ${m.pinEdgeDisp>=0?'pos':'neg'}">${m.pinEdgeDisp>=0?'+':''}${m.pinEdgeDisp.toFixed(1)}%</div>
+      </div>`;
+    }
+
+    // Column 7: Liquidity (Vol / Depth + Fill %)
+    const volStr = p.market_volume_usd != null ? `Vol ${_fmtK(Number(p.market_volume_usd))}` : (p.top3_book_depth_usd > 0 ? `Dep ${_fmtK(Number(p.top3_book_depth_usd))}` : '—');
+    const fillSub = fillPct != null ? `<span class="${fillPct < 35 ? 'neg' : (fillPct < 55 ? 'warn' : 'pos')}">~${fillPct}% fill</span>` : '';
+    const liqHtml = `<div class="pk-cell">
+      <div style="font-size:12.5px;font-weight:700;color:#e2e8f0;">${volStr}</div>
+      <div class="pk-tiny">${fillSub}</div>
+    </div>`;
 
     const execTag = p.exec_tag || '';
     const execCls = execTag === 'TAKE NOW' ? 'b-ap' : (execTag === 'SPLIT 50/50' ? 'b-a' : (execTag === 'LOW FILL' ? 'b-inj' : 'b-sharp'));
-    const execBadge = execTag
-      ? `<span class="badge ${execCls}" title="${escHtml(p.exec_reason||'')}">${escHtml(execTag)}</span>`
-      : '';
-    const thinAskBadge = p.thin_ask_warning
-      ? `<span class="badge b-inj" title="Best ask has less than $75 available — may walk the book on market/IOC orders">THIN ASK</span>`
-      : '';
-    const kpBadge = (!isBooks && p.kenpom_used) ? `<span class="badge b-sharp" title="Blended with 2026-27 KenPom D1 ratings">KenPom</span>` : '';
+    const execBadge = execTag ? `<span class="badge ${execCls}" title="${escHtml(p.exec_reason||'')}">${escHtml(execTag)}</span>` : '';
+    const thinAskBadge = p.thin_ask_warning ? `<span class="badge b-inj" title="Best ask has less than $75 available">THIN ASK</span>` : '';
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
-    const revArbTag = (isBooks && p.reverse_arb_edge_cents != null && Number(p.reverse_arb_edge_cents) > 0)
-      ? `<span class="badge b-ap" title="Polymarket Ask+Fee beats Pinnacle's raw opposite/reverse line outright">REV ARB</span>`
-      : '';
     const extraTag = isBooks
-      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${thinAskBadge} ${revArbTag}`
-      : `${kpBadge} ${execBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
-    const projTxt = !isBooks && p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
-    const _fmtK = (v) => v >= 1000 ? `$${(v/1000).toFixed(1)}k` : `$${Math.round(v)}`;
-    const volPart = p.market_volume_usd != null ? `Vol ${_fmtK(Number(p.market_volume_usd))}` : (p.top3_book_depth_usd > 0 ? `Depth ${_fmtK(Number(p.top3_book_depth_usd))}` : '');
-    const askSzPart = p.top_ask_usd != null ? `Ask ${_fmtK(Number(p.top_ask_usd))}` : '';
-    const fillPart = fillP != null ? `<span class="${fillP < 0.35 ? 'neg' : (fillP < 0.55 ? 'warn' : 'pos')}">~${fillPctTxt} mkr fill</span>` : '';
-    const bookBits = [volPart, askSzPart, fillPart].filter(Boolean).join(' &bull; ');
-    const bookTxt = bookBits ? ` &bull; ${bookBits}` : '';
-    const dispTxt = (isBooks && p.book_dispersion_pct != null && Number(p.book_dispersion_pct) > 0) ? ` &bull; Disp ${Number(p.book_dispersion_pct).toFixed(1)}%` : '';
+      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${thinAskBadge}`
+      : `${execBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
+
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
       <div class="pk-main">
         <div class="pk-title">${sigPill(p)} <span>${escHtml(cleanSelection(p.selection))}</span> ${extraTag} ${heldTag}</div>
-        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${projTxt ? ' &bull; ' + escHtml(projTxt) : ''}${bookTxt}${dispTxt}</div>
-        ${!isBooks && p.pregame_notes ? `<div class="pk-intel">${escHtml(p.pregame_notes)}</div>` : ''}
+        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${stTxt ? ' ' + escHtml(stTxt) : ''}</div>
+      </div>
+      ${projHtml}
+      <div class="pk-cell">
+        <div class="pk-big blue">${m.pxDisp.toFixed(1)}&cent;</div>
       </div>
       <div class="pk-cell">
-        <div class="pk-big blue">${pxMain}</div>
-        <div class="pk-tiny">${pxSub}</div>
+        <div class="pk-big">${m.fairDisp.toFixed(1)}%</div>
       </div>
-      <div class="pk-cell">
-        <div class="pk-big">${(fairP*100).toFixed(1)}%</div>
-        <div class="pk-tiny">${fairSub}</div>
+      <div class="pk-cell" title="${m.fairDisp.toFixed(1)}% minus ${m.pxDisp.toFixed(1)}¢ = ${m.edgeDisp>=0?'+':''}${m.edgeDisp.toFixed(1)}% (${showBid?'at my bid':'fill now'})">
+        <div class="pk-big ${m.edgeDisp>=0?'pos':'neg'}">${m.edgeDisp>=0?'+':''}${m.edgeDisp.toFixed(1)}%</div>
       </div>
-      <div class="pk-cell">
-        <div class="pk-big ${evMain>=0?'pos':'neg'}">${fmtPct(evMain)}</div>
-        <div class="pk-tiny">${evAlt}</div>
-      </div>
-      ${col5Html}
+      ${pinHtml}
+      ${liqHtml}
       <div>${btnHtml}</div>
     </div>`;
-  }).join('') || (isBooks
-    ? '<div style="padding:28px;text-align:center;color:var(--muted);">No Pinnacle / sharp mispricings found for this filter. Click <b>&#8635; Scan Pinnacle</b> above to refresh live lines.</div>'
-    : '<div style="padding:28px;text-align:center;color:var(--muted);">No model plays match this filter. Try switching to All or clearing search.</div>');
+  };
+
+  let bodyHtml = '';
+  if (!shown.length) {
+    bodyHtml = isBooks
+      ? '<div style="padding:28px;text-align:center;color:var(--muted);">No Pinnacle / sharp plays match this filter (check Min Edge slider or click <b>&#8635; Scan Pinnacle</b>).</div>'
+      : '<div style="padding:28px;text-align:center;color:var(--muted);">No model plays match this filter. Try lowering the Min Edge slider or switching to All.</div>';
+  } else if (GROUP_BY === 'sport' || GROUP_BY === 'day') {
+    const groups = new Map();
+    shown.forEach(p => {
+      const k = GROUP_BY === 'sport' ? String(p.sport || 'OTHER') : String(p.event_date || '').slice(0, 10);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(p);
+    });
+    const keys = [...groups.keys()];
+    if (GROUP_BY === 'day') keys.sort();
+    bodyHtml = keys.map(k => {
+      const rows = groups.get(k);
+      const lbl = GROUP_BY === 'day' ? fmtDayLbl(k) : _sportName(k);
+      return `<div class="group-hdr"><span>${escHtml(lbl)}</span><span style="opacity:.75;">${rows.length} ${rows.length===1?'play':'plays'}</span></div>` +
+        rows.map(_renderRow).join('');
+    }).join('');
+  } else {
+    bodyHtml = shown.map(_renderRow).join('');
+  }
+  document.getElementById('picks-list').innerHTML = bodyHtml;
 
   const sm = document.getElementById('show-more-bar');
   if (list.length > shown.length) {
@@ -2457,10 +2634,14 @@ function openPlayModal(slug) {
   const rebPct = Number(p.api_rebate_pct || 0);
   const recStyle = p.exec_style || 'split';
   const fairP = isBook ? Number(p.book_fair_prob || p.combined_prob || 0.5) : Number(p.raw_model_prob || p.model_prob || p.combined_prob || 0.5);
-  const netAskEdgePts = (fairP - netEff) * 100;
+  const _r1 = x => Math.round(x * 10) / 10;
+  const fairDisp = _r1(fairP * 100);
+  const mkrDisp = _r1(mkrPx * 100);
+  const netDisp = _r1(netEff * 100);
+  const netAskEdgePts = _r1(fairDisp - netDisp);
   const netAskRoi = netEff > 0 ? ((fairP - netEff) / netEff) * 100 : 0;
   const grossAskRoi = eff > 0 ? ((fairP - eff) / eff) * 100 : 0;
-  const mkrEdgePts = (fairP - mkrPx) * 100;
+  const mkrEdgePts = _r1(fairDisp - mkrDisp);
   const mkrRoi = mkrPx > 0 ? ((fairP - mkrPx) / mkrPx) * 100 : 0;
   const fillP = p.maker_fill_prob != null ? Number(p.maker_fill_prob) : null;
   const fillAdjRoi = fillP != null ? (fillP * mkrRoi) : null;
@@ -2496,26 +2677,30 @@ function openPlayModal(slug) {
     : '';
   const revBox = (isBook && p.pinnacle_quote_str)
     ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Raw Two-Way Pinnacle Line &amp; Reverse Check:</b>
-       <div style="color:var(--muted);margin-top:4px;">Pinnacle Raw: <b>${escHtml(p.pinnacle_quote_str)}</b> &bull; Power-Devigged Fair: <b>${(fairP*100).toFixed(1)}% (${probToAmerican(fairP)})</b>${p.pinnacle_reverse_arb_ceiling!=null ? ` &bull; Reverse-Line Arb Ceiling: <b>${(Number(p.pinnacle_reverse_arb_ceiling)*100).toFixed(1)}c</b> (${p.reverse_arb_edge_cents>0?'<span class="pos">BEATS REVERSE +'+Number(p.reverse_arb_edge_cents).toFixed(1)+'c</span>':'Taker '+Number(p.reverse_arb_edge_cents||0).toFixed(1)+'c'})` : ''}</div></div>`
+       <div style="color:var(--muted);margin-top:4px;">Pinnacle Raw: <b>${escHtml(p.pinnacle_quote_str)}</b> &bull; Power-Devigged Fair: <b>${fairDisp.toFixed(1)}% (${probToAmerican(fairP)})</b>${p.pinnacle_reverse_arb_ceiling!=null ? ` &bull; Reverse-Line Arb Ceiling: <b>${(Number(p.pinnacle_reverse_arb_ceiling)*100).toFixed(1)}c</b> (${p.reverse_arb_edge_cents>0?'<span class="pos">BEATS REVERSE +'+Number(p.reverse_arb_edge_cents).toFixed(1)+'c</span>':'Taker '+Number(p.reverse_arb_edge_cents||0).toFixed(1)+'c'})` : ''}</div></div>`
     : '';
   const pinBox = (!isBook && p.pinnacle_prob != null)
     ? `<div class="m-box" style="border-color:rgba(234,179,8,0.35);"><b>Separate ${escHtml(p.pinnacle_source||'Pinnacle')} Check (Not Blended Into Model EV):</b>
-       <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')}${p.pinnacle_quote_str ? ' Raw <b>' + escHtml(p.pinnacle_quote_str) + '</b> &rarr;' : ''} Fair <b>${(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Pin Edge vs Bid <b class="${((Number(p.pinnacle_prob)-mkrPx)*100)>=0?'pos':'neg'}">${fmtPct((Number(p.pinnacle_prob)-mkrPx)*100)}</b> &bull; vs Ask <b class="${((Number(p.pinnacle_prob)-netEff)*100)>=0?'pos':'neg'}">${fmtPct((Number(p.pinnacle_prob)-netEff)*100)}</b></div></div>`
+       <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')}${p.pinnacle_quote_str ? ' Raw <b>' + escHtml(p.pinnacle_quote_str) + '</b> &rarr;' : ''} Fair <b>${_r1(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Pin Edge vs Bid <b class="${(_r1(_r1(Number(p.pinnacle_prob)*100)-mkrDisp))>=0?'pos':'neg'}">${fmtPct(_r1(_r1(Number(p.pinnacle_prob)*100)-mkrDisp))}</b> &bull; vs Fill Now <b class="${(_r1(_r1(Number(p.pinnacle_prob)*100)-netDisp))>=0?'pos':'neg'}">${fmtPct(_r1(_r1(Number(p.pinnacle_prob)*100)-netDisp))}</b></div></div>`
     : '';
   const volLine = p.market_volume_usd != null ? `Vol <b>$${Math.round(Number(p.market_volume_usd)).toLocaleString()}</b>` : `Depth <b>$${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</b>`;
   const oiLine = p.open_interest_usd != null ? ` &bull; OI $${Math.round(Number(p.open_interest_usd)).toLocaleString()}` : '';
   const askSzLine = p.top_ask_usd != null ? `Best Ask <b>$${Math.round(Number(p.top_ask_usd)).toLocaleString()}</b>` : `Top-3 $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}`;
   const qLine = p.is_front_of_queue ? '#1 Queue ($0 ahead)' : (p.effective_queue_ahead_usd != null ? `Queue $${Math.round(Number(p.effective_queue_ahead_usd)).toLocaleString()}` : '');
+  const projBox = (!isBook && (p.proj_display || p.proj_score))
+    ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Model Projection vs Line:</b> <span class="pos" style="font-weight:800;margin-left:4px;">${escHtml(p.proj_display || p.proj_score)}</span>${p.proj_score ? ` <span style="color:var(--muted);">&bull; Sim ${escHtml(p.proj_score)}</span>` : ''}</div>`
+    : '';
   document.getElementById('m-body').innerHTML = `
     ${execBox}
-    <div class="m-box"><b>${isBook ? 'Pinnacle vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}${!isBook && p.proj_score?' Sim: '+p.proj_score+'.':''}</div></div>
+    ${projBox}
+    <div class="m-box"><b>${isBook ? 'Pinnacle vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}</div></div>
     ${revBox}
     ${pinBox}
     ${!isBook && p.pregame_notes ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Live Pre-Game Intel:</b><div style="margin-top:3px;">${escHtml(p.pregame_notes)}</div></div>` : ''}
     <div class="m-grid">
-      <div class="m-box"><div class="kpi-l">${isBook ? 'Pinnacle / Book Fair' : 'Pure Model %'}</div><div class="kpi-v pos" style="font-size:18px;">${(fairP*100).toFixed(1)}%</div><div class="kpi-s">${fairSub} (${probToAmerican(fairP)})</div></div>
-      <div class="m-box"><div class="kpi-l">Ask + Net API Fee (${rebPct}% Rebate)</div><div class="kpi-v" style="font-size:18px;">${(netEff*100).toFixed(2)}c</div><div class="kpi-s">Model Edge <b class="${netAskEdgePts>=0?'pos':'neg'}">${fmtPct(netAskEdgePts)}</b> (${fmtPct(netAskRoi)} ROI &bull; ${netFeeC.toFixed(2)}c net / ${feeC.toFixed(2)}c gross &rarr; ${fmtPct(grossAskRoi)} gross ROI)</div></div>
-      <div class="m-box"><div class="kpi-l">Maker Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${(mkrPx*100).toFixed(1)}c</div><div class="kpi-s">Raw <b class="${mkrEdgePts>=0?'pos':'neg'}">${fmtPct(mkrEdgePts)}</b> (${fmtPct(mkrRoi)} ROI)${fillP!=null ? ` &bull; <b class="${fillP<0.35?'neg':(fillP<0.55?'warn':'pos')}">~${Math.round(fillP*100)}% fill</b> &rarr; E[ROI] <b>${fmtPct(fillAdjRoi)}</b>` : ''}</div></div>
+      <div class="m-box"><div class="kpi-l">${isBook ? 'Pinnacle / Book Fair' : 'Model Win %'}</div><div class="kpi-v pos" style="font-size:18px;">${fairDisp.toFixed(1)}%</div><div class="kpi-s">${fairSub} (${probToAmerican(fairP)})</div></div>
+      <div class="m-box"><div class="kpi-l">Fill Now (Ask + ${rebPct}% Rebate Net Fee)</div><div class="kpi-v" style="font-size:18px;">${netDisp.toFixed(1)}c</div><div class="kpi-s">Edge <b class="${netAskEdgePts>=0?'pos':'neg'}">${fmtPct(netAskEdgePts)}</b> (${fmtPct(netAskRoi)} ROI &bull; ${netFeeC.toFixed(2)}c net / ${feeC.toFixed(2)}c gross &rarr; ${fmtPct(grossAskRoi)} gross ROI)</div></div>
+      <div class="m-box"><div class="kpi-l">At My Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${mkrDisp.toFixed(1)}c</div><div class="kpi-s">Edge <b class="${mkrEdgePts>=0?'pos':'neg'}">${fmtPct(mkrEdgePts)}</b> (${fmtPct(mkrRoi)} ROI)${fillP!=null ? ` &bull; <b class="${fillP<0.35?'neg':(fillP<0.55?'warn':'pos')}">~${Math.round(fillP*100)}% fill</b> &rarr; E[ROI] <b>${fmtPct(fillAdjRoi)}</b>` : ''}</div></div>
       <div class="m-box"><div class="kpi-l">Order Book &amp; Volume (${escHtml(p.book_quality||'BOOK')})</div><div class="kpi-v" style="font-size:18px;">${p.market_volume_usd!=null ? '$'+Math.round(Number(p.market_volume_usd)).toLocaleString() : '$'+Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div><div class="kpi-s">${volLine}${oiLine} &bull; ${askSzLine}${qLine ? ' &bull; '+qLine : ''} &bull; Spread ${Number(p.spread_cents||0).toFixed(1)}c</div></div>
     </div>
     ${orderBox}`;
@@ -2765,141 +2950,365 @@ function runCalc() {
     `<div>Book Scanner Edge: <b class="${bkTkr>=0?'pos':'neg'}">${fmtPct(bkTkr)}</b> Taker &bull; <b class="${bkMkr>=0?'pos':'neg'}">${fmtPct(bkMkr)}</b> Maker ($0)</div>`;
 }
 
-function renderRecord(d) {
-  const c = d.clean_tiers || d.overall || {};
-  const lr = (d.learning_clean && d.learning_clean.ready) ? d.learning_clean : (d.learning || {});
-  const w = c.wins ?? 0, l = c.losses ?? 0;
-  document.getElementById('kpis').innerHTML = [
-    ['All-Time Record (Unique)', `${w}W&ndash;${l}L`, `${c.win_rate_pct ?? 'n/a'}% win (exp ${c.exp_win_rate_pct ?? 'n/a'}%) &bull; ${c.settled || 0} plays`],
-    ['All-Time Maker ($0 Fee) ROI', `<span class="${cls(c.maker_roi_pct)}">${fmtPct(c.maker_roi_pct)}</span>`, `${fmt$(c.maker_pnl_usd)} across ${c.settled || 0} graded`],
-    ['All-Time Instant Fill ROI', `<span class="${cls(c.taker_roi_pct)}">${fmtPct(c.taker_roi_pct)}</span>`, `${fmt$(c.taker_pnl_usd)} after taker fees`],
-    ['Closing Line Value', `<span class="${cls(c.mean_clv_cents)}">${c.mean_clv_cents!=null?(c.mean_clv_cents>=0?'+':'')+c.mean_clv_cents.toFixed(2)+'c':'n/a'}</span>`, lr.ready ? `Brier ${lr.model_brier.toFixed(4)} vs ${lr.market_brier.toFixed(4)}` : `Beat close ${c.beat_close_pct ?? 'n/a'}%`],
-  ].map(([lbl,v,s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+function resetTrackingFilters() {
+  ['tr-model', 'tr-sport', 'tr-btype', 'tr-date'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = 'ALL';
+  });
+  renderModelTracking();
+}
 
-  const curve = d.equity_curve || [];
-  const svg = document.getElementById('eq-chart');
-  if (curve.length < 2) {
-    svg.innerHTML = `<text x="350" y="115" text-anchor="middle" fill="#94a3b8" font-size="13">Waiting for graded plays...</text>`;
-  } else {
-    const mKey = curve[0].clean_maker_cum != null ? 'clean_maker_cum' : 'maker_cum';
-    const vals = curve.flatMap(p => [p[mKey], p.clean_taker_cum, 0]);
-    const mn = Math.min(...vals)-5, mx = Math.max(...vals)+5, W=700, H=220, pad=34;
-    const x = i => pad + (i/(curve.length-1))*(W-2*pad);
-    const y = v => H - pad - ((v-mn)/Math.max(1,mx-mn))*(H-2*pad);
-    const path = k => curve.map((p,i)=>`${i===0?'M':'L'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join(' ');
-    svg.innerHTML = `<line x1="${pad}" y1="${y(0).toFixed(1)}" x2="${W-pad}" y2="${y(0).toFixed(1)}" stroke="#334155" stroke-dasharray="4 4"/>
-      <path d="${path(mKey)}" fill="none" stroke="#22c55e" stroke-width="2.4"/>
-      <path d="${path('clean_taker_cum')}" fill="none" stroke="#38bdf8" stroke-width="2.2"/>`;
+function renderRecord(d) {
+  const all = (d && d.graded_plays)
+    ? d.graded_plays
+    : ((d && d.recent_settled) ? d.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
+
+  // Populate dynamic Model & Date filter options while preserving user selection across refreshes
+  const modSel = document.getElementById('tr-model');
+  if (modSel) {
+    const prev = modSel.value || 'ALL';
+    const counts = {};
+    all.forEach(t => {
+      const mv = String(t.model_version || '').trim() || '(unknown)';
+      counts[mv] = (counts[mv] || 0) + 1;
+    });
+    const models = Object.keys(counts).sort();
+    modSel.innerHTML = `<option value="ALL">All Models (${all.length})</option>` +
+      models.map(m => `<option value="${escHtml(m)}">${escHtml(m)} (${counts[m]})</option>`).join('');
+    if ([...modSel.options].some(o => o.value === prev)) modSel.value = prev;
+  }
+  const dtSel = document.getElementById('tr-date');
+  if (dtSel) {
+    const prev = dtSel.value || 'ALL';
+    const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
+    const latestDate = dates[0] || '';
+    dtSel.innerHTML = `<option value="ALL">All Dates (${dates.length})</option>` +
+      `<option value="LATEST">Latest Day${latestDate ? ' (' + latestDate + ')' : ''}</option>` +
+      dates.map(dt => `<option value="${dt}">${dt}</option>`).join('');
+    if ([...dtSel.options].some(o => o.value === prev)) dtSel.value = prev;
   }
 
-  document.getElementById('recs').innerHTML = (d.recommendations||[]).map(r =>
+  document.getElementById('recs').innerHTML = (d.recommendations || []).map(r =>
     `<div class="rec ${r.severity}"><div class="rec-t">${escHtml(r.title)}</div><div class="rec-d">${escHtml(r.detail)}</div></div>`
   ).join('') || '<div class="sub">All models calibrated cleanly.</div>';
 
-  const pendList = [...(d.best_value_bets || [])].sort((a, b) =>
+  const pendList = [...(d.model_plays || d.best_value_bets || [])].sort((a, b) =>
     String(a.event_date || '9').localeCompare(String(b.event_date || '9')) || String(a.sport || '').localeCompare(String(b.sport || ''))
   );
   const pCnt = document.getElementById('pend-grade-cnt');
   if (pCnt) pCnt.textContent = pendList.length;
   const pTbl = document.getElementById('pending-grade-tbl');
   if (pTbl) {
+    const _r1 = x => Math.round(x * 10) / 10;
     pTbl.innerHTML = pendList.length
-      ? `<thead><tr><th>Date</th><th>Sport</th><th>Matchup</th><th>Play</th><th class="num">Maker / Ask</th><th class="num">Model %</th><th class="num">Model Edge (vs Bid)</th></tr></thead><tbody>` +
+      ? `<thead><tr><th>Date</th><th>Model</th><th>Sport</th><th>Play</th><th>Projection</th><th class="num">Bid</th><th class="num">Model %</th><th class="num">Edge (at bid)</th></tr></thead><tbody>` +
         pendList.map(p => {
-          const mkr = Number(p.maker_bid_price || p.price_paid || 0.5);
-          const ask = Number(p.price_paid || 0.5);
-          const fair = Number(p.raw_model_prob || p.model_prob || p.combined_prob || 0.5);
-          const edgePts = (fair - mkr) * 100;
+          const mkrD = _r1(Number(p.maker_bid_price || p.price_paid || 0.5) * 100);
+          const fairD = _r1(Number(p.raw_model_prob || p.model_prob || p.combined_prob || 0.5) * 100);
+          const edgeD = _r1(fairD - mkrD);
           return `<tr>
             <td>${escHtml(String(p.event_date || '').slice(5))}</td>
+            <td><span class="badge b-mod">${escHtml(p.model_version || '—')}</span></td>
             <td><span class="badge b-spt">${escHtml(p.sport || '')}</span></td>
-            <td>${escHtml(p.matchup || '')}</td>
-            <td><b>${escHtml(cleanSelection(p.selection))}</b> ${p.kenpom_used ? '<span class="badge b-sharp">KenPom</span>' : ''}</td>
-            <td class="num"><span class="blue">${(mkr*100).toFixed(1)}c</span> / ${(ask*100).toFixed(1)}c</td>
-            <td class="num">${(fair*100).toFixed(1)}%</td>
-            <td class="num pos"><b>${edgePts>=0?'+':''}${edgePts.toFixed(1)}%</b></td>
+            <td><b>${escHtml(cleanSelection(p.selection))}</b> <span class="sub">${escHtml(p.matchup || '')}</span></td>
+            <td>${p.proj_display ? escHtml(p.proj_display) : '&mdash;'}</td>
+            <td class="num blue">${mkrD.toFixed(1)}c</td>
+            <td class="num">${fairD.toFixed(1)}%</td>
+            <td class="num ${edgeD>=0?'pos':'neg'}"><b>${edgeD>=0?'+':''}${edgeD.toFixed(1)}%</b></td>
           </tr>`;
         }).join('') + `</tbody>`
       : `<tbody><tr><td style="color:var(--muted);padding:12px;">No pending plays queued for grading right now.</td></tr></tbody>`;
   }
 
-  renderGradedHistory();
+  renderModelTracking();
   renderBreakdown(CUR_BREAK);
   const cfgTbl = document.getElementById('cfg-tbl');
   if (cfgTbl) {
     cfgTbl.innerHTML = `<thead><tr><th>Model</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
-      <tbody>${(d.model_configs||[]).map(x=>`<tr><td><b>${x.model_version}</b></td><td>${x.sport}</td><td class="num">${x.min_ev_pct??'-'}%</td></tr>`).join('')}</tbody>`;
+      <tbody>${(d.model_configs || []).map(x => `<tr><td><b>${x.model_version}</b></td><td>${x.sport}</td><td class="num">${x.min_ev_pct ?? '-'}%</td></tr>`).join('')}</tbody>`;
   }
 }
 
-function renderGradedHistory() {
+function renderModelTracking() {
   const all = (DATA && DATA.graded_plays)
     ? DATA.graded_plays
     : ((DATA && DATA.recent_settled) ? DATA.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
-  const dtSel = document.getElementById('gr-date');
+
+  const modF = document.getElementById('tr-model')?.value || 'ALL';
+  const spF = document.getElementById('tr-sport')?.value || 'ALL';
+  const btF = document.getElementById('tr-btype')?.value || 'ALL';
+  const dtF = document.getElementById('tr-date')?.value || 'ALL';
   const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
   const latestDate = dates[0] || '';
-  if (dtSel) {
-    const prev = dtSel.value || 'LATEST';
-    dtSel.innerHTML = `<option value="LATEST">Latest Day${latestDate ? ' (' + latestDate + ')' : ''}</option><option value="ALL">All Dates (${dates.length})</option>` +
-      dates.map(dt => `<option value="${dt}">${dt}</option>`).join('');
-    if ([...dtSel.options].some(o => o.value === prev)) dtSel.value = prev;
-  }
-  const dtFilter = dtSel ? dtSel.value : 'LATEST';
-  const spFilter = document.getElementById('gr-sport')?.value || 'ALL';
 
   const shown = all.filter(t => {
+    const mv = String(t.model_version || '').trim() || '(unknown)';
+    if (modF !== 'ALL' && mv !== modF) return false;
+    const sp = String(t.sport || '').toUpperCase();
+    if (spF !== 'ALL' && sp !== spF) return false;
+    const bt = String(t.bet_type || (sp === 'NFL_PROPS' ? 'PROPS' : String(t.market_type || '').toUpperCase()));
+    if (btF !== 'ALL' && bt !== btF) return false;
     const dt = String(t.event_date || '').slice(0, 10);
-    if (dtFilter === 'LATEST' && latestDate && dt !== latestDate) return false;
-    if (dtFilter !== 'LATEST' && dtFilter !== 'ALL' && dt !== dtFilter) return false;
-    if (spFilter !== 'ALL' && String(t.sport || '').toUpperCase() !== spFilter) return false;
+    if (dtF === 'LATEST' && latestDate && dt !== latestDate) return false;
+    if (dtF !== 'ALL' && dtF !== 'LATEST' && dt !== dtF) return false;
     return true;
   });
 
+  const scopeParts = [
+    modF !== 'ALL' ? modF : null,
+    spF !== 'ALL' ? spF : null,
+    btF !== 'ALL' ? btF : null,
+    dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : null),
+  ].filter(Boolean);
+  const scopeBadge = document.getElementById('tr-scope-badge');
+  if (scopeBadge) scopeBadge.textContent = `${scopeParts.length ? scopeParts.join(' • ') : 'All Graded Plays'} (${shown.length})`;
+
+  const n = shown.length;
   const w = shown.filter(t => t.status === 'WON').length;
-  const l = shown.length - w;
-  const wr = shown.length ? (100 * w / shown.length).toFixed(1) : '0.0';
+  const l = shown.filter(t => t.status === 'LOST').length;
+  const wrPct = n ? (100 * w / n) : null;
+  const _predP = t => {
+    const p = t.raw_model_prob != null ? Number(t.raw_model_prob) : (t.blended_prob != null ? Number(t.blended_prob) : null);
+    return (p != null && Number.isFinite(p) && p > 0 && p < 1) ? p : null;
+  };
+  const expProbs = shown.map(_predP).filter(v => v != null);
+  const expWrPct = expProbs.length ? (100 * expProbs.reduce((a, b) => a + b, 0) / expProbs.length) : null;
+  const wrDelta = (wrPct != null && expWrPct != null) ? (wrPct - expWrPct) : null;
+
   const staked = shown.reduce((a, t) => a + Number(t.paper_stake_usd || 0), 0);
   const tPnl = shown.reduce((a, t) => a + Number(t.paper_pnl_usd || 0), 0);
   const mPnl = shown.reduce((a, t) => a + Number(t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : (t.paper_pnl_usd || 0)), 0);
-  const mRoi = staked > 0 ? (100 * mPnl / staked) : 0;
-  const tRoi = staked > 0 ? (100 * tPnl / staked) : 0;
-  const scopeLabel = dtFilter === 'ALL'
-    ? 'All Dates'
-    : (dtFilter === 'LATEST' ? (latestDate || 'Latest Day') : dtFilter);
+  const mRoi = staked > 0 ? (100 * mPnl / staked) : null;
+  const tRoi = staked > 0 ? (100 * tPnl / staked) : null;
 
+  const clvRows = shown.filter(t => t.clv_cents != null && Number.isFinite(Number(t.clv_cents)));
+  const meanClv = clvRows.length ? (clvRows.reduce((a, t) => a + Number(t.clv_cents), 0) / clvRows.length) : null;
+  const beatClose = clvRows.length ? (100 * clvRows.filter(t => Number(t.clv_cents) > 0).length / clvRows.length) : null;
+
+  // Score projection accuracy across unique games with sim + actual scores
+  const gameSeen = new Set();
+  const marginErrs = [], totalErrs = [];
+  shown.forEach(t => {
+    const gk = String(t.event_slug || `${t.event_date}_${t.away_team}_${t.home_team}`);
+    if (gameSeen.has(gk)) return;
+    if (t.margin_proj_error != null && t.total_proj_error != null) {
+      gameSeen.add(gk);
+      marginErrs.push(Number(t.margin_proj_error));
+      totalErrs.push(Number(t.total_proj_error));
+    }
+  });
+  const mMae = marginErrs.length ? (marginErrs.reduce((a, v) => a + Math.abs(v), 0) / marginErrs.length) : null;
+  const tMae = totalErrs.length ? (totalErrs.reduce((a, v) => a + Math.abs(v), 0) / totalErrs.length) : null;
+
+  // 1. Dynamic KPI Strip
+  const wrDeltaHtml = wrDelta != null ? ` (<span class="${wrDelta >= 0 ? 'pos' : 'neg'}">${wrDelta >= 0 ? '+' : ''}${wrDelta.toFixed(1)}%</span>)` : '';
+  document.getElementById('kpis').innerHTML = [
+    ['Record vs Expected Win Rate', n ? `${w}W&ndash;${l}L` : '&mdash;', n ? `${wrPct.toFixed(1)}% actual vs ${expWrPct != null ? expWrPct.toFixed(1) + '%' : '—'} exp${wrDeltaHtml}` : 'No plays in filter'],
+    ['ROI (At My Bid / Fill Now)', mRoi != null ? `<span class="${cls(mRoi)}">${fmtPct(mRoi)}</span>` : '&mdash;', mRoi != null ? `Bid ${fmt$(mPnl)} &bull; Fill now <span class="${cls(tRoi)}">${fmtPct(tRoi)}</span> (${fmt$(tPnl)})` : 'No staked plays'],
+    ['Closing Line Value (CLV)', meanClv != null ? `<span class="${cls(meanClv)}">${meanClv >= 0 ? '+' : ''}${meanClv.toFixed(2)}c</span>` : '&mdash;', clvRows.length ? `Beat close ${beatClose.toFixed(0)}% across ${clvRows.length}/${n} plays` : 'No closing lines saved in filter'],
+    ['Projection Accuracy (MAE)', mMae != null ? `${mMae.toFixed(1)} <span style="font-size:13px;color:var(--muted);">pts</span>` : '&mdash;', mMae != null ? `Margin MAE ${mMae.toFixed(1)} &bull; Total MAE ${tMae.toFixed(1)} (${marginErrs.length} games)` : 'No final game scores in filter'],
+  ].map(([lbl, v, s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+
+  // 2. Calibration Chart SVG (Predicted Win % vs Actual Win %)
+  const calSvg = document.getElementById('cal-chart');
+  const calPill = document.getElementById('cal-brier-pill');
+  const calPairs = shown.map(t => {
+    const p = _predP(t);
+    const y = t.status === 'WON' ? 1 : (t.status === 'LOST' ? 0 : null);
+    const mp = t.market_mid_prob != null ? Number(t.market_mid_prob) : (t.price_paid != null ? Number(t.price_paid) : null);
+    return (p != null && y != null) ? { p, y, mp } : null;
+  }).filter(Boolean);
+  if (calPairs.length < 3) {
+    if (calPill) calPill.textContent = 'Need ≥3 graded plays';
+    if (calSvg) calSvg.innerHTML = `<text x="350" y="125" text-anchor="middle" fill="#94a3b8" font-size="13">Need at least 3 graded plays in this filter for calibration chart.</text>`;
+  } else {
+    const modBrier = calPairs.reduce((a, r) => a + (r.p - r.y) ** 2, 0) / calPairs.length;
+    const mktPairs = calPairs.filter(r => r.mp != null && r.mp > 0 && r.mp < 1);
+    const mktBrier = mktPairs.length ? (mktPairs.reduce((a, r) => a + (r.mp - r.y) ** 2, 0) / mktPairs.length) : null;
+    if (calPill) calPill.innerHTML = `Brier <b>${modBrier.toFixed(4)}</b>${mktBrier != null ? ` vs Mkt ${mktBrier.toFixed(4)}` : ''} (N=${calPairs.length})`;
+
+    const bins = [
+      [0.0, 0.35], [0.35, 0.45], [0.45, 0.55], [0.55, 0.65], [0.65, 0.75], [0.75, 1.01]
+    ].map(([lo, hi]) => {
+      const sub = calPairs.filter(r => r.p >= lo && r.p < hi);
+      if (!sub.length) return null;
+      return {
+        n: sub.length,
+        pred: sub.reduce((a, r) => a + r.p, 0) / sub.length,
+        act: sub.reduce((a, r) => a + r.y, 0) / sub.length,
+      };
+    }).filter(Boolean);
+
+    const W = 700, H = 240, pL = 48, pR = 24, pT = 20, pB = 34;
+    const sx = v => pL + v * (W - pL - pR);
+    const sy = v => H - pB - v * (H - pT - pB);
+    const grid = [0.2, 0.4, 0.6, 0.8].map(g =>
+      `<line x1="${pL}" y1="${sy(g).toFixed(1)}" x2="${W - pR}" y2="${sy(g).toFixed(1)}" stroke="#1e293b" stroke-width="1"/>` +
+      `<text x="${pL - 8}" y="${(sy(g) + 4).toFixed(1)}" text-anchor="end" fill="#64748b" font-size="10">${Math.round(g * 100)}%</text>` +
+      `<text x="${sx(g).toFixed(1)}" y="${H - 12}" text-anchor="middle" fill="#64748b" font-size="10">${Math.round(g * 100)}%</text>`
+    ).join('');
+    const poly = bins.map((b, i) => `${i === 0 ? 'M' : 'L'}${sx(b.pred).toFixed(1)},${sy(b.act).toFixed(1)}`).join(' ');
+    const dots = bins.map(b => {
+      const r = Math.min(12, Math.max(4.5, 3.5 + Math.sqrt(b.n) * 1.4));
+      const cx = sx(b.pred).toFixed(1), cy = sy(b.act).toFixed(1);
+      const col = Math.abs(b.act - b.pred) <= 0.08 ? '#22c55e' : (b.act > b.pred ? '#38bdf8' : '#f59e0b');
+      return `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.85" stroke="#0b1120" stroke-width="1.5">` +
+        `<title>Predicted ${(b.pred * 100).toFixed(1)}% vs Actual ${(b.act * 100).toFixed(1)}% (N=${b.n})</title></circle>` +
+        `<text x="${cx}" y="${(sy(b.act) - r - 4).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="10">${Math.round(b.act * 100)}% (n=${b.n})</text>`;
+    }).join('');
+    if (calSvg) {
+      calSvg.innerHTML = `${grid}
+        <line x1="${sx(0)}" y1="${sy(0)}" x2="${sx(1)}" y2="${sy(1)}" stroke="#475569" stroke-dasharray="5 5" stroke-width="1.3"/>
+        <path d="${poly}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-opacity="0.7"/>
+        ${dots}
+        <text x="${W / 2}" y="${H - 1}" text-anchor="middle" fill="#94a3b8" font-size="10.5">Predicted Model Win % (dashed = perfect calibration)</text>`;
+    }
+  }
+
+  // 3. Filtered Cumulative Return Curve SVG
+  const eqSvg = document.getElementById('eq-chart');
+  const chrono = [...shown].reverse();
+  if (chrono.length < 2) {
+    if (eqSvg) eqSvg.innerHTML = `<text x="350" y="125" text-anchor="middle" fill="#94a3b8" font-size="13">Need at least 2 graded plays for return curve.</text>`;
+  } else {
+    let mc = 0, tc = 0;
+    const pts = [{ m: 0, t: 0 }];
+    chrono.forEach(r => {
+      mc += Number(r.maker_paper_pnl_usd != null ? r.maker_paper_pnl_usd : (r.paper_pnl_usd || 0));
+      tc += Number(r.paper_pnl_usd || 0);
+      pts.push({ m: mc, t: tc });
+    });
+    const vals = pts.flatMap(p => [p.m, p.t, 0]);
+    const mn = Math.min(...vals) - 5, mx = Math.max(...vals) + 5, W = 700, H = 240, pad = 36;
+    const x = i => pad + (i / (pts.length - 1)) * (W - 2 * pad);
+    const y = v => H - pad - ((v - mn) / Math.max(1, mx - mn)) * (H - 2 * pad);
+    const path = k => pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join(' ');
+    if (eqSvg) {
+      eqSvg.innerHTML = `<line x1="${pad}" y1="${y(0).toFixed(1)}" x2="${W - pad}" y2="${y(0).toFixed(1)}" stroke="#334155" stroke-dasharray="4 4"/>
+        <path d="${path('m')}" fill="none" stroke="#22c55e" stroke-width="2.4"/>
+        <path d="${path('t')}" fill="none" stroke="#38bdf8" stroke-width="2.1"/>
+        <text x="${W - pad}" y="${Math.max(16, y(mc) - 6).toFixed(1)}" text-anchor="end" fill="#4ade80" font-size="11" font-weight="700">Bid ${fmt$(mc)}</text>
+        <text x="${W - pad}" y="${Math.min(H - 8, y(tc) + 14).toFixed(1)}" text-anchor="end" fill="#38bdf8" font-size="11" font-weight="700">Now ${fmt$(tc)}</text>`;
+    }
+  }
+
+  // 4. Results by Edge Bucket Table
+  const ebDefs = [
+    ['< 2%', -999, 2],
+    ['2% – 5%', 2, 5],
+    ['5% – 8%', 5, 8],
+    ['8% – 12%', 8, 12],
+    ['12%+', 12, 999],
+  ];
+  const ebTbl = document.getElementById('edge-bucket-tbl');
+  if (ebTbl) {
+    const ebRows = ebDefs.map(([lbl, lo, hi]) => {
+      const sub = shown.filter(t => {
+        const p = _predP(t);
+        const bid = Number(t.maker_bid_price != null ? t.maker_bid_price : (t.price_paid || 0.5));
+        if (p == null) return false;
+        const e = (p - bid) * 100;
+        return e >= lo && e < hi;
+      });
+      if (!sub.length) return `<tr><td><b>${lbl}</b></td><td class="num">0</td><td class="num">&mdash;</td><td class="num">&mdash;</td><td class="num">&mdash;</td><td class="num">&mdash;</td><td class="num">&mdash;</td></tr>`;
+      const sw = sub.filter(t => t.status === 'WON').length;
+      const sl = sub.filter(t => t.status === 'LOST').length;
+      const swr = 100 * sw / sub.length;
+      const sexp = 100 * sub.reduce((a, t) => a + (_predP(t) || 0.5), 0) / sub.length;
+      const sst = sub.reduce((a, t) => a + Number(t.paper_stake_usd || 0), 0);
+      const sm = sub.reduce((a, t) => a + Number(t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : (t.paper_pnl_usd || 0)), 0);
+      const st = sub.reduce((a, t) => a + Number(t.paper_pnl_usd || 0), 0);
+      const smr = sst > 0 ? 100 * sm / sst : null;
+      const str = sst > 0 ? 100 * st / sst : null;
+      const sclv = sub.filter(t => t.clv_cents != null);
+      const mclv = sclv.length ? (sclv.reduce((a, t) => a + Number(t.clv_cents), 0) / sclv.length) : null;
+      return `<tr>
+        <td><b>${lbl}</b></td>
+        <td class="num">${sub.length}</td>
+        <td class="num">${sw}W&ndash;${sl}L</td>
+        <td class="num">${swr.toFixed(1)}% <span class="sub">(${sexp.toFixed(1)}%)</span></td>
+        <td class="num ${cls(smr)}"><b>${smr != null ? fmtPct(smr) : '&mdash;'}</b></td>
+        <td class="num ${cls(str)}">${str != null ? fmtPct(str) : '&mdash;'}</td>
+        <td class="num ${cls(mclv)}">${mclv != null ? (mclv >= 0 ? '+' : '') + mclv.toFixed(1) + 'c' : '&mdash;'}</td>
+      </tr>`;
+    }).join('');
+    ebTbl.innerHTML = `<thead><tr><th>Edge Bucket</th><th class="num">Plays</th><th class="num">Record</th><th class="num">Win % (Exp)</th><th class="num">Bid ROI</th><th class="num">Fill Now</th><th class="num">CLV</th></tr></thead><tbody>${ebRows}</tbody>`;
+  }
+
+  // 5. Projection Accuracy vs Final Scores Table (grouped by sport)
+  const paTbl = document.getElementById('proj-acc-tbl');
+  if (paTbl) {
+    const bySp = {};
+    const seenGameSp = new Set();
+    shown.forEach(t => {
+      if (t.margin_proj_error == null || t.total_proj_error == null) return;
+      const sp = String(t.sport || 'OTHER').toUpperCase();
+      const gk = `${sp}|${t.event_slug || t.event_date + '_' + t.away_team + '_' + t.home_team}`;
+      if (seenGameSp.has(gk)) return;
+      seenGameSp.add(gk);
+      if (!bySp[sp]) bySp[sp] = { mErr: [], tErr: [] };
+      bySp[sp].mErr.push(Number(t.margin_proj_error));
+      bySp[sp].tErr.push(Number(t.total_proj_error));
+    });
+    const spKeys = Object.keys(bySp).sort();
+    const paRows = spKeys.map(sp => {
+      const g = bySp[sp];
+      const ng = g.mErr.length;
+      const mM = g.mErr.reduce((a, v) => a + Math.abs(v), 0) / ng;
+      const mB = g.mErr.reduce((a, v) => a + v, 0) / ng;
+      const tM = g.tErr.reduce((a, v) => a + Math.abs(v), 0) / ng;
+      const tB = g.tErr.reduce((a, v) => a + v, 0) / ng;
+      return `<tr>
+        <td><span class="badge b-spt">${escHtml(sp)}</span></td>
+        <td class="num">${ng}</td>
+        <td class="num"><b>${mM.toFixed(2)}</b></td>
+        <td class="num ${Math.abs(mB) > 2 ? 'warn' : ''}">${mB >= 0 ? '+' : ''}${mB.toFixed(2)}</td>
+        <td class="num"><b>${tM.toFixed(2)}</b></td>
+        <td class="num ${Math.abs(tB) > 2 ? 'warn' : ''}">${tB >= 0 ? '+' : ''}${tB.toFixed(2)}</td>
+      </tr>`;
+    }).join('');
+    paTbl.innerHTML = paRows
+      ? `<thead><tr><th>Sport</th><th class="num">Games</th><th class="num">Margin MAE</th><th class="num">Margin Bias</th><th class="num">Total MAE</th><th class="num">Total Bias</th></tr></thead><tbody>${paRows}</tbody>`
+      : `<tbody><tr><td style="color:var(--muted);padding:14px;text-align:center;">No games with stored score projections &amp; final scores in this filter.</td></tr></tbody>`;
+  }
+
+  // 6. Graded Plays Ledger (showing Model, Proj vs Line, Final, Bid/Close, CLV, Result, Return; dash when missing)
   const sumEl = document.getElementById('gr-summary');
   if (sumEl) {
-    sumEl.innerHTML = `
-      <span class="pill ${w>=l?'live':''}">${escHtml(scopeLabel)}:&nbsp;<b>${w}W&ndash;${l}L</b>&nbsp;(${wr}%)</span>
-      <span class="pill">Maker ($0 fee): <b class="${cls(mPnl)}" style="margin-left:4px;">${fmtPct(mRoi)} (${fmt$(mPnl)})</b></span>
-      <span class="pill">Instant Fill: <b class="${cls(tPnl)}" style="margin-left:4px;">${fmtPct(tRoi)} (${fmt$(tPnl)})</b></span>`;
+    sumEl.innerHTML = n ? `
+      <span class="pill ${w >= l ? 'live' : ''}"><b>${w}W&ndash;${l}L</b> (${wrPct.toFixed(1)}%)</span>
+      <span class="pill">Bid ROI: <b class="${cls(mRoi)}" style="margin-left:3px;">${mRoi != null ? fmtPct(mRoi) : '—'}</b></span>
+      <span class="pill">CLV: <b class="${cls(meanClv)}" style="margin-left:3px;">${meanClv != null ? (meanClv >= 0 ? '+' : '') + meanClv.toFixed(2) + 'c' : '—'}</b></span>` : '';
   }
 
   const tbl = document.getElementById('graded-hist-tbl');
   if (tbl) {
-    tbl.innerHTML = `<thead><tr><th>Date</th><th>Sport</th><th>Matchup</th><th>Play</th><th class="num">Mkr / Ask</th><th class="num">Fair</th><th>Final</th><th>Result</th><th class="num">Maker Return</th></tr></thead>
+    tbl.innerHTML = `<thead><tr><th>Date</th><th>Model</th><th>Sport / Type</th><th>Play</th><th>Proj vs Line</th><th>Final</th><th class="num">Bid / Close</th><th class="num">CLV</th><th>Result</th><th class="num">Return</th></tr></thead>
       <tbody>${shown.map(t => {
         const matchup = (t.away_team && t.home_team) ? `${t.away_team} @ ${t.home_team}` : (t.event_slug || '');
-        const ask = Number(t.price_paid || 0) * 100;
-        const mkr = Number(t.maker_bid_price != null ? t.maker_bid_price : (t.price_paid || 0)) * 100;
-        const fair = Number(t.blended_prob || 0) * 100;
-        const fin = t.final_score || (t.actual_away_score != null ? `${Math.round(t.actual_away_score)}-${Math.round(t.actual_home_score)}` : (t.actual_stat != null ? `Stat ${t.actual_stat}` : '-'));
+        const mkr = t.maker_bid_price != null ? Number(t.maker_bid_price) * 100 : (t.price_paid != null ? Number(t.price_paid) * 100 : null);
+        const clsPx = t.closing_side_price != null ? Number(t.closing_side_price) * 100 : null;
+        const clv = t.clv_cents != null ? Number(t.clv_cents) : null;
+        const fin = t.final_score || (t.actual_away_score != null ? `${Math.round(t.actual_away_score)}–${Math.round(t.actual_home_score)}` : (t.actual_stat != null ? `Stat ${t.actual_stat}` : '—'));
         const mp = t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : t.paper_pnl_usd;
+        const bt = t.bet_type || t.market_type || '';
         return `<tr>
-          <td>${(t.event_date||'').slice(5)}</td>
-          <td><span class="badge b-spt">${escHtml(t.sport||'')}</span></td>
-          <td>${escHtml(matchup)}</td>
-          <td><b>${escHtml(cleanSelection(t.selection))}</b></td>
-          <td class="num"><span class="blue">${mkr.toFixed(0)}c</span> / ${ask.toFixed(0)}c</td>
-          <td class="num">${fair.toFixed(0)}%</td>
+          <td>${escHtml((t.event_date || '').slice(5))}</td>
+          <td>${t.model_version ? `<span class="badge b-mod">${escHtml(t.model_version)}</span>` : '&mdash;'}</td>
+          <td><span class="badge b-spt">${escHtml(t.sport || '')}</span> <span class="sub">${escHtml(bt)}</span></td>
+          <td><b>${escHtml(cleanSelection(t.selection))}</b><div class="pk-tiny">${escHtml(matchup)}</div></td>
+          <td>${t.proj_display ? escHtml(t.proj_display) : '&mdash;'}</td>
           <td>${escHtml(String(fin))}</td>
-          <td><span class="badge ${t.status==='WON'?'b-ap':'b-inj'}">${t.status}</span></td>
-          <td class="num ${cls(mp)}"><b>${fmt$(mp)}</b></td>
+          <td class="num"><span class="blue">${mkr != null ? mkr.toFixed(1) + 'c' : '&mdash;'}</span> / ${clsPx != null ? clsPx.toFixed(1) + 'c' : '&mdash;'}</td>
+          <td class="num ${cls(clv)}">${clv != null ? (clv >= 0 ? '+' : '') + clv.toFixed(1) + 'c' : '&mdash;'}</td>
+          <td><span class="badge ${t.status === 'WON' ? 'b-ap' : 'b-inj'}">${escHtml(t.status || '—')}</span></td>
+          <td class="num ${cls(mp)}"><b>${mp != null ? fmt$(mp) : '&mdash;'}</b></td>
         </tr>`;
-      }).join('') || '<tr><td colspan="9" style="color:var(--muted);padding:16px;text-align:center;">No graded plays match this filter.</td></tr>'}</tbody>`;
+      }).join('') || '<tr><td colspan="10" style="color:var(--muted);padding:16px;text-align:center;">No graded plays match these filters.</td></tr>'}</tbody>`;
   }
 }
+
+function renderGradedHistory() { renderModelTracking(); }
 
 function renderBreakdown(key) {
   CUR_BREAK = key;

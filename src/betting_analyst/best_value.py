@@ -63,6 +63,151 @@ def _hours_to_start(rec: dict[str, Any], now_utc: datetime | None = None) -> flo
         return None
 
 
+def _selection_is_home_team(selection: str, away: str, home: str) -> bool | None:
+    """Return True if selection names the home team, False if away team, None if ambiguous."""
+    import re as _re
+
+    sel_clean = _re.sub(r"\((?:YES|NO)\)", "", str(selection or ""), flags=_re.IGNORECASE)
+    sel_clean = _re.sub(r"\bML\b", "", sel_clean, flags=_re.IGNORECASE)
+    sel_clean = _re.sub(r"[+-]\d+(?:\.\d+)?", "", sel_clean).strip().lower()
+    if not sel_clean:
+        return None
+    a_low = str(away or "").strip().lower()
+    h_low = str(home or "").strip().lower()
+    if h_low and (sel_clean == h_low or h_low in sel_clean or sel_clean in h_low):
+        if not (a_low and (sel_clean == a_low or a_low in sel_clean or sel_clean in a_low)):
+            return True
+    if a_low and (sel_clean == a_low or a_low in sel_clean or sel_clean in a_low):
+        return False
+    # Token overlap tiebreaker
+    sel_toks = set(_re.findall(r"[a-z0-9]+", sel_clean))
+    h_toks = set(_re.findall(r"[a-z0-9]+", h_low))
+    a_toks = set(_re.findall(r"[a-z0-9]+", a_low))
+    h_ov = len(sel_toks & h_toks)
+    a_ov = len(sel_toks & a_toks)
+    if h_ov != a_ov:
+        return h_ov > a_ov
+    return None
+
+
+def compute_projection_vs_line(rec: dict[str, Any]) -> dict[str, Any]:
+    """Compute the model's projected number against the market line and the signed gap favoring the pick.
+
+    Examples:
+      - TOTAL Over 137.5 (Sim 68.3-76.9 -> 145.2): `Proj 145.2 vs 137.5`, `proj_gap = +7.7`
+      - TOTAL Under 163.5 (Sim 79.5-80.2 -> 159.7): `Proj 159.7 vs 163.5`, `proj_gap = +3.8`
+      - SPREAD SAC +13.5 (Sim 105.3-117.2 -> SAC fair +11.9): `Proj +11.9 vs +13.5`, `proj_gap = +1.6`
+      - ML CHI ML (Sim 114.0-117.8 -> CHI +3.8): `Proj +3.8 vs PK`, `proj_gap = +3.8`
+      - PROP REC <5 (Proj 3.5): `Proj 3.5 vs 5`, `proj_gap = +1.5`
+    """
+    import re as _re
+
+    mt = str(rec.get("market_type") or rec.get("prop_type") or "").upper()
+    sel = str(rec.get("selection") or "")
+    sel_low = sel.lower()
+    away = str(rec.get("away_team") or "")
+    home = str(rec.get("home_team") or "")
+    sim_a = _safe_float(rec.get("sim_away_score"))
+    sim_h = _safe_float(rec.get("sim_home_score"))
+    proj_mean = _safe_float(rec.get("proj_mean"))
+    line_raw = _safe_float(rec.get("line"))
+
+    # Actual score diagnostics for settled games
+    act_a = _safe_float(rec.get("actual_away_score"))
+    act_h = _safe_float(rec.get("actual_home_score"))
+    total_err = None
+    margin_err = None
+    if sim_a is not None and sim_h is not None and act_a is not None and act_h is not None:
+        total_err = round((sim_a + sim_h) - (act_a + act_h), 2)
+        margin_err = round((sim_h - sim_a) - (act_h - act_a), 2)
+
+    out: dict[str, Any] = {
+        "proj_value": None,
+        "proj_line": None,
+        "proj_gap": None,
+        "proj_vs_line": None,
+        "proj_display": None,
+        "total_proj_error": total_err,
+        "margin_proj_error": margin_err,
+    }
+
+    if mt == "TOTAL" and sim_a is not None and sim_h is not None:
+        sim_tot = round(sim_a + sim_h, 1)
+        m_line = _re.search(r"(?:over|under)\s+([0-9]+(?:\.[0-9]+)?)", sel_low)
+        line_val = float(m_line.group(1)) if m_line else line_raw
+        if line_val is not None:
+            is_under = "under" in sel_low
+            gap = round((line_val - sim_tot) if is_under else (sim_tot - line_val), 1)
+            line_s = f"{line_val:g}"
+            out.update(
+                {
+                    "proj_value": sim_tot,
+                    "proj_line": line_val,
+                    "proj_gap": gap,
+                    "proj_vs_line": f"Proj {sim_tot:.1f} vs {line_s}",
+                    "proj_display": f"Proj {sim_tot:.1f} vs {line_s} · {gap:+.1f}",
+                }
+            )
+            return out
+
+    if mt == "SPREAD" and sim_a is not None and sim_h is not None:
+        m_sp = _re.search(r"([+-]\d+(?:\.\d+)?)", sel)
+        s_line = float(m_sp.group(1)) if m_sp else line_raw
+        is_home = _selection_is_home_team(sel, away, home)
+        if is_home is None:
+            is_home = str(rec.get("side") or "YES").upper() == "NO"
+        if s_line is not None:
+            sel_margin = (sim_h - sim_a) if is_home else (sim_a - sim_h)
+            fair_spread = round(-sel_margin, 1)
+            gap = round(sel_margin + s_line, 1)
+            out.update(
+                {
+                    "proj_value": fair_spread,
+                    "proj_line": s_line,
+                    "proj_gap": gap,
+                    "proj_vs_line": f"Proj {fair_spread:+.1f} vs {s_line:+.1f}",
+                    "proj_display": f"Proj {fair_spread:+.1f} vs {s_line:+.1f} · {gap:+.1f}",
+                }
+            )
+            return out
+
+    if mt == "ML" and sim_a is not None and sim_h is not None:
+        is_home = _selection_is_home_team(sel, away, home)
+        if is_home is None:
+            is_home = str(rec.get("side") or "YES").upper() == "NO"
+        sel_margin = round((sim_h - sim_a) if is_home else (sim_a - sim_h), 1)
+        out.update(
+            {
+                "proj_value": sel_margin,
+                "proj_line": 0.0,
+                "proj_gap": sel_margin,
+                "proj_vs_line": f"Proj {sel_margin:+.1f} vs PK",
+                "proj_display": f"Proj {sel_margin:+.1f} vs PK · {sel_margin:+.1f}",
+            }
+        )
+        return out
+
+    if proj_mean is not None:
+        m_pr = _re.search(r"(?:>=|<=|>|<|over|under)\s*([0-9]+(?:\.[0-9]+)?)", sel_low)
+        p_line = float(m_pr.group(1)) if m_pr else line_raw
+        if p_line is not None:
+            is_under = ("<" in sel_low) or ("under" in sel_low)
+            gap = round((p_line - proj_mean) if is_under else (proj_mean - p_line), 1)
+            line_s = f"{p_line:g}"
+            out.update(
+                {
+                    "proj_value": round(proj_mean, 1),
+                    "proj_line": p_line,
+                    "proj_gap": gap,
+                    "proj_vs_line": f"Proj {proj_mean:.1f} vs {line_s}",
+                    "proj_display": f"Proj {proj_mean:.1f} vs {line_s} · {gap:+.1f}",
+                }
+            )
+            return out
+
+    return out
+
+
 def _today_et_str(now_utc: datetime | None = None) -> str:
     dt = now_utc or datetime.now(timezone.utc)
     try:
@@ -319,6 +464,7 @@ def score_best_value_play(
     else:
         proj_str = str(rec.get("proj_str") or "")
 
+    proj_cmp = compute_projection_vs_line(rec)
     return {
         "trade_id": rec.get("trade_id"),
         "sport": sport,
@@ -328,6 +474,7 @@ def score_best_value_play(
         "start_time": str(rec.get("start_time") or ""),
         "market_slug": rec.get("market_slug"),
         "market_type": rec.get("market_type") or rec.get("prop_type") or "",
+        "line": _safe_float(rec.get("line")),
         "matchup": matchup,
         "away_team": away,
         "home_team": home,
@@ -374,7 +521,14 @@ def score_best_value_play(
         "value_score": value_score,
         "kelly_pct": round(k_capped * 100.0, 2),
         "rec_units": rec_units,
+        "sim_away_score": sim_a,
+        "sim_home_score": sim_h,
         "proj_score": proj_str,
+        "proj_value": proj_cmp["proj_value"],
+        "proj_line": proj_cmp["proj_line"],
+        "proj_gap": proj_cmp["proj_gap"],
+        "proj_vs_line": proj_cmp["proj_vs_line"],
+        "proj_display": proj_cmp["proj_display"],
         "reason": reason,
         "confidence_tier": "CHECK INJURY" if is_quarantined else ("A+ (Strong)" if value_score >= 65 else ("A (Solid)" if value_score >= 45 else "B (Lean)")),
         "tick": _safe_float(rec.get("tick"), 0.01) or 0.01,
@@ -619,6 +773,7 @@ def score_pure_model_play(
         pin_taker_ev = round(pt_ev, 2)
         pin_maker_ev = round(pm_ev, 2)
 
+    proj_cmp = compute_projection_vs_line(rec)
     return {
         "source": "pure_model",
         "trade_id": rec.get("trade_id"),
@@ -685,7 +840,14 @@ def score_pure_model_play(
         "value_score": value_score,
         "kelly_pct": round(k_capped * 100.0, 2),
         "rec_units": rec_units,
+        "sim_away_score": sim_a,
+        "sim_home_score": sim_h,
         "proj_score": proj_str,
+        "proj_value": proj_cmp["proj_value"],
+        "proj_line": proj_cmp["proj_line"],
+        "proj_gap": proj_cmp["proj_gap"],
+        "proj_vs_line": proj_cmp["proj_vs_line"],
+        "proj_display": proj_cmp["proj_display"],
         "reason": reason,
         "tick": tick,
         "min_qty": _safe_float(rec.get("min_qty"), 0.01) or 0.01,

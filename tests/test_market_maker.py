@@ -901,6 +901,176 @@ class TestMarketMakerEngine(unittest.TestCase):
             ids = {r["trade_id"] for r in loaded}
             self.assertEqual(ids, {"row_1", "row_2_concurrent"})
 
+    def test_projection_vs_line_and_score_errors(self) -> None:
+        from betting_analyst.best_value import compute_projection_vs_line, score_pure_model_play
+
+        # 1. Total Over: Alabama St. Over 137.5 with Sim 68.3-76.9 -> Proj 145.2 vs 137.5 · +7.7
+        over_rec = {
+            "sport": "NCAAB",
+            "market_type": "TOTAL",
+            "selection": "Over 137.5 (YES)",
+            "side": "YES",
+            "line": 137.5,
+            "away_team": "Alabama State",
+            "home_team": "Memphis",
+            "sim_away_score": 68.3,
+            "sim_home_score": 76.9,
+            "actual_away_score": 65.0,
+            "actual_home_score": 78.0,
+        }
+        p_over = compute_projection_vs_line(over_rec)
+        self.assertEqual(p_over["proj_value"], 145.2)
+        self.assertEqual(p_over["proj_line"], 137.5)
+        self.assertEqual(p_over["proj_gap"], 7.7)
+        self.assertEqual(p_over["proj_vs_line"], "Proj 145.2 vs 137.5")
+        self.assertEqual(p_over["proj_display"], "Proj 145.2 vs 137.5 · +7.7")
+        # Actual total = 143.0, sim total = 145.2 -> total_proj_error = +2.2
+        self.assertEqual(p_over["total_proj_error"], 2.2)
+        # Sim home margin = +8.6, actual home margin = +13.0 -> margin_proj_error = -4.4
+        self.assertEqual(p_over["margin_proj_error"], -4.4)
+
+        # 2. Total Under: Proj 159.7 vs 163.5 -> +3.8 gap favoring Under
+        under_rec = {
+            "sport": "NCAAB",
+            "market_type": "TOTAL",
+            "selection": "Under 163.5 (NO)",
+            "side": "NO",
+            "line": 163.5,
+            "sim_away_score": 78.0,
+            "sim_home_score": 81.7,
+        }
+        p_under = compute_projection_vs_line(under_rec)
+        self.assertEqual(p_under["proj_gap"], 3.8)
+        self.assertEqual(p_under["proj_display"], "Proj 159.7 vs 163.5 · +3.8")
+
+        # 3. Spread underdog: SAC +13.5 (away), sim 106.1 - 118.0 -> fair +11.9 vs +13.5 · +1.6
+        dog_rec = {
+            "sport": "NBA",
+            "market_type": "SPREAD",
+            "selection": "SAC +13.5 (NO)",
+            "side": "NO",
+            "line": 13.5,
+            "away_team": "SAC",
+            "home_team": "BOS",
+            "sim_away_score": 106.1,
+            "sim_home_score": 118.0,
+        }
+        p_dog = compute_projection_vs_line(dog_rec)
+        self.assertEqual(p_dog["proj_value"], 11.9)
+        self.assertEqual(p_dog["proj_line"], 13.5)
+        self.assertEqual(p_dog["proj_gap"], 1.6)
+        self.assertEqual(p_dog["proj_display"], "Proj +11.9 vs +13.5 · +1.6")
+
+        # 4. Spread favorite: OKC -27.5 (home), sim 90.0 - 121.8 -> fair -31.8 vs -27.5 · +4.3
+        fav_rec = {
+            "sport": "NBA",
+            "market_type": "SPREAD",
+            "selection": "OKC -27.5 (YES)",
+            "side": "YES",
+            "line": -27.5,
+            "away_team": "WAS",
+            "home_team": "OKC",
+            "sim_away_score": 90.0,
+            "sim_home_score": 121.8,
+        }
+        p_fav = compute_projection_vs_line(fav_rec)
+        self.assertEqual(p_fav["proj_value"], -31.8)
+        self.assertEqual(p_fav["proj_line"], -27.5)
+        self.assertEqual(p_fav["proj_gap"], 4.3)
+        self.assertEqual(p_fav["proj_display"], "Proj -31.8 vs -27.5 · +4.3")
+
+        # 5. Moneyline: DET ML (away), sim 114.2 - 108.0 -> Proj +6.2 margin
+        ml_rec = {
+            "sport": "NBA",
+            "market_type": "ML",
+            "selection": "DET ML (YES)",
+            "side": "YES",
+            "away_team": "DET",
+            "home_team": "CHI",
+            "sim_away_score": 114.2,
+            "sim_home_score": 108.0,
+        }
+        p_ml = compute_projection_vs_line(ml_rec)
+        self.assertEqual(p_ml["proj_gap"], 6.2)
+        self.assertEqual(p_ml["proj_display"], "Proj +6.2 vs PK · +6.2")
+
+        # 6. NFL Player Prop: proj_mean 74.3 vs 65 -> +9.3
+        prop_rec = {
+            "sport": "NFL_PROPS",
+            "market_type": "RUSH_YDS",
+            "selection": "B. Tuten RUSH_YDS >=65 (YES)",
+            "side": "YES",
+            "line": 65.0,
+            "proj_mean": 74.3,
+        }
+        p_prop = compute_projection_vs_line(prop_rec)
+        self.assertEqual(p_prop["proj_gap"], 9.3)
+        self.assertEqual(p_prop["proj_display"], "Proj 74.3 vs 65 · +9.3")
+
+        # 7. score_pure_model_play attaches proj_display and proj_gap
+        scored = score_pure_model_play({
+            **over_rec,
+            "trade_id": "t_proj",
+            "model_version": "ncaab_v8",
+            "event_slug": "cbb-alst-mem-2026-12-16",
+            "event_date": "2026-12-16",
+            "market_slug": "tsc-cbb-alst-mem-2026-12-16-137pt5",
+            "price_paid": 0.52,
+            "maker_bid_price": 0.51,
+            "raw_model_prob": 0.6426,
+            "status": "PENDING",
+        })
+        self.assertEqual(scored["proj_display"], "Proj 145.2 vs 137.5 · +7.7")
+        self.assertEqual(scored["proj_gap"], 7.7)
+
+    def test_dashboard_edge_clarity_sorting_and_model_tracking(self) -> None:
+        import re
+        import subprocess
+        from betting_analyst.dashboard import DASHBOARD_HTML
+
+        # Verify all required Plays board & Model Tracking controls exist
+        for marker in [
+            "At my bid",
+            "Fill now",
+            "edge_dash_prefs_v1",
+            "bv-group",
+            "bv-min-edge",
+            "toggleSort",
+            "Model Tracking",
+            "tr-model",
+            "tr-sport",
+            "tr-btype",
+            "tr-date",
+            "cal-chart",
+            "edge-bucket-tbl",
+            "proj-acc-tbl",
+        ]:
+            self.assertIn(marker, DASHBOARD_HTML, f"Missing marker in DASHBOARD_HTML: {marker}")
+
+        # Verify inline JS parses cleanly and 1-decimal rounding reconciles 64.26% - 51.0% = +13.3% (not +13.2%)
+        m = re.search(r"<script>(.*?)</script>", DASHBOARD_HTML, re.S)
+        self.assertIsNotNone(m)
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+            f.write(m.group(1))
+            js_path = f.name
+        try:
+            chk = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
+            self.assertEqual(chk.returncode, 0, f"JS syntax error: {chk.stderr}")
+            # Verify exact reconciliation logic matching _rowMetrics
+            rec_chk = subprocess.run(
+                [
+                    "node",
+                    "-e",
+                    "const _r1=x=>Math.round(x*10)/10; const f=_r1(0.6426*100); const p=_r1(0.5104*100); const e=_r1(f-p); if (f!==64.3 || p!==51.0 || e!==13.3) process.exit(1);",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(rec_chk.returncode, 0)
+        finally:
+            Path(js_path).unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()
+

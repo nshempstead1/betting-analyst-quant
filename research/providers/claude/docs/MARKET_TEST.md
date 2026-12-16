@@ -15,6 +15,10 @@
 - In every sport, adding `claude_v1` to the closing line gave no out-of-sample gain.
 - `nba_v4`, `nhl_v4` and `ncaab_v6` were also worse than the closing line. The v5 and v7 models promoted on 2026-12-16 have not been tested this way.
 
+## Against real Polymarket prices
+
+Tested on past Polymarket US trades, with prices estimated one hour before the start, the model does not beat Polymarket. Taker bets on 3¢ moneyline edges returned −11.1% in NBA and −10.7% in college, both with intervals below zero. NHL (+1.4%) and NFL (−1.5%) are inconclusive. Maker fills in college and NHL were positive but are only leads. See `experiments/2026-12-16-polymarket-backtest/README.md`.
+
 ## The live board
 
 `models/board.py` compares the model with live Polymarket US prices every 15 minutes and shows two edges:

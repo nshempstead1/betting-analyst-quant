@@ -554,10 +554,10 @@ def _register_live_watch_plays(
     pending_plays: list[dict[str, Any]],
     book_edge_plays: list[dict[str, Any]] | None = None,
 ) -> None:
-    """Register upcoming market slugs & sports so the background poller keeps their BBO & Pinnacle quotes live."""
+    """Register upcoming market slugs & sports in display priority order for live BBO & Pinnacle polling."""
     from betting_analyst.best_value import is_upcoming_play
 
-    scored: list[tuple[str, str]] = []
+    new_slugs: list[str] = []
     sports: set[str] = set()
     seen: set[str] = set()
     for coll in (pending_plays or [], book_edge_plays or []):
@@ -570,10 +570,11 @@ def _register_live_watch_plays(
                 sports.add(sp)
             if len(slug) >= 4 and slug not in seen:
                 seen.add(slug)
-                st = str(p.get("start_time") or p.get("event_date") or "9999")
-                scored.append((st, slug))
-    scored.sort(key=lambda x: x[0])
-    new_slugs = [slug for _, slug in scored[:60]]
+                new_slugs.append(slug)
+                if len(new_slugs) >= 60:
+                    break
+        if len(new_slugs) >= 60:
+            break
     with _LIVE_BBO_LOCK:
         changed = (new_slugs != _LIVE_WATCH_SLUGS) or (sports != _LIVE_WATCH_SPORTS)
         _LIVE_WATCH_SLUGS[:] = new_slugs
@@ -718,7 +719,43 @@ def start_live_quote_poller() -> bool:
                 slugs = list(_LIVE_WATCH_SLUGS)
                 sports = sorted(_LIVE_WATCH_SPORTS)
 
-            # 1. Refresh free keyless Pinnacle Arcadia direct cache every 3 min for active upcoming sports
+            # 1. Refresh live Polymarket US BBO gently (<= ~2.8 req/s) with immediate backoff on 429/1015
+            if slugs and now_ep >= backoff_until:
+                refreshed = 0
+                for slug in slugs:
+                    with _LIVE_BBO_LOCK:
+                        prev = _LIVE_BBO_CACHE.get(slug)
+                    if prev and (time.time() - float(prev.get("epoch") or 0.0)) < _LIVE_BBO_TTL_SEC:
+                        continue
+                    try:
+                        resp = pub.markets.bbo(slug) or {}
+                        bmd = resp.get("marketData") or {}
+                        yb = _quote_val(bmd.get("bestBid"))
+                        ya = _quote_val(bmd.get("bestAsk"))
+                        if yb is not None and ya is not None and 0.01 <= yb < ya <= 0.99:
+                            ts_u = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                            with _LIVE_BBO_LOCK:
+                                _LIVE_BBO_CACHE[slug] = {
+                                    "yes_bid": round(yb, 4),
+                                    "yes_ask": round(ya, 4),
+                                    "checked_utc": ts_u,
+                                    "epoch": time.time(),
+                                }
+                            refreshed += 1
+                    except Exception as exc:
+                        msg = str(exc).lower()
+                        if "429" in msg or "rate" in msg or "1015" in msg:
+                            with _LIVE_BBO_LOCK:
+                                _LIVE_POLLER_META["backoff_until_epoch"] = time.time() + 120.0
+                            break
+                    time.sleep(_LIVE_BBO_SLEEP_BETWEEN_REQ)
+
+                with _LIVE_BBO_LOCK:
+                    _LIVE_POLLER_META["cached_slugs"] = len(_LIVE_BBO_CACHE)
+                    if refreshed > 0:
+                        _LIVE_POLLER_META["last_sweep_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+            # 2. Refresh free keyless Pinnacle Arcadia direct cache every 3 min for active upcoming sports
             if sports:
                 try:
                     from betting_analyst.sharp_consensus import fetch_pinnacle_direct_cached
@@ -736,44 +773,6 @@ def start_live_quote_poller() -> bool:
                         time.sleep(0.25)
                 except Exception:
                     pass
-
-            # 2. Refresh live Polymarket US BBO gently (<= ~2.8 req/s) with immediate backoff on 429/1015
-            if not slugs or now_ep < backoff_until:
-                continue
-
-            refreshed = 0
-            for slug in slugs:
-                with _LIVE_BBO_LOCK:
-                    prev = _LIVE_BBO_CACHE.get(slug)
-                if prev and (time.time() - float(prev.get("epoch") or 0.0)) < _LIVE_BBO_TTL_SEC:
-                    continue
-                try:
-                    resp = pub.markets.bbo(slug) or {}
-                    bmd = resp.get("marketData") or {}
-                    yb = _quote_val(bmd.get("bestBid"))
-                    ya = _quote_val(bmd.get("bestAsk"))
-                    if yb is not None and ya is not None and 0.01 <= yb < ya <= 0.99:
-                        ts_u = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                        with _LIVE_BBO_LOCK:
-                            _LIVE_BBO_CACHE[slug] = {
-                                "yes_bid": round(yb, 4),
-                                "yes_ask": round(ya, 4),
-                                "checked_utc": ts_u,
-                                "epoch": time.time(),
-                            }
-                        refreshed += 1
-                except Exception as exc:
-                    msg = str(exc).lower()
-                    if "429" in msg or "rate" in msg or "1015" in msg:
-                        with _LIVE_BBO_LOCK:
-                            _LIVE_POLLER_META["backoff_until_epoch"] = time.time() + 120.0
-                        break
-                time.sleep(_LIVE_BBO_SLEEP_BETWEEN_REQ)
-
-            with _LIVE_BBO_LOCK:
-                _LIVE_POLLER_META["cached_slugs"] = len(_LIVE_BBO_CACHE)
-                if refreshed > 0:
-                    _LIVE_POLLER_META["last_sweep_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     threading.Thread(target=_loop, name="pm-live-quote-poller", daemon=True).start()
     return True
@@ -1383,7 +1382,8 @@ def build_dashboard_payload(
         list(book_edge_data.get("plays") or []),
         ws_live_books=ws_live_books,
     )
-    _register_live_watch_plays(pending_plays, book_edge_plays)
+    # Prioritize displayed Best Value & Model plays FIRST so every visible row gets <60s live BBO
+    _register_live_watch_plays(best_value_bets + model_plays, book_edge_plays)
     book_edge_meta: dict[str, Any] = {
         "generated_utc": book_edge_data.get("generated_utc"),
         "total_plays": len(book_edge_plays),
@@ -1521,6 +1521,7 @@ def build_dashboard_payload(
         "model_plays": model_plays,
         "book_edge_plays": book_edge_plays,
         "book_edge_meta": book_edge_meta,
+        "live_quotes_meta": dict(_LIVE_POLLER_META),
         "market_maker": market_maker_data,
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],

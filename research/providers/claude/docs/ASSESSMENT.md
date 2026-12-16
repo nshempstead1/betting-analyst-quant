@@ -158,7 +158,7 @@ Worker gaps, the proposed fixes and authentication are in [PERSISTENT_AGENT.md](
 
 ## Test results
 
-The full suite ran 114 tests on this branch: `OK (expected failures=19)`. An expected failure is a reproduced defect, not a passing check. When the defect is fixed, the marker must be removed or the run fails.
+The full suite ran 121 tests on this branch: `OK (expected failures=19)`. An expected failure is a reproduced defect, not a passing check. When the defect is fixed, the marker must be removed or the run fails.
 
 | File | Tests | Expected failures |
 |---|---|---|
@@ -167,6 +167,7 @@ The full suite ran 114 tests on this branch: `OK (expected failures=19)`. An exp
 | `test_claude_evaluation_stats.py` | 7 | 0 |
 | `test_claude_memory_ledger.py` | 3 | 0 |
 | `test_claude_game_model.py` | 10 | 0 |
+| `test_claude_board.py` | 7 | 0 |
 
 To reproduce the baselines and the spread and total results, put the snapshot CSVs in `data/cache/` and run:
 

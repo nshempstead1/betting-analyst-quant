@@ -1,0 +1,71 @@
+"""Checks on the live claude_v1 board: sides, fees, verdicts and grading."""
+
+import unittest
+from pathlib import Path
+
+from research.providers.claude.models import board
+from research.providers.claude.models.grade import won
+
+FC = {"p_home": 0.60, "margin": 3.0, "total": 220.0}
+
+
+class Model:
+    @staticmethod
+    def cover_prob(margin, p_home, home_line):
+        return 0.5 + (margin + home_line) / 40
+
+    @staticmethod
+    def over_prob(total, line):
+        return 0.5 + (total - line) / 40
+
+
+def market(kind, line, bid, ask):
+    return {"market_type": kind, "line": line, "yes_bid": bid, "yes_ask": ask, "away_team": "A", "home_team": "B", "event_date": "2026-12-16", "market_slug": "s"}
+
+
+class Board(unittest.TestCase):
+    def test_yes_is_the_away_side_or_the_over(self) -> None:
+        self.assertAlmostEqual(board.yes_prob(market("ML", None, 0.4, 0.41), FC, Model), 0.40)
+        # Away +3 is home -3: the model says home by exactly 3, so it is a coin flip.
+        self.assertAlmostEqual(board.yes_prob(market("SPREAD", 3.0, 0.5, 0.51), FC, Model), 0.5)
+        self.assertGreater(board.yes_prob(market("SPREAD", 7.0, 0.5, 0.51), FC, Model), 0.5)
+        self.assertLess(board.yes_prob(market("TOTAL", 230.0, 0.5, 0.51), FC, Model), 0.5)
+
+    def test_home_side_pays_one_minus_the_bid(self) -> None:
+        row = board.rows_for(market("ML", None, 0.45, 0.46), FC, Model, {}, "NHL")
+        self.assertEqual((row["pick"], row["side"], row["ask"]), ("B", "NO", 0.55))
+        self.assertAlmostEqual(row["fee"], 0.0695 * 0.55 * 0.45, places=4)
+        self.assertEqual(row["verdict"], "NO_PINNACLE")
+
+    def test_a_model_only_gap_is_never_called_value(self) -> None:
+        self.assertEqual(board.verdict(-0.01, 0.09, 0.08, -0.01), "MODEL_ONLY")
+        self.assertEqual(board.verdict(0.01, 0.05, 0.04, -0.005), "LEAN")
+        self.assertEqual(board.verdict(0.01, 0.02, 0.01, 0.01), "VALUE")
+        self.assertEqual(board.verdict(0.01, 0.2, 0.18, 0.01), "CHECK_NEWS")
+        self.assertEqual(board.verdict(None, 0.2, None, None), "NO_PINNACLE")
+
+    def test_zero_weight_means_pinnacle_alone(self) -> None:
+        self.assertAlmostEqual(board.fair_prob(0.8, 0.55, 0.0), 0.55)
+        self.assertTrue(0.55 < board.fair_prob(0.8, 0.55, 0.3) < 0.8)
+        for s in board.SPORTS:
+            self.assertTrue(0 <= board.MARKET_TEST[s]["weight"] < 0.5 and board.MARKET_TEST[s]["n"] > 1000)
+
+    def test_main_line_is_the_one_nearest_even(self) -> None:
+        picked = board.main_lines([market("TOTAL", 210.0, 0.8, 0.82), market("TOTAL", 220.0, 0.49, 0.51), market("ML", None, 0.3, 0.5)])
+        self.assertEqual([m["line"] for m in picked], [220.0])
+
+    def test_grading_sides_and_pushes(self) -> None:
+        self.assertEqual(won({"type": "SPREAD", "side": "YES", "line": 3.5}, 3, 0), 1.0)
+        self.assertEqual(won({"type": "SPREAD", "side": "NO", "line": 3.5}, 3, 0), 0.0)
+        self.assertIsNone(won({"type": "SPREAD", "side": "YES", "line": 3.0}, 3, 0))
+        self.assertEqual(won({"type": "ML", "side": "NO", "line": None}, 3, 0), 1.0)
+        self.assertEqual(won({"type": "TOTAL", "side": "NO", "line": 220.5}, 3, 219), 1.0)
+
+    def test_no_order_code_or_keys(self) -> None:
+        text = Path(board.__file__).read_text()
+        for word in ("SECRET", "KEY_ID", "ODDS_API", "pm_us_trade", "pm_us_bot", "orders."):
+            self.assertNotIn(word, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

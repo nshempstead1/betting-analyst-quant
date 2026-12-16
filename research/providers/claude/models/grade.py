@@ -49,6 +49,45 @@ def grade(forecasts: pd.DataFrame, results: pd.DataFrame) -> dict:
     return out
 
 
+def won(m: dict, margin_home: float, total: float) -> float | None:
+    """1 for a win, 0 for a loss, None for a push. YES is the away side or the over."""
+    value = {"ML": -margin_home, "SPREAD": -margin_home + (m["line"] or 0), "TOTAL": total - (m["line"] or 0)}[m["type"]]
+    if value == 0:
+        return None
+    return float((value > 0) == (m["side"] == "YES"))
+
+
+def grade_board(games: list[dict], sport: str, cache: Path) -> dict:
+    """Grade the live board: probabilities against Pinnacle, and paper results of each verdict."""
+    if not games:
+        return {"finished_games": 0}
+    df = pd.DataFrame(games)
+    df["game_date"] = pd.to_datetime(df["start_utc"], utc=True).dt.tz_convert(ZoneInfo("America/New_York")).dt.date.astype(str)
+    g = df.merge(load_games(sport, cache)[["game_date", "home_team", "away_team", "home_win", "margin_home", "total_points"]],
+                 left_on=["game_date", "home", "away"], right_on=["game_date", "home_team", "away_team"])
+    ours, pin, y, paper = [], [], [], {}
+    for r in g.itertuples():
+        for m in r.markets:
+            result = won(m, r.margin_home, r.total_points)
+            if m["type"] == "ML" and m["pinnacle"] is not None:
+                ours.append(m["model"])
+                pin.append(m["pinnacle"])
+                y.append(int(result or 0))
+            if result is not None and m["edge"] > 0:
+                cost = m["ask"] + m["fee"]
+                b = paper.setdefault(m["verdict"], {"bets": 0, "wins": 0, "staked": 0.0, "profit": 0.0})
+                b["bets"] += 1
+                b["wins"] += int(result)
+                b["staked"] += cost
+                b["profit"] += result - cost
+    out: dict = {"finished_games": len(g)}
+    if y:
+        out["moneyline"] = {"n": len(y), "claude_v1": round(float(log_loss_vec(np.array(ours), np.array(y)).mean()), 4),
+                            "pinnacle": round(float(log_loss_vec(np.array(pin), np.array(y)).mean()), 4)}
+    out["paper"] = {k: {"bets": b["bets"], "wins": b["wins"], "roi_pct": round(100 * b["profit"] / b["staked"], 1)} for k, b in paper.items()}
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--forecasts", type=Path, required=True)

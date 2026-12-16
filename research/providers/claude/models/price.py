@@ -37,6 +37,9 @@ COLLEGE_NAMES = {
     "Middle Tennessee State": "Middle Tennessee", "NC Asheville": "UNC Asheville", "NC Greensboro": "UNC Greensboro",
     "Queens": "Queens University", "St. Joseph's": "Saint Joseph's", "St. Peter's": "Saint Peter's",
     "UL - Lafayette": "Louisiana", "USC Upstate": "South Carolina Upstate", "Wisc Milwaukee": "Milwaukee",
+    # Polymarket US spellings.
+    "FDU": "Fairleigh Dickinson", "FSU": "Florida St.", "Grambling State": "Grambling", "LIU": "Long Island University",
+    "Louisiana-Monroe": "UL Monroe", "Miami (FL)": "Miami", "Miami (OH)": "Miami OH", "NAU": "Northern Arizona", "San Jose State": "San José St.",
 }
 
 
@@ -99,41 +102,38 @@ def market_for(capture: dict, gid: int) -> dict:
     return out
 
 
-def price_sport(sport: str, cache: Path, tape: Path, horizon_days: float, injuries: bool = True) -> list[dict]:
-    games = load_games(sport, cache)
-    cfg = json.loads(Path(f"configs/models/{FEATURE_CONFIG[sport]}.json").read_text())
-    cfg["external_anchors"] = {"kenpom_csv_path": "none", "auto_espn_bpi_fallback": False}
-    paper.DEFAULT_CACHE_DIR = cache
-    state = paper._build_latest_sport_state(games, sport, cfg)
-    model = ClaudeGameModel(sport)
-    model.fit(model.prepare(games))
+class LivePricer:
+    """claude_v1 fitted on every finished game, ready to project upcoming ones."""
 
-    cap = latest_capture(tape, sport)
-    asof = datetime.fromisoformat(cap["captured_utc"].replace("Z", "+00:00"))
-    season = int(games["season"].iloc[-1])
-    resolve = name_resolver(sport, set(state["snaps"]))
-    played = set(zip(games["game_date"].astype(str), games["home_team"], games["away_team"]))
-    intel = paper.load_pregame_intel(sport, cache_dir=cache) if injuries else {}
-    out, skipped = [], []
-    for g in sorted(cap["matchups"], key=lambda g: g["startTime"]):
-        start = datetime.fromisoformat(g["startTime"].replace("Z", "+00:00"))
-        if g.get("isLive") or not asof < start <= asof + timedelta(days=horizon_days):
-            continue
-        names = {p["alignment"]: p["name"] for p in g["participants"]}
-        home, away = resolve(names.get("home", "")), resolve(names.get("away", ""))
-        if not home or not away:
-            skipped.append(f"{names.get('away')} at {names.get('home')}")
-            continue
-        day = start.astimezone(EASTERN).date().isoformat()
-        if (day, home, away) in played:
-            continue
+    def __init__(self, sport: str, cache: Path, injuries: bool = True) -> None:
+        self.sport, self.cache = sport, cache
+        self.games = load_games(sport, cache)
+        self.cfg = json.loads(Path(f"configs/models/{FEATURE_CONFIG[sport]}.json").read_text())
+        self.cfg["external_anchors"] = {"kenpom_csv_path": "none", "auto_espn_bpi_fallback": False}
+        paper.DEFAULT_CACHE_DIR = cache
+        self.state = paper._build_latest_sport_state(self.games, sport, self.cfg)
+        self.model = ClaudeGameModel(sport)
+        self.model.fit(self.model.prepare(self.games))
+        self.teams = set(self.state["snaps"])
+        self.season = int(self.games["season"].iloc[-1])
+        self.data_through = str(self.games["game_date"].iloc[-1])
+        self.played = set(zip(self.games["game_date"].astype(str), self.games["home_team"], self.games["away_team"]))
+        self.use_injuries = injuries and sport != "NCAAB"
+        self.intel = paper.load_pregame_intel(sport, cache_dir=cache) if self.use_injuries else {}
+
+    def project(self, away: str, home: str, start_utc: str, neutral: bool = False) -> dict | None:
+        """Home-win probability, margin and total, or None if the game has already been played."""
+        sport, model, state = self.sport, self.model, self.state
+        day = datetime.fromisoformat(start_utc.replace("Z", "+00:00")).astimezone(EASTERN).date().isoformat()
+        if (day, home, away) in self.played:
+            return None
         ov = {}
-        if injuries and sport != "NCAAB":
-            ov = paper.build_auto_game_override(sport, away, home, game_start_utc=g["startTime"], intel=intel, cache_dir=cache,
-                                                home_rest=paper._compute_schedule_fatigue(state["recent_dates"].get(home, []), pd.Timestamp(day))[0],
-                                                away_rest=paper._compute_schedule_fatigue(state["recent_dates"].get(away, []), pd.Timestamp(day))[0])
+        if self.use_injuries:
+            rest = {t: paper._compute_schedule_fatigue(state["recent_dates"].get(t, []), pd.Timestamp(day))[0] for t in (home, away)}
+            ov = paper.build_auto_game_override(sport, away, home, game_start_utc=start_utc, intel=self.intel, cache_dir=self.cache,
+                                                home_rest=rest[home], away_rest=rest[away])
         try:
-            paper._project_sport_matchup(sport, away, home, day, False, games, _RowCatcher(), state, cfg, [], [], game_override=ov)
+            paper._project_sport_matchup(sport, away, home, day, neutral, self.games, _RowCatcher(), state, self.cfg, [], [], game_override=ov)
             raise RuntimeError("platform did not request a prediction")
         except _Row as caught:
             row = caught.args[0]
@@ -147,22 +147,41 @@ def price_sport(sport: str, cache: Path, tape: Path, horizon_days: float, injuri
                     row[f"{side}_goalie_gsax_pre"] = (1 - mix["backup_prob"]) * mix["starter_gsax"] + mix["backup_prob"] * mix["backup_gsax"]
         row = derive_sport_features(row, sport)
         hc, ac = (str(state["snaps"][t].get("conf")) for t in (home, away)) if sport == "NCAAB" else (None, None)
-        for k, v in model.live_ratings(home, away, pd.Timestamp(day), season, False, hc, ac).items():
+        for k, v in model.live_ratings(home, away, pd.Timestamp(day), self.season, neutral, hc, ac).items():
             row[k] = v
         p = model.predict(row).iloc[0]
-        margin, total = p["margin"] + shift_h - shift_a, p["total"] + shift_h + shift_a
         prob = float(norm.cdf(norm.ppf(p["p_home"]) + (shift_h - shift_a) / model.margin_sd))
-        rec = {"sport": sport, "start_utc": g["startTime"], "away": away, "home": home, "p_home": round(prob, 4),
-               "margin": round(float(margin), 2), "total": round(float(total), 2),
-               "injury_shift": round(shift_h - shift_a, 2)}
+        return {"p_home": round(prob, 4), "margin": round(float(p["margin"] + shift_h - shift_a), 2),
+                "total": round(float(p["total"] + shift_h + shift_a), 2), "injury_shift": round(shift_h - shift_a, 2)}
+
+
+def price_sport(sport: str, cache: Path, tape: Path, horizon_days: float, injuries: bool = True) -> list[dict]:
+    pricer = LivePricer(sport, cache, injuries)
+    cap = latest_capture(tape, sport)
+    asof = datetime.fromisoformat(cap["captured_utc"].replace("Z", "+00:00"))
+    resolve = name_resolver(sport, pricer.teams)
+    out, skipped = [], []
+    for g in sorted(cap["matchups"], key=lambda g: g["startTime"]):
+        start = datetime.fromisoformat(g["startTime"].replace("Z", "+00:00"))
+        if g.get("isLive") or not asof < start <= asof + timedelta(days=horizon_days):
+            continue
+        names = {p["alignment"]: p["name"] for p in g["participants"]}
+        home, away = resolve(names.get("home", "")), resolve(names.get("away", ""))
+        if not home or not away:
+            skipped.append(f"{names.get('away')} at {names.get('home')}")
+            continue
+        fc = pricer.project(away, home, g["startTime"])
+        if fc is None:
+            continue
+        rec = {"sport": sport, "start_utc": g["startTime"], "away": away, "home": home, **fc}
         mkt = market_for(cap, g["id"])
         if "home_prob" in mkt:
             rec["pinnacle_p_home"] = round(mkt["home_prob"], 4)
         if "spread" in mkt:
-            rec |= {"pinnacle_spread": mkt["spread"], "p_cover": round(model.cover_prob(margin, prob, mkt["spread"]), 4), "pinnacle_p_cover": round(mkt["cover_prob"], 4)}
+            rec |= {"pinnacle_spread": mkt["spread"], "p_cover": round(pricer.model.cover_prob(fc["margin"], fc["p_home"], mkt["spread"]), 4), "pinnacle_p_cover": round(mkt["cover_prob"], 4)}
         if "total" in mkt:
-            rec |= {"pinnacle_total": mkt["total"], "p_over": round(model.over_prob(total, mkt["total"]), 4), "pinnacle_p_over": round(mkt["over_prob"], 4)}
-        out.append(rec | {"prices_utc": cap["captured_utc"], "data_through": str(games["game_date"].iloc[-1]), "model": model.version})
+            rec |= {"pinnacle_total": mkt["total"], "p_over": round(pricer.model.over_prob(fc["total"], mkt["total"]), 4), "pinnacle_p_over": round(mkt["over_prob"], 4)}
+        out.append(rec | {"prices_utc": cap["captured_utc"], "data_through": pricer.data_through, "model": pricer.model.version})
     if skipped:
         print(f"{sport}: skipped {len(skipped)} games with unmatched team names: {', '.join(skipped[:8])}")
     return out

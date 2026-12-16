@@ -11,6 +11,9 @@ Updated 2026-12-16. Read `docs/ASSESSMENT.md` for the evidence.
 - `claude_v1` is built: better than the current NBA and college models, level on NHL and NFL. See `docs/CLAUDE_V1.md`.
 - Its first 77 forward forecasts are in `forecasts/`.
 
+- ESPN has free past odds (`evaluation/espn_odds.py`). claude_v1 loses to the closing line in all four sports; NHL is closest. See `docs/MARKET_TEST.md`.
+- Earlier closing lines as an input help NBA by 0.0098 on older games. Not yet scored or live.
+
 ## Next
 0. Price new slates with `models/price.py` and grade them with `models/grade.py`.
 1. Wait for Nick's decision on the holdout range.

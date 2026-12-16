@@ -34,7 +34,7 @@ Most of the college gain comes early in the season, when few games have been pla
 | Spread cover log loss, against a coin flip | +0.0118 (+0.0013 to +0.0223) |
 | Over/under log loss, against a coin flip | +0.0134 (+0.0055 to +0.0212) |
 
-All five are worse than the line or a coin flip. **Do not bet NFL spreads or totals from this model:** its cover and over probabilities are overconfident when it disagrees with the line. Whether the NBA, NHL and college models beat the market is still unknown, because past prices are missing. A gap from Pinnacle is not evidence of an edge.
+All five are worse than the line or a coin flip. **Do not bet NFL spreads or totals from this model:** its cover and over probabilities are overconfident when it disagrees with the line. The NBA, NHL and college models do not beat the closing line either; see [MARKET_TEST.md](MARKET_TEST.md). A gap from Pinnacle is not evidence of an edge.
 
 ## How it works
 

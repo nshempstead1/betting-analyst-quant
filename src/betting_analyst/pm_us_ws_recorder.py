@@ -33,7 +33,7 @@ DEFAULT_SHADOW_SUMMARY_PATH = DEFAULT_MM_DIR / "shadow_mm_summary.json"
 DEFAULT_SHADOW_LOCK_PATH = DEFAULT_MM_DIR / "shadow_mm.lock"
 DEFAULT_QUOTES_PATH = DEFAULT_MM_DIR / "mm_quotes_latest.json"
 
-MAX_WS_SUBSCRIPTIONS = 55
+MAX_WS_SUBSCRIPTIONS = 120
 PRICE_MOVE_LOOKBACK_SEC = 60.0
 PRICE_MOVE_THRESHOLD = 0.015  # 1.5c jump against resting quote within 60s => picked-off flag
 
@@ -645,6 +645,49 @@ def collect_target_ws_slugs(
                         continue
                     if r.get("status") in {"OPEN", "FILLED"}:
                         _add(r.get("market_slug"))
+        except Exception:
+            pass
+
+    # 1b. Always stream upcoming Best-Value / Model plays from paper ledgers & top Book Edge plays (zero REST rate-limits!)
+    data_root = Path(mm_dir).parent
+    paper_dir = data_root / "paper_trades"
+    if paper_dir.exists():
+        try:
+            from betting_analyst.best_value import is_upcoming_play
+
+            upcoming_rows: list[dict[str, Any]] = []
+            for lp in sorted(paper_dir.glob("*_paper_ledger.jsonl")):
+                try:
+                    with lp.open("r", encoding="utf-8") as fh:
+                        for line in fh:
+                            line = line.strip()
+                            if not line:
+                                continue
+                            try:
+                                r = json.loads(line)
+                            except Exception:
+                                continue
+                            if r.get("status") == "PENDING" and is_upcoming_play(r):
+                                upcoming_rows.append(r)
+                except Exception:
+                    continue
+            upcoming_rows.sort(
+                key=lambda x: (
+                    0 if x.get("confidence_tier") != "CHECK INJURY" else 1,
+                    -float(x.get("fee_adj_ev_pct") or 0.0),
+                )
+            )
+            for r in upcoming_rows[:55]:
+                _add(r.get("market_slug"))
+        except Exception:
+            pass
+
+    be_path = data_root / "reports" / "book_edge_latest.json"
+    if be_path.exists():
+        try:
+            be_payload = json.loads(be_path.read_text(encoding="utf-8"))
+            for p in (be_payload.get("plays") or [])[:20]:
+                _add(p.get("market_slug"))
         except Exception:
             pass
 

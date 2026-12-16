@@ -49,7 +49,11 @@ MM_DIR = DEFAULT_MM_DIR
 
 _MARKET_SEARCH_LOCK = threading.Lock()
 _MARKET_SEARCH_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_MARKET_QUERY_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_MARKET_BOOK_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _MARKET_SEARCH_TTL_SEC = 45.0
+_MARKET_QUERY_TTL_SEC = 30.0
+_MARKET_BOOK_TTL_SEC = 5.0
 
 
 def _quote_val(q: Any) -> float | None:
@@ -63,72 +67,301 @@ def _quote_val(q: Any) -> float | None:
         return None
 
 
-def _search_live_pm_us_markets(query: str, sport_filter: str = "ALL", limit: int = 18) -> dict[str, Any]:
-    """Strictly keyless public search across open Polymarket US sports markets (cached 45s)."""
-    q = str(query or "").strip().lower()
+def _market_obj_to_search_row(
+    m: dict[str, Any],
+    *,
+    sport_hint: str,
+    ev_slug: str,
+    ev_title: str,
+    ev_start: str,
+    now_utc: str,
+) -> dict[str, Any]:
+    mslug = str(m.get("slug") or "")
+    question = str(m.get("question") or m.get("title") or mslug)
+    outcome = str(m.get("title") or m.get("outcome") or "").strip()
+    yes_bid = _quote_val(m.get("bestBidQuote"))
+    yes_ask = _quote_val(m.get("bestAskQuote"))
+    tick = float(m.get("orderPriceMinTickSize") or 0.01)
+    min_qty = float(m.get("minimumTradeQty") or 0.01)
+    no_ask = round(1.0 - yes_bid, 4) if yes_bid is not None else None
+    no_bid = round(1.0 - yes_ask, 4) if yes_ask is not None else None
+    smt = str(m.get("sportsMarketType") or "").lower()
+    sp_lbl = sport_hint
+    if not sp_lbl:
+        low_s = f"{ev_slug} {mslug}".lower()
+        if "nfl" in low_s:
+            sp_lbl = "NFL_PROPS" if "player" in smt else "NFL"
+        elif "nba" in low_s:
+            sp_lbl = "NBA"
+        elif "nhl" in low_s:
+            sp_lbl = "NHL"
+        elif "cbb" in low_s or "ncaab" in low_s:
+            sp_lbl = "NCAAB"
+        else:
+            sp_lbl = "MARKET"
+    elif sp_lbl == "NFL" and "player" in smt:
+        sp_lbl = "NFL_PROPS"
+    return {
+        "sport": sp_lbl,
+        "event_slug": ev_slug,
+        "event_date": str(ev_start or "")[:10],
+        "start_time": ev_start,
+        "matchup": ev_title,
+        "market_slug": mslug,
+        "question": question,
+        "outcome": outcome,
+        "line": m.get("line"),
+        "sports_market_type": m.get("sportsMarketType") or "",
+        "yes_bid": round(yes_bid, 4) if yes_bid is not None else None,
+        "yes_ask": round(yes_ask, 4) if yes_ask is not None else None,
+        "no_bid": no_bid,
+        "no_ask": no_ask,
+        "tick": tick,
+        "min_qty": min_qty,
+        "checked_utc": now_utc,
+    }
+
+
+def _search_live_pm_us_markets(query: str, sport_filter: str = "ALL", limit: int = 24) -> dict[str, Any]:
+    """Strictly keyless public search across ALL open Polymarket US markets (games, props, futures, or direct slug)."""
+    q_raw = str(query or "").strip()
+    q = q_raw.lower()
     sp_req = str(sport_filter or "ALL").strip().upper()
     now_ts = time.time()
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if len(q) < 2:
         return {"ok": True, "checked_utc": now_utc, "results": []}
 
-    from betting_analyst.pm_us_paper import fetch_live_pm_us_events
+    matches_by_slug: dict[str, dict[str, Any]] = {}
 
-    sports = ("NFL", "NBA", "NHL", "NCAAB") if sp_req in {"ALL", ""} else ((sp_req,) if sp_req in {"NFL", "NBA", "NHL", "NCAAB"} else ("NFL",))
-    matches: list[dict[str, Any]] = []
+    # 1. Universal Polymarket US public search (covers futures, Super Bowl, NFC Champ, games, props, awards, or exact slug)
+    cache_key = f"{q}|{sp_req}"
+    with _MARKET_SEARCH_LOCK:
+        q_cached = _MARKET_QUERY_CACHE.get(cache_key)
+    if q_cached and (now_ts - q_cached[0]) < _MARKET_QUERY_TTL_SEC:
+        for row in q_cached[1]:
+            matches_by_slug[row["market_slug"]] = row
+    else:
+        uni_rows: list[dict[str, Any]] = []
+        try:
+            from polymarket_us import PolymarketUS
 
-    for sp in sports:
+            pub = PolymarketUS()
+            # Direct exact market slug lookup if user pasted a slug (e.g. aec-nfl-chi-buf-2026-12-19)
+            if " " not in q and "-" in q and len(q) >= 8:
+                try:
+                    m_resp = pub.markets.retrieve_by_slug(q)
+                    m_obj = (m_resp or {}).get("market") or m_resp or {}
+                    if isinstance(m_obj, dict) and m_obj.get("slug") and m_obj.get("status") == "MARKET_STATUS_OPEN":
+                        uni_rows.append(
+                            _market_obj_to_search_row(
+                                m_obj,
+                                sport_hint="",
+                                ev_slug=str(m_obj.get("eventSlug") or ""),
+                                ev_title=str(m_obj.get("eventTitle") or m_obj.get("question") or m_obj.get("slug")),
+                                ev_start=str(m_obj.get("gameStartTime") or m_obj.get("endDate") or ""),
+                                now_utc=now_utc,
+                            )
+                        )
+                except Exception:
+                    pass
+
+            # Universal public search endpoint (filter client-side: active == True and closed == False)
+            if not uni_rows:
+                sr = pub.search.query({"query": q_raw, "limit": 20}) or {}
+                for ev in sr.get("events") or []:
+                    if not ev.get("active") or ev.get("closed"):
+                        continue
+                    ev_slug = str(ev.get("slug") or "")
+                    ev_title = str(ev.get("title") or ev_slug)
+                    ev_start = str(ev.get("startTime") or ev.get("endDate") or "")
+                    for m in ev.get("markets") or []:
+                        if m.get("status") != "MARKET_STATUS_OPEN":
+                            continue
+                        row = _market_obj_to_search_row(
+                            m,
+                            sport_hint="",
+                            ev_slug=ev_slug,
+                            ev_title=ev_title,
+                            ev_start=ev_start,
+                            now_utc=now_utc,
+                        )
+                        if sp_req not in {"ALL", ""} and not row["sport"].startswith(sp_req):
+                            continue
+                        hay = f"{row['question']} {row['outcome']} {row['market_slug']} {ev_title} {ev_slug}".lower()
+                        if all(tok in hay for tok in q.split()):
+                            uni_rows.append(row)
+        except Exception:
+            uni_rows = []
         with _MARKET_SEARCH_LOCK:
-            cached = _MARKET_SEARCH_CACHE.get(sp)
-        if cached and (now_ts - cached[0]) < _MARKET_SEARCH_TTL_SEC:
-            events = cached[1]
-        else:
-            try:
-                events = fetch_live_pm_us_events(sp, max_events=12 if sp != "NCAAB" else 20)
-            except Exception:
-                events = []
+            _MARKET_QUERY_CACHE[cache_key] = (now_ts, uni_rows)
+        for row in uni_rows:
+            matches_by_slug[row["market_slug"]] = row
+
+    # 2. Merge cached 4-sport game/prop markets when few results came back from universal search
+    if len(matches_by_slug) < limit:
+        from betting_analyst.pm_us_paper import fetch_live_pm_us_events
+
+        sports = ("NFL", "NBA", "NHL", "NCAAB") if sp_req in {"ALL", ""} else ((sp_req,) if sp_req in {"NFL", "NBA", "NHL", "NCAAB"} else ("NFL",))
+        for sp in sports:
             with _MARKET_SEARCH_LOCK:
-                _MARKET_SEARCH_CACHE[sp] = (now_ts, events)
+                cached = _MARKET_SEARCH_CACHE.get(sp)
+            if cached and (now_ts - cached[0]) < _MARKET_SEARCH_TTL_SEC:
+                events = cached[1]
+            else:
+                try:
+                    events = fetch_live_pm_us_events(sp, max_events=12 if sp != "NCAAB" else 20)
+                except Exception:
+                    events = []
+                with _MARKET_SEARCH_LOCK:
+                    _MARKET_SEARCH_CACHE[sp] = (now_ts, events)
 
-        for ev in events:
-            ev_slug = str(ev.get("slug") or "")
-            ev_title = str(ev.get("title") or ev_slug)
-            ev_date = str(ev.get("startTime") or "")[:10]
-            for m in ev.get("markets") or []:
-                if m.get("status") != "MARKET_STATUS_OPEN":
-                    continue
-                mslug = str(m.get("slug") or "")
-                question = str(m.get("question") or mslug)
-                hay = f"{question} {mslug} {ev_title} {ev_slug}".lower()
-                if not all(tok in hay for tok in q.split()):
-                    continue
-                yes_bid = _quote_val(m.get("bestBidQuote"))
-                yes_ask = _quote_val(m.get("bestAskQuote"))
-                tick = float(m.get("orderPriceMinTickSize") or 0.01)
-                no_ask = round(1.0 - yes_bid, 4) if yes_bid is not None else None
-                no_bid = round(1.0 - yes_ask, 4) if yes_ask is not None else None
-                matches.append(
-                    {
-                        "sport": "NFL_PROPS" if (sp == "NFL" and "player" in str(m.get("sportsMarketType") or "").lower()) else sp,
-                        "event_slug": ev_slug,
-                        "event_date": ev_date,
-                        "matchup": ev_title,
-                        "market_slug": mslug,
-                        "question": question,
-                        "yes_bid": round(yes_bid, 4) if yes_bid is not None else None,
-                        "yes_ask": round(yes_ask, 4) if yes_ask is not None else None,
-                        "no_bid": no_bid,
-                        "no_ask": no_ask,
-                        "tick": tick,
-                        "checked_utc": now_utc,
-                    }
-                )
-                if len(matches) >= limit * 3:
-                    break
+            for ev in events:
+                ev_slug = str(ev.get("slug") or "")
+                ev_title = str(ev.get("title") or ev_slug)
+                ev_start = str(ev.get("startTime") or "")
+                for m in ev.get("markets") or []:
+                    if m.get("status") != "MARKET_STATUS_OPEN":
+                        continue
+                    mslug = str(m.get("slug") or "")
+                    if mslug in matches_by_slug:
+                        continue
+                    question = str(m.get("question") or mslug)
+                    hay = f"{question} {mslug} {ev_title} {ev_slug}".lower()
+                    if not all(tok in hay for tok in q.split()):
+                        continue
+                    matches_by_slug[mslug] = _market_obj_to_search_row(
+                        m,
+                        sport_hint=sp,
+                        ev_slug=ev_slug,
+                        ev_title=ev_title,
+                        ev_start=ev_start,
+                        now_utc=now_utc,
+                    )
+                    if len(matches_by_slug) >= limit * 3:
+                        break
 
-    # Prioritize quoted liquid markets first
-    matches.sort(key=lambda x: (0 if (x["yes_bid"] is not None and x["yes_ask"] is not None) else 1, abs((x["yes_ask"] or 0.5) - (x["yes_bid"] or 0.5))))
+    matches = list(matches_by_slug.values())
+    # Prioritize quoted liquid markets & primary ML/futures first
+    def _rank_key(x: dict[str, Any]) -> tuple[int, int, float]:
+        has_q = 0 if (x["yes_bid"] is not None and x["yes_ask"] is not None) else 1
+        ms = str(x["market_slug"]).lower()
+        is_main = 0 if (ms.startswith("aec-") or ms.startswith("tec-nfl-")) else (1 if not ("1h-" in ms or "2h-" in ms or "1q-" in ms) else 2)
+        sp_w = abs((x["yes_ask"] or 0.5) - (x["yes_bid"] or 0.5))
+        return (has_q, is_main, sp_w)
+
+    matches.sort(key=_rank_key)
     return {"ok": True, "checked_utc": now_utc, "results": matches[:limit]}
+
+
+def _fetch_live_pm_us_book(slug: str) -> dict[str, Any]:
+    """Strictly keyless public live order book + BBO + tick metadata for any Polymarket US market slug (cached 5s)."""
+    mslug = str(slug or "").strip()
+    now_ts = time.time()
+    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not mslug or len(mslug) < 4:
+        return {"ok": False, "error": "Market slug is required.", "checked_utc": now_utc}
+
+    with _MARKET_SEARCH_LOCK:
+        cached = _MARKET_BOOK_CACHE.get(mslug)
+    if cached and (now_ts - cached[0]) < _MARKET_BOOK_TTL_SEC:
+        return dict(cached[1])
+
+    from polymarket_us import PolymarketUS
+
+    pub = PolymarketUS()
+    m_meta: dict[str, Any] = {}
+    bbo_md: dict[str, Any] = {}
+    book_md: dict[str, Any] = {}
+    try:
+        m_resp = pub.markets.retrieve_by_slug(mslug) or {}
+        m_meta = m_resp.get("market") or m_resp or {}
+    except Exception as exc:
+        return {"ok": False, "error": f"Market lookup failed for {mslug}: {exc}", "checked_utc": now_utc}
+
+    try:
+        bk_resp = pub.markets.book(mslug) or {}
+        book_md = bk_resp.get("marketData") or {}
+    except Exception:
+        book_md = {}
+
+    try:
+        bbo_resp = pub.markets.bbo(mslug) or {}
+        bbo_md = bbo_resp.get("marketData") or {}
+    except Exception:
+        bbo_md = {}
+
+    def _parse_levels(raw: list[dict[str, Any]], invert: bool = False) -> list[dict[str, float]]:
+        out: list[dict[str, float]] = []
+        cum = 0.0
+        for lvl in (raw or [])[:6]:
+            px = _quote_val(lvl.get("px"))
+            qty = _quote_val(lvl.get("qty"))
+            if px is None or qty is None or qty <= 0:
+                continue
+            side_px = round(1.0 - px, 4) if invert else round(px, 4)
+            usd = round(side_px * qty, 2)
+            cum = round(cum + usd, 2)
+            out.append({"price": side_px, "yes_price": round(px, 4), "contracts": round(qty, 2), "usd": usd, "cum_usd": cum})
+        return out
+
+    raw_bids = book_md.get("bids") or []
+    raw_offers = book_md.get("offers") or []
+    yes_bids = _parse_levels(raw_bids, invert=False)
+    yes_asks = _parse_levels(raw_offers, invert=False)
+    # In binary YES/NO books, buying NO at (1 - yes_bid) hits YES bids; resting a NO bid at (1 - yes_ask) pairs with YES asks
+    no_asks = _parse_levels(raw_bids, invert=True)
+    no_bids = _parse_levels(raw_offers, invert=True)
+
+    yes_bid = _quote_val(bbo_md.get("bestBid"))
+    yes_ask = _quote_val(bbo_md.get("bestAsk"))
+    if yes_bid is None and yes_bids:
+        yes_bid = yes_bids[0]["price"]
+    if yes_ask is None and yes_asks:
+        yes_ask = yes_asks[0]["price"]
+    if yes_bid is None:
+        yes_bid = _quote_val(m_meta.get("bestBidQuote"))
+    if yes_ask is None:
+        yes_ask = _quote_val(m_meta.get("bestAskQuote"))
+
+    no_bid = round(1.0 - yes_ask, 4) if yes_ask is not None else None
+    no_ask = round(1.0 - yes_bid, 4) if yes_bid is not None else None
+    spread_c = round((yes_ask - yes_bid) * 100.0, 2) if (yes_bid is not None and yes_ask is not None) else None
+
+    tick = float(m_meta.get("orderPriceMinTickSize") or 0.01)
+    min_qty = float(m_meta.get("minimumTradeQty") or 0.01)
+    shares_traded = _quote_val(bbo_md.get("sharesTraded")) or _quote_val((book_md.get("stats") or {}).get("sharesTraded"))
+    open_interest = _quote_val(bbo_md.get("openInterest")) or _quote_val((book_md.get("stats") or {}).get("openInterest"))
+    last_trade_px = _quote_val(bbo_md.get("lastTradePx")) or _quote_val((book_md.get("stats") or {}).get("lastTradePx"))
+
+    payload = {
+        "ok": True,
+        "checked_utc": now_utc,
+        "price_source": "bestBid/bestAsk & book bids/offers",
+        "market_slug": str(m_meta.get("slug") or mslug),
+        "event_slug": str(m_meta.get("eventSlug") or ""),
+        "title": str(m_meta.get("title") or m_meta.get("question") or mslug),
+        "question": str(m_meta.get("question") or m_meta.get("title") or mslug),
+        "outcome": str(m_meta.get("outcome") or m_meta.get("title") or "YES"),
+        "status": str(m_meta.get("status") or ""),
+        "tick": tick,
+        "min_qty": min_qty,
+        "yes_bid": round(yes_bid, 4) if yes_bid is not None else None,
+        "yes_ask": round(yes_ask, 4) if yes_ask is not None else None,
+        "no_bid": no_bid,
+        "no_ask": no_ask,
+        "spread_cents": spread_c,
+        "shares_traded": round(shares_traded, 2) if shares_traded is not None else None,
+        "open_interest": round(open_interest, 2) if open_interest is not None else None,
+        "last_trade_px": round(last_trade_px, 4) if last_trade_px is not None else None,
+        "yes_bids": yes_bids,
+        "yes_asks": yes_asks,
+        "no_bids": no_bids,
+        "no_asks": no_asks,
+    }
+    with _MARKET_SEARCH_LOCK:
+        _MARKET_BOOK_CACHE[mslug] = (now_ts, payload)
+    return dict(payload)
 
 
 def is_live_trading_armed(include_account: bool) -> bool:
@@ -1058,6 +1291,7 @@ DASHBOARD_HTML = """<!doctype html>
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
         <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
         <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
+        <button id="nt-trade" class="ntab" onclick="showTab('trade')">Trade (API)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Model Tracking</button>
       </nav>
@@ -1381,6 +1615,136 @@ DASHBOARD_HTML = """<!doctype html>
     </details>
   </section>
 
+  <!-- TAB TRADE: DIRECT API ORDER DESK (ANY POLYMARKET US MARKET + LIVE ORDER BOOK + 70% REBATE MATH) -->
+  <section id="tab-trade" class="hidden" style="display:grid;gap:14px;">
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:12px;">
+      <span>
+        <b>Trade Any Polymarket US Market via API</b> &mdash;
+        Flat <span class="pos">0.0695</span> taker fee + <b>70% daily API rebate</b> thru Dec 31, 2026 (<b>~81% cheaper</b> than App Tier 1) &bull; <b>$0 fee</b> Post-Only GTC makers &bull; exact exchange ticks.
+      </span>
+      <span id="trd-bp-pill" class="pill live">Avail: $0.00</span>
+    </div>
+
+    <div class="desk-grid">
+      <!-- LEFT: UNIVERSAL MARKET FINDER + LIVE ORDER BOOK -->
+      <div class="desk-left">
+        <div class="card" style="display:grid;gap:10px;">
+          <div class="bar-row">
+            <b style="font-size:14px;">1. Find Any Market (Games, Spreads, Totals, Props, Futures)</b>
+            <div class="qbtns">
+              <button class="qbtn active" onclick="loadTradeBook('aec-nfl-chi-buf-2026-12-19', 'YES')">Bears ML (Sat)</button>
+              <button class="qbtn" onclick="loadTradeBook('tec-nfl-champ-2027-02-14-w-chibea', 'YES')">Bears Super Bowl</button>
+              <button class="qbtn" onclick="loadTradeBook('tec-nfl-nfcchamp-2027-01-31-w-chi', 'YES')">Bears NFC Champ</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="trd-q" type="text" placeholder="Search Bears, Bills, Super Bowl, NBA, NHL, props, or paste exact slug..." style="flex:1;min-width:220px;" onkeydown="if(event.key==='Enter') searchTradeMarkets()"/>
+            <select id="trd-sport">
+              <option value="ALL">All Markets</option>
+              <option value="NFL">NFL</option>
+              <option value="NBA">NBA</option>
+              <option value="NHL">NHL</option>
+              <option value="NCAAB">NCAAB</option>
+            </select>
+            <button class="btn-primary" style="padding:7px 14px;" onclick="searchTradeMarkets()">Search</button>
+          </div>
+          <div id="trd-search-res" class="scroll" style="max-height:220px;display:grid;gap:6px;">
+            <div class="sub">Click a quick preset above (e.g. <b>Bears ML (Sat)</b>) or search any team, player, future, or market slug.</div>
+          </div>
+        </div>
+
+        <div class="card" style="display:grid;gap:10px;">
+          <div class="bar-row">
+            <div>
+              <b id="trd-book-title" style="font-size:14px;">2. Live Order Book Depth</b>
+              <div id="trd-book-sub" class="sub">Select a market above to inspect live bids, asks, queue ahead, and tick size.</div>
+            </div>
+            <button id="btn-trd-refresh" class="qbtn hidden" onclick="refreshTradeBook()">&#8635; Refresh Book</button>
+          </div>
+          <div id="trd-book-meta" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+          <div id="trd-book-grid" class="two-col">
+            <div class="sub">No market loaded yet.</div>
+          </div>
+          <div style="font-size:11.5px;color:var(--amber);background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);border-radius:8px;padding:7px 10px;">
+            <b>Queue Tip (Thu Maintenance):</b> Polymarket US cancels all open GTC orders every <b>Thursday 6:00&ndash;8:00 AM ET</b> and reopens books empty at 8:00 AM ET. Re-posting maker bids right after 8:00 AM ET puts you near the front of the queue.
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: DIRECT API ORDER TICKET -->
+      <aside class="slip-panel">
+        <div class="bar-row">
+          <div>
+            <div style="font-size:15px;font-weight:800;">API Order Ticket</div>
+            <div id="trd-ticket-slug" class="sub" style="font-size:11.5px;">No market selected</div>
+          </div>
+          <span id="trd-tick-pill" class="pill">Tick: &mdash;</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <button id="trd-side-yes" class="qbtn active" style="padding:8px;font-size:13px;" onclick="setTradeSide('YES')">Buy YES</button>
+          <button id="trd-side-no" class="qbtn" style="padding:8px;font-size:13px;" onclick="setTradeSide('NO')">Buy NO</button>
+        </div>
+
+        <div style="display:grid;gap:6px;">
+          <label class="sub" style="font-weight:700;color:var(--txt);">Execution Style</label>
+          <select id="trd-style" onchange="onTradeStyleChange()">
+            <option value="maker" selected>Post-Only Maker (GTC &bull; $0 Fee)</option>
+            <option value="ioc">Fill Now (IOC Limit &bull; 70% API Rebate)</option>
+            <option value="split">Split 50/50 (50% IOC Ask + 50% $0 Maker Bid)</option>
+          </select>
+        </div>
+
+        <div style="display:grid;gap:6px;">
+          <div class="bar-row">
+            <label class="sub" style="font-weight:700;color:var(--txt);">Limit Price ($ per contract)</label>
+            <span id="trd-yes-sent" class="sub" style="font-size:11px;"></span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="trd-px" type="number" step="0.01" min="0.01" max="0.99" placeholder="0.4125" style="flex:1;font-weight:700;font-size:14px;" oninput="recalcTradeTicket()"/>
+            <button class="qbtn" onclick="snapTradePrice('bid')" title="Join current Best Bid (Maker)">Bid</button>
+            <button class="qbtn" onclick="snapTradePrice('jump')" title="Improve Best Bid by +1 tick (Front of Queue)">+1 Tick</button>
+            <button class="qbtn" onclick="snapTradePrice('ask')" title="Match current Best Ask (Fill Now)">Ask</button>
+          </div>
+        </div>
+
+        <div style="display:grid;gap:6px;">
+          <div class="bar-row">
+            <label class="sub" style="font-weight:700;color:var(--txt);">Dollar Stake ($)</label>
+            <span id="trd-qty-lbl" class="sub" style="font-weight:700;color:var(--blue);">0 contracts</span>
+          </div>
+          <input id="trd-usd" type="number" step="10" min="1" value="100" style="width:100%;font-weight:700;font-size:14px;" oninput="recalcTradeTicket()"/>
+          <div class="qbtns">
+            <button class="qbtn" onclick="setTradeUsd(50)">$50</button>
+            <button class="qbtn" onclick="setTradeUsd(100)">$100</button>
+            <button class="qbtn" onclick="setTradeUsd(250)">$250</button>
+            <button class="qbtn" onclick="setTradeUsd(500)">$500</button>
+            <button class="qbtn" onclick="setTradeUsd('max')">Max Avail</button>
+          </div>
+        </div>
+
+        <div id="trd-fee-box" class="m-box" style="display:grid;gap:5px;font-size:12px;">
+          <div class="sub">Select a market to see exact API fee, 70% rebate, and savings vs App Tier 1.</div>
+        </div>
+
+        <button id="btn-trd-preview" class="btn-primary" style="width:100%;" disabled onclick="previewTradeTicket()">Preview API Order &rarr;</button>
+        <div class="sub" style="font-size:11px;text-align:center;">
+          Always previews live via <code>POST /v1/order/preview</code> first. Nothing submits until you confirm. <a href="https://docs.polymarket.us/fees.md" target="_blank" style="color:var(--blue);">Fee schedule</a>.
+        </div>
+      </aside>
+    </div>
+
+    <details class="hood">
+      <summary><span>API Execution Playbook &mdash; How to Get the Best Price on Size</span><span class="pill">4 Rules</span></summary>
+      <div class="steps4" style="margin-bottom:0;">
+        <div class="step-box"><b>1. Tight Spread (0.25c&ndash;1c) + Deep Bid Queue</b>When the spread is tiny (e.g. Bears ML at 41.00c / 41.25c with $21k ahead on the bid), <b>Fill Now (IOC)</b> via API costs only ~0.51c net after the 70% daily rebate &mdash; guaranteed fill with zero slippage past your limit.</div>
+        <div class="step-box"><b>2. Wide Spread or Thin Ask (Futures / Props)</b>When the top ask is thin (e.g. Super Bowl 10c has $163 before jumping to 11c), never market-sweep: cap an <b>IOC limit</b> at 10c for the cheap contracts and rest a <b>Post-Only GTC Maker ($0 fee)</b> at 9c.</div>
+        <div class="step-box"><b>3. Click Any Price Row in the Book</b>Click a Bid level to join/improve maker queue, or click an Ask level to cap your IOC fill price. Prices automatically snap to the market&rsquo;s exact tick (<code>0.25c</code> on NFL ML, <code>1c</code> on futures).</div>
+        <div class="step-box"><b>4. Thursday 8:00 AM ET Queue Reset</b>All open GTC orders cancel during Thu 6&ndash;8 AM ET maintenance. Re-entering resting maker bids right after 8:00 AM ET jumps you to the front of an empty queue before weekend volume hits.</div>
+      </div>
+    </details>
+  </section>
+
   <!-- TAB 2: MY ACCOUNT (REAL POSITIONS, OPEN ORDERS & RECENT FILLS) -->
   <section id="tab-account" class="hidden" style="display:grid;gap:14px;">
     <div id="acct-kpis" class="kpi-grid"></div>
@@ -1673,13 +2037,399 @@ function showTab(t) {
   }
   document.getElementById('tab-picks')?.classList.toggle('hidden', !isDesk);
   document.getElementById('tab-mm')?.classList.toggle('hidden', t !== 'mm');
+  document.getElementById('tab-trade')?.classList.toggle('hidden', t !== 'trade');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
-  ['picks','books','mm','account','record'].forEach(k => {
+  ['picks','books','mm','trade','account','record'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
   if (isDesk) renderBestValue();
   if (t === 'mm') renderMarketMaker();
+  if (t === 'trade') initTradeTab();
+}
+
+// =========================================================================
+// DIRECT API TRADE DESK (ANY POLYMARKET US MARKET + LIVE BOOK + 70% REBATE)
+// =========================================================================
+let TRD_BOOK = null;
+let TRD_SIDE = 'YES';
+let TRD_SEARCH_RESULTS = [];
+
+function _tickDecimals(tick) {
+  const s = String(Number(tick || 0.01));
+  const dot = s.indexOf('.');
+  return dot >= 0 ? Math.max(2, Math.min(4, s.length - dot - 1)) : 2;
+}
+function _fmtCentsExact(p, tick) {
+  if (p == null || Number.isNaN(Number(p))) return '—';
+  const dec = Math.max(1, _tickDecimals(tick) - 2);
+  return (Number(p) * 100).toFixed(dec) + '¢';
+}
+function _syncTradeBpPill() {
+  const el = document.getElementById('trd-bp-pill');
+  if (!el) return;
+  if (DATA?.account?.connected && DATA.account.buying_power != null) {
+    el.textContent = `Avail: $${Number(DATA.account.buying_power).toFixed(2)}`;
+    el.className = 'pill live';
+  } else {
+    el.textContent = 'Read-Only Preview';
+    el.className = 'pill warn';
+  }
+}
+function initTradeTab() {
+  _syncTradeBpPill();
+  if (!TRD_BOOK && !window.__STATIC_OVERVIEW__) {
+    loadTradeBook('aec-nfl-chi-buf-2026-12-19', 'YES');
+  } else {
+    recalcTradeTicket();
+  }
+}
+
+async function searchTradeMarkets() {
+  if (window.__STATIC_OVERVIEW__) return;
+  const q = (document.getElementById('trd-q')?.value || '').trim();
+  const sp = document.getElementById('trd-sport')?.value || 'ALL';
+  const box = document.getElementById('trd-search-res');
+  if (!box) return;
+  if (q.length < 2) {
+    box.innerHTML = '<div class="sub">Type at least 2 characters (e.g. Bears, Bills, Super Bowl, or paste a market slug).</div>';
+    return;
+  }
+  box.innerHTML = '<div class="sub">Searching live Polymarket US markets...</div>';
+  try {
+    const r = await fetch(`/api/market/search?q=${encodeURIComponent(q)}&sport=${encodeURIComponent(sp)}`);
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      box.innerHTML = `<div class="neg">${escHtml(d.error || 'Search failed')}</div>`;
+      return;
+    }
+    TRD_SEARCH_RESULTS = d.results || [];
+    if (!TRD_SEARCH_RESULTS.length) {
+      box.innerHTML = '<div class="sub">No open Polymarket US markets matched.</div>';
+      return;
+    }
+    box.innerHTML = TRD_SEARCH_RESULTS.map(m => {
+      const tk = Number(m.tick || 0.01);
+      const yb = _fmtCentsExact(m.yes_bid, tk);
+      const ya = _fmtCentsExact(m.yes_ask, tk);
+      const na = _fmtCentsExact(m.no_ask, tk);
+      const outLbl = m.outcome && m.outcome !== m.question ? `<span class="badge b-a">${escHtml(m.outcome)}</span> ` : '';
+      return `<div style="background:var(--card);border:1px solid var(--border-soft);border-radius:9px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:700;font-size:13px;color:#fff;">${outLbl}${escHtml(m.question)}</div>
+          <div class="sub" style="font-size:11px;">${escHtml(m.matchup || '')} &bull; <code>${escHtml(m.market_slug)}</code> &bull; Tick ${(tk*100).toFixed(tk<0.01?2:0)}c</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="sub" style="font-variant-numeric:tabular-nums;">YES <b>${yb}/${ya}</b> &bull; NO <b>${na}</b></span>
+          <button class="qbtn active" onclick="loadTradeBook('${escHtml(m.market_slug)}','YES')">YES Book &rarr;</button>
+          <button class="qbtn" onclick="loadTradeBook('${escHtml(m.market_slug)}','NO')">NO Book &rarr;</button>
+        </div>
+      </div>`;
+    }).join('');
+  } catch (err) {
+    box.innerHTML = `<div class="neg">${escHtml(String(err))}</div>`;
+  }
+}
+
+async function loadTradeBook(slug, side) {
+  if (window.__STATIC_OVERVIEW__ || !slug) return;
+  TRD_SIDE = (side === 'NO') ? 'NO' : 'YES';
+  const titleEl = document.getElementById('trd-book-title');
+  const subEl = document.getElementById('trd-book-sub');
+  const gridEl = document.getElementById('trd-book-grid');
+  if (titleEl) titleEl.textContent = `Loading live order book for ${slug}...`;
+  if (gridEl) gridEl.innerHTML = '<div class="sub">Fetching live Polymarket US order book...</div>';
+  try {
+    const r = await fetch(`/api/market/book?slug=${encodeURIComponent(slug)}`);
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      if (titleEl) titleEl.textContent = 'Order Book Error';
+      if (gridEl) gridEl.innerHTML = `<div class="neg">${escHtml(d.error || 'Could not load live book')}</div>`;
+      return;
+    }
+    TRD_BOOK = d;
+    document.getElementById('btn-trd-refresh')?.classList.remove('hidden');
+    _syncTradeSideButtons();
+    renderTradeBook();
+    // Auto-fill best price for the currently selected execution style
+    const style = document.getElementById('trd-style')?.value || 'maker';
+    snapTradePrice(style === 'ioc' ? 'ask' : 'bid');
+    recalcTradeTicket();
+  } catch (err) {
+    if (gridEl) gridEl.innerHTML = `<div class="neg">${escHtml(String(err))}</div>`;
+  }
+}
+
+function refreshTradeBook() {
+  if (TRD_BOOK?.market_slug) loadTradeBook(TRD_BOOK.market_slug, TRD_SIDE);
+}
+
+function _syncTradeSideButtons() {
+  document.getElementById('trd-side-yes')?.classList.toggle('active', TRD_SIDE === 'YES');
+  document.getElementById('trd-side-no')?.classList.toggle('active', TRD_SIDE === 'NO');
+}
+
+function setTradeSide(side) {
+  TRD_SIDE = (side === 'NO') ? 'NO' : 'YES';
+  _syncTradeSideButtons();
+  if (TRD_BOOK) {
+    renderTradeBook();
+    const style = document.getElementById('trd-style')?.value || 'maker';
+    snapTradePrice(style === 'ioc' ? 'ask' : 'bid');
+    recalcTradeTicket();
+  }
+}
+
+function onTradeStyleChange() {
+  const style = document.getElementById('trd-style')?.value || 'maker';
+  if (TRD_BOOK) {
+    if (style === 'ioc') snapTradePrice('ask');
+    else if (style === 'maker') snapTradePrice('bid');
+  }
+  recalcTradeTicket();
+}
+
+function renderTradeBook() {
+  const b = TRD_BOOK;
+  if (!b) return;
+  const tk = Number(b.tick || 0.01);
+  const dec = _tickDecimals(tk);
+  const isYes = TRD_SIDE === 'YES';
+  const bids = isYes ? (b.yes_bids || []) : (b.no_bids || []);
+  const asks = isYes ? (b.yes_asks || []) : (b.no_asks || []);
+  const bestBid = isYes ? b.yes_bid : b.no_bid;
+  const bestAsk = isYes ? b.yes_ask : b.no_ask;
+
+  const titleEl = document.getElementById('trd-book-title');
+  const subEl = document.getElementById('trd-book-sub');
+  const metaEl = document.getElementById('trd-book-meta');
+  const gridEl = document.getElementById('trd-book-grid');
+  if (titleEl) titleEl.textContent = `${b.question || b.title} (${TRD_SIDE} Book)`;
+  if (subEl) subEl.textContent = `Checked ${b.checked_utc} • ${b.price_source || 'bestBid/bestAsk'} • Click any price level to populate your ticket`;
+  if (metaEl) {
+    const sprTxt = b.spread_cents != null ? `${Number(b.spread_cents).toFixed(tk < 0.01 ? 2 : 1)}c spread` : '—';
+    const volTxt = b.shares_traded != null ? `${Math.round(Number(b.shares_traded)).toLocaleString()} sh traded` : '';
+    const oiTxt = b.open_interest != null ? `OI ${Math.round(Number(b.open_interest)).toLocaleString()} sh` : '';
+    metaEl.innerHTML = [
+      `<span class="pill live">Best Bid: <b>${_fmtCentsExact(bestBid, tk)}</b></span>`,
+      `<span class="pill">Best Ask: <b>${_fmtCentsExact(bestAsk, tk)}</b></span>`,
+      `<span class="pill">${sprTxt}</span>`,
+      `<span class="pill">Tick: $${tk.toFixed(dec)}</span>`,
+      volTxt ? `<span class="pill">${volTxt}</span>` : '',
+      oiTxt ? `<span class="pill">${oiTxt}</span>` : '',
+    ].filter(Boolean).join('');
+  }
+
+  const _lvlRows = (lvls, kind) => {
+    if (!lvls.length) return `<tr><td colspan="4" class="sub" style="text-align:center;padding:10px;">No resting ${kind}s</td></tr>`;
+    return lvls.map((l, i) => `<tr style="cursor:pointer;" onclick="pickTradeBookLevel(${l.price}, '${kind}')" title="Click to set ${kind === 'bid' ? 'Maker' : 'IOC'} limit price to $${l.price.toFixed(dec)}">
+      <td class="${kind === 'bid' ? 'pos' : 'neg'}"><b>$${l.price.toFixed(dec)}</b> <span class="sub">(${(l.price*100).toFixed(Math.max(1,dec-2))}c)</span></td>
+      <td class="num">${Number(l.contracts).toLocaleString(undefined,{maximumFractionDigits:0})}</td>
+      <td class="num"><b>$${Number(l.usd).toLocaleString(undefined,{maximumFractionDigits:0})}</b></td>
+      <td class="num sub">$${Number(l.cum_usd).toLocaleString(undefined,{maximumFractionDigits:0})}</td>
+    </tr>`).join('');
+  };
+  if (gridEl) {
+    gridEl.innerHTML = `
+      <div>
+        <div class="sub" style="font-weight:700;margin-bottom:4px;color:var(--green);">${TRD_SIDE} Bids (Maker Queue Ahead — Click to Bid)</div>
+        <table><thead><tr><th>Price</th><th class="num">Qty</th><th class="num">Size $</th><th class="num">Cum $</th></tr></thead><tbody>${_lvlRows(bids, 'bid')}</tbody></table>
+      </div>
+      <div>
+        <div class="sub" style="font-weight:700;margin-bottom:4px;color:var(--red);">${TRD_SIDE} Asks (Fill Now Depth — Click to Take)</div>
+        <table><thead><tr><th>Price</th><th class="num">Qty</th><th class="num">Size $</th><th class="num">Cum $</th></tr></thead><tbody>${_lvlRows(asks, 'ask')}</tbody></table>
+      </div>`;
+  }
+
+  const slugEl = document.getElementById('trd-ticket-slug');
+  const tkEl = document.getElementById('trd-tick-pill');
+  const pxInp = document.getElementById('trd-px');
+  if (slugEl) slugEl.textContent = `${b.market_slug} • ${b.status === 'MARKET_STATUS_OPEN' ? 'OPEN' : b.status}`;
+  if (tkEl) tkEl.textContent = `Tick: $${tk.toFixed(dec)}`;
+  if (pxInp) pxInp.step = String(tk);
+}
+
+function pickTradeBookLevel(px, kind) {
+  if (!TRD_BOOK) return;
+  const dec = _tickDecimals(TRD_BOOK.tick);
+  const pxInp = document.getElementById('trd-px');
+  if (pxInp) pxInp.value = Number(px).toFixed(dec);
+  const stSel = document.getElementById('trd-style');
+  if (stSel && stSel.value !== 'split') {
+    stSel.value = (kind === 'ask') ? 'ioc' : 'maker';
+  }
+  recalcTradeTicket();
+}
+
+function snapTradePrice(which) {
+  if (!TRD_BOOK) return;
+  const tk = Number(TRD_BOOK.tick || 0.01);
+  const dec = _tickDecimals(tk);
+  const isYes = TRD_SIDE === 'YES';
+  const bid = isYes ? TRD_BOOK.yes_bid : TRD_BOOK.no_bid;
+  const ask = isYes ? TRD_BOOK.yes_ask : TRD_BOOK.no_ask;
+  let px = bid ?? ask ?? 0.5;
+  if (which === 'ask' && ask != null) px = ask;
+  else if (which === 'bid' && bid != null) px = bid;
+  else if (which === 'jump' && bid != null) {
+    const jumped = Math.round((bid + tk) / tk) * tk;
+    px = (ask != null && jumped >= ask - 1e-9) ? bid : jumped;
+  }
+  px = Math.min(0.99, Math.max(0.01, px));
+  const pxInp = document.getElementById('trd-px');
+  if (pxInp) pxInp.value = px.toFixed(dec);
+  recalcTradeTicket();
+}
+
+function setTradeUsd(val) {
+  const inp = document.getElementById('trd-usd');
+  if (!inp) return;
+  if (val === 'max') {
+    const bp = (DATA?.account?.connected && DATA.account.buying_power != null) ? Number(DATA.account.buying_power) : 500;
+    inp.value = Math.max(1, Math.floor(bp)).toFixed(0);
+  } else {
+    inp.value = String(val);
+  }
+  recalcTradeTicket();
+}
+
+function recalcTradeTicket() {
+  _syncTradeBpPill();
+  const b = TRD_BOOK;
+  const btn = document.getElementById('btn-trd-preview');
+  const box = document.getElementById('trd-fee-box');
+  const qtyEl = document.getElementById('trd-qty-lbl');
+  const yesSentEl = document.getElementById('trd-yes-sent');
+  if (!b) {
+    if (btn) btn.disabled = true;
+    return;
+  }
+  const tk = Number(b.tick || 0.01);
+  const dec = _tickDecimals(tk);
+  const style = document.getElementById('trd-style')?.value || 'maker';
+  const px = parseFloat(document.getElementById('trd-px')?.value || '0');
+  const usd = parseFloat(document.getElementById('trd-usd')?.value || '0');
+  const isYes = TRD_SIDE === 'YES';
+  const bid = isYes ? b.yes_bid : b.no_bid;
+  const ask = isYes ? b.yes_ask : b.no_ask;
+
+  if (!Number.isFinite(px) || px < 0.01 || px > 0.99 || !Number.isFinite(usd) || usd < 1) {
+    if (qtyEl) qtyEl.textContent = '0 contracts';
+    if (box) box.innerHTML = '<div class="warn">Enter a limit price between $0.01 and $0.99 and stake >= $1.</div>';
+    if (btn) btn.disabled = true;
+    return;
+  }
+
+  const ticksRatio = Math.round(px / tk);
+  const offTick = Math.abs(px - ticksRatio * tk) > 1e-6;
+  const yesValSent = isYes ? px : (1 - px);
+  if (yesSentEl) yesSentEl.textContent = `YES price.value sent: $${yesValSent.toFixed(dec)}`;
+
+  // For Split 50/50 use live ask + live bid; for Maker/IOC use exact entered limit price
+  const qty = Math.max(0, Math.floor(usd / px));
+  const payout = qty;
+  if (qtyEl) qtyEl.textContent = `${qty.toLocaleString()} contracts → $${payout.toLocaleString()} win`;
+
+  const appT1Fee = 0.11 * qty * px * (1 - px);
+  const apiGrossFee = 0.0695 * qty * px * (1 - px);
+  const apiRebate = 0.70 * apiGrossFee;
+  const apiNetFee = apiGrossFee - apiRebate;
+
+  let html = '';
+  if (offTick && style !== 'split') {
+    html += `<div class="neg"><b>Off-tick price:</b> Must be a multiple of $${tk.toFixed(dec)} (e.g. $${(ticksRatio*tk).toFixed(dec)}).</div>`;
+  }
+  if (style === 'maker') {
+    const cost = qty * px;
+    html += `
+      <div class="bar-row"><span>Order Type</span><b class="pos">Post-Only GTC Maker ($0 Fee)</b></div>
+      <div class="bar-row"><span>Max Cost (Locked)</span><b>$${cost.toFixed(2)}</b></div>
+      <div class="bar-row"><span>Exchange Fee</span><b class="pos">$0.00</b></div>
+      <div class="bar-row"><span>Saved vs App Taker (Tier 1)</span><b class="pos">+$${appT1Fee.toFixed(2)}</b></div>
+      ${ask != null && px >= ask - 1e-9 ? `<div class="warn" style="font-size:11px;">Warning: $${px.toFixed(dec)} is at/above Best Ask ($${ask.toFixed(dec)}) — Post-Only will reject instead of crossing. Click <b>Bid</b> or switch to <b>Fill Now (IOC)</b>.</div>` : ''}`;
+  } else if (style === 'ioc') {
+    const cost = qty * px;
+    const effPx = qty > 0 ? (px + apiNetFee / qty) : px;
+    const saved = Math.max(0, appT1Fee - apiNetFee);
+    html += `
+      <div class="bar-row"><span>Order Type</span><b class="blue">IOC Limit (Cap $${px.toFixed(dec)}, Zero Slippage)</b></div>
+      <div class="bar-row"><span>Upfront Max Cost + Gross Fee</span><b>$${(cost + apiGrossFee).toFixed(2)}</b> <span class="sub">($${apiGrossFee.toFixed(2)} fee)</span></div>
+      <div class="bar-row"><span>70% Daily API Rebate (thru Dec 31)</span><b class="pos">&minus;$${apiRebate.toFixed(2)}</b></div>
+      <div class="bar-row"><span>Net API Cost / Effective Price</span><b>$${(cost + apiNetFee).toFixed(2)} (${(effPx*100).toFixed(2)}c)</b></div>
+      <div class="bar-row"><span>Saved vs App Tier 1 (&Theta;=0.11)</span><b class="pos">+$${saved.toFixed(2)}</b></div>`;
+  } else {
+    const askP = ask ?? px, bidP = bid ?? px;
+    const halfUsd = usd * 0.5;
+    const qIoc = Math.floor(halfUsd / askP), qMkr = Math.floor(halfUsd / bidP);
+    const gFee = 0.0695 * qIoc * askP * (1 - askP);
+    const nFee = gFee * 0.30;
+    const appEq = 0.11 * (qIoc + qMkr) * askP * (1 - askP);
+    html += `
+      <div class="bar-row"><span>Leg 1 (50% Fill Now IOC @ $${askP.toFixed(dec)})</span><b>${qIoc.toLocaleString()} qty</b></div>
+      <div class="bar-row"><span>Leg 2 (50% $0 Maker GTC @ $${bidP.toFixed(dec)})</span><b>${qMkr.toLocaleString()} qty</b></div>
+      <div class="bar-row"><span>Est. Net API Fee (w/ 70% Rebate)</span><b class="pos">$${nFee.toFixed(2)}</b> <span class="sub">($${gFee.toFixed(2)} gross)</span></div>
+      <div class="bar-row"><span>Saved vs App Tier 1 Full Taker</span><b class="pos">+$${Math.max(0, appEq - nFee).toFixed(2)}</b></div>`;
+  }
+  if (box) box.innerHTML = html;
+  const acctOk = Boolean(DATA?.account?.connected);
+  if (btn) {
+    btn.disabled = !acctOk || qty < 1 || (offTick && style !== 'split') || b.status !== 'MARKET_STATUS_OPEN';
+    btn.textContent = !acctOk ? 'Connect Account Keys on Server to Preview' : (style === 'split' ? 'Preview Split 50/50 API Orders →' : 'Preview API Order →');
+  }
+}
+
+async function previewTradeTicket() {
+  const b = TRD_BOOK;
+  if (!b) return;
+  const btn = document.getElementById('btn-trd-preview');
+  const style = document.getElementById('trd-style')?.value || 'maker';
+  const tk = Number(b.tick || 0.01);
+  const dec = _tickDecimals(tk);
+  const px = parseFloat(document.getElementById('trd-px')?.value || '0');
+  const usd = parseFloat(document.getElementById('trd-usd')?.value || '0');
+  const qty = Math.floor(usd / px);
+  const sel = `${b.question || b.title} (${TRD_SIDE})`;
+
+  if (style === 'split') {
+    await _postCustomOrdersPreview(
+      [{ market_slug: b.market_slug, side: TRD_SIDE, stake_usd: Math.max(2, Math.round(usd * 100) / 100), selection: sel, sport: '', matchup: b.title || b.market_slug }],
+      'split',
+      `Split 50/50 API Preview (${TRD_SIDE})`,
+      btn
+    );
+    return;
+  }
+
+  const prevTxt = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Previewing live via API...'; }
+  try {
+    const r = await fetch('/api/order/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        market_slug: b.market_slug,
+        side: TRD_SIDE,
+        price_paid: px.toFixed(dec),
+        quantity: qty,
+        order_style: style,
+        selection: sel,
+        sport: '',
+        matchup: b.title || b.market_slug,
+      }),
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) {
+      alert('API Preview rejected: ' + (data.error || r.statusText));
+      return;
+    }
+    CUR_PREVIEW = data;
+    renderOrderPreviewModal(data, `API Order Preview (${style === 'maker' ? 'Post-Only Maker $0' : 'IOC Fill Now'})`);
+  } catch (err) {
+    alert('API Preview failed: ' + err);
+  } finally {
+    if (btn) btn.textContent = prevTxt;
+    recalcTradeTicket();
+  }
 }
 
 function _matchesSport(p, sp) {
@@ -1773,9 +2523,10 @@ async function searchLiveMarkets() {
     LAST_SEARCH_RESULTS = d.results || [];
     if (!LAST_SEARCH_RESULTS.length) { resEl.innerHTML = 'No open Polymarket US markets matched.'; return; }
     resEl.innerHTML = LAST_SEARCH_RESULTS.map((m, idx) => {
-      const yb = m.yes_bid != null ? (m.yes_bid*100).toFixed(0)+'c' : '-';
-      const ya = m.yes_ask != null ? (m.yes_ask*100).toFixed(0)+'c' : '-';
-      const na = m.no_ask != null ? (m.no_ask*100).toFixed(0)+'c' : '-';
+      const tk = Number(m.tick || 0.01);
+      const yb = _fmtCentsExact(m.yes_bid, tk);
+      const ya = _fmtCentsExact(m.yes_ask, tk);
+      const na = _fmtCentsExact(m.no_ask, tk);
       return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:6px 8px;display:grid;gap:4px;">
         <div style="font-weight:700;color:var(--text);">${escHtml(m.question)}</div>
         <div class="bar-row" style="font-size:11px;">
@@ -1783,6 +2534,7 @@ async function searchLiveMarkets() {
           <div class="qbtns">
             <button class="qbtn" onclick="addCustomMarketToSlip(${idx},'YES')">+ YES</button>
             <button class="qbtn" onclick="addCustomMarketToSlip(${idx},'NO')">+ NO</button>
+            <button class="qbtn active" onclick="showTab('trade');loadTradeBook('${escHtml(m.market_slug)}','YES')">Book</button>
           </div>
         </div>
       </div>`;
@@ -1880,6 +2632,7 @@ function renderAccount(acct) {
 
   const bp = Number(acct.buying_power || 0);
   document.getElementById('hdr-bal-val').textContent = '$' + bp.toFixed(2);
+  _syncTradeBpPill();
   document.getElementById('acct-pos-cnt').textContent = (acct.positions || []).length;
   const pill = document.getElementById('acct-pill');
   pill.textContent = acct.connected ? 'Synced ' + (acct.checked_utc || '').slice(11,19) + 'Z' : (acct.error || 'Disconnected');
@@ -3831,8 +4584,16 @@ def make_handler(
                 q = (qs.get("q") or [""])[0]
                 sp = (qs.get("sport") or ["ALL"])[0]
                 try:
-                    res = _search_live_pm_us_markets(q, sport_filter=sp, limit=18)
+                    res = _search_live_pm_us_markets(q, sport_filter=sp, limit=24)
                     self._send_json(200, res)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/market/book":
+                qs = parse_qs(parsed.query)
+                slug = (qs.get("slug") or [""])[0].strip()
+                try:
+                    res = _fetch_live_pm_us_book(slug)
+                    self._send_json(200 if res.get("ok") else 400, res)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/refresh-status":
@@ -3965,6 +4726,11 @@ def make_handler(
                     with preview_lock:
                         _prune_previews(now_ts)
                         preview_store[token] = {"created_ts": now_ts, "orders": [prev]}
+                    from betting_analyst.pm_us_paper import polymarket_us_net_api_taker_theta
+
+                    _, reb_rate = polymarket_us_net_api_taker_theta()
+                    gross_fee_f = float(prev.get("max_gross_fee") or 0.0)
+                    est_net_fee = round(gross_fee_f * (1.0 - float(reb_rate)), 2)
                     self._send_json(
                         200,
                         {
@@ -3975,7 +4741,9 @@ def make_handler(
                             "order_style": style,
                             "buying_power": prev["buying_power"],
                             "total_max_cost_before_fees": prev["max_cost_before_fees"],
-                            "total_max_gross_fee": prev["max_gross_fee"],
+                            "total_max_gross_fee": gross_fee_f,
+                            "api_rebate_pct": round(float(reb_rate) * 100.0, 1),
+                            "est_net_fee_after_rebate": est_net_fee,
                             "total_max_cost": prev["max_total_cost"],
                             "orders": [prev],
                             "skipped": [],

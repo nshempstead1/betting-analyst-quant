@@ -281,11 +281,18 @@ def _fetch_live_pm_us_book(slug: str) -> dict[str, Any]:
     except Exception as exc:
         return {"ok": False, "error": f"Market lookup failed for {mslug}: {exc}", "checked_utc": now_utc}
 
-    try:
-        bk_resp = pub.markets.book(mslug) or {}
-        book_md = bk_resp.get("marketData") or {}
-    except Exception:
-        book_md = {}
+    book_ok = False
+    for attempt in range(2):
+        try:
+            bk_resp = pub.markets.book(mslug) or {}
+            book_md = bk_resp.get("marketData") or {}
+            if isinstance(book_md, dict) and ("bids" in book_md or "offers" in book_md or "state" in book_md):
+                book_ok = True
+                break
+        except Exception:
+            book_md = {}
+        if attempt == 0:
+            time.sleep(0.15)
 
     try:
         bbo_resp = pub.markets.bbo(mslug) or {}
@@ -338,6 +345,7 @@ def _fetch_live_pm_us_book(slug: str) -> dict[str, Any]:
 
     payload = {
         "ok": True,
+        "book_ok": book_ok,
         "checked_utc": now_utc,
         "price_source": "bestBid/bestAsk & book bids/offers",
         "market_slug": str(m_meta.get("slug") or mslug),
@@ -361,8 +369,9 @@ def _fetch_live_pm_us_book(slug: str) -> dict[str, Any]:
         "no_bids": no_bids,
         "no_asks": no_asks,
     }
-    with _MARKET_SEARCH_LOCK:
-        _MARKET_BOOK_CACHE[mslug] = (now_ts, payload)
+    if book_ok:
+        with _MARKET_SEARCH_LOCK:
+            _MARKET_BOOK_CACHE[mslug] = (now_ts, payload)
     return dict(payload)
 
 
@@ -442,7 +451,7 @@ def _fetch_reset_watch_snapshot(
     book_fetcher: Callable[[str], dict[str, Any]] | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Read-only parallel order-book snapshot for Reset Queue & Low-Ask Watch Strip."""
+    """Read-only order-book snapshot for Reset Queue & Low-Ask Watch Strip."""
     clean_slugs: list[str] = []
     seen: set[str] = set()
     for raw in (slugs or [m["slug"] for m in DEFAULT_RESET_WATCH_MARKETS]):
@@ -465,22 +474,25 @@ def _fetch_reset_watch_snapshot(
                 "slug": slug,
                 "label": _DEFAULT_RESET_LABELS.get(slug, slug),
                 "ok": False,
+                "book_ok": False,
                 "error": str(bk.get("error") or "Book unavailable"),
                 "checked_utc": bk.get("checked_utc") or reset_win["checked_utc"],
             }
         yes_bids = bk.get("yes_bids") or []
         yes_asks = bk.get("yes_asks") or []
+        # Treat L2 depth as verified when explicitly flagged book_ok=True or when levels are present
+        book_ok = bool(bk.get("book_ok", bool(yes_bids or yes_asks)))
         top_bid = yes_bids[0] if yes_bids else {}
         top_ask = yes_asks[0] if yes_asks else {}
         best_bid = bk.get("yes_bid")
         best_ask = bk.get("yes_ask")
-        bid_qty = float(top_bid.get("contracts") or 0.0)
-        bid_usd = float(top_bid.get("usd") or 0.0)
-        ask_qty = float(top_ask.get("contracts") or 0.0)
-        ask_usd = float(top_ask.get("usd") or 0.0)
+        bid_qty = float(top_bid.get("contracts") or 0.0) if book_ok else None
+        bid_usd = float(top_bid.get("usd") or 0.0) if book_ok else None
+        ask_qty = float(top_ask.get("contracts") or 0.0) if book_ok else None
+        ask_usd = float(top_ask.get("usd") or 0.0) if book_ok else None
         tick = float(bk.get("tick") or 0.01)
-        tot_qty = bid_qty + ask_qty
-        bid_imb_pct = round((bid_qty / tot_qty) * 100.0, 1) if tot_qty > 0 else None
+        tot_qty = (bid_qty or 0.0) + (ask_qty or 0.0)
+        bid_imb_pct = round(((bid_qty or 0.0) / tot_qty) * 100.0, 1) if (book_ok and tot_qty > 0) else None
 
         gap_tick_bid = None
         if best_bid is not None and best_ask is not None and (best_ask - best_bid) >= (2.0 * tick - 1e-9):
@@ -491,24 +503,25 @@ def _fetch_reset_watch_snapshot(
             "label": _DEFAULT_RESET_LABELS.get(slug) or str(bk.get("title") or slug),
             "title": str(bk.get("title") or bk.get("question") or slug),
             "ok": True,
+            "book_ok": book_ok,
             "status": str(bk.get("status") or ""),
             "tick": tick,
             "checked_utc": str(bk.get("checked_utc") or reset_win["checked_utc"]),
             "price_source": str(bk.get("price_source") or "bestBid/bestAsk & book bids/offers"),
             "best_bid": best_bid,
-            "best_bid_qty": round(bid_qty, 2),
-            "best_bid_usd": round(bid_usd, 2),
+            "best_bid_qty": round(bid_qty, 2) if bid_qty is not None else None,
+            "best_bid_usd": round(bid_usd, 2) if bid_usd is not None else None,
             "best_ask": best_ask,
-            "best_ask_qty": round(ask_qty, 2),
-            "best_ask_usd": round(ask_usd, 2),
+            "best_ask_qty": round(ask_qty, 2) if ask_qty is not None else None,
+            "best_ask_usd": round(ask_usd, 2) if ask_usd is not None else None,
             "spread_cents": bk.get("spread_cents"),
             "last_trade_px": bk.get("last_trade_px"),
             "bid_imbalance_pct": bid_imb_pct,
-            "empty_bid_queue": bool(bid_qty < 25.0),
+            "empty_bid_queue": bool(book_ok and bid_qty is not None and bid_qty < 25.0),
             "gap_tick_bid": gap_tick_bid,
         }
 
-    with ThreadPoolExecutor(max_workers=min(4, len(clean_slugs))) as pool:
+    with ThreadPoolExecutor(max_workers=min(2, len(clean_slugs))) as pool:
         markets = list(pool.map(_one, clean_slugs))
 
     return {
@@ -2666,7 +2679,10 @@ function renderResetWatch() {
     const gapOpen = (m.gap_tick_bid != null);
 
     let cardCls = 'rw-card';
-    let badgeHtml = `<span class="badge b-mod">Queue: ${Math.round(Number(m.best_bid_qty || 0)).toLocaleString()} sh</span>`;
+    const hasDepth = (m.best_bid_qty != null);
+    let badgeHtml = hasDepth
+      ? `<span class="badge b-mod">Queue: ${Math.round(Number(m.best_bid_qty || 0)).toLocaleString()} sh</span>`
+      : `<span class="badge b-mod">Depth pending&hellip;</span>`;
     if (lowAskHit) {
       cardCls += ' rw-hit';
       badgeHtml = `<span class="badge b-gold">LOW ASK HIT (&le; $${askTgt.toFixed(dec)})</span>`;
@@ -2687,6 +2703,12 @@ function renderResetWatch() {
       : (gapOpen ? `Jump Bid $${makerPx.toFixed(dec)} (0%)` : `Maker Bid $${makerPx.toFixed(dec)}`);
     const askPx = (ask != null) ? Number(ask) : askTgt;
     const askLbl = lowAskHit ? `Snipe Ask $${askPx.toFixed(dec)}!` : `Take Ask $${askPx.toFixed(dec)}`;
+    const bidDepthTxt = hasDepth
+      ? `<b>${Math.round(Number(m.best_bid_qty)).toLocaleString()}</b> sh ($${Math.round(Number(m.best_bid_usd || 0)).toLocaleString()})`
+      : `<span class="sub">Depth refreshing&hellip;</span>`;
+    const askDepthTxt = (m.best_ask_qty != null)
+      ? `<b>${Math.round(Number(m.best_ask_qty)).toLocaleString()}</b> sh ($${Math.round(Number(m.best_ask_usd || 0)).toLocaleString()})`
+      : `<span class="sub">Depth refreshing&hellip;</span>`;
 
     return `<div class="${cardCls}">
       <div class="bar-row" style="align-items:flex-start;gap:6px;">
@@ -2704,12 +2726,12 @@ function renderResetWatch() {
         <div>
           <div class="sub" style="font-size:10.5px;">Best Bid (Queue Ahead)</div>
           <div class="pos" style="font-weight:800;font-size:14px;">${bid != null ? '$' + Number(bid).toFixed(dec) : '—'} <span class="sub" style="font-size:11px;">(${_fmtCentsExact(bid, tk)})</span></div>
-          <div class="sub" style="font-size:11px;"><b>${Math.round(Number(m.best_bid_qty || 0)).toLocaleString()}</b> sh ($${Math.round(Number(m.best_bid_usd || 0)).toLocaleString()})</div>
+          <div class="sub" style="font-size:11px;">${bidDepthTxt}</div>
         </div>
         <div style="text-align:right;">
           <div class="sub" style="font-size:10.5px;">Best Ask (Depth Left)</div>
           <div class="neg" style="font-weight:800;font-size:14px;">${ask != null ? '$' + Number(ask).toFixed(dec) : '—'} <span class="sub" style="font-size:11px;">(${_fmtCentsExact(ask, tk)})</span></div>
-          <div class="sub" style="font-size:11px;"><b>${Math.round(Number(m.best_ask_qty || 0)).toLocaleString()}</b> sh ($${Math.round(Number(m.best_ask_usd || 0)).toLocaleString()})</div>
+          <div class="sub" style="font-size:11px;">${askDepthTxt}</div>
         </div>
       </div>
 

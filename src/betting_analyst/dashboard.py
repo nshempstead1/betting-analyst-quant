@@ -1109,11 +1109,136 @@ def build_dashboard_payload(
     }
 
 
+PWA_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1224"/>
+      <stop offset="100%" stop-color="#15233d"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#22c55e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#23314d" stroke-width="10"/>
+  <rect x="114" y="294" width="60" height="106" rx="16" fill="#2563eb"/>
+  <rect x="206" y="218" width="60" height="182" rx="16" fill="#38bdf8"/>
+  <rect x="298" y="138" width="60" height="262" rx="16" fill="url(#bar)"/>
+  <path d="M126 244 L236 168 L374 106" fill="none" stroke="#22c55e" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="378" cy="106" r="24" fill="#22c55e"/>
+</svg>
+"""
+
+_PWA_PNG_CACHE: dict[int, bytes] = {}
+
+
+def _render_pwa_png_icon(size: int) -> bytes:
+    """Generate a crisp dark-navy + emerald Edge Model PNG icon using stdlib zlib/struct (zero extra deps)."""
+    sz = int(size)
+    if sz in _PWA_PNG_CACHE:
+        return _PWA_PNG_CACHE[sz]
+    import struct
+    import zlib
+
+    # Render three ascending edge bars + green pulse dot on dark navy rounded-card background
+    rows = bytearray()
+    cx_dot, cy_dot, r_dot = 0.74 * sz, 0.22 * sz, 0.065 * sz
+    r_dot2 = r_dot * r_dot
+    for y in range(sz):
+        rows.append(0)  # PNG filter type 0
+        ny = y / float(sz)
+        for x in range(sz):
+            nx = x / float(sz)
+            # Subtle dark navy gradient background (#0b1224 -> #162440)
+            r = int(11 + 11 * (nx + ny) * 0.5)
+            g = int(18 + 18 * (nx + ny) * 0.5)
+            b = int(36 + 28 * (nx + ny) * 0.5)
+            # Border frame
+            if 0.045 <= nx <= 0.955 and 0.045 <= ny <= 0.955 and (
+                nx < 0.068 or nx > 0.932 or ny < 0.068 or ny > 0.932
+            ):
+                r, g, b = 35, 49, 77
+            # Bar 1 (blue)
+            if 0.21 <= nx <= 0.34 and 0.58 <= ny <= 0.80:
+                r, g, b = 37, 99, 235
+            # Bar 2 (sky)
+            elif 0.41 <= nx <= 0.54 and 0.43 <= ny <= 0.80:
+                r, g, b = 56, 189, 248
+            # Bar 3 (emerald)
+            elif 0.61 <= nx <= 0.74 and 0.28 <= ny <= 0.80:
+                r, g, b = 34, 197, 94
+            # Green live pulse dot top-right
+            dx, dy = x - cx_dot, y - cy_dot
+            if dx * dx + dy * dy <= r_dot2:
+                r, g, b = 74, 222, 128
+            rows.extend((r, g, b, 255))
+
+    def _chunk(ctype: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", sz, sz, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(rows), level=6)
+    png = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+    _PWA_PNG_CACHE[sz] = png
+    return png
+
+
+PWA_MANIFEST_JSON = json.dumps(
+    {
+        "name": "Edge Model • Polymarket US",
+        "short_name": "Edge Model",
+        "description": "Multi-sport quantitative edge scanner, live Polymarket US API trade desk, and model tracking.",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait-primary",
+        "theme_color": "#090e1a",
+        "background_color": "#090e1a",
+        "icons": [
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+            {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+        ],
+    }
+)
+
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v1';
+const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
+  self.skipWaiting();
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+  self.clients.claim();
+});
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
+  if (STATIC.includes(url.pathname)) {
+    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
+    return;
+  }
+  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+});
+"""
+
+
 DASHBOARD_HTML = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#090e1a"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Edge Model"/>
+<link rel="manifest" href="/manifest.webmanifest"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
+<link rel="icon" type="image/svg+xml" href="/icon.svg"/>
 <title>Edge Model &bull; Polymarket US</title>
 <style>
   :root {
@@ -1278,6 +1403,43 @@ DASHBOARD_HTML = """<!doctype html>
   .modal { background:var(--surface); border:1px solid var(--border); border-radius:16px; max-width:620px; width:100%; max-height:90vh; overflow-y:auto; padding:18px 20px; display:grid; gap:13px; }
   .modal-wide { max-width:900px; }
   .sub { font-size:12px; color:var(--muted); }
+
+  /* Mobile-First PWA App Shell (Native Bottom Navigation & Safe-Area Support) */
+  .mob-nav { display:none; }
+  .mob-desk-switch { display:none; }
+  @media (max-width:860px) {
+    .topbar { padding-top:env(safe-area-inset-top); }
+    .topbar-in { padding:0 12px; height:52px; gap:8px; }
+    .nav-tabs { display:none; }
+    #updated-pill, #trade-mode-pill { display:none !important; }
+    .wrap { padding:12px 12px calc(86px + env(safe-area-inset-bottom)); gap:12px; }
+    .mob-desk-switch { display:flex; gap:6px; }
+    .mob-desk-switch .sp-btn { flex:1; text-align:center; padding:8px 10px; }
+    .pick-head { display:none; }
+    .pick-row { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px 10px; padding:13px 12px; }
+    .pick-row > .pk-main { grid-column:1 / -1; }
+    .pick-row > .pk-proj { grid-column:1 / -1; text-align:left; display:flex; align-items:center; gap:8px; background:rgba(56,189,248,0.06); border:1px solid var(--border-soft); border-radius:8px; padding:5px 9px; }
+    .pick-row > .pk-cell { text-align:left; }
+    .pick-row > div:last-child { grid-column:1 / -1; }
+    .pick-row .bet-btn { padding:10px 12px; font-size:13px; }
+    .card { padding:13px 13px; }
+    input[type=text], input[type=number], select { font-size:14px; min-height:36px; }
+    .mob-nav {
+      display:grid; grid-template-columns:repeat(5, 1fr);
+      position:fixed; left:0; right:0; bottom:0; z-index:55;
+      background:rgba(9,14,26,0.96); backdrop-filter:blur(14px);
+      border-top:1px solid var(--border);
+      padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+    }
+    .mn-btn {
+      cursor:pointer; background:transparent; border:none; color:var(--muted);
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      gap:3px; padding:4px 2px; font-size:10.5px; font-weight:700; border-radius:9px;
+      -webkit-tap-highlight-color:transparent;
+    }
+    .mn-btn svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+    .mn-btn.active { color:var(--blue); background:rgba(56,189,248,0.10); }
+  }
 </style>
 </head>
 <body>
@@ -1297,6 +1459,7 @@ DASHBOARD_HTML = """<!doctype html>
       </nav>
     </div>
     <div class="top-right">
+      <button id="btn-install-pwa" class="qbtn active hidden" onclick="installPwaApp()" title="Install Edge Model as an app on your device">+ Install App</button>
       <button id="btn-refresh-scan" class="qbtn" onclick="triggerRefreshScan()" title="Run live read-only scan across all 4 sports + NFL props + sportsbooks">&#8635; Refresh</button>
       <span id="trade-mode-pill" class="pill hidden">DRY-RUN</span>
       <button id="hdr-bal-btn" class="bal-pill hidden" onclick="showTab('account')">
@@ -1314,6 +1477,10 @@ DASHBOARD_HTML = """<!doctype html>
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
+        <div class="mob-desk-switch">
+          <button id="mds-picks" class="sp-btn active" onclick="showTab('picks')">Model Plays</button>
+          <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle Edge</button>
+        </div>
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -4490,7 +4657,65 @@ async function refresh() {
 }
 refresh();
 if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
+
+// PWA Service Worker & Install Prompt + Mobile Bottom Nav Sync
+let _PWA_PROMPT = null;
+function _syncMobNav(t) {
+  const mActive = (t === 'books') ? 'picks' : t;
+  ['picks', 'trade', 'mm', 'account', 'record'].forEach(k => {
+    document.getElementById('mn-' + k)?.classList.toggle('active', k === mActive);
+  });
+  document.getElementById('mds-picks')?.classList.toggle('active', t === 'picks');
+  document.getElementById('mds-books')?.classList.toggle('active', t === 'books');
+}
+const _origShowTab = showTab;
+showTab = function(t) {
+  _origShowTab(t);
+  _syncMobNav(t);
+  if (window.innerWidth <= 860) window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+_syncMobNav(CUR_TAB || 'picks');
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  _PWA_PROMPT = e;
+  document.getElementById('btn-install-pwa')?.classList.remove('hidden');
+});
+async function installPwaApp() {
+  if (!_PWA_PROMPT) return;
+  _PWA_PROMPT.prompt();
+  try { await _PWA_PROMPT.userChoice; } catch (_) {}
+  _PWA_PROMPT = null;
+  document.getElementById('btn-install-pwa')?.classList.add('hidden');
+}
+if (!window.__STATIC_OVERVIEW__ && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
 </script>
+
+<!-- MOBILE NATIVE-STYLE BOTTOM TAB BAR (visible <= 860px) -->
+<nav id="mob-nav" class="mob-nav" aria-label="Mobile Navigation">
+  <button id="mn-picks" class="mn-btn active" onclick="showTab('picks')">
+    <svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+    <span>Plays</span>
+  </button>
+  <button id="mn-trade" class="mn-btn" onclick="showTab('trade')">
+    <svg viewBox="0 0 24 24"><path d="M7 10l5-5 5 5"/><path d="M17 14l-5 5-5-5"/></svg>
+    <span>Trade</span>
+  </button>
+  <button id="mn-mm" class="mn-btn" onclick="showTab('mm')">
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="8" width="7" height="12" rx="1"/></svg>
+    <span>Maker</span>
+  </button>
+  <button id="mn-account" class="mn-btn" onclick="showTab('account')">
+    <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+    <span>Account</span>
+  </button>
+  <button id="mn-record" class="mn-btn" onclick="showTab('record')">
+    <svg viewBox="0 0 24 24"><path d="M4 19h16"/><path d="M7 15v-4"/><path d="M12 15V7"/><path d="M17 15v-6"/></svg>
+    <span>Track</span>
+  </button>
+</nav>
 </body>
 </html>
 """
@@ -4621,6 +4846,40 @@ def make_handler(
                 body = DASHBOARD_HTML.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif parsed.path == "/manifest.webmanifest":
+                body = PWA_MANIFEST_JSON.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/manifest+json; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif parsed.path == "/sw.js":
+                body = PWA_SERVICE_WORKER_JS.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Service-Worker-Allowed", "/")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif parsed.path == "/icon.svg":
+                body = PWA_ICON_SVG.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif parsed.path in {"/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"}:
+                sz = 180 if "apple" in parsed.path else (512 if "512" in parsed.path else 192)
+                body = _render_pwa_png_icon(sz)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Cache-Control", "public, max-age=86400")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)

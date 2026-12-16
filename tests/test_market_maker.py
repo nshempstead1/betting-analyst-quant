@@ -1052,8 +1052,22 @@ class TestMarketMakerEngine(unittest.TestCase):
             "loadTradeBook",
             "mm-book-filter",
             "GHOST BOOK",
+            "/manifest.webmanifest",
+            "/apple-touch-icon.png",
+            "mob-nav",
+            "btn-install-pwa",
+            "navigator.serviceWorker.register",
         ]:
             self.assertIn(marker, DASHBOARD_HTML, f"Missing marker in DASHBOARD_HTML: {marker}")
+
+        import json
+        from betting_analyst.dashboard import PWA_MANIFEST_JSON, PWA_SERVICE_WORKER_JS, _render_pwa_png_icon
+        mf = json.loads(PWA_MANIFEST_JSON)
+        self.assertEqual(mf["display"], "standalone")
+        self.assertIn("/api/", PWA_SERVICE_WORKER_JS)
+        png192 = _render_pwa_png_icon(192)
+        self.assertTrue(png192.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertGreater(len(png192), 200)
 
         # Verify inline JS parses cleanly and 1-decimal rounding reconciles 64.26% - 51.0% = +13.3% (not +13.2%)
         m = re.search(r"<script>(.*?)</script>", DASHBOARD_HTML, re.S)

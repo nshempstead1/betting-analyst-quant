@@ -745,6 +745,8 @@ def build_dashboard_payload(
         recommend_execution_style = None
 
     if recommend_execution_style is not None:
+        from betting_analyst.best_value import _hours_to_start
+
         for mode_kind, coll in (("combined", best_value_bets), ("model", model_plays), ("books", book_edge_plays)):
             for b in coll:
                 slug = str(b.get("market_slug") or "")
@@ -757,8 +759,11 @@ def build_dashboard_payload(
                 else:
                     fp = float(b.get("raw_model_prob") or b.get("model_prob") or b.get("combined_prob") or 0.5)
                 ws_bm = ws_live_books.get(slug) or {}
-                obi_val = ws_bm.get("obi")
-                qa_val = ws_bm.get("yes_top_bid_usd") if side_u == "YES" else ws_bm.get("no_top_bid_usd")
+                obi_val = ws_bm.get("obi") if ws_bm.get("obi") is not None else b.get("book_obi")
+                qa_ws = ws_bm.get("yes_top_bid_usd") if side_u == "YES" else ws_bm.get("no_top_bid_usd")
+                qa_val = qa_ws if qa_ws is not None else b.get("queue_ahead_usd")
+                top_ask_ws = ws_bm.get("yes_top_ask_usd") if side_u == "YES" else ws_bm.get("no_top_ask_usd")
+                top_ask_val = top_ask_ws if top_ask_ws is not None else b.get("top_ask_usd")
                 adv = recommend_execution_style(
                     fair_prob=fp,
                     ask_price=ask_px,
@@ -767,6 +772,12 @@ def build_dashboard_payload(
                     side=side_u,
                     obi=obi_val,
                     queue_ahead_usd=qa_val,
+                    market_volume_usd=b.get("market_volume_usd"),
+                    open_interest_usd=b.get("open_interest_usd"),
+                    top3_book_depth_usd=b.get("top3_book_depth_usd"),
+                    top_ask_usd=top_ask_val,
+                    side_bid=b.get("side_bid"),
+                    hours_to_start=_hours_to_start(b),
                 )
                 b.update(adv)
 
@@ -2413,10 +2424,17 @@ function renderBestValue() {
     const roiPct = execPx > 0 ? ((fairP - execPx) / execPx) * 100 : 0;
     const mkrEdgePts = (fairP - mkrPx) * 100;
     const tkrEdgePts = (fairP - netEffPx) * 100;
+    const fillP = p.maker_fill_prob != null ? Number(p.maker_fill_prob) : null;
+    const fillPctTxt = fillP != null ? `${Math.round(fillP * 100)}%` : '';
+    const fillAdjRoi = fillP != null ? (fillP * (mkrPx > 0 ? ((fairP - mkrPx) / mkrPx) * 100 : 0)) : null;
     const evMain = edgeProbPts;
     const evAlt = showMaker
-      ? `ROI ${fmtPct(roiPct)} &bull; Tkr ${tkrEdgePts>=0?'+':''}${tkrEdgePts.toFixed(1)}%`
-      : `ROI ${fmtPct(roiPct)} &bull; Mkr ${mkrEdgePts>=0?'+':''}${mkrEdgePts.toFixed(1)}%`;
+      ? (fillP != null
+          ? `~${fillPctTxt} fill &bull; E[ROI] ${fmtPct(fillAdjRoi)} &bull; Tkr ${tkrEdgePts>=0?'+':''}${tkrEdgePts.toFixed(1)}%`
+          : `ROI ${fmtPct(roiPct)} &bull; Tkr ${tkrEdgePts>=0?'+':''}${tkrEdgePts.toFixed(1)}%`)
+      : (fillP != null
+          ? `ROI ${fmtPct(roiPct)} &bull; Mkr ${mkrEdgePts>=0?'+':''}${mkrEdgePts.toFixed(1)}% (~${fillPctTxt} fill)`
+          : `ROI ${fmtPct(roiPct)} &bull; Mkr ${mkrEdgePts>=0?'+':''}${mkrEdgePts.toFixed(1)}%`);
     const fairSub = isBooks
       ? (p.has_pinnacle && p.pinnacle_quote_str
           ? `Pin ${escHtml(p.pinnacle_quote_str)} &bull; Fair ${probToAmerican(fairP)}`
@@ -2456,9 +2474,12 @@ function renderBestValue() {
     }
 
     const execTag = p.exec_tag || '';
-    const execCls = execTag === 'TAKE NOW' ? 'b-ap' : (execTag === 'SPLIT 50/50' ? 'b-a' : 'b-sharp');
+    const execCls = execTag === 'TAKE NOW' ? 'b-ap' : (execTag === 'SPLIT 50/50' ? 'b-a' : (execTag === 'LOW FILL' ? 'b-inj' : 'b-sharp'));
     const execBadge = execTag
       ? `<span class="badge ${execCls}" title="${escHtml(p.exec_reason||'')}">${escHtml(execTag)}</span>`
+      : '';
+    const thinAskBadge = p.thin_ask_warning
+      ? `<span class="badge b-inj" title="Best ask has less than $75 available — may walk the book on market/IOC orders">THIN ASK</span>`
       : '';
     const kpBadge = (!isBooks && p.kenpom_used) ? `<span class="badge b-sharp" title="Blended with 2026-27 KenPom D1 ratings">KenPom</span>` : '';
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
@@ -2466,16 +2487,21 @@ function renderBestValue() {
       ? `<span class="badge b-ap" title="Polymarket Ask+Fee beats Pinnacle's raw opposite/reverse line outright">REV ARB</span>`
       : '';
     const extraTag = isBooks
-      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${revArbTag}`
-      : `${kpBadge} ${execBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
+      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${thinAskBadge} ${revArbTag}`
+      : `${kpBadge} ${execBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
     const projTxt = !isBooks && p.proj_score ? (String(p.proj_score).startsWith('Proj ') ? p.proj_score : 'Sim ' + p.proj_score) : '';
-    const depthTxt = p.top3_book_depth_usd > 0 ? ` &bull; Depth $${Math.round(p.top3_book_depth_usd).toLocaleString()}` : '';
+    const _fmtK = (v) => v >= 1000 ? `$${(v/1000).toFixed(1)}k` : `$${Math.round(v)}`;
+    const volPart = p.market_volume_usd != null ? `Vol ${_fmtK(Number(p.market_volume_usd))}` : (p.top3_book_depth_usd > 0 ? `Depth ${_fmtK(Number(p.top3_book_depth_usd))}` : '');
+    const askSzPart = p.top_ask_usd != null ? `Ask ${_fmtK(Number(p.top_ask_usd))}` : '';
+    const fillPart = fillP != null ? `<span class="${fillP < 0.35 ? 'neg' : (fillP < 0.55 ? 'warn' : 'pos')}">~${fillPctTxt} mkr fill</span>` : '';
+    const bookBits = [volPart, askSzPart, fillPart].filter(Boolean).join(' &bull; ');
+    const bookTxt = bookBits ? ` &bull; ${bookBits}` : '';
     const dispTxt = (isBooks && p.book_dispersion_pct != null && Number(p.book_dispersion_pct) > 0) ? ` &bull; Disp ${Number(p.book_dispersion_pct).toFixed(1)}%` : '';
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
       <div class="pk-main">
         <div class="pk-title">${sigPill(p)} <span>${escHtml(cleanSelection(p.selection))}</span> ${extraTag} ${heldTag}</div>
-        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${projTxt ? ' &bull; ' + escHtml(projTxt) : ''}${isBooks ? depthTxt + dispTxt : ''}</div>
+        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date||'').slice(5)}${projTxt ? ' &bull; ' + escHtml(projTxt) : ''}${bookTxt}${dispTxt}</div>
         ${!isBooks && p.pregame_notes ? `<div class="pk-intel">${escHtml(p.pregame_notes)}</div>` : ''}
       </div>
       <div class="pk-cell">
@@ -2526,10 +2552,12 @@ function openPlayModal(slug) {
   const grossAskRoi = eff > 0 ? ((fairP - eff) / eff) * 100 : 0;
   const mkrEdgePts = (fairP - mkrPx) * 100;
   const mkrRoi = mkrPx > 0 ? ((fairP - mkrPx) / mkrPx) * 100 : 0;
+  const fillP = p.maker_fill_prob != null ? Number(p.maker_fill_prob) : null;
+  const fillAdjRoi = fillP != null ? (fillP * mkrRoi) : null;
   const acctOk = Boolean(DATA?.account?.connected);
   const initPx = recStyle === 'ioc' ? askPx : (recStyle === 'split' ? (0.5 * askPx + 0.5 * mkrPx) : mkrPx);
   const qty = Math.max(1, Math.floor(75 / Math.max(0.01, initPx)));
-  document.getElementById('m-badges').innerHTML = `${sigPill(p)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>${isBook ? ' <span class="badge b-sharp">ZERO MODEL</span>' : ' <span class="badge b-mod">PURE MODEL</span>'}${p.exec_tag ? ` <span class="badge ${p.exec_tag==='TAKE NOW'?'b-ap':(p.exec_tag==='SPLIT 50/50'?'b-a':'b-sharp')}">${escHtml(p.exec_tag)}</span>` : ''}`;
+  document.getElementById('m-badges').innerHTML = `${sigPill(p)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>${isBook ? ' <span class="badge b-sharp">ZERO MODEL</span>' : ' <span class="badge b-mod">PURE MODEL</span>'}${p.exec_tag ? ` <span class="badge ${p.exec_tag==='TAKE NOW'?'b-ap':(p.exec_tag==='SPLIT 50/50'?'b-a':(p.exec_tag==='LOW FILL'?'b-inj':'b-sharp'))}">${escHtml(p.exec_tag)}</span>` : ''}`;
   document.getElementById('m-title').textContent = `${cleanSelection(p.selection)} — ${p.matchup}`;
   document.getElementById('m-sub').textContent = `Checked ${p.snapshot_utc||''} • ${p.side==='YES'?'bestAsk (YES)':'1 − bestBid (NO)'} • ${p.market_slug}`;
   const orderBox = acctOk ? `<div class="m-box" style="border-color:rgba(34,197,94,0.4);display:grid;gap:8px;">
@@ -2551,8 +2579,8 @@ function openPlayModal(slug) {
     ? `${p.pinnacle_quote_str ? 'Raw Pin ' + escHtml(p.pinnacle_quote_str) : escHtml(p.book_label || 'Pinnacle')}${p.consensus_prob!=null && p.has_pinnacle ? ' • Consensus ' + (p.consensus_prob*100).toFixed(1) + '%' : ''}`
     : `${escHtml(p.model_version || 'Prediction Model')}${uncTxt}`;
   const execBox = p.exec_tag
-    ? `<div class="m-box" style="border-color:${p.exec_tag==='TAKE NOW'?'rgba(34,197,94,0.45)':(p.exec_tag==='SPLIT 50/50'?'rgba(56,189,248,0.45)':'rgba(99,102,241,0.45)')};">
-         <b>Smart Execution Advisor: <span class="${p.exec_tag==='TAKE NOW'?'pos':(p.exec_tag==='SPLIT 50/50'?'blue':'warn')}">${escHtml(p.exec_tag)}</span></b>
+    ? `<div class="m-box" style="border-color:${p.exec_tag==='TAKE NOW'?'rgba(34,197,94,0.45)':(p.exec_tag==='SPLIT 50/50'?'rgba(56,189,248,0.45)':(p.exec_tag==='LOW FILL'?'rgba(239,68,68,0.5)':'rgba(99,102,241,0.45)'))};">
+         <b>Smart Execution Advisor: <span class="${p.exec_tag==='TAKE NOW'?'pos':(p.exec_tag==='SPLIT 50/50'?'blue':(p.exec_tag==='LOW FILL'?'neg':'warn'))}">${escHtml(p.exec_tag)}</span></b>
          <div style="color:var(--muted);margin-top:4px;">${escHtml(p.exec_reason||'')}</div>
        </div>`
     : '';
@@ -2564,6 +2592,10 @@ function openPlayModal(slug) {
     ? `<div class="m-box" style="border-color:rgba(234,179,8,0.35);"><b>Separate ${escHtml(p.pinnacle_source||'Pinnacle')} Check (Not Blended Into Model EV):</b>
        <div style="color:var(--muted);margin-top:4px;">${escHtml(p.pinnacle_source||'Pinnacle')}${p.pinnacle_quote_str ? ' Raw <b>' + escHtml(p.pinnacle_quote_str) + '</b> &rarr;' : ''} Fair <b>${(Number(p.pinnacle_prob)*100).toFixed(1)}%</b> (${probToAmerican(Number(p.pinnacle_prob))}) &bull; Pin Edge vs Bid <b class="${((Number(p.pinnacle_prob)-mkrPx)*100)>=0?'pos':'neg'}">${fmtPct((Number(p.pinnacle_prob)-mkrPx)*100)}</b> &bull; vs Ask <b class="${((Number(p.pinnacle_prob)-netEff)*100)>=0?'pos':'neg'}">${fmtPct((Number(p.pinnacle_prob)-netEff)*100)}</b></div></div>`
     : '';
+  const volLine = p.market_volume_usd != null ? `Vol <b>$${Math.round(Number(p.market_volume_usd)).toLocaleString()}</b>` : `Depth <b>$${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</b>`;
+  const oiLine = p.open_interest_usd != null ? ` &bull; OI $${Math.round(Number(p.open_interest_usd)).toLocaleString()}` : '';
+  const askSzLine = p.top_ask_usd != null ? `Best Ask <b>$${Math.round(Number(p.top_ask_usd)).toLocaleString()}</b>` : `Top-3 $${Math.round(p.top3_book_depth_usd||0).toLocaleString()}`;
+  const qLine = p.is_front_of_queue ? '#1 Queue ($0 ahead)' : (p.effective_queue_ahead_usd != null ? `Queue $${Math.round(Number(p.effective_queue_ahead_usd)).toLocaleString()}` : '');
   document.getElementById('m-body').innerHTML = `
     ${execBox}
     <div class="m-box"><b>${isBook ? 'Pinnacle vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}${!isBook && p.proj_score?' Sim: '+p.proj_score+'.':''}</div></div>
@@ -2573,8 +2605,8 @@ function openPlayModal(slug) {
     <div class="m-grid">
       <div class="m-box"><div class="kpi-l">${isBook ? 'Pinnacle / Book Fair' : 'Pure Model %'}</div><div class="kpi-v pos" style="font-size:18px;">${(fairP*100).toFixed(1)}%</div><div class="kpi-s">${fairSub} (${probToAmerican(fairP)})</div></div>
       <div class="m-box"><div class="kpi-l">Ask + Net API Fee (${rebPct}% Rebate)</div><div class="kpi-v" style="font-size:18px;">${(netEff*100).toFixed(2)}c</div><div class="kpi-s">Model Edge <b class="${netAskEdgePts>=0?'pos':'neg'}">${fmtPct(netAskEdgePts)}</b> (${fmtPct(netAskRoi)} ROI &bull; ${netFeeC.toFixed(2)}c net / ${feeC.toFixed(2)}c gross &rarr; ${fmtPct(grossAskRoi)} gross ROI)</div></div>
-      <div class="m-box"><div class="kpi-l">Maker Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${(mkrPx*100).toFixed(1)}c</div><div class="kpi-s">Model Edge <b class="${mkrEdgePts>=0?'pos':'neg'}">${fmtPct(mkrEdgePts)}</b> (${fmtPct(mkrRoi)} ROI)</div></div>
-      <div class="m-box"><div class="kpi-l">Book Liquidity</div><div class="kpi-v" style="font-size:18px;">$${Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div><div class="kpi-s">Spread ${Number(p.spread_cents||0).toFixed(1)}c</div></div>
+      <div class="m-box"><div class="kpi-l">Maker Bid ($0 Fee)</div><div class="kpi-v blue" style="font-size:18px;">${(mkrPx*100).toFixed(1)}c</div><div class="kpi-s">Raw <b class="${mkrEdgePts>=0?'pos':'neg'}">${fmtPct(mkrEdgePts)}</b> (${fmtPct(mkrRoi)} ROI)${fillP!=null ? ` &bull; <b class="${fillP<0.35?'neg':(fillP<0.55?'warn':'pos')}">~${Math.round(fillP*100)}% fill</b> &rarr; E[ROI] <b>${fmtPct(fillAdjRoi)}</b>` : ''}</div></div>
+      <div class="m-box"><div class="kpi-l">Order Book &amp; Volume (${escHtml(p.book_quality||'BOOK')})</div><div class="kpi-v" style="font-size:18px;">${p.market_volume_usd!=null ? '$'+Math.round(Number(p.market_volume_usd)).toLocaleString() : '$'+Math.round(p.top3_book_depth_usd||0).toLocaleString()}</div><div class="kpi-s">${volLine}${oiLine} &bull; ${askSzLine}${qLine ? ' &bull; '+qLine : ''} &bull; Spread ${Number(p.spread_cents||0).toFixed(1)}c</div></div>
     </div>
     ${orderBox}`;
   document.getElementById('modal-bg').classList.remove('hidden');

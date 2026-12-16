@@ -21,6 +21,7 @@ from betting_analyst.pm_us_paper import (
     DEFAULT_TAKER_FEE_THETA,
     SUPPORTED_SPORTS,
     default_ledger_path,
+    estimate_maker_fill_prob,
     polymarket_us_fee_adj_ev_pct,
     polymarket_us_kelly,
     run_paper_snapshot,
@@ -46,6 +47,20 @@ def _safe_float(val: Any, default: float | None = None) -> float | None:
         return float(val)
     except (TypeError, ValueError):
         return default
+
+
+def _hours_to_start(rec: dict[str, Any], now_utc: datetime | None = None) -> float | None:
+    st_raw = str(rec.get("start_time") or "").strip()
+    if not st_raw:
+        return None
+    try:
+        now = now_utc or datetime.now(timezone.utc)
+        st_dt = datetime.fromisoformat(st_raw.replace("Z", "+00:00"))
+        if st_dt.tzinfo is None:
+            st_dt = st_dt.replace(tzinfo=timezone.utc)
+        return max(0.0, (st_dt - now).total_seconds() / 3600.0)
+    except Exception:
+        return None
 
 
 def _today_et_str(now_utc: datetime | None = None) -> str:
@@ -225,20 +240,52 @@ def score_best_value_play(
             else f"Model ({raw_model*100:.1f}%) leads Pinnacle ({float(sharp_prob)*100:.1f}%)"
         )
 
-    # 4. Unified 0-100 Value Score
+    # 4. Order-Book Fill Probability & Unified 0-100 Value Score
     maker_only_spread = bool(rec.get("maker_only_spread", False))
-    if is_quarantined or (taker_ev_pct <= 0.0 and not (maker_only_spread and maker_ev_pct >= 5.0)):
+    mkt_vol_usd = _safe_float(rec.get("market_volume_usd"))
+    oi_usd = _safe_float(rec.get("open_interest_usd"))
+    top_ask_usd = _safe_float(rec.get("top_ask_usd"))
+    top_bid_usd = _safe_float(rec.get("top_bid_usd"))
+    queue_ahead_usd = _safe_float(rec.get("queue_ahead_usd"))
+    book_obi = _safe_float(rec.get("book_obi"))
+    side_u = str(rec.get("side") or "YES").upper()
+    side_obi = (float(book_obi) if side_u == "YES" else -float(book_obi)) if book_obi is not None else 0.0
+    fill_info = estimate_maker_fill_prob(
+        side_bid=_safe_float(rec.get("side_bid")),
+        side_ask=ask,
+        maker_price=maker_bid,
+        spread_cents=spread_c,
+        market_volume_usd=mkt_vol_usd,
+        open_interest_usd=oi_usd,
+        top3_book_depth_usd=depth_usd,
+        top_ask_usd=top_ask_usd,
+        queue_ahead_usd=queue_ahead_usd,
+        side_obi=side_obi,
+        hours_to_start=_hours_to_start(rec),
+    )
+    maker_fill_prob = float(fill_info["maker_fill_prob"])
+    fill_adj_maker_ev = round(maker_fill_prob * maker_ev_pct, 2)
+    fill_adj_maker_edge_c = round(maker_fill_prob * (combined_prob - maker_bid) * 100.0, 2)
+    low_vol_pen = 0.0
+    if mkt_vol_usd is not None and mkt_vol_usd < 500.0:
+        low_vol_pen = 12.0 if mkt_vol_usd < 150.0 else 6.0
+    if top_ask_usd is not None and top_ask_usd < 50.0:
+        low_vol_pen += 5.0
+
+    if is_quarantined or (
+        taker_ev_pct <= 0.0 and not (maker_only_spread and maker_ev_pct >= 5.0 and maker_fill_prob >= 0.25 and fill_adj_maker_ev >= 2.0)
+    ):
         value_score = 0.0
     else:
-        ev_pts = min(40.0, max(0.0, taker_ev_pct) * 5.0) if not maker_only_spread else min(28.0, max(0.0, maker_ev_pct) * 2.5)
-        maker_pts = min(15.0, max(0.0, maker_ev_pct) * 1.0)
+        ev_pts = min(40.0, max(0.0, taker_ev_pct) * 5.0) if not maker_only_spread else min(28.0, max(0.0, fill_adj_maker_ev) * 3.0)
+        maker_pts = min(15.0, max(0.0, fill_adj_maker_ev) * 1.4)
         agree_pts = 25.0 if signal == "GOLD: MODEL+SHARP" else (16.0 if signal_rank == 2 else 6.0)
         sharp_bonus = min(12.0, max(0.0, (sharp_edge_c or 0.0) * 3.0)) if has_sharp else 0.0
         kp_bonus = 4.0 if kenpom_used else 0.0
         liq_pts = 5.0 if depth_usd >= 5000 else (3.0 if depth_usd >= 1000 else (1.0 if depth_usd >= 400 else 0.0))
         spread_pen = 0.0 if maker_only_spread else max(0.0, (spread_c - 2.0) * 3.0)
         gap_pen = max(0.0, (raw_vs_sharp_gap - 6.0) * 2.0) if has_sharp else max(0.0, (raw_vs_pm_gap - 9.0) * 1.5)
-        value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + agree_pts + sharp_bonus + kp_bonus + liq_pts - spread_pen - gap_pen)), 1)
+        value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + agree_pts + sharp_bonus + kp_bonus + liq_pts - spread_pen - gap_pen - low_vol_pen)), 1)
 
     # Standard 0.25x Kelly unit recommendation (1.0u = 1% bankroll baseline; capped at 3.0u)
     k_price = maker_bid if maker_only_spread else ask
@@ -251,7 +298,7 @@ def score_best_value_play(
         rec_units = 2.0
     elif signal == "GOLD: MODEL+SHARP" or taker_ev_pct >= 5.0:
         rec_units = 1.5
-    elif taker_ev_pct >= 3.0 or (maker_only_spread and maker_ev_pct >= 8.0):
+    elif taker_ev_pct >= 3.0 or (maker_only_spread and fill_adj_maker_ev >= 4.0):
         rec_units = 1.0
     else:
         rec_units = 0.5
@@ -278,6 +325,7 @@ def score_best_value_play(
         "model_version": rec.get("model_version"),
         "event_slug": rec.get("event_slug"),
         "event_date": str(rec.get("event_date") or ""),
+        "start_time": str(rec.get("start_time") or ""),
         "market_slug": rec.get("market_slug"),
         "market_type": rec.get("market_type") or rec.get("prop_type") or "",
         "matchup": matchup,
@@ -286,11 +334,28 @@ def score_best_value_play(
         "side": rec.get("side"),
         "selection": rec.get("selection"),
         "price_paid": round(ask, 4),
+        "side_bid": _safe_float(rec.get("side_bid")),
         "maker_bid_price": round(maker_bid, 4),
         "effective_cost": round(eff_cost, 4),
         "spread_cents": round(spread_c, 2),
         "maker_only_spread": maker_only_spread,
         "top3_book_depth_usd": round(depth_usd, 2),
+        "top_ask_usd": round(top_ask_usd, 2) if top_ask_usd is not None else None,
+        "top_bid_usd": round(top_bid_usd, 2) if top_bid_usd is not None else None,
+        "queue_ahead_usd": round(queue_ahead_usd, 2) if queue_ahead_usd is not None else None,
+        "book_obi": round(book_obi, 4) if book_obi is not None else None,
+        "shares_traded": _safe_float(rec.get("shares_traded")),
+        "market_volume_usd": round(mkt_vol_usd, 2) if mkt_vol_usd is not None else None,
+        "open_interest_usd": round(oi_usd, 2) if oi_usd is not None else None,
+        "last_trade_utc": rec.get("last_trade_utc"),
+        "maker_fill_prob": maker_fill_prob,
+        "fill_prob_label": fill_info["fill_prob_label"],
+        "fill_adj_maker_ev_pct": fill_adj_maker_ev,
+        "fill_adj_maker_edge_cents": fill_adj_maker_edge_c,
+        "is_front_of_queue": fill_info["is_front_of_queue"],
+        "effective_queue_ahead_usd": fill_info["effective_queue_ahead_usd"],
+        "thin_ask_warning": fill_info["thin_ask_warning"],
+        "book_quality": fill_info["book_quality"],
         "raw_model_prob": round(raw_model, 4),
         "sharp_prob": round(float(sharp_prob), 4) if has_sharp else None,
         "sharp_books": rec.get("sharp_books") or [],
@@ -344,7 +409,11 @@ def rank_best_value_bets(
             continue
         if only_sharp_confirmed and item["signal_rank"] < 2:
             continue
-        if item["signal"] != "CHECK INJURY" and item["fee_adj_ev_pct"] < min_ev_pct and not (item.get("maker_only_spread") and item["maker_ev_pct"] >= 5.0):
+        if (
+            item["signal"] != "CHECK INJURY"
+            and item["fee_adj_ev_pct"] < min_ev_pct
+            and not (item.get("maker_only_spread") and item["maker_ev_pct"] >= 5.0 and item.get("maker_fill_prob", 0.0) >= 0.25 and item.get("fill_adj_maker_ev_pct", 0.0) >= 2.0)
+        ):
             continue
         scored.append(item)
 
@@ -452,6 +521,37 @@ def score_pure_model_play(
     unc_hurdle_c = round(0.50 * model_unc * 100.0, 2)
     edge_net_unc_c = round((maker_edge_c if maker_only_spread else taker_edge_c) - unc_hurdle_c, 2)
 
+    # Order-book fill probability & volume-adjusted Maker EV
+    mkt_vol_usd = _safe_float(rec.get("market_volume_usd"))
+    oi_usd = _safe_float(rec.get("open_interest_usd"))
+    top_ask_usd = _safe_float(rec.get("top_ask_usd"))
+    top_bid_usd = _safe_float(rec.get("top_bid_usd"))
+    queue_ahead_usd = _safe_float(rec.get("queue_ahead_usd"))
+    book_obi = _safe_float(rec.get("book_obi"))
+    side_obi = (float(book_obi) if side == "YES" else -float(book_obi)) if book_obi is not None else 0.0
+    side_bid_val = _safe_float(rec.get("side_bid"))
+    fill_info = estimate_maker_fill_prob(
+        side_bid=side_bid_val,
+        side_ask=ask,
+        maker_price=maker_bid,
+        spread_cents=spread_c,
+        market_volume_usd=mkt_vol_usd,
+        open_interest_usd=oi_usd,
+        top3_book_depth_usd=depth_usd,
+        top_ask_usd=top_ask_usd,
+        queue_ahead_usd=queue_ahead_usd,
+        side_obi=side_obi,
+        hours_to_start=_hours_to_start(rec),
+    )
+    maker_fill_prob = float(fill_info["maker_fill_prob"])
+    fill_adj_maker_ev = round(maker_fill_prob * maker_ev_pct, 2)
+    fill_adj_maker_edge_c = round(maker_fill_prob * maker_edge_c, 2)
+    low_vol_pen = 0.0
+    if mkt_vol_usd is not None and mkt_vol_usd < 500.0:
+        low_vol_pen = 14.0 if mkt_vol_usd < 150.0 else 7.0
+    if top_ask_usd is not None and top_ask_usd < 50.0:
+        low_vol_pen += 6.0
+
     if taker_ev_pct >= 6.0 and prob_edge_pos >= 0.72 and not maker_only_spread:
         signal = "STRONG MODEL"
         signal_rank = 3
@@ -462,14 +562,14 @@ def score_pure_model_play(
         signal = "MAKER +EV"
         signal_rank = 1
 
-    ev_pts = min(55.0, max(0.0, taker_ev_pct) * 4.5) if not maker_only_spread else min(40.0, max(0.0, maker_ev_pct) * 2.5)
-    maker_pts = min(20.0, max(0.0, maker_ev_pct) * 1.2)
+    ev_pts = min(55.0, max(0.0, taker_ev_pct) * 4.5) if not maker_only_spread else min(40.0, max(0.0, fill_adj_maker_ev) * 3.0)
+    maker_pts = min(20.0, max(0.0, fill_adj_maker_ev) * 1.6)
     liq_pts = 10.0 if depth_usd >= 5000 else (6.0 if depth_usd >= 1000 else (3.0 if depth_usd >= 400 else 0.0))
     kp_pts = 5.0 if kenpom_used else 0.0
     spread_pen = 0.0 if maker_only_spread else max(0.0, (spread_c - 2.0) * 2.5)
     gap_pen = max(0.0, (pm_gap_pct - lineup_warn_gap_pct) * 2.0)
     unc_pen = max(0.0, (model_unc - 0.025) * 250.0)
-    value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + liq_pts + kp_pts - spread_pen - gap_pen - unc_pen)), 1)
+    value_score = round(min(100.0, max(1.0, ev_pts + maker_pts + liq_pts + kp_pts - spread_pen - gap_pen - unc_pen - low_vol_pen)), 1)
 
     # Uncertainty-shrunk fractional Kelly (shrinks stake smoothly as pillar dispersion rises)
     k_price = maker_bid if maker_only_spread else ask
@@ -495,9 +595,11 @@ def score_pure_model_play(
     else:
         proj_str = str(rec.get("proj_str") or "")
 
+    vol_note = f" | Vol ${mkt_vol_usd:,.0f}" if mkt_vol_usd is not None else ""
     reason = (
         f"Pure model {model_prob*100:.1f}% (±{model_unc*100:.1f}% | P(+edge)={prob_edge_pos*100:.0f}%) "
-        f"vs PM Ask {ask*100:.1f}c (+{fee_c*100:.2f}c fee = {eff_cost*100:.2f}c) | Maker {maker_bid*100:.1f}c ($0 fee)"
+        f"vs PM Ask {ask*100:.1f}c (+{fee_c*100:.2f}c fee = {eff_cost*100:.2f}c) | "
+        f"Maker {maker_bid*100:.1f}c (~{maker_fill_prob*100:.0f}% fill → {fill_adj_maker_ev:+.1f}% E[EV]){vol_note}"
     )
 
     # Separate unblended Pinnacle / Tier-1 sharp reference (NEVER mixed into model_prob or Model EV)
@@ -534,6 +636,7 @@ def score_pure_model_play(
         "side": rec.get("side"),
         "selection": rec.get("selection"),
         "price_paid": round(ask, 4),
+        "side_bid": round(side_bid_val, 4) if side_bid_val is not None else None,
         "fee_per_contract": round(fee_c, 5),
         "maker_bid_price": round(maker_bid, 4),
         "effective_cost": eff_cost,
@@ -541,6 +644,22 @@ def score_pure_model_play(
         "spread_cents": round(spread_c, 2),
         "maker_only_spread": maker_only_spread,
         "top3_book_depth_usd": round(depth_usd, 2),
+        "top_ask_usd": round(top_ask_usd, 2) if top_ask_usd is not None else None,
+        "top_bid_usd": round(top_bid_usd, 2) if top_bid_usd is not None else None,
+        "queue_ahead_usd": round(queue_ahead_usd, 2) if queue_ahead_usd is not None else None,
+        "book_obi": round(book_obi, 4) if book_obi is not None else None,
+        "shares_traded": _safe_float(rec.get("shares_traded")),
+        "market_volume_usd": round(mkt_vol_usd, 2) if mkt_vol_usd is not None else None,
+        "open_interest_usd": round(oi_usd, 2) if oi_usd is not None else None,
+        "last_trade_utc": rec.get("last_trade_utc"),
+        "maker_fill_prob": maker_fill_prob,
+        "fill_prob_label": fill_info["fill_prob_label"],
+        "fill_adj_maker_ev_pct": fill_adj_maker_ev,
+        "fill_adj_maker_edge_cents": fill_adj_maker_edge_c,
+        "is_front_of_queue": fill_info["is_front_of_queue"],
+        "effective_queue_ahead_usd": fill_info["effective_queue_ahead_usd"],
+        "thin_ask_warning": fill_info["thin_ask_warning"],
+        "book_quality": fill_info["book_quality"],
         "model_prob": round(model_prob, 4),
         "raw_model_prob": round(model_prob, 4),
         "model_uncertainty": round(model_unc, 4),
@@ -619,7 +738,10 @@ def rank_pure_model_plays(
             continue
         if item["edge_net_unc_cents"] < min_edge_net_unc_cents:
             continue
-        if item["fee_adj_ev_pct"] < min_taker_ev_pct and not (item.get("maker_only_spread") and item["maker_ev_pct"] >= 5.0):
+        if (
+            item["fee_adj_ev_pct"] < min_taker_ev_pct
+            and not (item.get("maker_only_spread") and item["maker_ev_pct"] >= 5.0 and item.get("maker_fill_prob", 0.0) >= 0.25 and item.get("fill_adj_maker_ev_pct", 0.0) >= 2.0)
+        ):
             continue
         scored.append(item)
 

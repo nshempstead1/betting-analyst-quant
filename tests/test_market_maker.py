@@ -796,6 +796,111 @@ class TestMarketMakerEngine(unittest.TestCase):
             self.assertEqual(anc["pinnacle_quote_str"], "-214 / Opp +185")
             self.assertAlmostEqual(anc["feed_age_min"], 0.5, places=1)
 
+    def test_order_book_fill_prob_volume_scoring_and_locked_ledger(self) -> None:
+        from betting_analyst.best_value import rank_pure_model_plays, score_pure_model_play
+        from betting_analyst.pm_us_paper import (
+            _load_ledger,
+            _save_ledger,
+            estimate_maker_fill_prob,
+            recommend_execution_style,
+        )
+
+        dec_now = datetime(2026, 12, 16, 18, 0, tzinfo=timezone.utc)
+
+        # 1. Low-volume market ($120 traded, $150 queue ahead) -> LOW fill prob, switches to TAKE NOW when taker EV is positive
+        low_fill = estimate_maker_fill_prob(
+            side_bid=0.44, side_ask=0.45, maker_price=0.44, spread_cents=1.0,
+            market_volume_usd=120.0, top3_book_depth_usd=650.0, top_ask_usd=500.0,
+            queue_ahead_usd=150.0, hours_to_start=4.0, order_size_usd=75.0,
+        )
+        self.assertLess(low_fill["maker_fill_prob"], 0.30)
+        self.assertIn(low_fill["fill_prob_label"], {"LOW", "VERY LOW"})
+        self.assertEqual(low_fill["book_quality"], "ILLIQUID")
+
+        adv_take = recommend_execution_style(
+            fair_prob=0.51, ask_price=0.45, maker_price=0.44, spread_cents=1.0, side="YES",
+            side_bid=0.44, market_volume_usd=120.0, top3_book_depth_usd=650.0,
+            top_ask_usd=500.0, queue_ahead_usd=150.0, hours_to_start=4.0, now_utc=dec_now,
+        )
+        self.assertEqual(adv_take["exec_tag"], "TAKE NOW")
+        self.assertEqual(adv_take["exec_style"], "ioc")
+        self.assertLess(adv_take["fill_adj_maker_ev_pct"], adv_take["net_taker_ev_pct"])
+
+        # 2. Dead-volume market with thin/negative taker EV -> flagged LOW FILL (never phantom MAKE #1)
+        adv_dead = recommend_execution_style(
+            fair_prob=0.455, ask_price=0.45, maker_price=0.44, spread_cents=1.0, side="YES",
+            side_bid=0.44, market_volume_usd=60.0, top3_book_depth_usd=450.0,
+            top_ask_usd=28.0, queue_ahead_usd=120.0, hours_to_start=4.0, now_utc=dec_now,
+        )
+        self.assertEqual(adv_dead["exec_tag"], "LOW FILL")
+        self.assertTrue(adv_dead["thin_ask_warning"])
+
+        # 3. Liquid market ($18k vol) stepping to #1 front-of-queue on 2c spread -> HIGH fill prob & beats low-vol play in value_score
+        liq_fill = estimate_maker_fill_prob(
+            side_bid=0.43, side_ask=0.45, maker_price=0.44, spread_cents=2.0,
+            market_volume_usd=18000.0, top3_book_depth_usd=5200.0, top_ask_usd=900.0,
+            queue_ahead_usd=1200.0, hours_to_start=6.0, order_size_usd=75.0,
+        )
+        self.assertTrue(liq_fill["is_front_of_queue"])
+        self.assertEqual(liq_fill["effective_queue_ahead_usd"], 0.0)
+        self.assertGreaterEqual(liq_fill["maker_fill_prob"], 0.70)
+        self.assertEqual(liq_fill["book_quality"], "DEEP")
+
+        base_play = {
+            "trade_id": "t_liq",
+            "sport": "NCAAB",
+            "model_version": "ncaab_v8",
+            "event_slug": "cbb-a-b-2026-12-16",
+            "event_date": "2026-12-16",
+            "start_time": "2099-12-16T23:00:00Z",
+            "market_slug": "tsc-cbb-a-b-2026-12-16-140pt5",
+            "market_type": "TOTAL",
+            "side": "YES",
+            "selection": "Over 140.5 (YES)",
+            "price_paid": 0.45,
+            "side_bid": 0.43,
+            "maker_bid_price": 0.44,
+            "market_mid_prob": 0.44,
+            "raw_model_prob": 0.51,
+            "model_uncertainty": 0.02,
+            "spread_cents": 2.0,
+            "top3_book_depth_usd": 3500.0,
+            "top_ask_usd": 800.0,
+            "queue_ahead_usd": 0.0,
+            "market_volume_usd": 15000.0,
+            "status": "PENDING",
+        }
+        s_liq = score_pure_model_play(base_play)
+        s_dead = score_pure_model_play({**base_play, "trade_id": "t_dead", "market_volume_usd": 50.0, "top_ask_usd": 30.0, "side_bid": 0.44, "queue_ahead_usd": 200.0})
+        self.assertGreater(s_liq["value_score"], s_dead["value_score"] + 10.0)
+        self.assertGreater(s_liq["fill_adj_maker_ev_pct"], s_dead["fill_adj_maker_ev_pct"] * 2.0)
+
+        # Dead-volume maker-only play must be filtered out by rank_pure_model_plays
+        phantom_maker = {
+            **base_play,
+            "trade_id": "t_phantom",
+            "maker_only_spread": True,
+            "raw_model_prob": 0.468,  # negative/thin taker EV, ~6% raw maker EV
+            "side_bid": 0.44,
+            "maker_bid_price": 0.44,
+            "price_paid": 0.45,
+            "spread_cents": 1.0,
+            "market_volume_usd": 45.0,
+            "queue_ahead_usd": 250.0,
+        }
+        ranked = rank_pure_model_plays([phantom_maker], exclude_started=False)
+        self.assertEqual(len(ranked), 0)
+
+        # 4. Concurrency-safe _save_ledger preserves on-disk rows appended by another process
+        with tempfile.TemporaryDirectory() as tmp:
+            lp = Path(tmp) / "test_ledger.jsonl"
+            _save_ledger(lp, [{"trade_id": "row_1", "status": "PENDING"}, {"trade_id": "row_2_concurrent", "status": "PENDING"}])
+            # Stale writer only had row_1 in memory -> saving must NOT delete row_2_concurrent!
+            _save_ledger(lp, [{"trade_id": "row_1", "status": "PENDING", "closing_yes_ask": 0.46}])
+            loaded = _load_ledger(lp)
+            ids = {r["trade_id"] for r in loaded}
+            self.assertEqual(ids, {"row_1", "row_2_concurrent"})
+
 
 if __name__ == "__main__":
     unittest.main()

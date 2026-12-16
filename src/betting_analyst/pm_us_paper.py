@@ -218,6 +218,121 @@ def polymarket_us_net_api_taker_theta(
     return float(theta), 0.0
 
 
+def estimate_maker_fill_prob(
+    *,
+    side_bid: float | None = None,
+    side_ask: float | None = None,
+    maker_price: float | None = None,
+    spread_cents: float | None = None,
+    market_volume_usd: float | None = None,
+    open_interest_usd: float | None = None,
+    top3_book_depth_usd: float | None = None,
+    top_ask_usd: float | None = None,
+    queue_ahead_usd: float | None = None,
+    side_obi: float = 0.0,
+    hours_to_start: float | None = None,
+    order_size_usd: float = 75.0,
+) -> dict[str, Any]:
+    """Estimate pre-game fill probability for a passive Maker limit bid from live order-book microstructure.
+
+    Uses Poisson arrival clearing physics over expected remaining counterparty sell flow:
+      - `is_front_of_queue`: True when stepping inside a 2c+ spread (`maker_price > side_bid`), giving $0 queue ahead.
+      - `expected_remaining_flow_usd`: half of observed traded volume scaled by time remaining before start
+        (with conservative depth-proxy fallback when historical snapshots lack `market_volume_usd`).
+      - Low-volume damping (`vol < $500`) penalizes sporadic/dead books where few trades print all day.
+      - Positive `side_obi` (buying steam on our side) applies an adverse non-fill haircut.
+    """
+    import math as _m
+
+    size = max(10.0, float(order_size_usd))
+    sp_c = float(spread_cents) if spread_cents is not None else (
+        max(0.0, (float(side_ask) - float(side_bid)) * 100.0)
+        if (side_ask is not None and side_bid is not None)
+        else 1.0
+    )
+
+    if side_bid is not None and maker_price is not None:
+        is_front = bool(float(maker_price) > float(side_bid) + 1e-6)
+    else:
+        is_front = bool(sp_c >= 1.95)
+
+    raw_qa = max(0.0, float(queue_ahead_usd)) if queue_ahead_usd is not None else None
+    if is_front:
+        eff_qa = 0.0
+    elif raw_qa is not None:
+        eff_qa = raw_qa
+    else:
+        # Conservative default queue estimate when live top-bid size wasn't recorded
+        depth_est = max(0.0, float(top3_book_depth_usd or 0.0))
+        eff_qa = min(1200.0, 0.25 * depth_est) if depth_est > 0 else 250.0
+
+    hrs = max(0.25, min(24.0, float(hours_to_start))) if hours_to_start is not None else 6.0
+    time_mult = min(1.25, max(0.20, hrs / 6.0))
+
+    vol_known = market_volume_usd is not None
+    vol = max(0.0, float(market_volume_usd)) if vol_known else None
+    oi = max(0.0, float(open_interest_usd)) if open_interest_usd is not None else 0.0
+    depth = max(0.0, float(top3_book_depth_usd)) if top3_book_depth_usd is not None else 0.0
+
+    if vol_known and vol is not None:
+        source = "live_book"
+        # Counterparty flow hitting resting bids ~50% of traded dollar volume scaled by remaining window
+        eff_activity = vol + 0.15 * oi
+        exp_flow = 0.50 * eff_activity * time_mult
+        vol_reliability = min(1.0, (max(1.0, vol) / 500.0) ** 0.5) if vol < 500.0 else 1.0
+    elif depth > 0:
+        source = "depth_proxy"
+        # Legacy records without sharesTraded: approximate activity conservatively from book depth
+        exp_flow = 0.45 * depth * time_mult
+        vol_reliability = min(1.0, (depth / 1000.0) ** 0.5) if depth < 1000.0 else 1.0
+    else:
+        source = "unknown"
+        exp_flow = 250.0 * time_mult
+        vol_reliability = 0.70
+
+    # Flow required to clear queue ahead + half our resting order
+    needed = max(25.0, eff_qa + 0.5 * size)
+    p_clear = 1.0 - _m.exp(-exp_flow / needed) if exp_flow > 0 else 0.0
+    # Wide spreads (>=4c) have slower natural crossing unless active volume is strong
+    spread_drag = max(0.65, 1.0 - max(0.0, sp_c - 2.0) * 0.07)
+    # Buying steam on our side pushes price away -> adverse non-fill risk
+    obi_drag = max(0.45, 1.0 - 0.35 * max(0.0, float(side_obi)))
+    fill_prob = p_clear * vol_reliability * spread_drag * obi_drag
+    if vol_known and vol is not None and vol < 25.0:
+        fill_prob = min(fill_prob, 0.12)
+    fill_prob = round(max(0.05, min(0.92, fill_prob)), 3)
+
+    if fill_prob >= 0.65:
+        lbl = "HIGH"
+    elif fill_prob >= 0.42:
+        lbl = "MED"
+    elif fill_prob >= 0.25:
+        lbl = "LOW"
+    else:
+        lbl = "VERY LOW"
+
+    thin_ask = bool(top_ask_usd is not None and float(top_ask_usd) < size)
+    if (vol_known and vol is not None and vol < 150.0) or (depth > 0 and depth < 400.0):
+        book_q = "ILLIQUID"
+    elif (vol_known and vol is not None and vol < 750.0) or thin_ask or (depth > 0 and depth < 1200.0):
+        book_q = "THIN"
+    elif (vol_known and vol is not None and vol >= 5000.0) and depth >= 2500.0 and not thin_ask:
+        book_q = "DEEP"
+    else:
+        book_q = "GOOD"
+
+    return {
+        "maker_fill_prob": fill_prob,
+        "fill_prob_label": lbl,
+        "is_front_of_queue": is_front,
+        "effective_queue_ahead_usd": round(eff_qa, 2),
+        "expected_remaining_flow_usd": round(exp_flow, 2),
+        "fill_prob_source": source,
+        "thin_ask_warning": thin_ask,
+        "book_quality": book_q,
+    }
+
+
 def recommend_execution_style(
     *,
     fair_prob: float,
@@ -227,14 +342,22 @@ def recommend_execution_style(
     side: str = "YES",
     obi: float | None = None,
     queue_ahead_usd: float | None = None,
+    market_volume_usd: float | None = None,
+    open_interest_usd: float | None = None,
+    top3_book_depth_usd: float | None = None,
+    top_ask_usd: float | None = None,
+    side_bid: float | None = None,
+    hours_to_start: float | None = None,
+    order_size_usd: float = 75.0,
     theta: float = DEFAULT_TAKER_FEE_THETA,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Recommend TAKE NOW (IOC), SPLIT 50/50, or MAKE #1 (GTC) to prevent adverse non-fills on strong edges.
+    """Recommend TAKE NOW (IOC), SPLIT 50/50, MAKE #1 (GTC), or LOW FILL using live book liquidity & fill probability.
 
     Computes both worst-case gross taker fee (`theta = 0.0695`) and net API taker fee after the
-    70% API rebate through Dec 31, 2026 (`net_theta = 0.02085`), then weighs spread width,
-    queue crowding, and OBI steam pressure.
+    70% API rebate through Dec 31, 2026 (`net_theta = 0.02085`), estimates passive Maker fill
+    probability from market traded volume, queue depth, and OBI steam, and compares immediate
+    Net Taker EV against Fill-Adjusted Maker EV (`P(fill) * Maker EV`).
     """
     fp = max(0.01, min(0.99, float(fair_prob)))
     ask = max(0.01, min(0.99, float(ask_price)))
@@ -251,18 +374,67 @@ def recommend_execution_style(
     qa = float(queue_ahead_usd) if queue_ahead_usd is not None else None
     reb_lbl = f"{int(round(rebate_rate * 100))}% API rebate" if rebate_rate > 0 else "standard API fee"
 
+    fill_info = estimate_maker_fill_prob(
+        side_bid=side_bid,
+        side_ask=ask,
+        maker_price=mkr,
+        spread_cents=sp_c,
+        market_volume_usd=market_volume_usd,
+        open_interest_usd=open_interest_usd,
+        top3_book_depth_usd=top3_book_depth_usd,
+        top_ask_usd=top_ask_usd,
+        queue_ahead_usd=qa,
+        side_obi=side_obi,
+        hours_to_start=hours_to_start,
+        order_size_usd=order_size_usd,
+    )
+    fill_p = float(fill_info["maker_fill_prob"])
+    fill_adj_mkr_ev = round(fill_p * maker_ev_pct, 2)
+    fill_adj_mkr_edge_c = round(fill_p * (fp - mkr) * 100.0, 2)
+    has_vol = market_volume_usd is not None
+    vol_txt = f"${float(market_volume_usd):,.0f} vol" if has_vol else ""
+    ask_txt = f"${float(top_ask_usd):,.0f} ask" if top_ask_usd is not None else ""
+    thin_note = (
+        f" • Thin ask (${float(top_ask_usd):,.0f} at best price)"
+        if fill_info["thin_ask_warning"] and top_ask_usd is not None
+        else ""
+    )
+
+    # Rule 0: Low-volume / low-fill-prob market — NEVER recommend a phantom Maker order that won't fill!
+    if has_vol and fill_p < 0.40 and net_ev_pct >= 1.5 and net_ev_pct >= fill_adj_mkr_ev:
+        tag = "TAKE NOW"
+        style = "ioc"
+        bits = [b for b in (vol_txt, f"~{fill_p*100:.0f}% maker fill", ask_txt) if b]
+        reason = (
+            f"Low maker fill ({' • '.join(bits)}) — TAKE NOW ({net_ev_pct:+.1f}% net EV vs "
+            f"{fill_adj_mkr_ev:+.1f}% fill-adj Maker){thin_note}"
+        )
+    elif has_vol and net_ev_pct < 1.0 and fill_p < 0.30:
+        tag = "LOW FILL"
+        style = "maker"
+        reason = (
+            f"Low volume ({vol_txt}, ~{fill_p*100:.0f}% fill prob) & negative/thin taker EV ({net_ev_pct:+.1f}%) — "
+            f"fill-adj Maker EV only {fill_adj_mkr_ev:+.1f}%; unlikely to fill{thin_note}"
+        )
     # Rule 1: Wide spread (>= 2.5c) or net taker EV too thin (< 1.0%) => MAKE #1 ($0 fee)
-    if sp_c >= 2.5 and net_ev_pct < 4.0:
+    elif sp_c >= 2.5 and net_ev_pct < 4.0:
         tag = "MAKE #1"
         style = "maker"
-        reason = f"Wide {sp_c:.1f}c spread — step to #1 front-of-queue ($0 fee, {maker_ev_pct:+.1f}% EV)"
+        reason = (
+            f"Wide {sp_c:.1f}c spread — step to #1 front-of-queue ($0 fee, {maker_ev_pct:+.1f}% raw / "
+            f"{fill_adj_mkr_ev:+.1f}% E[EV] @ ~{fill_p*100:.0f}% fill){thin_note}"
+        )
     elif net_ev_pct < 1.0:
         tag = "MAKE #1"
         style = "maker"
-        reason = f"Net taker EV ({net_ev_pct:+.1f}%) too thin after {net_fee_1*100:.2f}c fee — rest $0-fee Maker ({maker_ev_pct:+.1f}%)"
-    # Rule 2: Tight spread (<= 1.5c) + strong net taker EV + steam/wall risk => TAKE NOW (don't miss the move!)
+        reason = (
+            f"Net taker EV ({net_ev_pct:+.1f}%) too thin after {net_fee_1*100:.2f}c fee — "
+            f"rest $0-fee Maker ({maker_ev_pct:+.1f}% raw / {fill_adj_mkr_ev:+.1f}% E[EV] @ ~{fill_p*100:.0f}% fill){thin_note}"
+        )
+    # Rule 2: Tight spread (<= 1.5c) + strong net taker EV + steam/wall/fill-risk => TAKE NOW
     elif sp_c <= 1.5 and (
         net_ev_pct >= 4.5
+        or (has_vol and net_ev_pct >= fill_adj_mkr_ev + 0.5)
         or (net_ev_pct >= 2.0 and (side_obi >= 0.25 or (qa is not None and qa >= 1500.0)))
     ):
         tag = "TAKE NOW"
@@ -272,14 +444,16 @@ def recommend_execution_style(
             why_bits.append(f"OBI {side_obi:+.2f} steam")
         if qa is not None and qa >= 1500.0:
             why_bits.append(f"${qa:,.0f} queue wall")
-        reason = " • ".join(why_bits) + " — cross now to avoid adverse non-fill"
+        if has_vol:
+            why_bits.append(f"~{fill_p*100:.0f}% maker fill")
+        reason = " • ".join(why_bits) + f" — cross now to avoid adverse non-fill{thin_note}"
     # Rule 3: Solid net taker EV on 1c–2.5c spread => SPLIT 50/50 (lock half now + rest half at $0 fee)
     else:
         tag = "SPLIT 50/50"
         style = "split"
         reason = (
             f"50% IOC at {ask*100:.1f}c ({net_ev_pct:+.1f}% net EV w/ {reb_lbl}) + "
-            f"50% $0-fee Maker at {mkr*100:.1f}c ({maker_ev_pct:+.1f}% EV)"
+            f"50% $0-fee Maker at {mkr*100:.1f}c ({maker_ev_pct:+.1f}% raw / {fill_adj_mkr_ev:+.1f}% E[EV] @ ~{fill_p*100:.0f}% fill){thin_note}"
         )
 
     return {
@@ -289,6 +463,14 @@ def recommend_execution_style(
         "net_effective_cost": round(min(0.999, ask + net_fee_1), 4),
         "gross_taker_ev_pct": round(gross_ev_pct, 2),
         "net_taker_ev_pct": round(net_ev_pct, 2),
+        "maker_fill_prob": fill_p,
+        "fill_prob_label": fill_info["fill_prob_label"],
+        "fill_adj_maker_ev_pct": fill_adj_mkr_ev,
+        "fill_adj_maker_edge_cents": fill_adj_mkr_edge_c,
+        "is_front_of_queue": fill_info["is_front_of_queue"],
+        "effective_queue_ahead_usd": fill_info["effective_queue_ahead_usd"],
+        "thin_ask_warning": fill_info["thin_ask_warning"],
+        "book_quality": fill_info["book_quality"],
         "exec_tag": tag,
         "exec_style": style,
         "exec_reason": reason,
@@ -1371,8 +1553,130 @@ def _load_ledger(path: Path) -> list[dict[str, Any]]:
 
 
 def _save_ledger(path: Path, records: Sequence[dict[str, Any]]) -> None:
+    """Atomically persist JSONL ledger under an exclusive file lock, preserving concurrent appends."""
+    import os
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(json.dumps(r) for r in records) + ("\n" if records else ""), encoding="utf-8")
+    lock_path = path.with_suffix(path.suffix + ".lock")
+    try:
+        import fcntl
+    except Exception:
+        fcntl = None  # type: ignore[assignment]
+
+    with lock_path.open("a+", encoding="utf-8") as lf:
+        if fcntl is not None:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            merged: list[dict[str, Any]] = list(records)
+            by_id = {str(r.get("trade_id")): idx for idx, r in enumerate(merged) if r.get("trade_id")}
+            if path.exists():
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        disk_rec = json.loads(line)
+                    except Exception:
+                        continue
+                    tid = str(disk_rec.get("trade_id") or "")
+                    if tid and tid not in by_id:
+                        by_id[tid] = len(merged)
+                        merged.append(disk_rec)
+            tmp_path = path.with_suffix(path.suffix + ".tmp")
+            tmp_path.write_text(
+                "\n".join(json.dumps(r) for r in merged) + ("\n" if merged else ""),
+                encoding="utf-8",
+            )
+            os.replace(tmp_path, path)
+        finally:
+            if fcntl is not None:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+def _fetch_pm_us_book_snapshot(
+    client: PolymarketUS,
+    slug: str,
+    pause_s: float = 0.20,
+) -> dict[str, Any]:
+    """Public keyless BBO + L2 order-book microstructure snapshot on Polymarket US.
+
+    Captures exact traded volume (`sharesTraded`), open interest (`openInterest`), last trade
+    timestamp, level-1 immediate taker size (`*_top_ask_usd`), level-1 resting bid queue
+    (`*_top_bid_usd`), top-3 bid/ask depth, and Order Book Imbalance (`book_obi`).
+    """
+    if pause_s > 0:
+        time.sleep(pause_s)
+    bbo = client.markets.bbo(slug).get("marketData", {})
+    bb = (bbo.get("bestBid") or {}).get("value")
+    ba = (bbo.get("bestAsk") or {}).get("value")
+    cur_px_raw = (bbo.get("currentPx") or {}).get("value")
+    yes_bid = float(bb) if bb is not None else None
+    yes_ask = float(ba) if ba is not None else None
+    ref_px = float(cur_px_raw) if cur_px_raw is not None else (
+        0.5 * (yes_bid + yes_ask) if (yes_bid is not None and yes_ask is not None) else 0.5
+    )
+    shares_traded = float(bbo.get("sharesTraded") or 0.0) if bbo.get("sharesTraded") is not None else None
+    oi_shares = float(bbo.get("openInterest") or 0.0) if bbo.get("openInterest") is not None else None
+    last_ts = str((bbo.get("lastPriceSample") or {}).get("ts") or "") or None
+    mkt_vol_usd = round(shares_traded * max(0.05, min(0.95, ref_px)), 2) if shares_traded is not None else None
+    oi_usd = round(oi_shares * max(0.05, min(0.95, ref_px)), 2) if oi_shares is not None else None
+
+    yes_ask_depth = 0.0
+    no_ask_depth = 0.0
+    yes_bid_depth = 0.0
+    no_bid_depth = 0.0
+    yes_top_ask_usd: float | None = None
+    no_top_ask_usd: float | None = None
+    yes_top_bid_usd: float | None = None
+    no_top_bid_usd: float | None = None
+    try:
+        if pause_s > 0:
+            time.sleep(pause_s)
+        bk = client.markets.book(slug).get("marketData", {})
+        offers = bk.get("offers") or []
+        bids = bk.get("bids") or []
+        for i, lv in enumerate(offers[:3]):
+            px = float((lv.get("px") or {}).get("value") or 0.0)
+            qty = float(lv.get("qty") or 0.0)
+            y_ask_not = px * qty
+            n_bid_not = max(0.0, 1.0 - px) * qty
+            yes_ask_depth += y_ask_not
+            no_bid_depth += n_bid_not
+            if i == 0:
+                yes_top_ask_usd = round(y_ask_not, 2)
+                no_top_bid_usd = round(n_bid_not, 2)
+        for i, lv in enumerate(bids[:3]):
+            px = float((lv.get("px") or {}).get("value") or 0.0)
+            qty = float(lv.get("qty") or 0.0)
+            n_ask_not = max(0.0, 1.0 - px) * qty
+            y_bid_not = px * qty
+            no_ask_depth += n_ask_not
+            yes_bid_depth += y_bid_not
+            if i == 0:
+                no_top_ask_usd = round(n_ask_not, 2)
+                yes_top_bid_usd = round(y_bid_not, 2)
+    except Exception:
+        pass
+
+    tot_y_depth = yes_bid_depth + yes_ask_depth
+    book_obi = round((yes_bid_depth - yes_ask_depth) / tot_y_depth, 4) if tot_y_depth > 0 else 0.0
+    return {
+        "yes_bid": yes_bid,
+        "yes_ask": yes_ask,
+        "yes_ask_depth_usd": round(yes_ask_depth, 2),
+        "no_ask_depth_usd": round(no_ask_depth, 2),
+        "yes_bid_depth_usd": round(yes_bid_depth, 2),
+        "no_bid_depth_usd": round(no_bid_depth, 2),
+        "yes_top_ask_usd": yes_top_ask_usd,
+        "no_top_ask_usd": no_top_ask_usd,
+        "yes_top_bid_usd": yes_top_bid_usd,
+        "no_top_bid_usd": no_top_bid_usd,
+        "book_obi": book_obi,
+        "shares_traded": round(shares_traded, 2) if shares_traded is not None else None,
+        "market_volume_usd": mkt_vol_usd,
+        "open_interest_shares": round(oi_shares, 2) if oi_shares is not None else None,
+        "open_interest_usd": oi_usd,
+        "last_trade_utc": last_ts,
+    }
 
 
 def _fetch_pm_us_bbo_and_depth(
@@ -1380,36 +1684,9 @@ def _fetch_pm_us_bbo_and_depth(
     slug: str,
     pause_s: float = 0.20,
 ) -> tuple[float | None, float | None, float, float]:
-    """Public keyless BBO & side-specific top-3 book depth lookup on Polymarket US.
-
-    Returns (yes_bid, yes_ask, top3_yes_ask_depth_usd, top3_no_ask_depth_usd):
-      - Buying YES lifts `offers` (YES asks): notional = px * qty
-      - Buying NO hits `bids` (YES bids -> NO price = 1 - px): notional = (1 - px) * qty
-    """
-    if pause_s > 0:
-        time.sleep(pause_s)
-    bbo = client.markets.bbo(slug).get("marketData", {})
-    bb = (bbo.get("bestBid") or {}).get("value")
-    ba = (bbo.get("bestAsk") or {}).get("value")
-    yes_bid = float(bb) if bb is not None else None
-    yes_ask = float(ba) if ba is not None else None
-    yes_ask_depth = 0.0
-    no_ask_depth = 0.0
-    try:
-        if pause_s > 0:
-            time.sleep(pause_s)
-        bk = client.markets.book(slug).get("marketData", {})
-        for lv in (bk.get("offers") or [])[:3]:
-            px = float((lv.get("px") or {}).get("value") or 0.0)
-            qty = float(lv.get("qty") or 0.0)
-            yes_ask_depth += px * qty
-        for lv in (bk.get("bids") or [])[:3]:
-            px = float((lv.get("px") or {}).get("value") or 0.0)
-            qty = float(lv.get("qty") or 0.0)
-            no_ask_depth += max(0.0, 1.0 - px) * qty
-    except Exception:
-        pass
-    return yes_bid, yes_ask, round(yes_ask_depth, 2), round(no_ask_depth, 2)
+    """Backward-compatible BBO & side-specific top-3 book depth lookup on Polymarket US."""
+    snap = _fetch_pm_us_book_snapshot(client, slug, pause_s=pause_s)
+    return snap["yes_bid"], snap["yes_ask"], snap["yes_ask_depth_usd"], snap["no_ask_depth_usd"]
 
 
 def _compute_maker_bid(side_bid: float, side_ask: float, tick: float = 0.01) -> float:
@@ -1775,9 +2052,23 @@ def run_paper_snapshot(
 
     for c in candidates:
         try:
-            bb, ba, yes_d, no_d = _fetch_pm_us_bbo_and_depth(client, c["market_slug"])
-            side_depth = yes_d if c["side"] == "YES" else no_d
+            bsnap = _fetch_pm_us_book_snapshot(client, c["market_slug"])
+            bb, ba = bsnap["yes_bid"], bsnap["yes_ask"]
+            is_yes = c["side"] == "YES"
+            side_depth = bsnap["yes_ask_depth_usd"] if is_yes else bsnap["no_ask_depth_usd"]
+            side_bid_depth = bsnap["yes_bid_depth_usd"] if is_yes else bsnap["no_bid_depth_usd"]
+            top_ask_usd = bsnap["yes_top_ask_usd"] if is_yes else bsnap["no_top_ask_usd"]
+            top_bid_usd = bsnap["yes_top_bid_usd"] if is_yes else bsnap["no_top_bid_usd"]
             c["top3_book_depth_usd"] = side_depth
+            c["top3_bid_depth_usd"] = side_bid_depth
+            c["top_ask_usd"] = top_ask_usd
+            c["top_bid_usd"] = top_bid_usd
+            c["book_obi"] = bsnap["book_obi"]
+            c["shares_traded"] = bsnap["shares_traded"]
+            c["market_volume_usd"] = bsnap["market_volume_usd"]
+            c["open_interest_shares"] = bsnap["open_interest_shares"]
+            c["open_interest_usd"] = bsnap["open_interest_usd"]
+            c["last_trade_utc"] = bsnap["last_trade_utc"]
             if bb is not None and ba is not None and 0.02 <= bb < ba <= 0.98:
                 c["yes_bid"] = round(bb, 4)
                 c["yes_ask"] = round(ba, 4)
@@ -1785,9 +2076,9 @@ def run_paper_snapshot(
                 if live_spread_c > max_spread_c:
                     skipped_thin += 1
                     continue
-                live_px = ba if c["side"] == "YES" else round(1.0 - bb, 4)
-                live_bid = bb if c["side"] == "YES" else round(1.0 - ba, 4)
-                live_mid = 0.5 * (bb + ba) if c["side"] == "YES" else round(1.0 - 0.5 * (bb + ba), 4)
+                live_px = ba if is_yes else round(1.0 - bb, 4)
+                live_bid = bb if is_yes else round(1.0 - ba, 4)
+                live_mid = 0.5 * (bb + ba) if is_yes else round(1.0 - 0.5 * (bb + ba), 4)
                 sp_p = c.get("sharp_prob")
                 if sp_p is not None:
                     live_anchor = float(sp_p) if c.get("sharp_has_tier1") else (0.65 * float(sp_p) + 0.35 * live_mid)
@@ -1800,6 +2091,8 @@ def run_paper_snapshot(
                     continue
                 maker_bid = _compute_maker_bid(live_bid, live_px, tick=c.get("tick", 0.01))
                 maker_ev_pct, _ = polymarket_us_fee_adj_ev_pct(blended_p, maker_bid, theta=0.0)
+                c["side_bid"] = round(live_bid, 4)
+                c["queue_ahead_usd"] = 0.0 if maker_bid > live_bid + 1e-6 else (top_bid_usd if top_bid_usd is not None else 0.0)
                 c["spread_cents"] = round(live_spread_c, 2)
                 c["price_paid"] = live_px
                 c["fee_per_contract"] = fee_c
@@ -1853,15 +2146,36 @@ def run_paper_snapshot(
         c["paper_contracts"] = round(stake / c["effective_cost"], 2) if (stake > 0 and c["effective_cost"] > 0) else 0.0
         c["maker_contracts"] = round(stake / c["maker_bid_price"], 2) if (stake > 0 and c["maker_bid_price"] > 0) else 0.0
 
-    # Persist into per-sport paper ledger (deduplicating on trade_id)
+    # Persist into per-sport paper ledger (deduplicating on trade_id & refreshing live book fields on PENDING rows)
     existing = _load_ledger(ldg_path)
-    existing_ids = {r["trade_id"] for r in existing}
+    existing_idx = {r["trade_id"]: idx for idx, r in enumerate(existing) if r.get("trade_id")}
     added = 0
+    _book_refresh_keys = (
+        "top3_book_depth_usd",
+        "top3_bid_depth_usd",
+        "top_ask_usd",
+        "top_bid_usd",
+        "queue_ahead_usd",
+        "side_bid",
+        "book_obi",
+        "shares_traded",
+        "market_volume_usd",
+        "open_interest_shares",
+        "open_interest_usd",
+        "last_trade_utc",
+    )
     for c in verified:
-        if c["trade_id"] not in existing_ids:
+        tid = c["trade_id"]
+        if tid not in existing_idx:
             existing.append(c)
-            existing_ids.add(c["trade_id"])
+            existing_idx[tid] = len(existing) - 1
             added += 1
+        else:
+            prev_rec = existing[existing_idx[tid]]
+            if str(prev_rec.get("status") or "").upper() == "PENDING":
+                for bk_k in _book_refresh_keys:
+                    if c.get(bk_k) is not None:
+                        prev_rec[bk_k] = c[bk_k]
     _save_ledger(ldg_path, existing)
     print(f"[Paper Ledger] Logged {added} new {s} paper trades (total in ledger: {len(existing)}) -> {ldg_path}\n")
     print(format_paper_card(verified, top_n=top_n))

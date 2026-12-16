@@ -6,7 +6,7 @@ Research only. Nothing here changes production, a shared model or a live setting
 
 1. **The NFL model does not beat the closing line on moneylines, spreads or totals.** It is measurably worse on moneyline log loss, margin error and total error.
 2. **The recorded claim that `nfl_v4` beats Vegas on margin error is a scoring mistake.** The lab drops pushes from the line's average but not from the model's. On the same 1,046 games the line's error is 9.700 points and the model's is 9.924, not 9.937 against 9.924.
-3. **The NBA, NHL and college basketball models beat simple ratings, but nobody knows whether they beat the market.** The data for those sports has no closing prices. Collecting them matters more than any model change.
+3. **The NBA, NHL and college basketball models beat simple ratings, but nobody knows whether they beat the market.** Their historical data has no prices. The server has recorded Pinnacle odds every 30 minutes since 2026-12-15, so new games can be tested at no cost once enough have been played.
 4. **No Round 1 tuning result is real.** The best of 28 NFL variants has a selection-adjusted p-value of 0.92.
 5. **The separate Claude repository's NFL model is not better.** Its win probabilities are indistinguishable from `main`'s, and it also loses to the closing line.
 6. **The market-making simulator still has 13 integrity gaps,** although PR #7 describes findings A1–A10 as resolved.
@@ -123,7 +123,7 @@ The live shadow market maker, `pm_us_mm.py`, is separate code. By reading it, fi
 
 | Order | Sport | Work | Finished when |
 |---|---|---|---|
-| 1 | NBA, NHL, NCAAB | Join time-stamped closing and earlier prices | Each scored game has a price with a known capture time |
+| 1 | NBA, NHL, NCAAB | Match recorded Pinnacle prices to games and results | Each new game has its last price before the start, with the capture time |
 | 2 | All | Seal a holdout before more tuning | The sealed range is recorded and no provider can read it |
 | 3 | NFL | Fix the push mismatch; retest market-based total ratings on unseen games | One pre-stated test beats the line on unseen games, or a null is recorded |
 | 4 | NBA | Compare the linear model with the ensemble against prices | The simpler model is chosen unless the ensemble adds something |
@@ -133,6 +133,20 @@ The live shadow market maker, `pm_us_mm.py`, is separate code. By reading it, fi
 | 8 | Market making | Close the 13 gaps, then replay recorded data | All 17 probes pass without expected failures |
 
 Further tuning on the current NFL games is not worth doing: 31 configurations, including the baseline, have now been scored on the same 1,046 games.
+
+## Recorded prices
+
+The server's forward-tape service saves Pinnacle odds every 30 minutes for all sports. Checked on 2026-12-16 at 14:59 UTC:
+
+- NFL, NBA, NHL and college basketball each had 34 captures since 2026-12-15 22:15 UTC. None failed, and the longest gap was 31 minutes.
+- Moneylines, spreads, totals and team totals are recorded with prices, limits and scheduled start times.
+
+Limits to allow for:
+
+- It covers new games only. Few have been played so far, so no model result can be drawn from it yet.
+- The last price before a game can be up to about 30 minutes old, so it is close to the closing line but not exactly it.
+- College basketball has fewer moneylines than spreads and totals.
+- Pinnacle's team names and game IDs still have to be matched to the lab's games.
 
 ## Server setup
 
@@ -162,14 +176,14 @@ The first script was run twice and gave the same results both times.
 
 ## Blockers
 
-1. There are no historical prices for NBA, NHL or college basketball.
+1. There are no prices for past NBA, NHL or college basketball games. New games are covered; see below.
 2. No holdout is sealed by any code path outside the tests. I did not open the holdout directory.
 3. Gemini's Round 1 NFL job failed both attempts, so there is no three-way comparison.
 4. The Claude worker's own Round 1 files are uncommitted on the server.
 
 ## Needs Nick's approval
 
-1. **Choose a price source** for NBA, NHL and college basketball. A paid feed would be a purchase.
+1. **Decide whether past seasons are worth paying for** in NBA, NHL and college basketball. New games need no purchase.
 2. **Approve a holdout range.** I suggest every game from 2026-12-16 onward, because no model has seen those.
 3. **Lower the NFL model weight in the paper-trading config,** currently 0.22. The evidence supports a value near zero against the closing line.
 4. **Turn on branch protection** for `main` and `deploy/prod`.

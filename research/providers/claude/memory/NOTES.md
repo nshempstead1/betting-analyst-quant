@@ -4,12 +4,13 @@ Updated 2026-12-16. Read `docs/ASSESSMENT.md` for the evidence.
 
 ## Where things stand
 - No NFL model has beaten the closing line on moneylines, spreads or totals.
-- NBA, NHL and NCAAB beat simple ratings, but have no price data to test against.
+- NBA, NHL and NCAAB beat simple ratings, but their historical data has no prices.
+- Pinnacle odds for new games are recorded every 30 minutes in `/opt/quant-lab-v2/data/forward_tape/pinnacle`, since 2026-12-15.
 - Nothing is ready for promotion. Promotion and merging are Nick's decisions.
 
 ## Next
-1. Wait for Nick's decisions on prices and the holdout range.
-2. Join prices for NBA, NHL and NCAAB once a source is approved.
+1. Wait for Nick's decision on the holdout range.
+2. Match the recorded Pinnacle prices to NBA, NHL and NCAAB games and results.
 3. Retest market-based NFL total ratings on unseen games, as one pre-stated hypothesis.
 
 ## Traps

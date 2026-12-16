@@ -15,6 +15,7 @@ Updated 2026-12-16. Read `docs/ASSESSMENT.md` for the evidence.
 - claude_v2 adds earlier closing lines. It beat claude_v1 in NBA and college on the later games; NHL was not proven, so it stays on claude_v1. See `docs/CLAUDE_V2.md`.
 - The repository is public: never commit ESPN odds or KenPom data.
 - NHL claude_v2 returned +12% at opening prices. Treat as a lead and forward-test it; do not tune on the scored games.
+- Every Polymarket US trade since 2025-10-29 is in a free daily file (polymarketexchange.com, Time & Sales, about 0.7 GB a day). It is used for paper maker fills and could support a real Polymarket backtest.
 
 ## Next
 0. Price new slates with `models/price.py` and grade them with `models/grade.py`.

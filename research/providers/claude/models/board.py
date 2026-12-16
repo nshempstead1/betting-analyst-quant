@@ -19,9 +19,11 @@ from scipy.special import expit, logit
 from betting_analyst import pm_us_paper as paper
 from betting_analyst.ncaab_data import project_kenpom_matchup
 from betting_analyst.sharp_consensus import fetch_pinnacle_direct_cached, lookup_sharp_market_prob, parse_pinnacle_direct_to_consensus
+from research.providers.claude.models import maker
 from research.providers.claude.models.grade import grade_board
 from research.providers.claude.models.lines import refresh
 from research.providers.claude.models.price import SPORTS, LivePricer, name_resolver
+from research.providers.claude.models.tune_ratings import load_games
 
 MARKET_TEST = json.loads(Path(__file__).with_name("market_test.json").read_text())
 HORIZON_HOURS = {"NFL": 168, "NBA": 48, "NHL": 48, "NCAAB": 36}
@@ -176,6 +178,21 @@ def write_json(path: Path, data: object) -> None:
     os.replace(tmp, path)
 
 
+def track_maker(path: Path, sports: dict, fresh: list[str], cache: Path, errors: dict) -> dict:
+    """Update the paper maker bids. A failed step is reported and leaves the saved bids as they were."""
+    state, now = json.loads(path.read_text()) if path.exists() else {"bids": {}, "files": []}, datetime.now(timezone.utc)
+    maker.update(state["bids"], [g for s in fresh for g in sports[s]["games"]], now)
+    write_json(path, state)
+    try:
+        maker.check_fills(state, now)
+    except Exception as exc:
+        errors["maker fills"] = f"{type(exc).__name__}: {exc}"[:200]
+    for s in {b["sport"] for b in state["bids"].values() if "won" not in b and maker.utc(b["start_utc"]) < now}:
+        maker.settle(state["bids"].values(), s, load_games(s, cache))
+    write_json(path, state)
+    return maker.report(state, now)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cache", type=Path, default=Path("data/cache"))
@@ -203,8 +220,13 @@ def main() -> None:
             record[s] = grade_board([g for g in log.values() if g["sport"] == s and g.get("version", "claude_v1") == MARKET_TEST[s]["version"]], s, a.cache)
         except Exception as exc:
             errors[f"{s} record"] = f"{type(exc).__name__}: {exc}"[:200]
+    paper_bids = old.get("maker")
+    try:
+        paper_bids = track_maker(a.out / "claude_maker_bids.json", sports, [s for s in sports if s not in errors], a.cache, errors)
+    except Exception as exc:
+        errors["maker"] = f"{type(exc).__name__}: {exc}"[:200]
     write_json(board_path, {"generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "model": {s: v.get("version", "claude_v1") for s, v in sports.items()}, "sports": sports,
-                            "market_test": MARKET_TEST, "record": record, "errors": errors})
+                            "market_test": MARKET_TEST, "record": record, "maker": paper_bids, "errors": errors})
     print({s: len(v["games"]) for s, v in sports.items()}, "errors:", errors)
 
 

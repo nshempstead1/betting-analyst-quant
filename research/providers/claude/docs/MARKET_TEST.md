@@ -20,9 +20,19 @@
 `models/board.py` compares the model with live Polymarket US prices every 15 minutes and shows two edges:
 
 - **Taker:** buy now at the ask, less the 0.0695 API fee before its rebate.
-- **Maker:** post a bid one tick under the ask. There is no fee, but it may not fill, and fills are likelier when the price is moving against the bid. Maker results have not been tested.
+- **Maker:** post a bid one tick under the ask. There is no fee, but it may not fill, and fills are likelier when the price is moving against the bid.
 
 Pinnacle is a check beside each pick, not part of either edge. The board uses public data, no keys and no Odds API credits, and has no order code. It makes no order book calls, because those share a rate limit with live trading.
+
+### Paper maker bids
+
+`models/maker.py` tests whether those bids would have filled. The rules were fixed before any result:
+
+- One 100-contract paper bid per game and market type, at the first maker price shown, held until the start or until the model's edge at that price is gone.
+- Fills come from the exchange's public daily file of every trade. "Filled" means at least 100 contracts traded beyond the bid, or at it while it was first in line. "Maybe" means the price was reached but the queue ahead is unknown.
+- The comparison that matters is the return on fills against the return if every bid had filled. A lower return on fills means the bids fill when they are wrong.
+
+The bid itself could have changed what traded, and "first in line" assumes nobody bids higher later and takes the trades at that price. No results yet.
 
 ## Data sources
 

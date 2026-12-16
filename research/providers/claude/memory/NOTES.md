@@ -12,7 +12,9 @@ Updated 2026-12-16. Read `docs/ASSESSMENT.md` for the evidence.
 - Its first 77 forward forecasts are in `forecasts/`.
 
 - ESPN has free past odds (`evaluation/espn_odds.py`). claude_v1 loses to the closing line in all four sports; NHL is closest. See `docs/MARKET_TEST.md`.
-- Earlier closing lines as an input help NBA by 0.0098 on older games. Not yet scored or live.
+- claude_v2 adds earlier closing lines. It beat claude_v1 in NBA and college on the later games; NHL was not proven, so it stays on claude_v1. See `docs/CLAUDE_V2.md`.
+- The repository is public: never commit ESPN odds or KenPom data.
+- NHL claude_v2 returned +12% at opening prices. Treat as a lead and forward-test it; do not tune on the scored games.
 
 ## Next
 0. Price new slates with `models/price.py` and grade them with `models/grade.py`.

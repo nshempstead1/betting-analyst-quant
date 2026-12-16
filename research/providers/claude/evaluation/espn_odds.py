@@ -68,13 +68,13 @@ def trim(payload: dict) -> list[dict]:
     return out
 
 
-def espn_ids(sport: str, games: pd.DataFrame) -> dict[str, str]:
+def espn_ids(sport: str, games: pd.DataFrame, fetch=get) -> dict[str, str]:
     if sport != "NHL":
         return {str(g): str(g).rsplit("_", 1)[-1] for g in games["game_id"]}
     league = "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard"
     by_key = {}
     for day in sorted(games["game_date"].unique()):
-        for e in get(league, dates=day.replace("-", ""), limit=50).get("events", []):
+        for e in fetch(league, dates=day.replace("-", ""), limit=50).get("events", []):
             t = {c["homeAway"]: c["team"]["abbreviation"] for c in e["competitions"][0]["competitors"]}
             by_key[(day, NHL_CODES.get(t["home"], t["home"]), NHL_CODES.get(t["away"], t["away"]))] = e["id"]
         time.sleep(0.15)

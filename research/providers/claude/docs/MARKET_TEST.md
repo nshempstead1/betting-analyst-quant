@@ -39,6 +39,6 @@
 | College basketball | 2,989 | 0.5370 | 0.5343 | −0.0026 (−0.0053 to +0.0008) |
 | NHL | 1,269 | 0.6580 | 0.6563 | −0.0017 (−0.0051 to +0.0018) |
 
-This has not been scored on the later games, and it is not in the live model.
+This became claude_v2, since scored on the later games: see [CLAUDE_V2.md](CLAUDE_V2.md).
 
 ESPN's 2022-23 files for NBA and NHL hold prices in the line fields. The loader rejects them. None of the scored games were affected.

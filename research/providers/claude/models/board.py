@@ -1,4 +1,4 @@
-"""Live claude_v1 board: model probability against Polymarket US and Pinnacle prices.
+"""Live board: model probability against Polymarket US and Pinnacle prices.
 
 Public market data only. It reads no keys, spends no paid credits and has no order code.
 
@@ -20,10 +20,12 @@ from betting_analyst import pm_us_paper as paper
 from betting_analyst.ncaab_data import project_kenpom_matchup
 from betting_analyst.sharp_consensus import fetch_pinnacle_direct_cached, lookup_sharp_market_prob, parse_pinnacle_direct_to_consensus
 from research.providers.claude.models.grade import grade_board
+from research.providers.claude.models.lines import refresh
 from research.providers.claude.models.price import SPORTS, LivePricer, name_resolver
 
 MARKET_TEST = json.loads(Path(__file__).with_name("market_test.json").read_text())
 HORIZON_HOURS = {"NFL": 168, "NBA": 48, "NHL": 48, "NCAAB": 36}
+SHADOW = {"NHL": "claude_v2"}  # forecast saved for a forward test, never used in a price
 NEUTRAL = ("neutral site", "neutral court", "invitational", "classic", "tournament", "championship", "london", "munich", "madrid", "mexico city", "super bowl")
 MAX_GAP = 0.12  # beyond this, missing news is likelier than a real edge
 
@@ -122,7 +124,13 @@ def scan(sport: str, cache: Path, kenpom_csv: Path, now: datetime) -> dict:
     quotes_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if not events:
         return {"games": [], "unmatched": [], "pinnacle": source, "quotes_utc": quotes_at}
-    pricer = LivePricer(sport, cache)
+    want, shadow = MARKET_TEST[sport]["version"], None
+    if "claude_v2" in (want, SHADOW.get(sport)):
+        refresh(sport, cache)
+    pricer = LivePricer(sport, cache, version=want)
+    if sport in SHADOW:
+        shadow = LivePricer(sport, cache, version=SHADOW[sport])
+        shadow = shadow if shadow.version == SHADOW[sport] else None
     exact = name_resolver(sport, pricer.teams)
     resolve = exact if sport == "NCAAB" else lambda n: paper.resolve_pm_us_team(sport, n, pricer.teams)
     # Pinnacle is keyed with the same exact names, so a wrong team can never be matched to a price.
@@ -146,11 +154,13 @@ def scan(sport: str, cache: Path, kenpom_csv: Path, now: datetime) -> dict:
         fc = pricer.project(away, home, e["startTime"], neutral)
         if fc is None:
             continue
+        other = shadow.project(away, home, e["startTime"], neutral) if shadow else None
         kp = project_kenpom_matchup(kenpom[home], kenpom[away], neutral_site=neutral) if home in kenpom and away in kenpom else None
         markets = [rows_for(m, fc, pricer.model, sharp, sport) for m in main_lines(paper.parse_pm_us_event_markets(e, sport, away, home))]
-        games.append({"sport": sport, "start_utc": e["startTime"], "away": away, "home": home, "neutral": neutral, **fc,
+        games.append({"sport": sport, "start_utc": e["startTime"], "away": away, "home": home, "neutral": neutral, "version": pricer.version, **fc,
+                      **({"shadow": {"version": shadow.version, **other}} if other else {}),
                       "kenpom_margin": kp["kp_margin_home"] if kp else None, "markets": markets, "quotes_utc": quotes_at})
-    return {"games": games, "unmatched": unmatched, "pinnacle": source, "quotes_utc": quotes_at, "data_through": pricer.data_through,
+    return {"games": games, "unmatched": unmatched, "pinnacle": source, "quotes_utc": quotes_at, "version": pricer.version, "data_through": pricer.data_through,
             "kenpom_date": kp_date, "pinnacle_games": len(sharp)}
 
 
@@ -185,10 +195,10 @@ def main() -> None:
     record = {}
     for s in SPORTS:
         try:
-            record[s] = grade_board([g for g in log.values() if g["sport"] == s], s, a.cache)
+            record[s] = grade_board([g for g in log.values() if g["sport"] == s and g.get("version", "claude_v1") == MARKET_TEST[s]["version"]], s, a.cache)
         except Exception as exc:
             errors[f"{s} record"] = f"{type(exc).__name__}: {exc}"[:200]
-    write_json(board_path, {"generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "model": "claude_v1", "sports": sports,
+    write_json(board_path, {"generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "model": {s: v.get("version", "claude_v1") for s, v in sports.items()}, "sports": sports,
                             "market_test": MARKET_TEST, "record": record, "errors": errors})
     print({s: len(v["games"]) for s, v in sports.items()}, "errors:", errors)
 

@@ -40,3 +40,6 @@
 {"experiment_id": "past-lines-dev", "metric": "final_log_loss", "split_id": "nba_games@d43dbf5a:dev45", "sport": "NBA", "utc": "2026-12-16T16:34:23Z", "variant": "claude_v1+past_lines"}
 {"experiment_id": "past-lines-dev", "metric": "final_log_loss", "split_id": "nhl_games@8c08aa01:dev45", "sport": "NHL", "utc": "2026-12-16T16:34:23Z", "variant": "claude_v1+past_lines"}
 {"experiment_id": "past-lines-dev", "metric": "final_log_loss", "split_id": "ncaab_games@f90a7acd:dev45", "sport": "NCAAB", "utc": "2026-12-16T16:34:23Z", "variant": "claude_v1+past_lines"}
+{"experiment_id": "claude-v2", "metric": "final_log_loss", "split_id": "nba_games@d43dbf5a:wf45x6", "sport": "NBA", "utc": "2026-12-16T17:40:51Z", "variant": "claude_v2"}
+{"experiment_id": "claude-v2", "metric": "final_log_loss", "split_id": "nhl_games@8c08aa01:wf45x6", "sport": "NHL", "utc": "2026-12-16T17:40:51Z", "variant": "claude_v2"}
+{"experiment_id": "claude-v2", "metric": "final_log_loss", "split_id": "ncaab_games@f90a7acd:wf45x6", "sport": "NCAAB", "utc": "2026-12-16T17:40:51Z", "variant": "claude_v2"}

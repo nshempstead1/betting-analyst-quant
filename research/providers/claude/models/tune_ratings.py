@@ -14,13 +14,14 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
+from research.providers.claude.models.lines import attach
 from research.providers.claude.models.ratings import RatingParams, rating_nll, run_ratings
 
 SIGNALS = {
     "NFL": {"score": ("home_score", "away_score"), "eff": ("raw_game_epa_home", "raw_game_epa_away"), "line": ("line_home", "line_away")},
-    "NBA": {"score": ("home_score", "away_score"), "eff": ("raw_game_ortg_home", "raw_game_ortg_away")},
-    "NHL": {"score": ("home_score", "away_score"), "eff": ("raw_game_shots_home", "raw_game_shots_away")},
-    "NCAAB": {"score": ("home_score", "away_score"), "eff": ("ortg_h", "ortg_a")},
+    "NBA": {"score": ("home_score", "away_score"), "eff": ("raw_game_ortg_home", "raw_game_ortg_away"), "line": ("line_home", "line_away")},
+    "NHL": {"score": ("home_score", "away_score"), "eff": ("raw_game_shots_home", "raw_game_shots_away"), "line": ("line_home", "line_away")},
+    "NCAAB": {"score": ("home_score", "away_score"), "eff": ("ortg_h", "ortg_a"), "line": ("line_home", "line_away")},
 }
 OUT = Path(__file__).with_name("rating_params.json")
 
@@ -34,7 +35,8 @@ def load_games(sport: str, cache: Path = Path("data/cache")) -> pd.DataFrame:
         # Closing-line implied scores. Each game's line only informs LATER games' ratings.
         df["line_home"] = (df["market_total"] - df["market_spread_home"]) / 2
         df["line_away"] = (df["market_total"] + df["market_spread_home"]) / 2
-    return df
+        return df
+    return attach(sport, df)
 
 
 def tune(sport: str, signal: str) -> dict:

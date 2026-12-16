@@ -73,6 +73,14 @@ class Distribution(unittest.TestCase):
         at = lambda line: self.m.cover_prob(3.0, 0.6, line)  # noqa: E731
         self.assertGreater(at(-2.5) - at(-3.5), 2 * (at(-4.5) - at(-5.5)))
 
+    def test_a_favourite_rounded_to_certain_still_has_a_spread_price(self) -> None:
+        self.assertTrue(0.5 < self.m.cover_prob(45.0, 1.0, -35.5) < 1)
+
+    def test_only_version_two_learns_from_lines_outside_the_nfl(self) -> None:
+        self.assertNotIn("line", ClaudeGameModel("NBA").signals)
+        self.assertIn("line", ClaudeGameModel("NBA", past_lines=True).signals)
+        self.assertEqual(ClaudeGameModel("NFL").signals, ClaudeGameModel("NFL", past_lines=True).signals)
+
     def test_total_at_its_mean_is_even(self) -> None:
         self.assertAlmostEqual(self.m.over_prob(44.5, 44.5), 0.5, delta=0.01)
 

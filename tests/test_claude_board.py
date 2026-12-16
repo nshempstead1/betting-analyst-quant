@@ -1,9 +1,15 @@
-"""Checks on the live claude_v1 board: sides, fees, verdicts and grading."""
+"""Checks on the live board: sides, fees, verdicts, grading and past closing lines."""
 
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from research.providers.claude.models import board
+import numpy as np
+import pandas as pd
+import requests
+
+from research.providers.claude.models import board, lines
 from research.providers.claude.models.grade import won
 
 FC = {"p_home": 0.60, "margin": 3.0, "total": 220.0}
@@ -65,6 +71,52 @@ class Board(unittest.TestCase):
         text = Path(board.__file__).read_text()
         for word in ("SECRET", "KEY_ID", "ODDS_API", "pm_us_trade", "pm_us_bot", "orders."):
             self.assertNotIn(word, text)
+
+
+def odds(ml_home, ml_away, spread, total):
+    return {"items": [{"provider": {"name": "DraftKings"}, "spread": spread, "overUnder": total,
+                       "homeTeamOdds": {"moneyLine": ml_home}, "awayTeamOdds": {"moneyLine": ml_away}}]}
+
+
+class PastLines(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        patch = mock.patch.object(lines, "LINES_DIR", self.dir)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.games = pd.DataFrame({"game_id": ["NBA_1", "NBA_2", "NBA_3"], "game_date": ["2026-12-10", "2026-12-14", "2026-12-15"],
+                                   "home_team": ["A"] * 3, "away_team": ["B"] * 3})
+        self.games.to_csv(self.dir / "nba_games.csv", index=False)
+
+    def start(self, rows) -> None:
+        pd.DataFrame(rows, columns=lines.FIELDS).to_csv(lines.lines_path("NBA"), index=False)
+
+    def test_prices_stored_as_lines_are_rejected(self) -> None:
+        got = lines.closing_line("NBA", lines.trim(odds(-150, 130, -110, -110)))
+        self.assertTrue(0.55 < got["close_p"] < 0.60)
+        self.assertTrue(np.isnan(got["close_spread"]) and np.isnan(got["close_total"]))
+
+    def test_refresh_fetches_only_what_is_missing(self) -> None:
+        self.start([["NBA_1", np.nan, np.nan, np.nan], ["NBA_2", 0.5, -1.0, 220.0]])
+        asked = []
+        added = lines.refresh("NBA", self.dir, fetch=lambda url, **k: asked.append(url) or odds(-150, 130, -3.5, 221.5))
+        self.assertEqual((added, len(asked)), (1, 1))  # NBA_1 is settled as having no line, NBA_2 is known
+        at = lines.attach("NBA", self.games).iloc[2]
+        self.assertEqual((at["line_home"], at["line_away"]), (112.5, 109.0))
+
+    def test_a_dead_source_changes_nothing(self) -> None:
+        self.start([["NBA_2", 0.5, -1.0, 220.0]])
+        before = lines.lines_path("NBA").read_text()
+
+        def down(url, **k):
+            raise requests.ConnectionError
+
+        self.assertEqual(lines.refresh("NBA", self.dir, fetch=down), 0)
+        self.assertEqual(lines.lines_path("NBA").read_text(), before)
+
+    def test_no_history_means_claude_v1(self) -> None:
+        self.assertEqual(lines.refresh("NBA", self.dir), 0)
+        self.assertEqual(lines.coverage(lines.attach("NBA", self.games)), 0.0)
 
 
 if __name__ == "__main__":

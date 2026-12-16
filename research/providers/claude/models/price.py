@@ -10,7 +10,9 @@ orders and writes only to its output folder.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import pickle
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,10 +23,12 @@ import pandas as pd
 from scipy.stats import norm
 
 import betting_analyst.pm_us_paper as paper
+from betting_analyst import model_lab
 from betting_analyst.ev_scanner import TEAM_NAME_TO_ABBR
 from betting_analyst.model_lab import derive_sport_features
 from betting_analyst.ncaab_data import _norm_key, build_team_matcher
 from research.providers.claude.models.game_model import FEATURE_CONFIG, ClaudeGameModel
+from research.providers.claude.models.lines import coverage, no_vig
 from research.providers.claude.models.tune_ratings import load_games
 
 EASTERN = ZoneInfo("America/New_York")
@@ -52,16 +56,6 @@ class _RowCatcher:
 
     def predict_frame(self, frame: pd.DataFrame) -> pd.DataFrame:
         raise _Row(frame)
-
-
-def no_vig(a: float, b: float) -> float:
-    """Fair probability of the first side from two American prices (power method)."""
-    raw = np.array([(-p / (100 - p)) if p < 0 else 100 / (100 + p) for p in (a, b)], dtype=float)
-    lo, hi = 0.5, 3.0
-    for _ in range(60):
-        k = (lo + hi) / 2
-        lo, hi = (k, hi) if (raw**k).sum() > 1 else (lo, k)
-    return float(raw[0] ** k)
 
 
 def name_resolver(sport: str, known: set[str]):
@@ -102,18 +96,40 @@ def market_for(capture: dict, gid: int) -> dict:
     return out
 
 
-class LivePricer:
-    """claude_v1 fitted on every finished game, ready to project upcoming ones."""
+def fitted_model(sport: str, version: str, games: pd.DataFrame, cache: Path) -> ClaudeGameModel:
+    """Fit once per data change. The saved copy is used only if the games, lines and code are identical."""
+    here, key = Path(__file__).parent, hashlib.sha256(version.encode())
+    key.update(pd.util.hash_pandas_object(games, index=False).to_numpy().tobytes())
+    for f in (here / "game_model.py", here / "ratings.py", here / "tune_ratings.py", here / "lines.py", here / "rating_params.json", Path(model_lab.__file__)):
+        key.update(f.read_bytes())
+    path = Path(cache) / f"claude_fit_{sport.lower()}_{version}.pkl"
+    try:
+        saved_key, model = pickle.loads(path.read_bytes())
+        if saved_key == key.hexdigest():
+            return model
+    except Exception:  # missing, half-written or from an older library: fit again
+        pass
+    model = ClaudeGameModel(sport, past_lines=version == "claude_v2")
+    model.fit(model.prepare(games))
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(pickle.dumps((key.hexdigest(), model)))
+    tmp.replace(path)
+    return model
 
-    def __init__(self, sport: str, cache: Path, injuries: bool = True) -> None:
+
+class LivePricer:
+    """The model fitted on every finished game, ready to project upcoming ones."""
+
+    def __init__(self, sport: str, cache: Path, injuries: bool = True, version: str = "claude_v1") -> None:
         self.sport, self.cache = sport, cache
         self.games = load_games(sport, cache)
+        # claude_v2 needs recent closing lines. Without them, use claude_v1 rather than stale ratings.
+        self.version = version if coverage(self.games) >= 0.5 else "claude_v1"
         self.cfg = json.loads(Path(f"configs/models/{FEATURE_CONFIG[sport]}.json").read_text())
         self.cfg["external_anchors"] = {"kenpom_csv_path": "none", "auto_espn_bpi_fallback": False}
         paper.DEFAULT_CACHE_DIR = cache
         self.state = paper._build_latest_sport_state(self.games, sport, self.cfg)
-        self.model = ClaudeGameModel(sport)
-        self.model.fit(self.model.prepare(self.games))
+        self.model = fitted_model(sport, self.version, self.games, cache)
         self.teams = set(self.state["snaps"])
         self.season = int(self.games["season"].iloc[-1])
         self.data_through = str(self.games["game_date"].iloc[-1])

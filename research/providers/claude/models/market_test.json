@@ -4,14 +4,22 @@
     "n": 1046,
     "model": 0.61906,
     "close": 0.60598,
-    "weight": 0
+    "weight": 0,
+    "polymarket": {
+      "n": 212,
+      "roi_pct": 3.67,
+      "ci95_pct": [
+        -8.4,
+        16.31
+      ]
+    }
   },
   "NBA": {
     "version": "claude_v2",
     "n": 2918,
     "model": 0.59166,
     "close": 0.57669,
-    "weight": 0.0261,
+    "weight": 0,
     "open_bets": {
       "n": 1540,
       "roi_pct": 3.64,
@@ -19,7 +27,16 @@
         -3.98,
         11.38
       ]
-    }
+    },
+    "polymarket": {
+      "n": 884,
+      "roi_pct": -10.43,
+      "ci95_pct": [
+        -15.13,
+        -5.88
+      ]
+    },
+    "anchor": true
   },
   "NHL": {
     "version": "claude_v1",
@@ -33,6 +50,14 @@
       "ci95_pct": [
         -1.17,
         8.4
+      ]
+    },
+    "polymarket": {
+      "n": 661,
+      "roi_pct": -6.4,
+      "ci95_pct": [
+        -11.91,
+        -1.01
       ]
     }
   },
@@ -49,6 +74,15 @@
         -9.37,
         2.96
       ]
-    }
+    },
+    "polymarket": {
+      "n": 2383,
+      "roi_pct": -5.49,
+      "ci95_pct": [
+        -9.35,
+        -1.38
+      ]
+    },
+    "anchor": true
   }
 }

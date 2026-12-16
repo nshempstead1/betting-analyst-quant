@@ -21,6 +21,8 @@ Tested on past Polymarket US trades, with prices estimated one hour before the s
 
 ## The live board
 
+Since claude_v3, NBA and college fair prices come from Pinnacle, not our model. See `CLAUDE_V3.md`.
+
 `models/board.py` compares the model with live Polymarket US prices every 15 minutes and shows two edges:
 
 - **Taker:** buy now at the ask, less the 0.0695 API fee before its rebate.

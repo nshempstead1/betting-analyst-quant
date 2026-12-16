@@ -18,6 +18,8 @@ Updated 2026-12-16. Read `docs/ASSESSMENT.md` for the evidence.
 - Every Polymarket US trade since 2025-10-29 is in a free daily file (polymarketexchange.com, Time & Sales, about 0.7 GB a day). It is used for paper maker fills and the Polymarket backtest.
 - Against real Polymarket prices the model loses: NBA and college 3¢ taker bets returned about -11%. NHL and NFL are inconclusive. Do not rescore or tune on these games.
 - NHL claude_v2's +27% on Polymarket drops to +4% without goalie inputs. Forward-test it with the goalie known at bet time. College and NHL maker fills are leads to check against the live paper bids.
+- claude_v3: before November 2025 the model earned zero weight beside the closing line in every sport, so NBA and college edges on the tab now use Pinnacle's price. NFL and NHL did not pass and keep claude_v1. No version shows a betting edge. See `docs/CLAUDE_V3.md`.
+- Re-tuning the same inputs does not help. A real gain needs information the market lacks or prices late.
 
 ## Next
 0. Price new slates with `models/price.py` and grade them with `models/grade.py`.

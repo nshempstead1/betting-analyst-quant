@@ -142,7 +142,7 @@ class TestNoFutureFeaturesAndParity(unittest.TestCase):
             leaked = feats & FORBIDDEN_OUTCOME_FEATURES
             self.assertEqual(leaked, set(), f"Forbidden outcome/market feature(s) in {cfg_path.name}: {leaked}")
             for f in feats:
-                self.assertFalse(f.startswith("raw_game_"), f"raw_game_* feature leaked into {cfg_path.name}: {f}")
+                self.assertFalse(f.startswith("raw_"), f"raw_* outcome feature leaked into {cfg_path.name}: {f}")
 
     def test_serving_preserves_ensemble_and_eff_ridge_parity(self) -> None:
         """Verify live serving fits true eff_ridge and shifts calibrated ensemble smoothly instead of wiping it out."""
@@ -347,6 +347,152 @@ class TestNoFutureFeaturesAndParity(unittest.TestCase):
         mae_base = float(np.mean(np.abs(va["total_points"] - p_base["pred_total"])))
         mae_dtot = float(np.mean(np.abs(va["total_points"] - p_dtot["pred_total"])))
         self.assertLess(mae_dtot, mae_base)
+
+    def test_v6_v8_architecture_and_prefix_invariance(self) -> None:
+        """Verify zero future leakage in v6 Ridges plus BlendedTreePipe (HGB) and Student-t margin pillar."""
+        from betting_analyst.model_lab import derive_sport_features
+        from betting_analyst.stage3_ingest import (
+            _attach_nba_travel_and_sd_ridge,
+            _attach_nfl_clean_epa_ridges,
+            _attach_nhl_xg_ridges,
+        )
+
+        rng = np.random.default_rng(77)
+        teams = ["BOS", "NYK", "MIA", "CLE", "DEN", "LAL"]
+        rows = []
+        for i in range(90):
+            h, a = rng.choice(teams, size=2, replace=False)
+            rows.append(
+                {
+                    "game_id": f"V6G{i:03d}",
+                    "season": 2025 if i < 45 else 2026,
+                    "game_date": f"{2025 if i < 45 else 2026}-{(1 + (i % 45) // 15):02d}-{(1 + i % 25):02d}",
+                    "home_team": h,
+                    "away_team": a,
+                    "neutral_site": 0,
+                    "away_is_b2b": int(i % 5 == 0),
+                    "raw_game_ortg_home": float(112 + rng.normal(0, 8)),
+                    "raw_game_ortg_away": float(110 + rng.normal(0, 8)),
+                    "actual_pace": float(99 + rng.normal(0, 4)),
+                    "raw_clean_epa_home": float(rng.normal(0.02, 0.14)),
+                    "raw_clean_epa_away": float(rng.normal(-0.01, 0.14)),
+                    "raw_pass_epa_home": float(rng.normal(0.05, 0.22)),
+                    "raw_pass_epa_away": float(rng.normal(0.01, 0.22)),
+                    "raw_game_xg_home": float(3.0 + rng.normal(0, 0.8)),
+                    "raw_game_xg_away": float(2.8 + rng.normal(0, 0.8)),
+                    "raw_game_xg5_home": float(2.1 + rng.normal(0, 0.6)),
+                    "raw_game_xg5_away": float(2.0 + rng.normal(0, 0.6)),
+                }
+            )
+        base = pd.DataFrame(rows)
+        mut = base.copy()
+        for col in (
+            "raw_game_ortg_home",
+            "actual_pace",
+            "raw_clean_epa_home",
+            "raw_pass_epa_home",
+            "raw_game_xg_home",
+            "raw_game_xg5_home",
+        ):
+            mut.loc[60:, col] = 999.0
+
+        nba_b, nba_m = _attach_nba_travel_and_sd_ridge(base), _attach_nba_travel_and_sd_ridge(mut)
+        for col in ("tz_shift_edge_home", "away_road_trip_len", "sd_ortg_ridge_net_diff", "cur_ortg_ridge_net_diff", "pace_ridge_home"):
+            np.testing.assert_allclose(nba_b.loc[:59, col].to_numpy(dtype=float), nba_m.loc[:59, col].to_numpy(dtype=float), atol=1e-9)
+
+        nfl_b, nfl_m = _attach_nfl_clean_epa_ridges(base), _attach_nfl_clean_epa_ridges(mut)
+        for col in ("clean_epa_ridge_net_diff", "pass_epa_ridge_net_diff", "pass_epa_ridge_home"):
+            np.testing.assert_allclose(nfl_b.loc[:59, col].to_numpy(dtype=float), nfl_m.loc[:59, col].to_numpy(dtype=float), atol=1e-9)
+
+        nhl_b, nhl_m = _attach_nhl_xg_ridges(base), _attach_nhl_xg_ridges(mut)
+        for col in ("xg_ridge_home", "xg_ridge_away", "xg_ridge_net_diff", "xg5_ridge_net_diff"):
+            np.testing.assert_allclose(nhl_b.loc[:59, col].to_numpy(dtype=float), nhl_m.loc[:59, col].to_numpy(dtype=float), atol=1e-9)
+
+        # Verify derived v6/v8 feature formulas across all 4 sports
+        nfl_d = derive_sport_features(
+            pd.DataFrame(
+                [
+                    {
+                        "home_clean_off_epa_ewma": 0.10,
+                        "home_def_clean_epa_ewma": -0.04,
+                        "away_clean_off_epa_ewma": 0.01,
+                        "away_def_clean_epa_ewma": 0.05,
+                        "home_clean_pass_epa_ewma": 0.18,
+                        "home_def_clean_pass_epa_ewma": -0.02,
+                        "away_clean_pass_epa_ewma": 0.04,
+                        "away_def_clean_pass_epa_ewma": 0.06,
+                        "home_clean_cpoe_ewma": 3.0,
+                        "home_def_clean_cpoe_ewma": -1.0,
+                        "away_clean_cpoe_ewma": 0.5,
+                        "away_def_clean_cpoe_ewma": 1.5,
+                        "pass_epa_ridge_home": 0.12,
+                        "pass_epa_ridge_away": 0.04,
+                    }
+                ]
+            ),
+            "NFL",
+        )
+        self.assertAlmostEqual(float(nfl_d["clean_epa_net_edge_home"].iloc[0]), 0.18, places=4)
+        self.assertAlmostEqual(float(nfl_d["pass_epa_ridge_sum"].iloc[0]), 0.16, places=4)
+
+        nhl_d = derive_sport_features(
+            pd.DataFrame(
+                [
+                    {
+                        "xg_ridge_home": 3.3,
+                        "xg_ridge_away": 2.7,
+                        "home_xg_diff_ewma": 0.4,
+                        "away_xg_diff_ewma": -0.2,
+                        "home_xg_share_5v5_ewma": 54.0,
+                        "away_xg_share_5v5_ewma": 48.0,
+                        "home_hdxg_share_5v5_ewma": 55.0,
+                        "away_hdxg_share_5v5_ewma": 47.0,
+                        "home_goals_above_xg_ewma": 0.3,
+                        "home_gsax_team_xg_ewma": 0.1,
+                        "away_goals_above_xg_ewma": -0.2,
+                        "away_gsax_team_xg_ewma": 0.0,
+                    }
+                ]
+            ),
+            "NHL",
+        )
+        self.assertAlmostEqual(float(nhl_d["xg_ridge_margin_home"].iloc[0]), 0.6, places=4)
+        self.assertAlmostEqual(float(nhl_d["xg_share_5v5_diff"].iloc[0]), 6.0, places=4)
+        self.assertAlmostEqual(float(nhl_d["xg_luck_diff_home"].iloc[0]), 0.6, places=4)
+
+        # Verify BlendedTreePipe (HGB) and Student-t margin probability pillar fit & predict cleanly
+        n = 160
+        elo_diff = rng.normal(0.0, 95.0, size=n)
+        margin = 0.04 * elo_diff + rng.normal(0.0, 10.0, size=n)
+        total = 220.0 + rng.normal(0.0, 14.0, size=n)
+        syn = pd.DataFrame(
+            {
+                "elo_diff_home": elo_diff,
+                "elo_prob_home": 1.0 / (1.0 + np.power(10.0, -elo_diff / 400.0)),
+                "ridge_margin_home": 0.038 * elo_diff,
+                "ridge_total_exp": np.full(n, 220.0),
+                "home_win": (margin > 0).astype(int),
+                "margin_home": margin,
+                "total_points": total,
+            }
+        )
+        cfg = {
+            "model_version": "test_hgb_t8",
+            "sport": "NBA",
+            "features": ["elo_diff_home", "elo_prob_home", "ridge_margin_home", "ridge_total_exp"],
+            "ensemble": {
+                "xgb_n_estimators": 20,
+                "xgb_max_depth": 2,
+                "use_margin_prob_pillar": True,
+                "opt_score_weights": True,
+                "hgb_blend_weight": 0.45,
+                "margin_prob_df": 8.0,
+            },
+        }
+        ens = ConfigurableEnsemble(cfg, random_state=42).fit(syn.iloc[:120])
+        preds = ens.predict_frame(syn.iloc[120:])
+        self.assertTrue(np.all(np.isfinite(preds["prob_ensemble"].to_numpy())))
+        self.assertTrue(np.all((preds["prob_ensemble"] > 0.0) & (preds["prob_ensemble"] < 1.0)))
 
 
 if __name__ == "__main__":

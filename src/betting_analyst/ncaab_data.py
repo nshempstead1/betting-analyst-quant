@@ -160,6 +160,15 @@ NCAAB_TEAM_ALIASES: dict[str, str] = {
     "georgia southern": "Georgia Southern",
     "wofford": "Wofford",
     "denver": "Denver",
+    "nau": "Northern Arizona",
+    "northern arizona": "Northern Arizona",
+    "fsu": "Florida St.",
+    "louisiana-monroe": "UL Monroe",
+    "louisiana monroe": "UL Monroe",
+    "ulm": "UL Monroe",
+    "liu": "Long Island University",
+    "liu brooklyn": "Long Island University",
+    "long island": "Long Island University",
 }
 
 

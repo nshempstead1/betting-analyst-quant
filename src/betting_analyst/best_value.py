@@ -308,15 +308,35 @@ def score_best_value_play(
 ) -> dict[str, Any]:
     """Combine Prediction Model + Pinnacle Sharp into one unified fair prob, signal tag & Value Score."""
     sport = str(rec.get("sport") or "").upper()
+    side = str(rec.get("side") or "YES").upper()
+    tick = _safe_float(rec.get("tick"), 0.01) or 0.01
     ask = _safe_float(rec.get("price_paid"), 0.5) or 0.5
     maker_bid = _safe_float(rec.get("maker_bid_price"), ask) or ask
     pm_mid = _safe_float(rec.get("market_mid_prob"), ask) or ask
+    spread_c = _safe_float(rec.get("spread_cents"), 2.0) or 2.0
+    price_ts = str(rec.get("snapshot_utc") or "")
+    side_bid_live = _safe_float(rec.get("side_bid"))
+
+    # Prefer fresher live Polymarket BBO whenever available (live API overlay or CLV capture)
+    c_bid = _safe_float(rec.get("closing_yes_bid"))
+    c_ask = _safe_float(rec.get("closing_yes_ask"))
+    c_ts = str(rec.get("closing_captured_utc") or "")
+    if c_bid is not None and c_ask is not None and 0.01 <= c_bid < c_ask <= 0.99 and c_ts >= price_ts:
+        if side == "YES":
+            side_bid_live, ask = c_bid, c_ask
+            pm_mid = 0.5 * (c_bid + c_ask)
+        else:
+            side_bid_live, ask = round(1.0 - c_ask, 4), round(1.0 - c_bid, 4)
+            pm_mid = round(1.0 - 0.5 * (c_bid + c_ask), 4)
+        maker_bid = round(side_bid_live + tick, 4) if (side_bid_live + tick) < (ask - 1e-6) else round(side_bid_live, 4)
+        spread_c = round((c_ask - c_bid) * 100.0, 2)
+        price_ts = c_ts
+
     raw_model = _safe_float(rec.get("raw_model_prob"), _safe_float(rec.get("blended_prob"), pm_mid)) or pm_mid
     sharp_prob = _safe_float(rec.get("sharp_prob"))
     has_sharp = sharp_prob is not None
     has_tier1 = bool(rec.get("sharp_has_tier1", False))
     kenpom_used = bool(rec.get("kenpom_used", False))
-    spread_c = _safe_float(rec.get("spread_cents"), 2.0) or 2.0
     depth_usd = _safe_float(rec.get("top3_book_depth_usd"), 0.0) or 0.0
 
     # 1. Combined True Fair Probability (Log-Odds Bayes blend)
@@ -481,7 +501,7 @@ def score_best_value_play(
         "side": rec.get("side"),
         "selection": rec.get("selection"),
         "price_paid": round(ask, 4),
-        "side_bid": _safe_float(rec.get("side_bid")),
+        "side_bid": round(side_bid_live, 4) if side_bid_live is not None else _safe_float(rec.get("side_bid")),
         "maker_bid_price": round(maker_bid, 4),
         "effective_cost": round(eff_cost, 4),
         "spread_cents": round(spread_c, 2),
@@ -533,7 +553,9 @@ def score_best_value_play(
         "confidence_tier": "CHECK INJURY" if is_quarantined else ("A+ (Strong)" if value_score >= 65 else ("A (Solid)" if value_score >= 45 else "B (Lean)")),
         "tick": _safe_float(rec.get("tick"), 0.01) or 0.01,
         "min_qty": _safe_float(rec.get("min_qty"), 0.01) or 0.01,
-        "snapshot_utc": rec.get("snapshot_utc"),
+        "snapshot_utc": price_ts or rec.get("snapshot_utc"),
+        "live_quote_utc": price_ts or rec.get("snapshot_utc"),
+        "entry_snapshot_utc": rec.get("snapshot_utc"),
     }
 
 

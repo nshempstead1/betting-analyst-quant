@@ -532,6 +532,253 @@ def _fetch_reset_watch_snapshot(
     }
 
 
+_LIVE_BBO_LOCK = threading.Lock()
+_LIVE_BBO_CACHE: dict[str, dict[str, Any]] = {}
+_LIVE_WATCH_SLUGS: list[str] = []
+_LIVE_WATCH_SPORTS: set[str] = set()
+_LIVE_WAKE_EVENT = threading.Event()
+_LIVE_POLLER_STARTED = False
+_LIVE_POLLER_META: dict[str, Any] = {
+    "running": False,
+    "last_sweep_utc": None,
+    "last_pinnacle_utc": None,
+    "cached_slugs": 0,
+    "backoff_until_epoch": 0.0,
+}
+_LIVE_BBO_TTL_SEC = 45.0
+_LIVE_PINNACLE_TTL_SEC = 180.0
+_LIVE_BBO_SLEEP_BETWEEN_REQ = 0.35
+
+
+def _register_live_watch_plays(
+    pending_plays: list[dict[str, Any]],
+    book_edge_plays: list[dict[str, Any]] | None = None,
+) -> None:
+    """Register upcoming market slugs & sports so the background poller keeps their BBO & Pinnacle quotes live."""
+    from betting_analyst.best_value import is_upcoming_play
+
+    scored: list[tuple[str, str]] = []
+    sports: set[str] = set()
+    seen: set[str] = set()
+    for coll in (pending_plays or [], book_edge_plays or []):
+        for p in coll:
+            if not is_upcoming_play(p):
+                continue
+            slug = str(p.get("market_slug") or "").strip()
+            sp = str(p.get("sport") or "").upper()
+            if sp in {"NFL", "NBA", "NHL", "NCAAB"}:
+                sports.add(sp)
+            if len(slug) >= 4 and slug not in seen:
+                seen.add(slug)
+                st = str(p.get("start_time") or p.get("event_date") or "9999")
+                scored.append((st, slug))
+    scored.sort(key=lambda x: x[0])
+    new_slugs = [slug for _, slug in scored[:60]]
+    with _LIVE_BBO_LOCK:
+        changed = (new_slugs != _LIVE_WATCH_SLUGS) or (sports != _LIVE_WATCH_SPORTS)
+        _LIVE_WATCH_SLUGS[:] = new_slugs
+        _LIVE_WATCH_SPORTS.clear()
+        _LIVE_WATCH_SPORTS.update(sports)
+    if changed and new_slugs:
+        _LIVE_WAKE_EVENT.set()
+
+
+def _best_live_quote_for_slug(
+    slug: str,
+    live_bbo_map: dict[str, dict[str, Any]] | None = None,
+    ws_live_books: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Pick the freshest valid YES bestBid/bestAsk quote for a market slug from live API cache or WS L2."""
+    cand_api = (live_bbo_map or {}).get(slug)
+    cand_ws = (ws_live_books or {}).get(slug)
+    best: dict[str, Any] | None = None
+    best_ts = ""
+
+    if isinstance(cand_api, dict):
+        yb, ya = cand_api.get("yes_bid"), cand_api.get("yes_ask")
+        ts = str(cand_api.get("checked_utc") or "")
+        if yb is not None and ya is not None and 0.01 <= float(yb) < float(ya) <= 0.99:
+            best = {"yes_bid": round(float(yb), 4), "yes_ask": round(float(ya), 4), "checked_utc": ts, "source": "live_api_bbo"}
+            best_ts = ts
+
+    if isinstance(cand_ws, dict):
+        yb, ya = cand_ws.get("yes_bid"), cand_ws.get("yes_ask")
+        ts = str(cand_ws.get("ts_utc") or cand_ws.get("checked_utc") or "")
+        if yb is not None and ya is not None and 0.01 <= float(yb) < float(ya) <= 0.99 and ts >= best_ts:
+            best = {"yes_bid": round(float(yb), 4), "yes_ask": round(float(ya), 4), "checked_utc": ts, "source": "live_ws_l2"}
+
+    return best
+
+
+def _overlay_live_bbo_on_pending_plays(
+    pending_plays: list[dict[str, Any]],
+    *,
+    live_bbo_map: dict[str, dict[str, Any]] | None = None,
+    ws_live_books: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Return shallow copies of pending plays overlaid with live Polymarket US BBO (never mutates disk ledger)."""
+    if live_bbo_map is None:
+        with _LIVE_BBO_LOCK:
+            live_bbo_map = dict(_LIVE_BBO_CACHE)
+    out: list[dict[str, Any]] = []
+    for rec in pending_plays:
+        slug = str(rec.get("market_slug") or "")
+        q = _best_live_quote_for_slug(slug, live_bbo_map=live_bbo_map, ws_live_books=ws_live_books)
+        cur_ts = max(str(rec.get("closing_captured_utc") or ""), str(rec.get("snapshot_utc") or ""))
+        if q and q["checked_utc"] >= cur_ts:
+            cp = dict(rec)
+            cp["closing_yes_bid"] = q["yes_bid"]
+            cp["closing_yes_ask"] = q["yes_ask"]
+            cp["closing_captured_utc"] = q["checked_utc"]
+            cp["live_quote_utc"] = q["checked_utc"]
+            cp["live_quote_source"] = q["source"]
+            out.append(cp)
+        else:
+            out.append(rec)
+    return out
+
+
+def _overlay_live_bbo_on_book_edge(
+    book_edge_plays: list[dict[str, Any]],
+    *,
+    live_bbo_map: dict[str, dict[str, Any]] | None = None,
+    ws_live_books: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Overlay live Polymarket US BBO onto Book Edge plays and recompute live EV & edges."""
+    from betting_analyst.pm_us_paper import DEFAULT_TAKER_FEE_THETA, polymarket_us_fee_adj_ev_pct
+
+    if live_bbo_map is None:
+        with _LIVE_BBO_LOCK:
+            live_bbo_map = dict(_LIVE_BBO_CACHE)
+    out: list[dict[str, Any]] = []
+    for row in book_edge_plays:
+        slug = str(row.get("market_slug") or "")
+        q = _best_live_quote_for_slug(slug, live_bbo_map=live_bbo_map, ws_live_books=ws_live_books)
+        cur_ts = str(row.get("live_quote_utc") or row.get("snapshot_utc") or "")
+        if not q or q["checked_utc"] < cur_ts:
+            out.append(row)
+            continue
+        cp = dict(row)
+        yb, ya = q["yes_bid"], q["yes_ask"]
+        side = str(cp.get("side") or "YES").upper()
+        tk = float(cp.get("tick") or 0.01)
+        if side == "YES":
+            side_bid, ask = yb, ya
+            mid = round(0.5 * (yb + ya), 4)
+        else:
+            side_bid, ask = round(1.0 - ya, 4), round(1.0 - yb, 4)
+            mid = round(1.0 - 0.5 * (yb + ya), 4)
+        mkr = round(side_bid + tk, 4) if (side_bid + tk) < (ask - 1e-6) else round(side_bid, 4)
+        fair_p = float(cp.get("book_fair_prob") or cp.get("pinnacle_prob") or cp.get("combined_prob") or mid)
+        t_ev, fee_c = polymarket_us_fee_adj_ev_pct(fair_p, ask, theta=DEFAULT_TAKER_FEE_THETA)
+        m_ev, _ = polymarket_us_fee_adj_ev_pct(fair_p, mkr, theta=0.0)
+        eff_c = round(ask + fee_c, 4)
+        cp["yes_bid"] = yb
+        cp["yes_ask"] = ya
+        cp["side_bid"] = side_bid
+        cp["price_paid"] = round(ask, 4)
+        cp["maker_bid_price"] = round(mkr, 4)
+        cp["effective_cost"] = eff_c
+        cp["market_mid_prob"] = mid
+        cp["spread_cents"] = round((ya - yb) * 100.0, 2)
+        cp["fee_adj_ev_pct"] = round(t_ev, 2)
+        cp["maker_ev_pct"] = round(m_ev, 2)
+        cp["pinnacle_taker_ev_pct"] = round(t_ev, 2)
+        cp["pinnacle_maker_ev_pct"] = round(m_ev, 2)
+        cp["taker_edge_cents"] = round((fair_p - eff_c) * 100.0, 2)
+        cp["maker_edge_cents"] = round((fair_p - mkr) * 100.0, 2)
+        cp["snapshot_utc"] = q["checked_utc"]
+        cp["live_quote_utc"] = q["checked_utc"]
+        cp["live_quote_source"] = q["source"]
+        out.append(cp)
+    return out
+
+
+def start_live_quote_poller() -> bool:
+    """Start a rate-limit-safe background poller keeping upcoming Polymarket US BBO & Pinnacle direct odds live."""
+    global _LIVE_POLLER_STARTED
+    with _LIVE_BBO_LOCK:
+        if _LIVE_POLLER_STARTED:
+            return False
+        _LIVE_POLLER_STARTED = True
+        _LIVE_POLLER_META["running"] = True
+
+    def _loop() -> None:
+        from polymarket_us import PolymarketUS
+
+        pub = PolymarketUS()
+        last_pin_refresh: dict[str, float] = {}
+        while True:
+            _LIVE_WAKE_EVENT.wait(timeout=15.0)
+            _LIVE_WAKE_EVENT.clear()
+            now_ep = time.time()
+
+            with _LIVE_BBO_LOCK:
+                backoff_until = float(_LIVE_POLLER_META.get("backoff_until_epoch") or 0.0)
+                slugs = list(_LIVE_WATCH_SLUGS)
+                sports = sorted(_LIVE_WATCH_SPORTS)
+
+            # 1. Refresh free keyless Pinnacle Arcadia direct cache every 3 min for active upcoming sports
+            if sports:
+                try:
+                    from betting_analyst.sharp_consensus import fetch_pinnacle_direct_cached
+
+                    for sp in sports:
+                        if (time.time() - last_pin_refresh.get(sp, 0.0)) < _LIVE_PINNACLE_TTL_SEC:
+                            continue
+                        try:
+                            fetch_pinnacle_direct_cached(sp, ttl_seconds=int(_LIVE_PINNACLE_TTL_SEC))
+                            last_pin_refresh[sp] = time.time()
+                            with _LIVE_BBO_LOCK:
+                                _LIVE_POLLER_META["last_pinnacle_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        except Exception:
+                            pass
+                        time.sleep(0.25)
+                except Exception:
+                    pass
+
+            # 2. Refresh live Polymarket US BBO gently (<= ~2.8 req/s) with immediate backoff on 429/1015
+            if not slugs or now_ep < backoff_until:
+                continue
+
+            refreshed = 0
+            for slug in slugs:
+                with _LIVE_BBO_LOCK:
+                    prev = _LIVE_BBO_CACHE.get(slug)
+                if prev and (time.time() - float(prev.get("epoch") or 0.0)) < _LIVE_BBO_TTL_SEC:
+                    continue
+                try:
+                    resp = pub.markets.bbo(slug) or {}
+                    bmd = resp.get("marketData") or {}
+                    yb = _quote_val(bmd.get("bestBid"))
+                    ya = _quote_val(bmd.get("bestAsk"))
+                    if yb is not None and ya is not None and 0.01 <= yb < ya <= 0.99:
+                        ts_u = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        with _LIVE_BBO_LOCK:
+                            _LIVE_BBO_CACHE[slug] = {
+                                "yes_bid": round(yb, 4),
+                                "yes_ask": round(ya, 4),
+                                "checked_utc": ts_u,
+                                "epoch": time.time(),
+                            }
+                        refreshed += 1
+                except Exception as exc:
+                    msg = str(exc).lower()
+                    if "429" in msg or "rate" in msg or "1015" in msg:
+                        with _LIVE_BBO_LOCK:
+                            _LIVE_POLLER_META["backoff_until_epoch"] = time.time() + 120.0
+                        break
+                time.sleep(_LIVE_BBO_SLEEP_BETWEEN_REQ)
+
+            with _LIVE_BBO_LOCK:
+                _LIVE_POLLER_META["cached_slugs"] = len(_LIVE_BBO_CACHE)
+                if refreshed > 0:
+                    _LIVE_POLLER_META["last_sweep_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    threading.Thread(target=_loop, name="pm-live-quote-poller", daemon=True).start()
+    return True
+
+
 def is_live_trading_armed(include_account: bool) -> bool:
     """True ONLY when server runs with --with-account AND human explicitly set POLYMARKET_LIVE_TRADING=1."""
     return bool(include_account and os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1")
@@ -1080,8 +1327,21 @@ def build_dashboard_payload(
             dedup_pending[k] = t
     pending_plays = list(dedup_pending.values())
     pending_plays.sort(key=lambda x: (0 if x.get("confidence_tier") != "CHECK INJURY" else 1, -float(x.get("fee_adj_ev_pct", 0.0))))
+
+    # Load fresh WebSocket L2 books early so live API + WS BBO overlay applies BEFORE ranking
+    try:
+        from betting_analyst.pm_us_paper import recommend_execution_style
+        from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
+
+        ws_live_books, _ = load_fresh_ws_books(max_age_seconds=300.0)
+    except Exception:
+        ws_live_books = {}
+        recommend_execution_style = None
+
+    live_pending = _overlay_live_bbo_on_pending_plays(pending_plays, ws_live_books=ws_live_books)
+
     raw_ranked = rank_best_value_bets(
-        pending_plays,
+        live_pending,
         balance_usd=sizing_balance,
         sizing_mode="units",
         unit_pct=2.0,
@@ -1105,7 +1365,7 @@ def build_dashboard_payload(
         b["rank"] = i
 
     model_plays = rank_pure_model_plays(
-        pending_plays,
+        live_pending,
         min_taker_ev_pct=1.0,
         max_pm_gap_pct=12.0,
         exclude_injury_flagged=True,
@@ -1119,7 +1379,11 @@ def build_dashboard_payload(
     for b in best_value_bets:
         b["is_pure_model_ev"] = str(b.get("market_slug") or "") in pure_slugs
     book_edge_data = load_latest_book_edge(reports_dir=reports_dir, exclude_started=True)
-    book_edge_plays: list[dict[str, Any]] = list(book_edge_data.get("plays") or [])
+    book_edge_plays: list[dict[str, Any]] = _overlay_live_bbo_on_book_edge(
+        list(book_edge_data.get("plays") or []),
+        ws_live_books=ws_live_books,
+    )
+    _register_live_watch_plays(pending_plays, book_edge_plays)
     book_edge_meta: dict[str, Any] = {
         "generated_utc": book_edge_data.get("generated_utc"),
         "total_plays": len(book_edge_plays),
@@ -1134,16 +1398,6 @@ def build_dashboard_payload(
                 slug = b.get("market_slug")
                 b["held_position"] = pos_by_slug.get(slug)
                 b["has_open_order"] = slug in open_order_slugs
-
-    # Enrich all plays with Net API Taker EV (70% rebate thru Dec 31, 2026) & Smart Execution Advisor
-    try:
-        from betting_analyst.pm_us_paper import recommend_execution_style
-        from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
-
-        ws_live_books, _ = load_fresh_ws_books(max_age_seconds=300.0)
-    except Exception:
-        ws_live_books = {}
-        recommend_execution_style = None
 
     if recommend_execution_style is not None:
         from betting_analyst.best_value import _hours_to_start
@@ -4039,6 +4293,26 @@ function renderBestValue() {
       pinHtml = `<div class="pk-cell" title="${escHtml(p.pinnacle_source||'Pin')} ${m.pinDisp.toFixed(1)}% minus ${m.pxDisp.toFixed(1)}¢">
         <div class="pk-big ${m.pinEdgeDisp>=0?'pos':'neg'}">${m.pinEdgeDisp>=0?'+':''}${m.pinEdgeDisp.toFixed(1)}%</div>
       </div>`;
+    } else if (p.pinnacle_line_moved && p.pinnacle_main_line != null) {
+      pinHtml = `<div class="pk-cell" title="Pinnacle moved its current main line to ${escHtml(String(p.pinnacle_main_line))} — stale alt edge cleared">
+        <div class="pk-tiny warn" style="font-weight:700;">Pin &rarr; ${escHtml(String(p.pinnacle_main_line))}</div>
+      </div>`;
+    }
+
+    // Live API quote freshness label (green < 3m, muted < 30m, amber >= 30m)
+    let freshSub = '';
+    const qTs = p.live_quote_utc || p.snapshot_utc || '';
+    const qMs = Date.parse(qTs);
+    if (Number.isFinite(qMs)) {
+      const ageS = Math.max(0, Math.round((Date.now() - qMs) / 1000));
+      if (ageS < 180) {
+        freshSub = `<div class="pk-tiny pos" title="Live Polymarket US quote checked ${escHtml(qTs)}">Live ${ageS < 60 ? ageS + 's' : Math.round(ageS/60) + 'm'}</div>`;
+      } else if (ageS < 1800) {
+        freshSub = `<div class="pk-tiny" title="Quote checked ${escHtml(qTs)}">${Math.round(ageS/60)}m ago</div>`;
+      } else {
+        const hrs = (ageS / 3600).toFixed(1).replace('.0', '');
+        freshSub = `<div class="pk-tiny warn" title="Quote checked ${escHtml(qTs)} — refreshing in background">Stale ${hrs}h</div>`;
+      }
     }
 
     // Column 7: Liquidity (Vol / Depth + Fill %)
@@ -4067,6 +4341,7 @@ function renderBestValue() {
       ${projHtml}
       <div class="pk-cell">
         <div class="pk-big blue">${m.pxDisp.toFixed(1)}&cent;</div>
+        ${freshSub}
       </div>
       <div class="pk-cell">
         <div class="pk-big">${m.fairDisp.toFixed(1)}%</div>
@@ -6071,6 +6346,15 @@ def serve_dashboard(
                 print("[Dashboard] Started read-only Polymarket US WebSocket L2 & Trade Tape recorder.", flush=True)
         except Exception as exc:
             print(f"[Dashboard] WebSocket L2 recorder standby ({type(exc).__name__})", flush=True)
+    try:
+        # Seed upcoming slugs immediately at boot so live BBO & Pinnacle quotes start refreshing right away
+        init_pending = [t for t in _load_all_ledgers(LEDGER_DIR) if t.get("status") == "PENDING"]
+        init_be = list((load_latest_book_edge(reports_dir=REPORTS_DIR, exclude_started=True) or {}).get("plays") or [])
+        _register_live_watch_plays(init_pending, init_be)
+        if start_live_quote_poller():
+            print("[Dashboard] Started live Polymarket US BBO & Pinnacle direct quote poller.", flush=True)
+    except Exception as exc:
+        print(f"[Dashboard] Live quote poller standby ({type(exc).__name__})", flush=True)
     server = ThreadingHTTPServer((host, port), make_handler(include_account=include_account))
     url = f"http://{host}:{port}"
     mode_lbl = "with local read-only Polymarket US account" if include_account else "public market data only"

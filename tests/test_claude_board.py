@@ -38,10 +38,19 @@ class Board(unittest.TestCase):
         self.assertLess(board.yes_prob(market("TOTAL", 230.0, 0.5, 0.51), FC, Model), 0.5)
 
     def test_home_side_pays_one_minus_the_bid(self) -> None:
-        row = board.rows_for(market("ML", None, 0.45, 0.46), FC, Model, {}, "NHL")
+        (row,) = board.rows_for(market("ML", None, 0.45, 0.46), FC, Model, {}, "NHL")
         self.assertEqual((row["pick"], row["side"], row["ask"]), ("B", "NO", 0.55))
         self.assertAlmostEqual(row["fee"], 0.0695 * 0.55 * 0.45, places=4)
         self.assertEqual(row["verdict"], "NO_PINNACLE")
+
+    def test_maker_bids_inside_a_wide_spread_and_pays_no_fee(self) -> None:
+        wide = board.side_row(market("ML", None, 0.36, 0.40), "YES", 0.42, {}, "NBA")
+        self.assertEqual(wide["maker_bid"], 0.39)
+        self.assertAlmostEqual(wide["maker_edge"], 0.03)
+        self.assertAlmostEqual(wide["edge"], 0.02 - 0.0695 * 0.4 * 0.6, places=4)
+        tight = board.side_row(market("ML", None, 0.39, 0.40), "NO", 0.42, {}, "NBA")
+        self.assertEqual((wide["first_in_line"], tight["first_in_line"]), (True, False))
+        self.assertEqual((tight["bid"], tight["maker_bid"], tight["ask"]), (0.6, 0.6, 0.61))  # joins the queue, never crosses
 
     def test_a_model_only_gap_is_never_called_value(self) -> None:
         self.assertEqual(board.verdict(-0.01, 0.09, 0.08, -0.01), "MODEL_ONLY")

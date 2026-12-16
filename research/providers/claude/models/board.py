@@ -86,34 +86,39 @@ def verdict(fair_edge: float | None, model_edge: float, gap: float | None, pinna
     return "MODEL_ONLY" if model_edge > 0 else "NO_EDGE"
 
 
-def rows_for(m: dict, fc: dict, model, sharp: dict, sport: str) -> dict:
-    yes, best, top = yes_prob(m, fc, model), None, (False, 0.0)
-    for side in ("YES", "NO"):
-        prob = yes if side == "YES" else 1 - yes
-        ask = m["yes_ask"] if side == "YES" else round(1 - m["yes_bid"], 4)
-        bid = m["yes_bid"] if side == "YES" else round(1 - m["yes_ask"], 4)
-        _, fee = paper.polymarket_us_fee_adj_ev_pct(prob, ask)
-        line = -m["line"] if m["market_type"] == "SPREAD" else m["line"]
-        info = lookup_sharp_market_prob(sharp, m["away_team"], m["home_team"], m["market_type"], side, line=line, yes_is_home=False, event_date=m["event_date"]) or {}
-        pin = info.get("pinnacle_prob")
-        edge = prob - ask - fee
-        fair = None if pin is None else fair_prob(prob, pin, MARKET_TEST[sport]["weight"] if m["market_type"] == "ML" else 0.0)
-        fair_edge = None if fair is None else fair - ask - fee
-        rank = (fair_edge is not None and fair_edge > 0, edge)
-        if best is not None and rank <= top:
-            continue
-        top = rank
-        if m["market_type"] == "ML":
-            name = m["away_team"] if side == "YES" else m["home_team"]
-        elif m["market_type"] == "SPREAD":
-            name = f"{m['away_team']} {m['line']:+g}" if side == "YES" else f"{m['home_team']} {-m['line']:+g}"
-        else:
-            name = f"{'Over' if side == 'YES' else 'Under'} {m['line']:g}"
-        best = {"type": m["market_type"], "pick": name, "slug": m["market_slug"], "side": side, "line": m["line"], "model": round(prob, 4), "ask": ask, "bid": bid,
-                "fee": round(fee, 4), "edge": round(edge, 4), "pinnacle": None if pin is None else round(pin, 4),
-                "fair": None if fair is None else round(fair, 4), "fair_edge": None if fair_edge is None else round(fair_edge, 4),
-                "verdict": verdict(fair_edge, edge, None if pin is None else prob - pin, None if pin is None else pin - ask - fee)}
-    return best or {}
+def side_row(m: dict, side: str, yes: float, sharp: dict, sport: str) -> dict:
+    """One side of one market, priced two ways: buy now at the ask, or post a bid and wait.
+
+    No fill estimate: that needs order book calls, which share a rate limit with live trading.
+    """
+    prob = yes if side == "YES" else 1 - yes
+    ask = m["yes_ask"] if side == "YES" else round(1 - m["yes_bid"], 4)
+    bid = m["yes_bid"] if side == "YES" else round(1 - m["yes_ask"], 4)
+    _, fee = paper.polymarket_us_fee_adj_ev_pct(prob, ask)
+    post = paper._compute_maker_bid(bid, ask, m.get("tick", 0.01))  # resting orders pay no fee
+    line = -m["line"] if m["market_type"] == "SPREAD" else m["line"]
+    info = lookup_sharp_market_prob(sharp, m["away_team"], m["home_team"], m["market_type"], side, line=line, yes_is_home=False, event_date=m["event_date"]) or {}
+    pin = info.get("pinnacle_prob")
+    fair = None if pin is None else fair_prob(prob, pin, MARKET_TEST[sport]["weight"] if m["market_type"] == "ML" else 0.0)
+    edge, cents = prob - ask - fee, lambda p, cost: None if p is None else round(p - cost, 4)
+    if m["market_type"] == "ML":
+        name = m["away_team"] if side == "YES" else m["home_team"]
+    elif m["market_type"] == "SPREAD":
+        name = f"{m['away_team']} {m['line']:+g}" if side == "YES" else f"{m['home_team']} {-m['line']:+g}"
+    else:
+        name = f"{'Over' if side == 'YES' else 'Under'} {m['line']:g}"
+    return {"type": m["market_type"], "pick": name, "slug": m["market_slug"], "side": side, "line": m["line"], "model": round(prob, 4), "ask": ask, "bid": bid,
+            "fee": round(fee, 4), "edge": round(edge, 4), "maker_bid": post, "first_in_line": post > bid + 1e-9, "maker_edge": round(prob - post, 4),
+            "pinnacle": None if pin is None else round(pin, 4), "pinnacle_edge": cents(pin, ask + fee), "pinnacle_maker_edge": cents(pin, post),
+            "fair": None if fair is None else round(fair, 4), "fair_edge": cents(fair, ask + fee),
+            "verdict": verdict(None if fair is None else fair - ask - fee, edge, None if pin is None else prob - pin, None if pin is None else pin - ask - fee)}
+
+
+def rows_for(m: dict, fc: dict, model, sharp: dict, sport: str) -> list[dict]:
+    """The side our model prefers, plus the other side when Pinnacle says it is cheap."""
+    yes = yes_prob(m, fc, model)
+    a, b = sorted((side_row(m, s, yes, sharp, sport) for s in ("YES", "NO")), key=lambda r: -r["edge"])
+    return [a, b] if b["verdict"] in ("VALUE", "LEAN", "CHECK_NEWS") else [a]
 
 
 def scan(sport: str, cache: Path, kenpom_csv: Path, now: datetime) -> dict:
@@ -156,7 +161,7 @@ def scan(sport: str, cache: Path, kenpom_csv: Path, now: datetime) -> dict:
             continue
         other = shadow.project(away, home, e["startTime"], neutral) if shadow else None
         kp = project_kenpom_matchup(kenpom[home], kenpom[away], neutral_site=neutral) if home in kenpom and away in kenpom else None
-        markets = [rows_for(m, fc, pricer.model, sharp, sport) for m in main_lines(paper.parse_pm_us_event_markets(e, sport, away, home))]
+        markets = [r for m in main_lines(paper.parse_pm_us_event_markets(e, sport, away, home)) for r in rows_for(m, fc, pricer.model, sharp, sport)]
         games.append({"sport": sport, "start_utc": e["startTime"], "away": away, "home": home, "neutral": neutral, "version": pricer.version, **fc,
                       **({"shadow": {"version": shadow.version, **other}} if other else {}),
                       "kenpom_margin": kp["kp_margin_home"] if kp else None, "markets": markets, "quotes_utc": quotes_at})

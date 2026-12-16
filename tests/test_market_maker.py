@@ -1050,6 +1050,8 @@ class TestMarketMakerEngine(unittest.TestCase):
             "trd-fee-box",
             "previewTradeTicket",
             "loadTradeBook",
+            "mm-book-filter",
+            "GHOST BOOK",
         ]:
             self.assertIn(marker, DASHBOARD_HTML, f"Missing marker in DASHBOARD_HTML: {marker}")
 
@@ -1075,6 +1077,43 @@ class TestMarketMakerEngine(unittest.TestCase):
             self.assertEqual(rec_chk.returncode, 0)
         finally:
             Path(js_path).unlink(missing_ok=True)
+
+    def test_ghost_book_gate_blocks_paper_thin_and_unverified_books(self) -> None:
+        from betting_analyst.pm_us_mm import evaluate_ghost_book
+
+        # 1. Saquon Barkley ghost book: verified L2 with $0.75 bid depth, $43 ask depth, 0 shares traded -> BLOCKED
+        g1, r1 = evaluate_ghost_book(
+            book_verified=True,
+            has_external_anchor=False,
+            bid_depth_top3_usd=0.75,
+            ask_depth_top3_usd=42.78,
+            total_depth_top3_usd=43.53,
+            shares_traded=0.0,
+        )
+        self.assertTrue(g1)
+        self.assertIn("GHOST_BOOK", r1 or "")
+
+        # 2. Unverified + unanchored book -> BLOCKED
+        g2, r2 = evaluate_ghost_book(book_verified=False, has_external_anchor=False)
+        self.assertTrue(g2)
+        self.assertIn("UNVERIFIED_UNANCHORED", r2 or "")
+
+        # 3. Verified deep real book (e.g., McCaffrey $1,438 depth across both sides) -> ALLOWED
+        g3, r3 = evaluate_ghost_book(
+            book_verified=True,
+            has_external_anchor=False,
+            bid_depth_top3_usd=620.0,
+            ask_depth_top3_usd=818.0,
+            total_depth_top3_usd=1438.0,
+            shares_traded=350.0,
+        )
+        self.assertFalse(g3)
+        self.assertIsNone(r3)
+
+        # 4. External Pinnacle/Futures anchor on unverified event BBO -> ALLOWED
+        g4, r4 = evaluate_ghost_book(book_verified=False, has_external_anchor=True)
+        self.assertFalse(g4)
+        self.assertIsNone(r4)
 
 
 if __name__ == "__main__":

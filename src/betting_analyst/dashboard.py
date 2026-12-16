@@ -1008,6 +1008,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="brand"><span class="brand-dot"></span>Edge Model</div>
       <nav class="nav-tabs">
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
+        <button id="nt-claude" class="ntab" onclick="showTab('claude')">Claude v1 (<span id="cv-cnt">0</span>)</button>
         <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
         <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
@@ -1321,6 +1322,25 @@ DASHBOARD_HTML = """<!doctype html>
     </details>
   </section>
 
+  <!-- CLAUDE V1: READ-ONLY MODEL BOARD (no order controls) -->
+  <section id="tab-claude" class="hidden" style="display:grid;gap:14px;">
+    <div id="cv-note" class="card" style="padding:12px 16px;font-size:13px;"></div>
+    <div id="cv-test" class="kpi-grid"></div>
+    <div class="bar">
+      <div class="sport-pills" id="cv-sports"></div>
+      <div class="ctrl-row">
+        <select id="cv-show" onchange="renderClaude()" aria-label="Which picks to show">
+          <option value="ALL" selected>All markets</option>
+          <option value="VALUE">Price beats fair only</option>
+          <option value="LEAN">Leans only</option>
+          <option value="MODEL_ONLY">Model disagrees only</option>
+        </select>
+      </div>
+    </div>
+    <div class="board-card"><div class="scroll" style="max-height:none;"><table id="cv-tbl"></table></div></div>
+    <div id="cv-foot" class="sub"></div>
+  </section>
+
   <!-- TAB 2: MY ACCOUNT (REAL POSITIONS, OPEN ORDERS & RECENT FILLS) -->
   <section id="tab-account" class="hidden" style="display:grid;gap:14px;">
     <div id="acct-kpis" class="kpi-grid"></div>
@@ -1514,13 +1534,83 @@ function showTab(t) {
   }
   document.getElementById('tab-picks')?.classList.toggle('hidden', !isDesk);
   document.getElementById('tab-mm')?.classList.toggle('hidden', t !== 'mm');
+  document.getElementById('tab-claude')?.classList.toggle('hidden', t !== 'claude');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
-  ['picks','books','mm','account','record'].forEach(k => {
+  ['picks','claude','books','mm','account','record'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
   if (isDesk) renderBestValue();
   if (t === 'mm') renderMarketMaker();
+  if (t === 'claude') renderClaude();
+}
+
+// Claude v1 board: its own read-only file, its own endpoint, no order controls.
+let CLAUDE = null;
+let CUR_CV_SPORT = 'ALL';
+const CV_LABEL = {
+  VALUE: ['b-ap', 'Price beats fair', 'Polymarket is cheaper than the fair price, after the fee'],
+  LEAN: ['b-a', 'Lean, unproven', 'Clears the cost only with claude_v1 moving the fair price. Promising in testing, not proven'],
+  CHECK_NEWS: ['b-inj', 'Check news', 'Model and Pinnacle are more than 12 points apart, so something is probably missing from the model'],
+  MODEL_ONLY: ['b-mod', 'Model only', 'Only the model likes this. In testing, these gaps were mostly the model being wrong'],
+  NO_PINNACLE: ['b-spt', 'No Pinnacle price', 'Pinnacle has no price on this line, so there is no fair price'],
+  NO_EDGE: ['b-spt', 'No edge', 'Costs as much as it is worth, or more'],
+};
+const cvPct = v => v == null ? '–' : (100 * v).toFixed(1) + '%';
+const cvEdge = v => v == null ? '–' : (v >= 0 ? '+' : '−') + Math.abs(100 * v).toFixed(1) + '¢';
+
+async function loadClaude() {
+  if (window.__STATIC_OVERVIEW__) { document.getElementById('nt-claude')?.classList.add('hidden'); return; }
+  try {
+    const r = await fetch('/api/claude-v1');
+    CLAUDE = r.ok ? await r.json() : null;
+  } catch (e) { CLAUDE = null; }
+  renderClaude();
+}
+
+function setCvSport(s) { CUR_CV_SPORT = s; renderClaude(); }
+
+function renderClaude() {
+  const now = Date.now();
+  const games = Object.values((CLAUDE && CLAUDE.sports) || {}).flatMap(s => s.games || []).filter(g => Date.parse(g.start_utc) > now);
+  const rows = games.flatMap(g => g.markets.map(m => ({ g, m })));
+  document.getElementById('cv-cnt').textContent = rows.filter(r => r.m.verdict === 'VALUE').length;
+  if (CUR_TAB !== 'claude') return;
+  const note = document.getElementById('cv-note');
+  if (!CLAUDE || !CLAUDE.sports) {
+    note.innerHTML = 'The claude_v1 board has not been built yet. It refreshes about every 15 minutes.';
+    return;
+  }
+  const age = Math.round((now - Date.parse(CLAUDE.generated_utc)) / 60000);
+  note.innerHTML = `<b>Fair price = Pinnacle, adjusted by claude_v1 on moneylines only, by the weight it earned in testing.</b> On its own, claude_v1 does not beat the closing line in any sport tested, so a model-only gap is not an edge. Read-only: this tab cannot place orders.
+    <span class="${age > 40 ? 'warn' : 'sub'}">Updated ${age} min ago${age > 40 ? ': prices are stale' : ''}.</span>`;
+  const names = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College' };
+  document.getElementById('cv-test').innerHTML = Object.entries(CLAUDE.market_test || {}).map(([s, t]) => {
+    const rec = ((CLAUDE.record || {})[s] || {}).moneyline;
+    return `<div class="kpi"><div class="kpi-l">${names[s] || s} vs closing line</div><div class="kpi-v">${(100 * t.weight).toFixed(0)}% <span style="font-size:12px;font-weight:600;color:var(--muted);">model weight</span></div>
+      <div class="kpi-s">Log loss ${t.model.toFixed(3)} vs ${t.close.toFixed(3)} for the line, ${Number(t.n).toLocaleString()} past games</div>
+      <div class="kpi-s">${rec ? `Live: ${rec.claude_v1.toFixed(3)} vs Pinnacle ${rec.pinnacle.toFixed(3)} on ${rec.n} games` : 'Live: no finished games yet'}</div></div>`;
+  }).join('');
+  const inSport = r => CUR_CV_SPORT === 'ALL' || r.g.sport === CUR_CV_SPORT;
+  document.getElementById('cv-sports').innerHTML = ['ALL', 'NFL', 'NBA', 'NHL', 'NCAAB'].map(s =>
+    `<button class="sp-btn ${s === CUR_CV_SPORT ? 'active' : ''}" onclick="setCvSport('${s}')">${s === 'ALL' ? 'All' : names[s]} <span style="opacity:.7;">(${games.filter(g => s === 'ALL' || g.sport === s).length})</span></button>`).join('');
+  const show = document.getElementById('cv-show').value;
+  const best = v => v == null ? -9 : v;
+  const list = rows.filter(r => inSport(r) && (show === 'ALL' || r.m.verdict === show)).sort((a, b) => best(b.m.fair_edge) - best(a.m.fair_edge));
+  document.getElementById('cv-tbl').innerHTML = `<tr><th>Pick</th><th class="num">Model</th><th class="num">Pinnacle</th><th class="num">Fair</th><th class="num">Polymarket ask</th><th class="num">Edge after fee</th><th class="num">Model-only gap</th><th></th></tr>` +
+    (list.map(({ g, m }) => {
+      const [c, label, why] = CV_LABEL[m.verdict] || CV_LABEL.NO_EDGE;
+      const when = new Date(g.start_utc).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+      const lean = g.margin >= 0 ? `${g.home} by ${g.margin.toFixed(1)}` : `${g.away} by ${(-g.margin).toFixed(1)}`;
+      const kp = g.kenpom_margin == null ? '' : ` · KenPom ${g.kenpom_margin >= 0 ? g.home : g.away} by ${Math.abs(g.kenpom_margin).toFixed(1)}`;
+      return `<tr><td><b>${escHtml(m.pick)}</b>${m.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(g.away)} at ${escHtml(g.home)}${g.neutral ? ' (neutral)' : ''} · ${when} ET</div><div class="sub">Model: ${escHtml(lean)}, total ${g.total.toFixed(1)}${escHtml(kp)}</div></td>
+        <td class="num">${cvPct(m.model)}</td><td class="num">${cvPct(m.pinnacle)}</td><td class="num"><b>${cvPct(m.fair)}</b></td><td class="num">${(100 * m.ask).toFixed(1)}¢</td>
+        <td class="num ${cls(m.fair_edge)}"><b>${cvEdge(m.fair_edge)}</b></td><td class="num" style="color:var(--muted);">${cvEdge(m.edge)}</td><td><span class="badge ${c}" title="${why}">${label}</span></td></tr>`;
+    }).join('') || `<tr><td colspan="8" class="sub" style="padding:18px;">No picks match. When this is empty, Polymarket is not cheaper than fair on any main line right now.</td></tr>`);
+  const quotes = Object.entries(CLAUDE.sports).map(([s, v]) => `${names[s]} ${String(v.quotes_utc || '').slice(11, 16)}`).join(', ');
+  const kpd = (CLAUDE.sports.NCAAB || {}).kenpom_date;
+  const errs = Object.keys(CLAUDE.errors || {});
+  document.getElementById('cv-foot').innerHTML = `Polymarket best ask, read at (UTC): ${quotes}. Fee 0.0695 × price × (1 − price), the API rate before its 70% rebate; small app accounts pay 0.11. Main lines only.${kpd ? ` KenPom ratings are from ${kpd} and are shown for comparison, not used in the model.` : ''}${errs.length ? ` <span class="warn">Not refreshed: ${escHtml(errs.join(', '))}.</span>` : ''}`;
 }
 
 function _matchesSport(p, sp) {
@@ -3239,6 +3329,7 @@ async function refresh() {
   renderMarketMaker();
   renderRecord(DATA);
   runCalc();
+  loadClaude();
 }
 refresh();
 if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
@@ -3385,6 +3476,12 @@ def make_handler(
                     include_account=include_account,
                 )
                 self._send_json(200, payload)
+            elif parsed.path == "/api/claude-v1":
+                board = reports_dir / "claude_v1_board.json"
+                try:
+                    self._send_json(200, json.loads(board.read_text(encoding="utf-8")))
+                except (OSError, ValueError):
+                    self._send_json(404, {"ok": False, "error": "claude_v1 board not built yet"})
             elif parsed.path == "/api/market/search":
                 qs = parse_qs(parsed.query)
                 q = (qs.get("q") or [""])[0]

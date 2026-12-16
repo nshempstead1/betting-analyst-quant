@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -155,6 +157,17 @@ def run_public_snapshots() -> dict[str, Any]:
     return summary
 
 
+def run_claude_v1_board() -> dict[str, Any]:
+    """Refresh the read-only claude_v1 board in a separate process that is given no keys."""
+    root = Path(__file__).resolve().parents[2]
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp", "PYTHONPATH": ".:src", "PYTHONWARNINGS": "ignore",
+           "POLYMARKET_LIVE_TRADING": "0", "OMP_NUM_THREADS": "2", "OPENBLAS_NUM_THREADS": "2"}
+    cmd = ["nice", "-n", "15", sys.executable, "-m", "research.providers.claude.models.board"]
+    done = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=420, check=False)
+    tail = (done.stdout if done.returncode == 0 else done.stderr).strip().splitlines()[-1:]
+    return {"ok": done.returncode == 0, "detail": (tail or [""])[0][:300]}
+
+
 def run_clv_capture_pass() -> dict[str, Any]:
     """Capture closing BBO & CLV for pending paper trades across all ledgers (keyless public data)."""
     summary: dict[str, Any] = {"updated": {}, "errors": []}
@@ -208,6 +221,10 @@ def decide_due_jobs(
     now_ep = (now_utc or datetime.now(timezone.utc)).timestamp()
     if (now_ep - last_mm_ep) >= 1200.0:
         due.append("mm_scan")
+
+    # 5. claude_v1 board every 15 min (public data only, no orders)
+    if (now_ep - float(state.get("last_claude_v1_epoch", 0.0))) >= 900.0:
+        due.append("claude_v1")
 
     return due
 
@@ -269,6 +286,13 @@ def run_daemon_tick(status_path: Path = STATUS_FILE, force_job: str | None = Non
                 print(f"[MM Scan WARN] mm_scan failed: {exc}", flush=True)
                 last_results["mm_scan"] = {"error": str(exc)}
             st["last_mm_epoch"] = now_utc.timestamp()
+        elif job == "claude_v1":
+            try:
+                last_results["claude_v1"] = run_claude_v1_board()
+            except Exception as exc:
+                last_results["claude_v1"] = {"ok": False, "detail": f"{type(exc).__name__}: {exc}"[:300]}
+            print(f"[{now_iso}] claude_v1 board: {last_results['claude_v1']}", flush=True)
+            st["last_claude_v1_epoch"] = now_utc.timestamp()
         elif job == "health_only":
             last_results["health_report"] = str(save_daily_health_report())
 
@@ -287,7 +311,7 @@ def run_daemon_tick(status_path: Path = STATUS_FILE, force_job: str | None = Non
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="24/7 Strictly Read-Only Model Accuracy, CLV & Dashboard Daemon")
     parser.add_argument("--once", action="store_true", help="Run a single heartbeat/check tick and exit")
-    parser.add_argument("--job", type=str, default=None, choices=["morning_grade", "snapshot", "book_edge", "clv_capture", "mm_scan", "health_only"])
+    parser.add_argument("--job", type=str, default=None, choices=["morning_grade", "snapshot", "book_edge", "clv_capture", "mm_scan", "claude_v1", "health_only"])
     parser.add_argument("--sleep-seconds", type=int, default=300, help="Seconds between scheduler ticks (default 300s)")
     parser.add_argument("--with-dashboard", action="store_true", help="Also serve the live web dashboard in this process")
     parser.add_argument("--port", type=int, default=8787)

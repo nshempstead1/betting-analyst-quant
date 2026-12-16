@@ -1622,6 +1622,7 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- CLAUDE V1: READ-ONLY MODEL BOARD (no order controls) -->
   <section id="tab-claude" class="hidden" style="display:grid;gap:14px;">
+    <div id="cv-plays" class="card" style="padding:14px 16px;">Loading plays...</div>
     <div id="cv-note" class="card" style="padding:12px 16px;font-size:13px;"></div>
     <div id="cv-test" class="kpi-grid"></div>
     <div class="bar">
@@ -2137,20 +2138,60 @@ function renderClaudeMaker() {
     <div class="sub" style="margin-top:8px;">Filled: trades went below the bid, or hit it while it was first in line. Maybe: trades reached the price, but other bids could have been ahead. If fills return less than "if all filled", the bids are filling when they are wrong. Numbers in brackets are how many bids each figure covers; under a few hundred, returns are mostly luck.</div>`;
 }
 
+// Plays right now: only sports priced from Pinnacle, only edges above 1 cent after the fee, only fresh prices.
+const CV_MIN_EDGE = 0.01, CV_MAX_AGE_MIN = 40, CV_BIG_EDGE = 0.03;
+const cvNet = (fair, p) => fair - p - 0.0695 * p * (1 - p);
+function cvMostToPay(fair) {
+  let p = Math.floor(fair * 1000) / 1000;
+  while (p > 0 && cvNet(fair, p) < CV_MIN_EDGE) p = Math.round(p * 1000 - 1) / 1000;
+  return p;
+}
+function cvPlays(now) {
+  const plays = [], old = [];
+  for (const [s, v] of Object.entries((CLAUDE && CLAUDE.sports) || {})) {
+    if (!cvAnchored(s)) continue;
+    const age = Math.max(0, Math.round((now - Date.parse(v.quotes_utc)) / 60000));
+    if (!(age <= CV_MAX_AGE_MIN) || !/^pinnacle_direct_(live|cache)/.test(v.pinnacle || '')) { old.push(s); continue; }
+    for (const g of v.games || []) if (Date.parse(g.start_utc) > now) for (const m of g.markets) if (m.pinnacle != null && m.fair_edge > CV_MIN_EDGE) plays.push({ s, g, m, age });
+  }
+  return { plays: plays.sort((a, b) => b.m.fair_edge - a.m.fair_edge), old };
+}
+function renderClaudePlays(now) {
+  const box = document.getElementById('cv-plays'), names = { NBA: 'NBA', NCAAB: 'College', NFL: 'NFL', NHL: 'NHL' };
+  const { plays, old } = cvPlays(now), used = Object.keys(CLAUDE.sports).filter(cvAnchored);
+  if (!used.length) { box.innerHTML = '<b style="font-size:16px;">Plays right now</b><div class="sub">Waiting for the next price refresh.</div>'; return; }
+  const ages = used.filter(s => !old.includes(s)).map(s => Math.round((now - Date.parse(CLAUDE.sports[s].quotes_utc)) / 60000));
+  const c = p => (100 * p).toFixed(1).replace(/\.0$/, '') + '¢';
+  const stale = old.length ? `<div class="warn" style="margin-top:6px;">${old.map(s => names[s]).join(' and ')} prices are out of date, so plays there are hidden.</div>` : '';
+  const rows = plays.map(({ g, m, age }) => {
+    const when = new Date(g.start_utc).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+    const flags = [m.fair_edge > CV_BIG_EDGE ? 'Unusually big: one price may be out of date' : '', m.type === 'ML' ? '' : 'Spreads and totals were not tested'].filter(Boolean);
+    return `<tr><td><b style="font-size:15px;">${escHtml(m.pick)}</b>${m.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(g.away)} at ${escHtml(g.home)} · ${when} ET</div>${flags.map(f => `<div class="sub warn">${f}</div>`).join('')}</td>
+      <td class="num"><b>${c(m.ask)}</b><div class="sub">${age} min ago</div></td><td class="num"><b>${c(cvMostToPay(m.fair))}</b></td><td class="num">${c(m.fair)}</td><td class="num pos"><b>${cvEdge(m.fair_edge)}</b></td></tr>`;
+  }).join('');
+  box.innerHTML = `<b style="font-size:16px;">Plays right now: ${plays.length || 'none'}</b>` +
+    (plays.length ? `<div class="scroll" style="margin-top:8px;"><table><tr><th>Buy</th><th class="num">Price</th><th class="num">Most to pay</th><th class="num">Fair price</th><th class="num">Edge after fee</th></tr>${rows}</table></div>
+      <div class="sub" style="margin-top:8px;">Check the price on Polymarket first. If it is above "Most to pay", skip it. Similar moneyline edges only broke even in testing, so these are not proven winners.</div>`
+      : ages.length ? `<div style="margin-top:4px;">No NBA or college pick beats Pinnacle by more than 1¢ after the fee. Prices checked ${Math.max(...ages)} min ago.</div>` : '') + stale +
+    '<div class="sub" style="margin-top:6px;">NBA and college only. NFL and NHL are left out because their edges come from our model, which is not proven. Prices refresh about every 15 to 30 minutes.</div>';
+}
+
 function setCvSport(s) { CUR_CV_SPORT = s; renderClaude(); }
 
 function renderClaude() {
   const now = Date.now();
   const games = Object.values((CLAUDE && CLAUDE.sports) || {}).flatMap(s => s.games || []).filter(g => Date.parse(g.start_utc) > now);
   const rows = games.flatMap(g => g.markets.map(m => ({ g, m: cvPriced(g, m) })));
-  document.getElementById('cv-cnt').textContent = rows.filter(r => r.m.edge > 0 && cvCheck(r.m) === 'TAKER').length;
+  document.getElementById('cv-cnt').textContent = cvPlays(now).plays.length;
   if (CUR_TAB !== 'claude') return;
   renderClaudeMaker();
   const note = document.getElementById('cv-note');
   if (!CLAUDE || !CLAUDE.sports) {
     note.innerHTML = 'The board has not been built yet. It refreshes about every 15 minutes.';
+    document.getElementById('cv-plays').innerHTML = '<b style="font-size:16px;">Plays right now</b><div class="sub">No price data right now, so no plays are shown.</div>';
     return;
   }
+  renderClaudePlays(now);
   const age = Math.round((now - Date.parse(CLAUDE.generated_utc)) / 60000);
   note.innerHTML = `<b>Our model against live Polymarket prices.</b> <b>Taker</b>: buy now at the ask and pay the fee. <b>Maker</b>: post a bid one tick under the ask, pay no fee, and wait; it may never fill, and bids tend to fill when the price is moving against you.
     <div style="margin:6px 0;"><b class="warn">Our model has not beaten Polymarket in any sport.</b> ${['NBA', 'NCAAB'].every(cvAnchored) ? `In NBA and college its edges lost money, so those fair prices now come from Pinnacle, and our own forecast is shown only for comparison. NFL and NHL still use our model, which is not proven there. In a past test, small edges against sportsbook prices lost money too.` : ''}</div>

@@ -28,6 +28,7 @@ from betting_analyst.pm_us_paper import (
     _compute_maker_bid,
     _extract_event_teams,
     _fetch_pm_us_bbo_and_depth,
+    _fetch_pm_us_book_snapshot,
     fetch_live_pm_us_events,
     parse_pm_us_event_markets,
     polymarket_us_fee_adj_ev_pct,
@@ -573,15 +574,19 @@ def scan_book_edge_sport(
             if idx > 0 and idx % 6 == 0:
                 time.sleep(0.20)
             try:
-                bb, ba, yes_d, no_d = _fetch_pm_us_bbo_and_depth(client, item["market_slug"])
-                side_depth = yes_d if item["side"] == "YES" else no_d
+                bsnap = _fetch_pm_us_book_snapshot(client, item["market_slug"])
+                bb, ba = bsnap["yes_bid"], bsnap["yes_ask"]
+                is_yes = item["side"] == "YES"
+                side_depth = bsnap["yes_ask_depth_usd"] if is_yes else bsnap["no_ask_depth_usd"]
+                top_ask_usd = bsnap["yes_top_ask_usd"] if is_yes else bsnap["no_top_ask_usd"]
+                top_bid_usd = bsnap["yes_top_bid_usd"] if is_yes else bsnap["no_top_bid_usd"]
                 item["top3_book_depth_usd"] = round(side_depth, 2)
                 if bb is not None and ba is not None and 0.02 <= bb < ba <= 0.98:
                     live_spread = (ba - bb) * 100.0
                     if live_spread > max_spread_cents:
                         continue
-                    s_bid = bb if item["side"] == "YES" else round(1.0 - ba, 4)
-                    s_ask = ba if item["side"] == "YES" else round(1.0 - bb, 4)
+                    s_bid = bb if is_yes else round(1.0 - ba, 4)
+                    s_ask = ba if is_yes else round(1.0 - bb, 4)
                     recomputed = evaluate_book_edge_side(
                         market={
                             **item,
@@ -616,6 +621,15 @@ def scan_book_edge_sport(
                     if recomputed["fee_adj_ev_pct"] <= 0.0 and recomputed["maker_ev_pct"] < min_maker_ev_pct:
                         continue
                     item = recomputed
+                    item["side_bid"] = round(s_bid, 4)
+                    item["queue_ahead_usd"] = 0.0 if float(item["maker_bid_price"]) > s_bid + 1e-6 else (top_bid_usd if top_bid_usd is not None else 0.0)
+                item["top_ask_usd"] = top_ask_usd
+                item["top_bid_usd"] = top_bid_usd
+                item["book_obi"] = bsnap["book_obi"]
+                item["shares_traded"] = bsnap["shares_traded"]
+                item["market_volume_usd"] = bsnap["market_volume_usd"]
+                item["open_interest_usd"] = bsnap["open_interest_usd"]
+                item["last_trade_utc"] = bsnap["last_trade_utc"]
                 if min_book_depth_usd > 0 and item["top3_book_depth_usd"] > 0 and item["top3_book_depth_usd"] < min_book_depth_usd:
                     continue
             except Exception:

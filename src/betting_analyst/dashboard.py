@@ -33,6 +33,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+from betting_analyst.agent_models import build_agent_models
 from betting_analyst.best_value import rank_best_value_bets, rank_pure_model_plays
 from betting_analyst.book_edge import (
     enrich_model_plays_with_cached_pinnacle,
@@ -1540,6 +1541,16 @@ def build_dashboard_payload(
                     "ensemble_prob": c_info.get("ensemble_prob"),
                     "disagreement_pct": c_info.get("disagreement_pct"),
                 }
+    try:
+        agent_models_data = build_agent_models(
+            by_model_clean=by_model_clean,
+            model_configs=model_configs,
+            model_plays=model_plays,
+            clean_summary=clean_summary,
+            reports_dir=reports_dir,
+        )
+    except Exception as exc:  # panel must never break the overview
+        agent_models_data = {"read_only": True, "agents": [], "comparison": [], "sources": [], "error": str(exc)}
 
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1568,6 +1579,7 @@ def build_dashboard_payload(
         "live_quotes_meta": dict(_LIVE_POLLER_META),
         "market_maker": market_maker_data,
         "model_arena": arena_payload,
+        "agent_models": agent_models_data,
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
         "recent_settled": recent_settled,
@@ -1844,6 +1856,14 @@ DASHBOARD_HTML = """<!doctype html>
   .kpi-v { font-size:21px; font-weight:800; margin-top:4px; font-variant-numeric:tabular-nums; }
   .kpi-s { font-size:11.5px; color:var(--muted); margin-top:2px; }
   .two-col { display:grid; grid-template-columns:1.15fr 1fr; gap:16px; }
+  .ag-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:12px; }
+  .ag-card { background:var(--card); border:1px solid var(--border-soft); border-radius:12px; padding:13px 14px; cursor:pointer; }
+  .ag-card.sel { border-color:var(--blue); background:rgba(56,189,248,0.07); }
+  .ag-card h3 { margin:0 0 4px; font-size:15px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .ag-kv { display:grid; grid-template-columns:1fr 1fr; gap:6px 10px; margin-top:10px; font-size:12px; }
+  .ag-kv span { color:var(--dim); font-size:10.5px; text-transform:uppercase; display:block; }
+  .ag-good { color:#86efac; } .ag-bad { color:#fca5a5; }
+  .ag-note { font-size:12px; color:var(--muted); margin:4px 0; line-height:1.45; }
   @media (max-width:920px) { .two-col { grid-template-columns:1fr; } }
   table { width:100%; border-collapse:collapse; font-size:12.5px; }
   th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--border-soft); }
@@ -1894,7 +1914,7 @@ DASHBOARD_HTML = """<!doctype html>
     .card { padding:13px 13px; }
     input[type=text], input[type=number], select { font-size:14px; min-height:36px; }
     .mob-nav {
-      display:grid; grid-template-columns:repeat(6, 1fr);
+      display:grid; grid-template-columns:repeat(7, 1fr);
       position:fixed; left:0; right:0; bottom:0; z-index:55;
       background:rgba(9,14,26,0.96); backdrop-filter:blur(14px);
       border-top:1px solid var(--border);
@@ -1940,6 +1960,7 @@ DASHBOARD_HTML = """<!doctype html>
         <button id="nt-trade" class="ntab" onclick="showTab('trade')">Trade (API)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Model Tracking</button>
+        <button id="nt-agents" class="ntab" onclick="showTab('agents')">Agent Models</button>
       </nav>
     </div>
     <div class="top-right">
@@ -2482,6 +2503,28 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
+  <!-- TAB: AGENT MODELS (READ-ONLY: ANTIGRAVITY vs CLAUDE CODE vs CODEX) -->
+  <section id="tab-agents" class="hidden" style="display:grid;gap:14px;">
+    <div class="card">
+      <h2>Agent Models <span class="sub">Antigravity, Claude Code and Codex side by side. Read-only; no orders from this tab.</span> <span id="ag-pill" class="pill"></span></h2>
+      <div id="ag-agents" class="ag-grid"></div>
+    </div>
+    <div class="card">
+      <h2 id="ag-detail-h">Models</h2>
+      <div id="ag-notes"></div>
+      <div class="scroll"><table id="ag-models-tbl"></table></div>
+    </div>
+    <div class="card" id="ag-plays-card">
+      <h2 id="ag-plays-h">Current plays</h2>
+      <div class="scroll"><table id="ag-plays-tbl"></table></div>
+    </div>
+    <div class="card">
+      <h2>Dev walk-forward comparison <span class="sub">Lab round-1 challengers vs the live baseline. Log loss, lower is better. Not the same as the agents' own models.</span></h2>
+      <div class="scroll"><table id="ag-cmp-tbl"></table></div>
+    </div>
+    <div class="card"><div id="ag-sources" class="sub"></div></div>
+  </section>
+
   <!-- TAB 3: MODEL TRACKING (FILTERABLE BY MODEL, SPORT, BET TYPE & DATE) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
@@ -2759,12 +2802,14 @@ function showTab(t) {
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
-  ['picks','books','mm','trade','account','record','arena'].forEach(k => {
+  document.getElementById('tab-agents')?.classList.toggle('hidden', t !== 'agents');
+  ['picks','books','mm','trade','account','record','arena','agents'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
   if (isDesk) renderBestValue();
   if (t === 'mm') renderMarketMaker();
   if (t === 'arena') renderArena();
+  if (t === 'agents') renderAgents();
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
 }
@@ -5116,6 +5161,116 @@ function renderRecord(d) {
   }
 }
 
+// =========================================================================
+// AGENT MODELS (READ-ONLY): ANTIGRAVITY vs CLAUDE CODE vs CODEX
+// =========================================================================
+let AG_SEL = 'antigravity';
+function agSelect(id) { AG_SEL = id; renderAgents(); }
+function _agN(v, d, suf) {
+  if (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) return '-';
+  return Number(v).toFixed(d === undefined ? 2 : d) + (suf || '');
+}
+function _agDelta(v, d) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '<span class="sub">-</span>';
+  const n = Number(v);
+  const cls = n < 0 ? 'ag-good' : (n > 0 ? 'ag-bad' : '');
+  return `<span class="${cls}">${n > 0 ? '+' : ''}${n.toFixed(d === undefined ? 5 : d)}</span>`;
+}
+function _agAge(sec) {
+  if (sec === null || sec === undefined) return 'age unknown';
+  if (sec < 90) return sec + 's old';
+  if (sec < 5400) return Math.round(sec / 60) + 'm old';
+  return (sec / 3600).toFixed(1) + 'h old';
+}
+function _agStatusCls(s) { return s === 'LIVE_IN_EDGE' ? 'live' : (s === 'RESEARCH_ONLY' ? 'warn' : ''); }
+function _agKpis(a) {
+  const r = a.record || {};
+  if (a.id === 'antigravity') {
+    return [['Models', (a.models || []).length], ['Plays now', a.plays_total || 0],
+      ['Settled', r.settled ?? '-'], ['Win % (exp)', _agN(r.win_rate_pct, 1) + ' (' + _agN(r.exp_win_rate_pct, 1) + ')'],
+      ['Units net', _agN(r.units_net, 2)], ['Mean CLV c', _agN(r.mean_clv_cents, 2)]];
+  }
+  if (a.id === 'claude') {
+    const own = (a.models || []).map(m => m.version).filter(Boolean);
+    return [['Versions', own.length ? Array.from(new Set(own)).join(', ') : '-'], ['VALUE/LEAN now', a.plays_total || 0],
+      ['Forward graded', r.settled ?? 0], ['Forward pending', r.pending ?? 0],
+      ['Updated', (a.updated_utc || '').slice(5, 16) || '-'], ['Edge in Edge?', 'No']];
+  }
+  const ds = (a.models || []).map(m => m.delta_ll).filter(x => x !== null && x !== undefined);
+  const best = ds.length ? Math.min.apply(null, ds) : null;
+  return [['Challengers', (a.models || []).length], ['Plays now', 0],
+    ['Best dLL', best === null ? '-' : _agDelta(best)], ['Findings', (a.findings || []).length],
+    ['Picks emitted', 'None'], ['Edge in Edge?', 'No']];
+}
+function _agCards(am) {
+  return (am.agents || []).map(a => {
+    const kv = _agKpis(a).map(x => `<div><span>${escHtml(x[0])}</span>${x[1]}</div>`).join('');
+    return `<div class="ag-card ${a.id === AG_SEL ? 'sel' : ''}" onclick="agSelect('${escHtml(a.id)}')">
+      <h3>${escHtml(a.name)} <span class="pill ${_agStatusCls(a.status)}">${escHtml(a.status_label || a.status)}</span></h3>
+      <div class="ag-note">${escHtml(a.engine)} - ${escHtml(a.blurb || '')}</div>
+      <div class="ag-kv">${kv}</div>
+    </div>`;
+  }).join('');
+}
+function _agModelsTable(a) {
+  const ms = a.models || [];
+  if (!ms.length) return '<tbody><tr><td class="sub">No models reported.</td></tr></tbody>';
+  if (a.id === 'antigravity') {
+    return `<thead><tr><th>Version</th><th>Sport</th><th class="num">Settled</th><th class="num">Pend</th><th class="num">Win %</th><th class="num">Exp %</th><th class="num">Units</th><th class="num">CLV c</th><th class="num">Min EV</th></tr></thead>
+      <tbody>${ms.map(m => `<tr><td><b>${escHtml(m.version)}</b></td><td>${escHtml(m.sport)}</td><td class="num">${m.settled}</td><td class="num">${m.pending}</td><td class="num">${_agN(m.win_rate_pct, 1)}</td><td class="num">${_agN(m.exp_win_rate_pct, 1)}</td><td class="num">${_agN(m.units_net, 2)}</td><td class="num">${_agN(m.mean_clv_cents, 2)}</td><td class="num">${_agN(m.min_ev_pct, 1, '%')}</td></tr>`).join('')}</tbody>`;
+  }
+  if (a.id === 'claude') {
+    return `<thead><tr><th>Sport</th><th>Version</th><th class="num">N</th><th class="num">Model LL</th><th class="num">Close LL</th><th class="num">Gap</th><th class="num">Wt vs close</th><th class="num">Open ROI</th><th class="num">PM ROI (n)</th></tr></thead>
+      <tbody>${ms.map(m => `<tr><td>${escHtml(m.sport)}</td><td><b>${escHtml(m.version || '-')}</b></td><td class="num">${m.n ?? '-'}</td><td class="num">${_agN(m.ll, 5)}</td><td class="num">${_agN(m.close_ll, 5)}</td><td class="num">${_agDelta(m.gap_vs_close)}</td><td class="num">${_agN(m.weight_vs_close, 2)}</td><td class="num">${_agN(m.open_roi_pct, 1, '%')}</td><td class="num">${_agN(m.pm_roi_pct, 1, '%')} (${m.pm_n ?? '-'})</td></tr>`).join('')}</tbody>`;
+  }
+  return `<thead><tr><th>Sport</th><th>Challenger</th><th class="num">N</th><th class="num">LL</th><th class="num">Brier</th><th class="num">ECE</th><th class="num">dLL vs live</th><th class="num">dBrier</th></tr></thead>
+    <tbody>${ms.map(m => `<tr><td>${escHtml(m.sport)}</td><td><b>${escHtml(m.version)}</b></td><td class="num">${m.n ?? '-'}</td><td class="num">${_agN(m.ll, 5)}</td><td class="num">${_agN(m.brier, 5)}</td><td class="num">${_agN(m.ece, 4)}</td><td class="num">${_agDelta(m.delta_ll)}</td><td class="num">${_agDelta(m.delta_brier)}</td></tr>`).join('')}</tbody>`;
+}
+function _agPlaysTable(a) {
+  const ps = a.plays || [];
+  if (!ps.length) return '<tbody><tr><td class="sub">No picks from this agent. ' + (a.id === 'codex' ? 'Codex only produces offline challenger scores.' : 'Nothing qualifying right now.') + '</td></tr></tbody>';
+  const edgeLabel = a.id === 'claude' ? 'Edge vs Pinnacle (pts)' : 'Net EV %';
+  return `<thead><tr><th>Sport</th><th>Matchup</th><th>Market</th><th>Pick</th><th class="num">Model %</th><th class="num">Price</th><th class="num">${edgeLabel}</th><th class="num">Maker</th><th>Tag</th><th>Start (UTC)</th></tr></thead>
+    <tbody>${ps.map(p => `<tr><td>${escHtml(p.sport)}</td><td>${escHtml(p.matchup)}</td><td>${escHtml(p.market_type)}</td><td>${escHtml(p.selection)}</td><td class="num">${p.model_prob === null || p.model_prob === undefined ? '-' : (p.model_prob * 100).toFixed(1)}</td><td class="num">${_agN(p.price, 3)}</td><td class="num">${_agN(p.edge_pct, 2)}</td><td class="num">${_agN(p.maker_edge_pct, 2)}</td><td>${escHtml(p.tag || '')}</td><td>${escHtml((p.start_utc || '').slice(5, 16).replace('T', ' '))}</td></tr>`).join('')}</tbody>`;
+}
+function _agCompare(am) {
+  const rows = am.comparison || [];
+  if (!rows.length) return '<tbody><tr><td class="sub">Quant Lab leaderboard not available to this service.</td></tr></tbody>';
+  const cell = (c, best) => c ? `<span class="${best ? 'ag-good' : ''}">${_agN(c.ll, 5)}</span> <span class="sub">${_agDelta(c.delta_ll)}</span>` : '<span class="sub">-</span>';
+  return `<thead><tr><th>Sport</th><th class="num">N</th><th class="num">Live baseline</th><th class="num">Antigravity r1</th><th class="num">Claude r1</th><th class="num">Codex r1</th></tr></thead>
+    <tbody>${rows.map(r => `<tr><td><b>${escHtml(r.sport)}</b></td><td class="num">${r.n ?? '-'}</td><td class="num">${r.incumbent ? _agN(r.incumbent.ll, 5) + ' <span class="sub">' + escHtml(r.incumbent.model_id || '') + '</span>' : '-'}</td><td class="num">${cell(r.agents.antigravity, r.best_agent === 'antigravity')}</td><td class="num">${cell(r.agents.claude, r.best_agent === 'claude')}</td><td class="num">${cell(r.agents.codex, r.best_agent === 'codex')}</td></tr>`).join('')}</tbody>`;
+}
+function renderAgents() {
+  const root = document.getElementById('ag-agents');
+  if (!root) return;
+  const am = DATA && DATA.agent_models;
+  if (!am || !(am.agents || []).length) {
+    root.innerHTML = '<div class="sub">Agent model data is not available from this server' + (am && am.error ? ': ' + escHtml(am.error) : '.') + '</div>';
+    return;
+  }
+  const a = am.agents.find(x => x.id === AG_SEL) || am.agents[0];
+  AG_SEL = a.id;
+  root.innerHTML = _agCards(am);
+  const bad = (am.sources || []).filter(s => !s.ok).length;
+  const pill = document.getElementById('ag-pill');
+  if (pill) { pill.textContent = bad ? bad + ' source(s) missing' : 'all sources ok'; pill.className = 'pill ' + (bad ? 'warn' : 'live'); }
+  document.getElementById('ag-detail-h').innerHTML = `${escHtml(a.name)} models <span class="sub">${escHtml(a.status_label || '')}${a.updated_utc ? ' - updated ' + escHtml(a.updated_utc.slice(0, 16).replace('T', ' ')) + ' UTC' : ''}</span>`;
+  let notes = (a.notes || []).map(n => `<div class="ag-note">${escHtml(n)}</div>`).join('');
+  if (a.maker && a.maker.groups) {
+    const g = Object.entries(a.maker.groups).map(([k, v]) => `${escHtml(k)}: ${v.waiting ?? 0} waiting, ${v.checked ?? 0} checked, ${v.filled ?? 0} filled, ${v.missed ?? 0} missed`).join(' | ');
+    notes += `<div class="ag-note">Paper maker bids ($${_agN(a.maker.size_usd, 0)} each since ${escHtml((a.maker.since || '').slice(0, 16).replace('T', ' '))} UTC): ${g}</div>`;
+  }
+  if ((a.findings || []).length) {
+    notes += '<div class="ag-note"><b>Recent findings</b></div>' + a.findings.map(f => `<div class="ag-note">${escHtml(f.sport || '')} ${escHtml(f.verdict || '')}${f.do_not_repeat ? ' (do not repeat)' : ''}: ${escHtml(f.summary || '')}</div>`).join('');
+  }
+  document.getElementById('ag-notes').innerHTML = notes;
+  document.getElementById('ag-models-tbl').innerHTML = _agModelsTable(a);
+  document.getElementById('ag-plays-h').innerHTML = `Current plays <span class="sub">${a.plays_total || 0} total${(a.plays || []).length < (a.plays_total || 0) ? ', top ' + a.plays.length + ' shown' : ''}. Model outputs, not recommendations.</span>`;
+  document.getElementById('ag-plays-tbl').innerHTML = _agPlaysTable(a);
+  document.getElementById('ag-cmp-tbl').innerHTML = _agCompare(am);
+  document.getElementById('ag-sources').innerHTML = (am.sources || []).map(s => `${s.ok ? 'OK' : 'MISSING'} ${escHtml(s.name)} (${s.ok ? _agAge(s.age_sec) : escHtml(s.note || 'unavailable')})`).join(' &nbsp;|&nbsp; ') + ' &nbsp;|&nbsp; ' + escHtml(am.disclaimer || '');
+}
+
 function renderModelTracking() {
   const all = (DATA && DATA.graded_plays)
     ? DATA.graded_plays
@@ -5801,6 +5956,7 @@ async function refresh() {
   if (arCntEl) arCntEl.textContent = String((DATA.model_arena?.consensus_board || []).length);
   renderArena();
   renderRecord(DATA);
+  renderAgents();
   runCalc();
 }
 refresh();
@@ -5810,7 +5966,7 @@ if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
 let _PWA_PROMPT = null;
 function _syncMobNav(t) {
   const mActive = (t === 'books') ? 'picks' : t;
-  ['picks', 'arena', 'trade', 'mm', 'account', 'record'].forEach(k => {
+  ['picks', 'arena', 'trade', 'mm', 'account', 'record', 'agents'].forEach(k => {
     document.getElementById('mn-' + k)?.classList.toggle('active', k === mActive);
   });
   document.getElementById('mds-picks')?.classList.toggle('active', t === 'picks');
@@ -5867,6 +6023,10 @@ if (!window.__STATIC_OVERVIEW__ && 'serviceWorker' in navigator) {
   <button id="mn-record" class="mn-btn" onclick="showTab('record')">
     <svg viewBox="0 0 24 24"><path d="M4 19h16"/><path d="M7 15v-4"/><path d="M12 15V7"/><path d="M17 15v-6"/></svg>
     <span>Track</span>
+  </button>
+  <button id="mn-agents" class="mn-btn" onclick="showTab('agents')">
+    <svg viewBox="0 0 24 24"><circle cx="6" cy="8" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="12" cy="17" r="2.5"/><path d="M8 9.5l3 5"/><path d="M16 9.5l-3 5"/></svg>
+    <span>Agents</span>
   </button>
 </nav>
 </body>

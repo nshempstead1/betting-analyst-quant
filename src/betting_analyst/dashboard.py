@@ -1019,7 +1019,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="brand"><span class="brand-dot"></span>Edge Model</div>
       <nav class="nav-tabs">
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
-        <button id="nt-claude" class="ntab" onclick="showTab('claude')">Claude v1 (<span id="cv-cnt">0</span>)</button>
+        <button id="nt-claude" class="ntab" onclick="showTab('claude')">Claude model (<span id="cv-cnt">0</span>)</button>
         <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
         <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
@@ -1561,7 +1561,7 @@ let CLAUDE = null;
 let CUR_CV_SPORT = 'ALL';
 const CV_LABEL = {
   VALUE: ['b-ap', 'Price beats fair', 'Polymarket is cheaper than the fair price, after the fee'],
-  LEAN: ['b-a', 'Lean, unproven', 'Clears the cost only with claude_v1 moving the fair price. Promising in testing, not proven'],
+  LEAN: ['b-a', 'Lean, unproven', 'Clears the cost only with the model moving the fair price. Promising in testing, not proven'],
   CHECK_NEWS: ['b-inj', 'Check news', 'Model and Pinnacle are more than 12 points apart, so something is probably missing from the model'],
   MODEL_ONLY: ['b-mod', 'Model only', 'Only the model likes this. In testing, these gaps were mostly the model being wrong'],
   NO_PINNACLE: ['b-spt', 'No Pinnacle price', 'Pinnacle has no price on this line, so there is no fair price'],
@@ -1589,16 +1589,17 @@ function renderClaude() {
   if (CUR_TAB !== 'claude') return;
   const note = document.getElementById('cv-note');
   if (!CLAUDE || !CLAUDE.sports) {
-    note.innerHTML = 'The claude_v1 board has not been built yet. It refreshes about every 15 minutes.';
+    note.innerHTML = 'The board has not been built yet. It refreshes about every 15 minutes.';
     return;
   }
   const age = Math.round((now - Date.parse(CLAUDE.generated_utc)) / 60000);
-  note.innerHTML = `<b>Fair price = Pinnacle, adjusted by claude_v1 on moneylines only, by the weight it earned in testing.</b> On its own, claude_v1 does not beat the closing line in any sport tested, so a model-only gap is not an edge. Read-only: this tab cannot place orders.
+  note.innerHTML = `<b>Fair price = Pinnacle, adjusted by the Claude model on moneylines only, by the weight it earned in testing.</b> On its own, the model does not beat the closing line in any sport tested, so a model-only gap is not an edge. Read-only: this tab cannot place orders.
     <span class="${age > 40 ? 'warn' : 'sub'}">Updated ${age} min ago${age > 40 ? ': prices are stale' : ''}.</span>`;
   const names = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College' };
   document.getElementById('cv-test').innerHTML = Object.entries(CLAUDE.market_test || {}).map(([s, t]) => {
     const rec = ((CLAUDE.record || {})[s] || {}).moneyline;
     return `<div class="kpi"><div class="kpi-l">${names[s] || s} vs closing line</div><div class="kpi-v">${(100 * t.weight).toFixed(0)}% <span style="font-size:12px;font-weight:600;color:var(--muted);">model weight</span></div>
+      <div class="kpi-s">${escHtml((((CLAUDE.sports || {})[s] || {}).version || t.version || 'claude_v1').replace('_', ' '))}${(((CLAUDE.sports || {})[s] || {}).version || t.version) !== t.version ? ' <span class="warn">(fallback: past lines missing)</span>' : t.version === 'claude_v2' ? ', learns from past closing lines' : ''}</div>
       <div class="kpi-s">Log loss ${t.model.toFixed(3)} vs ${t.close.toFixed(3)} for the line, ${Number(t.n).toLocaleString()} past games</div>
       <div class="kpi-s">${rec ? `Live: ${rec.claude_v1.toFixed(3)} vs Pinnacle ${rec.pinnacle.toFixed(3)} on ${rec.n} games` : 'Live: no finished games yet'}</div></div>`;
   }).join('');

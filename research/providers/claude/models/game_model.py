@@ -51,19 +51,21 @@ def _as_logit(mean: np.ndarray, sd: np.ndarray | float) -> np.ndarray:
 
 
 class ClaudeGameModel:
-    version = "claude_v1"
-
     def __init__(self, sport: str, *, feature_dir: Path = Path("configs/models"), alpha: float = 300.0,
-                 half_life: float = 6000.0, logistic_c: float = 0.003, line_weight: float = 0.8) -> None:
+                 half_life: float = 6000.0, logistic_c: float = 0.003, line_weight: float = 0.8, past_lines: bool = False) -> None:
         self.sport = sport.upper()
         self.alpha, self.half_life, self.logistic_c = alpha, half_life, logistic_c
         # Share of the training target taken from a PAST game's closing line. A line is a much
-        # less noisy measure of a matchup than one result. Only the NFL history has lines.
-        self.line_weight = line_weight if self.sport == "NFL" else 0.0
+        # less noisy measure of a matchup than one result. claude_v1 used lines for the NFL only;
+        # claude_v2 uses them everywhere, so the two are the same model in the NFL.
+        uses_lines = past_lines or self.sport == "NFL"
+        self.version = "claude_v2" if past_lines else "claude_v1"
+        self.signals = {k: v for k, v in SIGNALS[self.sport].items() if k != "line" or uses_lines}
+        self.line_weight = line_weight if uses_lines else 0.0
         self.features = json.loads((Path(feature_dir) / f"{FEATURE_CONFIG[self.sport]}.json").read_text())["features"]
         self.rating_cfg = json.loads((HERE / "rating_params.json").read_text())[self.sport]
         self.filters: dict[str, Any] = {}
-        signals = list(SIGNALS[self.sport])
+        signals = list(self.signals)
         self.margin_cols = [f"kf_{s}_margin" for s in signals]
         self.total_cols = [f"kf_{s}_total" for s in signals]
         self.rating_cols = self.margin_cols + self.total_cols + ["kf_margin_sd"]
@@ -73,7 +75,7 @@ class ClaudeGameModel:
     def prepare(self, games: pd.DataFrame) -> pd.DataFrame:
         """Attach derived features and pre-game ratings. `games` must be date-sorted."""
         work = derive_sport_features(games, self.sport)
-        for signal, cols in SIGNALS[self.sport].items():
+        for signal, cols in self.signals.items():
             cfg = self.rating_cfg[signal]
             pred, self.filters[signal] = run_ratings(games, RatingParams(**cfg["params"]), cols, base=cfg["base"])
             work[f"kf_{signal}_margin"], work[f"kf_{signal}_total"] = pred["margin"], pred["total"]
@@ -244,6 +246,7 @@ class ClaudeGameModel:
 
     def margin_pmf(self, margin: float, p_home: float) -> tuple[np.ndarray, np.ndarray]:
         """Whole-number margin distribution, shifted so that it implies exactly `p_home`."""
+        p_home = min(max(p_home, 1e-4), 1 - 1e-4)  # a rounded 100% has no matching distribution
         reach = int(6 * self.margin_sd + abs(margin)) + 2
 
         def gap(mu: float) -> float:

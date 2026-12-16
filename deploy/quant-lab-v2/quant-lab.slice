@@ -10,4 +10,4 @@ MemoryHigh=1200M
 MemoryMax=1536M
 CPUAccounting=true
 CPUQuota=150%
-TasksMax=64
+TasksMax=512

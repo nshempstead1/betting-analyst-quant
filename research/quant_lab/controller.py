@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import time
@@ -274,7 +275,7 @@ class ProviderAdapter:
     provider: str = ""
     cli_binary: str = ""
 
-    def __init__(self, *, auth_mode: str = "subscription", timeout_sec: int = 900) -> None:
+    def __init__(self, *, auth_mode: str = "subscription", timeout_sec: int = 1200) -> None:
         self.auth_mode = auth_mode
         self.timeout_sec = int(timeout_sec)
 
@@ -319,33 +320,57 @@ class ProviderAdapter:
                     pass
         return in_tok, out_tok, cost
 
+    @staticmethod
+    def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+        """Cleanly terminate the entire child process group so no orphan threads linger."""
+        try:
+            pgid = os.getpgid(proc.pid)
+        except OSError:
+            return
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+        except OSError:
+            return
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+
     def run_task(self, *, prompt: str, workspace_dir: Path, provider_home: Path | None = None) -> ProviderRunResult:
         cmd = self.build_command(prompt, workspace_dir)
         env = sanitize_worker_env(
             os.environ, provider=self.provider, auth_mode=self.auth_mode, provider_home=provider_home
         )
         t0 = time.monotonic()
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(workspace_dir),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
         try:
-            proc = subprocess.run(
-                cmd,
-                cwd=str(workspace_dir),
-                env=env,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout_sec,
-                check=False,
-            )
+            stdout, stderr = proc.communicate(timeout=self.timeout_sec)
             dur = time.monotonic() - t0
-            rl = classify_error_rate_limit(proc.returncode, proc.stderr, proc.stdout)
-            in_tok, out_tok, cost = self._parse_usage(proc.stdout)
+            rl = classify_error_rate_limit(proc.returncode, stderr, stdout)
+            in_tok, out_tok, cost = self._parse_usage(stdout)
             return ProviderRunResult(
                 ok=(proc.returncode == 0),
                 exit_code=proc.returncode,
                 duration_sec=dur,
-                summary=(proc.stdout.strip()[:400] if proc.returncode == 0 else proc.stderr.strip()[:400]),
-                stdout=proc.stdout[:4000],
-                stderr=proc.stderr[:2000],
+                summary=(stdout.strip()[:400] if proc.returncode == 0 else stderr.strip()[:400]),
+                stdout=stdout[:4000],
+                stderr=stderr[:2000],
                 input_tokens=in_tok,
                 output_tokens=out_tok,
                 estimated_cost_usd=cost,
@@ -353,6 +378,11 @@ class ProviderAdapter:
                 rate_limited=rl,
             )
         except subprocess.TimeoutExpired:
+            self._terminate_process_group(proc)
+            try:
+                proc.communicate(timeout=2)
+            except Exception:
+                pass
             return ProviderRunResult(
                 ok=False,
                 exit_code=124,
@@ -361,6 +391,9 @@ class ProviderAdapter:
                 stderr="TimeoutExpired",
                 auth_mode=self.auth_mode,
             )
+        finally:
+            # Ensure any surviving background grandchild in the session is reaped
+            self._terminate_process_group(proc)
 
 
 class ClaudeQuantAdapter(ProviderAdapter):

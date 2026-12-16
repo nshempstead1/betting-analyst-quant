@@ -1,0 +1,93 @@
+name: OpenClaw Quant Builder Draft PR & Tests
+
+on:
+  push:
+    branches:
+      - 'openclaw/**'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  test-and-draft-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Run unit test suite
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m unittest discover -s tests -v
+
+      - name: Open Draft PR if none exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess, sys
+
+          branch = os.environ["BRANCH"]
+          existing = subprocess.check_output(
+              [
+                  "gh", "pr", "list",
+                  "--head", branch,
+                  "--base", "main",
+                  "--state", "open",
+                  "--json", "number",
+                  "--jq", ".[0].number // empty",
+              ],
+              text=True,
+          ).strip()
+          if existing:
+              print(f"Open/Draft PR #{existing} already exists for {branch}.")
+              sys.exit(0)
+
+          title = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
+          commits = subprocess.check_output(
+              ["git", "log", "origin/main..HEAD", "--pretty=format:- `%h` %s"], text=True
+          ).strip()
+          diff_stat = subprocess.check_output(
+              ["git", "diff", "--stat", "origin/main..HEAD"], text=True
+          ).strip()
+
+          body = (
+              "## Automated Draft PR from OpenClaw `quant-builder`\n\n"
+              f"- **Branch:** `{branch}`\n"
+              "- **Unit Tests:** Passed (`python -m unittest discover -s tests -v`)\n"
+              "- **Safety:** Strictly PR-only. `main` and `deploy/prod` remain protected and require human review before merge/deploy.\n\n"
+              "### Commits\n"
+              f"{commits or '(none)'}\n\n"
+              "### Diff Summary\n"
+              "```\n"
+              f"{diff_stat or '(no diff)'}\n"
+              "```\n"
+          )
+
+          subprocess.check_call(
+              [
+                  "gh", "pr", "create",
+                  "--base", "main",
+                  "--head", branch,
+                  "--draft",
+                  "--title", f"[quant-builder] {title}",
+                  "--body", body,
+              ]
+          )
+          PY

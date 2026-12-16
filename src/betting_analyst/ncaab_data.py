@@ -232,10 +232,17 @@ def _parse_conferences(conf_str: str) -> tuple[str, str]:
 
 
 def fetch_raw_ncaab_season(season: int, timeout: int = 25) -> list[dict[str, Any]]:
-    """Fetch completed D1-vs-D1 NCAAB games + boxscores + conferences for one BartTorvik season."""
+    """Fetch completed D1-vs-D1 NCAAB games + boxscores + conferences (BartTorvik with SportsDataverse+ESPN fallback)."""
     url = f"https://barttorvik.com/{season}_super_sked.csv"
-    resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=timeout)
-    resp.raise_for_status()
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=timeout)
+        resp.raise_for_status()
+    except Exception as exc:
+        print(
+            f"[NCAAB Fallback] BartTorvik {season} unavailable ({exc}); "
+            "using SportsDataverse ESPN + live ESPN scoreboard gap-fill."
+        )
+        return fetch_raw_ncaab_season_sdv(season, timeout=max(timeout, 35))
 
     games: list[dict[str, Any]] = []
     reader = csv.reader(io.StringIO(resp.text))

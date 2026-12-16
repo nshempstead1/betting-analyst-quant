@@ -695,6 +695,58 @@ def _overlay_live_bbo_on_book_edge(
     return out
 
 
+def _overlay_live_bbo_on_claude_board(board: dict[str, Any]) -> dict[str, Any]:
+    """Refresh the Claude board's Polymarket prices from the live quote cache (read-only; no extra API calls).
+
+    Only the price side moves: ask, bid, fee, maker bid and the edges that follow from them. The model and
+    Pinnacle probabilities stay as the board built them, and the file on disk is never touched.
+    """
+    from betting_analyst.pm_us_paper import _compute_maker_bid, polymarket_us_fee_adj_ev_pct
+
+    try:
+        from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
+
+        ws_live_books, _ = load_fresh_ws_books(max_age_seconds=300.0)
+    except Exception:
+        ws_live_books = {}
+    with _LIVE_BBO_LOCK:
+        live_bbo_map = dict(_LIVE_BBO_CACHE)
+    if not live_bbo_map and not ws_live_books:
+        return board
+
+    def _less(p: Any, cost: float) -> float | None:
+        return None if p is None else round(float(p) - cost, 4)
+
+    for sv in (board.get("sports") or {}).values():
+        if not isinstance(sv, dict):
+            continue
+        for g in sv.get("games") or []:
+            base_ts = str(g.get("quotes_utc") or sv.get("quotes_utc") or "")
+            for m in g.get("markets") or []:
+                try:
+                    q = _best_live_quote_for_slug(str(m.get("slug") or ""), live_bbo_map=live_bbo_map, ws_live_books=ws_live_books)
+                    if not q or str(q["checked_utc"]) <= base_ts or m.get("model") is None:
+                        continue
+                    yb, ya = float(q["yes_bid"]), float(q["yes_ask"])
+                    ask, bid = (ya, yb) if str(m.get("side")).upper() == "YES" else (round(1.0 - yb, 4), round(1.0 - ya, 4))
+                    tick = round(float(m.get("ask") or 0.0) - float(m.get("maker_bid") or 0.0), 4)
+                    tick = tick if 0.001 <= tick <= 0.05 else 0.01
+                    prob = float(m["model"])
+                    _, fee = polymarket_us_fee_adj_ev_pct(prob, ask)
+                    post = _compute_maker_bid(bid, ask, tick)
+                    m.update({
+                        "ask": round(ask, 4), "bid": round(bid, 4), "fee": round(fee, 4), "maker_bid": post,
+                        "first_in_line": post > bid + 1e-9,
+                        "edge": round(prob - ask - fee, 4), "maker_edge": round(prob - post, 4),
+                        "pinnacle_edge": _less(m.get("pinnacle"), ask + fee), "pinnacle_maker_edge": _less(m.get("pinnacle"), post),
+                        "fair_edge": _less(m.get("fair"), ask + fee),
+                        "live_quote_utc": str(q["checked_utc"]), "live_quote_source": q.get("source"),
+                    })
+                except (TypeError, ValueError, KeyError):
+                    continue
+    return board
+
+
 def start_live_quote_poller() -> bool:
     """Start a rate-limit-safe background poller keeping upcoming Polymarket US BBO & Pinnacle direct odds live."""
     global _LIVE_POLLER_STARTED
@@ -1782,7 +1834,6 @@ DASHBOARD_HTML = """<!doctype html>
   td { cursor:pointer; }
   .modal td { cursor:default; }
   tr:hover > td { background:rgba(56,189,248,0.05); }
-  .cv-btns { display:flex; gap:5px; justify-content:flex-end; }
   .kpi, svg.chart, #updated-pill, #trade-mode-pill, #trd-bp-pill { cursor:pointer; }
   .kpi:hover { border-color:var(--blue); }
   .sort-th { cursor:pointer; user-select:none; display:inline-flex; align-items:center; gap:3px; transition:color .12s; }
@@ -1806,6 +1857,7 @@ DASHBOARD_HTML = """<!doctype html>
   .pk-cell { text-align:right; font-variant-numeric:tabular-nums; }
   .pk-big { font-size:15px; font-weight:800; }
   .pk-tiny { font-size:11px; color:var(--muted); margin-top:1px; }
+  .cv-lbl { display:none; }
   @media (max-width:960px) {
     .pick-head { display:none; }
     .pick-row { grid-template-columns:1fr auto; gap:8px; }
@@ -1909,15 +1961,12 @@ DASHBOARD_HTML = """<!doctype html>
     .pick-row > .pk-main { grid-column:1 / -1; }
     .pick-row > .pk-proj { grid-column:1 / -1; text-align:left; display:flex; align-items:center; gap:8px; background:rgba(56,189,248,0.06); border:1px solid var(--border-soft); border-radius:8px; padding:5px 9px; }
     .pick-row > .pk-cell { text-align:left; }
+    .cv-lbl { display:inline; }
     .pick-row > div:last-child { grid-column:1 / -1; }
     .pick-row .bet-btn { padding:10px 12px; font-size:13px; }
     .card { padding:13px 13px; }
     .wrap > *, #tab-claude > * { min-width:0; }
     #tab-claude { grid-template-columns:minmax(0, 1fr); }
-    #cv-plays .scroll { max-height:none; }
-    #cv-plays th, #cv-plays td { padding:8px 4px; }
-    #cv-plays th:nth-child(4), #cv-plays td:nth-child(4) { display:none; }
-    .cv-btns { flex-direction:column; }
     input[type=text], input[type=number], select { font-size:14px; min-height:36px; }
     .mob-nav {
       display:grid; grid-template-columns:repeat(7, 1fr);
@@ -1990,6 +2039,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="desk-left">
         <div class="mob-desk-switch">
           <button id="mds-picks" class="sp-btn active" onclick="showTab('picks')">Model Plays</button>
+          <button id="mds-claude" class="sp-btn" onclick="showTab('claude')">Claude</button>
           <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle Edge</button>
           <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Model Arena</button>
         </div>
@@ -2007,7 +2057,7 @@ DASHBOARD_HTML = """<!doctype html>
         <div class="bar">
           <div id="sport-hub-tabs" class="sport-pills"></div>
           <div class="ctrl-row">
-            <select id="bv-scope" onchange="renderBestValue()">
+            <select id="bv-scope" onchange="setBvScope(this.value)">
               <option value="ALL">All Tracked Plays</option>
               <option value="GOLD">&#9733; Gold Only (Model + Sharp)</option>
               <option value="PURE">Pure Model +EV Only</option>
@@ -2300,28 +2350,11 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- CLAUDE V1: READ-ONLY MODEL BOARD (no order controls) -->
   <section id="tab-claude" class="hidden" style="display:grid;gap:14px;">
-    <div id="cv-plays" class="card" style="padding:14px 16px;">Loading plays...</div>
-    <div id="cv-note" class="card" style="padding:12px 16px;font-size:13px;"></div>
-    <div id="cv-test" class="kpi-grid"></div>
-    <div class="bar">
-      <div class="sport-pills" id="cv-sports"></div>
-      <div class="ctrl-row">
-        <select id="cv-sort" onchange="delete TABLE_SORTS['cv-tbl'];renderClaude()" aria-label="Sort picks by">
-          <option value="edge" selected>Sort by taker EV</option>
-          <option value="maker_edge">Sort by maker EV</option>
-        </select>
-        <select id="cv-show" onchange="renderClaude()" aria-label="Which picks to show">
-          <option value="EDGE" selected>Any edge</option>
-          <option value="TAKER">Taker edge</option>
-          <option value="MAKER">Maker edge only</option>
-          <option value="AGREE">Pinnacle agrees</option>
-          <option value="ALL">All markets</option>
-        </select>
-      </div>
-    </div>
-    <div class="board-card"><div class="scroll" style="max-height:none;"><table id="cv-tbl"></table></div></div>
-    <div id="cv-foot" class="sub"></div>
-    <div class="board-card"><div id="cv-maker" style="padding:14px 16px;"></div></div>
+    <div id="cv-note" class="card" style="padding:10px 14px;font-size:12.5px;"></div>
+    <details class="board-card" id="cv-d-test"><summary style="padding:12px 16px;cursor:pointer;font-weight:700;">How this model has done in past tests</summary>
+      <div style="padding:0 14px 14px;display:grid;gap:10px;"><div id="cv-test" class="kpi-grid"></div><div id="cv-foot" class="sub"></div></div></details>
+    <details class="board-card" id="cv-d-maker"><summary style="padding:12px 16px;cursor:pointer;font-weight:700;">Paper maker bids: would they have filled?</summary>
+      <div id="cv-maker" style="padding:0 16px 14px;"></div></details>
   </section>
 
   <!-- TAB TRADE: DIRECT API ORDER DESK (ANY POLYMARKET US MARKET + LIVE ORDER BOOK + 70% REBATE MATH) -->
@@ -2663,7 +2696,9 @@ DASHBOARD_HTML = """<!doctype html>
 <script>
 let DATA = null;
 let CUR_TAB = 'picks';
-let CUR_DESK_MODE = 'model'; // 'model' (pure prediction model) | 'books' (raw sportsbook vs Polymarket)
+let CUR_DESK_MODE = 'model'; // 'model' (pure prediction model) | 'books' (raw sportsbook vs Polymarket) | 'claude' (Claude board)
+const SCOPE_BY_MODE = { model: 'ALL', claude: 'PLAYS' };
+function setBvScope(v) { SCOPE_BY_MODE[CUR_DESK_MODE === 'claude' ? 'claude' : 'model'] = v; renderBestValue(); }
 let CUR_BREAK = 'by_sport_clean';
 let CUR_BV_SPORT = 'ALL';
 let BEST_ONLY = false;
@@ -2801,9 +2836,9 @@ const sigPill = p => {
 
 function showTab(t) {
   CUR_TAB = t;
-  const isDesk = (t === 'picks' || t === 'books');
+  const isDesk = (t === 'picks' || t === 'books' || t === 'claude');
   if (isDesk) {
-    CUR_DESK_MODE = (t === 'books') ? 'books' : 'model';
+    CUR_DESK_MODE = (t === 'books') ? 'books' : (t === 'claude' ? 'claude' : 'model');
     BEST_ONLY = false;
     document.getElementById('btn-best-only')?.classList.remove('active');
   }
@@ -2827,26 +2862,11 @@ function showTab(t) {
 
 // Claude board: its own read-only file and endpoint. Orders use the dashboard's normal preview and confirm steps.
 let CLAUDE = null;
-let CUR_CV_SPORT = 'ALL';
-const CV_CHECK = {
-  TAKER: ['b-ap', 'Agrees', 'Pinnacle also makes this cheap at the ask, after the fee'],
-  MAKER: ['b-a', 'Agrees as maker', 'Pinnacle also makes this cheap, but only at the maker price'],
-  NEWS: ['b-inj', 'Check news', 'Model and Pinnacle are more than 12 points apart, so the model is probably missing something'],
-  NO: ['b-mod', 'Disagrees', 'Pinnacle says this is not cheap at either price. In testing, the market was usually right'],
-  NONE: ['b-spt', 'No price', 'Pinnacle has no price on this line'],
-};
 // claude_v3: where our model added nothing to the market in testing, the fair price is the market's.
 const cvAnchored = s => !!(((CLAUDE || {}).market_test || {})[s] || {}).anchor;
 const cvPriced = (g, m) => !cvAnchored(g.sport) ? m : { ...m, anchored: true, raw: m.model, model: m.fair, edge: m.fair_edge, maker_edge: m.fair == null || m.maker_bid == null ? null : m.fair - m.maker_bid };
 const cvCheck = m => m.pinnacle == null ? 'NONE' : Math.abs(m.model - m.pinnacle) > 0.12 ? 'NEWS' : m.pinnacle_edge > 0 ? 'TAKER' : m.pinnacle_maker_edge > 0 ? 'MAKER' : 'NO';
 const cvAgrees = m => (m.edge > 0 && cvCheck(m) === 'TAKER') || (m.maker_edge > 0 && ['TAKER', 'MAKER'].includes(cvCheck(m)));
-const CV_SHOW = {
-  EDGE: m => m.edge > 0 || m.maker_edge > 0,
-  TAKER: m => m.edge > 0,
-  MAKER: m => m.maker_edge > 0 && !(m.edge > 0),
-  AGREE: cvAgrees,
-  ALL: () => true,
-};
 const cvPct = v => v == null ? '–' : (100 * v).toFixed(1) + '%';
 const cvSigned = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
 const cvEdge = v => v == null ? '–' : (v >= 0 ? '+' : '−') + Math.abs(100 * v).toFixed(1) + '¢';
@@ -2895,34 +2915,68 @@ function cvMostToPay(fair) {
   while (p > 0 && cvNet(fair, p) < CV_MIN_EDGE) p = Math.round(p * 1000 - 1) / 1000;
   return p;
 }
-function cvPlays(now) {
-  const plays = [], old = [];
-  for (const [s, v] of Object.entries((CLAUDE && CLAUDE.sports) || {})) {
-    if (!cvAnchored(s)) continue;
-    const age = Math.max(0, Math.round((now - Date.parse(v.quotes_utc)) / 60000));
-    if (!(age <= CV_MAX_AGE_MIN) || !/^pinnacle_direct_(live|cache)/.test(v.pinnacle || '')) { old.push(s); continue; }
-    for (const g of v.games || []) if (Date.parse(g.start_utc) > now) for (const m of g.markets) if (m.pinnacle != null && m.fair_edge > CV_MIN_EDGE) plays.push({ s, g, m, age });
-  }
-  return { plays: plays.sort((a, b) => cvTakerEv(b.m, b.m.fair_edge) - cvTakerEv(a.m, a.m.fair_edge)), old };
+// ---- Claude picks on the shared plays board ----
+// Each pick becomes a row the Model Plays board can draw, filter, sort and add to the bet slip.
+function cvProj(g, m) {
+  if (g.margin == null || g.total == null) return {};
+  const sg = x => (x >= 0 ? '+' : '') + x.toFixed(1);
+  if (m.type === 'TOTAL') return { proj_vs_line: `Proj ${g.total.toFixed(1)} vs ${m.line}`, proj_gap: m.side === 'YES' ? g.total - m.line : m.line - g.total };
+  const mine = m.side === 'YES' ? -g.margin : g.margin; // the picked team's projected winning margin (YES is the away team)
+  if (m.type === 'SPREAD') { const ln = m.side === 'YES' ? m.line : -m.line; return { proj_vs_line: `Proj ${sg(-mine)} vs ${sg(ln)}`, proj_gap: ln + mine }; }
+  return { proj_vs_line: `Proj ${mine >= 0 ? 'win' : 'lose'} by ${Math.abs(mine).toFixed(1)}`, proj_gap: mine };
 }
-function renderClaudePlays(now) {
-  const box = document.getElementById('cv-plays'), names = { NBA: 'NBA', NCAAB: 'College', NFL: 'NFL', NHL: 'NHL' };
-  const { plays, old } = cvPlays(now), used = Object.keys(CLAUDE.sports).filter(cvAnchored);
-  if (!used.length) { box.innerHTML = '<b style="font-size:16px;">Plays right now</b><div class="sub">Waiting for the next price refresh.</div>'; return; }
-  const ages = used.filter(s => !old.includes(s)).map(s => Math.round((now - Date.parse(CLAUDE.sports[s].quotes_utc)) / 60000));
-  const c = p => (100 * p).toFixed(1).replace(/\.0$/, '') + '¢';
-  const stale = old.length ? `<div class="warn" style="margin-top:6px;">${old.map(s => names[s]).join(' and ')} prices are out of date, so plays there are hidden.</div>` : '';
-  const rows = plays.map(({ g, m, age }) => {
-    const when = new Date(g.start_utc).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
-    const flags = [m.fair_edge > CV_BIG_EDGE ? 'Unusually big: one price may be out of date' : '', m.type === 'ML' ? '' : 'Spreads and totals were not tested'].filter(Boolean);
-    return `<tr onclick="openClaudePlay('${m.slug}','${m.side}')" style="cursor:pointer;"><td><b style="font-size:15px;">${escHtml(m.pick)}</b>${m.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(g.away)} at ${escHtml(g.home)} · ${when} ET</div>${flags.map(f => `<div class="sub warn">${f}</div>`).join('')}</td>
-      <td class="num"><b>${c(m.ask)}</b><div class="sub">${age} min ago</div></td><td class="num"><b>${c(cvMostToPay(m.fair))}</b></td><td class="num">${c(m.fair)}</td><td class="num pos"><b style="font-size:15px;">${cvEv(cvTakerEv(m, m.fair_edge))}</b><div class="sub">${cvEdge(m.fair_edge)} each</div></td><td>${cvButtons(m)}</td></tr>`;
-  }).join('');
-  box.innerHTML = `<b style="font-size:16px;">Plays right now: ${plays.length || 'none'}</b>` +
-    (plays.length ? `<div class="scroll" style="margin-top:8px;"><table><tr><th>Buy</th><th class="num">Price</th><th class="num">Most to pay</th><th class="num">Fair price</th><th class="num">EV after fee</th><th></th></tr>${rows}</table></div>
-      <div class="sub" style="margin-top:8px;">Check the price on Polymarket first. If it is above "Most to pay", skip it. Similar moneyline edges only broke even in testing, so these are not proven winners.</div>`
-      : ages.length ? `<div style="margin-top:4px;">No NBA or college pick beats Pinnacle by more than 1¢ after the fee. Prices checked ${Math.max(...ages)} min ago.</div>` : '') + stale +
-    '<div class="sub" style="margin-top:6px;">EV is the expected profit for each dollar you spend, if Pinnacle is right. NBA and college only. NFL and NHL are left out because their edges come from our model, which is not proven. Prices refresh about every 15 to 30 minutes.</div>';
+function cvDeskPlays() {
+  const now = Date.now(), out = [];
+  for (const [s, v] of Object.entries((CLAUDE && CLAUDE.sports) || {})) {
+    const anch = cvAnchored(s), pinOk = /^pinnacle_direct_(live|cache)/.test(v.pinnacle || '');
+    for (const g of v.games || []) {
+      if (!(Date.parse(g.start_utc) > now)) continue;
+      const fairTs = g.quotes_utc || v.quotes_utc, fairAge = Math.max(0, Math.round((now - Date.parse(fairTs)) / 60000));
+      for (const raw of g.markets || []) {
+        const m = cvPriced(g, raw), fair = m.model;
+        if (fair == null || !(m.ask > 0)) continue;
+        const eff = m.ask + m.fee, mkr = m.maker_bid ?? m.bid ?? m.ask, stale = !(fairAge <= CV_MAX_AGE_MIN);
+        const second = anch ? m.raw : m.pinnacle;
+        const isPlay = anch && pinOk && !stale && m.pinnacle != null && m.fair_edge > CV_MIN_EDGE;
+        out.push({ source: 'claude', market_slug: m.slug, side: m.side, sport: s, market_type: m.type, line: m.line,
+          event_date: new Date(Date.parse(g.start_utc) - 5 * 3600 * 1000).toISOString().slice(0, 10), start_time: g.start_utc,
+          matchup: `${g.away} @ ${g.home}`, away_team: g.away, home_team: g.home, selection: `${m.pick}${m.type === 'ML' ? ' ML' : ''}`,
+          price_paid: m.ask, side_bid: m.bid, fee_per_contract: m.fee, effective_cost: eff, net_effective_cost: eff, maker_bid_price: mkr,
+          raw_model_prob: fair, model_prob: fair, combined_prob: fair, pinnacle_prob: m.pinnacle, pinnacle_source: 'Pinnacle',
+          fee_adj_ev_pct: 100 * (fair - eff) / eff, maker_ev_pct: mkr > 0 ? 100 * (fair - mkr) / mkr : 0,
+          signal_rank: isPlay ? 3 : 0, is_play: isPlay, would_play: anch && pinOk && m.pinnacle != null && m.fair_edge > CV_MIN_EDGE,
+          anchored: anch, stale, fair_age_min: fairAge, big_edge: anch && m.fair_edge > CV_BIG_EDGE, first_in_line: !!m.first_in_line,
+          second_prob: second, second_label: anch ? 'our model' : 'Pinnacle', max_price: cvMostToPay(fair), pin_agrees: !anch && cvAgrees(m),
+          value_score: 50, rec_units: 1, tick: Math.max(0.0025, Math.round((m.ask - mkr) * 10000) / 10000 || 0.01),
+          snapshot_utc: raw.live_quote_utc || fairTs, live_quote_utc: raw.live_quote_utc || null,
+          model_version: anch ? 'claude_v3' : (g.version || v.version || 'claude_v1'), ...cvProj(g, m) });
+      }
+    }
+  }
+  return out;
+}
+const CV_SCOPES = {
+  PLAYS: ['Plays', p => p.is_play],
+  EDGE: ['Any edge vs Pinnacle', (p, bid) => p.anchored && p.raw_model_prob > (bid ? p.maker_bid_price : p.effective_cost)],
+  MODEL: ['Our model only, unproven', (p, bid) => !p.anchored && p.raw_model_prob > (bid ? p.maker_bid_price : p.effective_cost)],
+  ALL: ['All markets', () => true],
+};
+function cvPill(p) {
+  const b = (c, t, why) => `<span class="badge ${c}" title="${why}">${t}</span>`;
+  const out = [];
+  if (p.is_play) out.push(p.market_type === 'ML' ? b('b-gold', '&#9733; Play', 'Beats the Pinnacle fair price by more than 1 cent after the fee') : b('b-sharp', 'Play', 'Beats the Pinnacle fair price by more than 1 cent after the fee'));
+  else if (!p.anchored) out.push(b('b-inj', 'Unproven model', 'This fair price is from our own model, which has not beaten the market in this sport'));
+  else if (p.would_play) out.push(b('b-inj', 'Old price', `The fair price is ${p.fair_age_min} minutes old, so this is not counted as a play`));
+  else if (p.raw_model_prob > p.effective_cost) out.push(b('b-mod', 'Thin edge', 'Under 1 cent of edge after the fee'));
+  else if (p.raw_model_prob > p.maker_bid_price) out.push(b('b-mod', 'Maker only', 'Only cheap if a resting bid gets filled'));
+  else out.push(b('b-spt', 'No edge', 'Costs more than the fair price'));
+  return out.join(' ');
+}
+function cvTags(p) {
+  const b = (c, t, why) => `<span class="badge ${c}" title="${why}">${t}</span>`;
+  return [p.is_play && p.market_type !== 'ML' ? b('b-inj', 'UNTESTED TYPE', 'Spreads and totals were not tested with Pinnacle prices') : '',
+    p.big_edge ? b('b-inj', 'CHECK PRICE', 'Unusually big edge: one of the two prices may be out of date') : '',
+    p.pin_agrees ? b('b-ap', 'PIN AGREES', 'Pinnacle also makes this cheap') : ''].filter(Boolean).join(' ');
 }
 
 // ---- Claude order ticket ----
@@ -2933,21 +2987,27 @@ function cvFind(slug, side) {
     if (raw.slug === slug && raw.side === side) return { s, v, g, m: cvPriced(g, raw) };
   return null;
 }
-const cvButtons = m => `<div class="cv-btns"><button class="bet-btn" style="width:auto;" onclick="event.stopPropagation();openClaudePlay('${m.slug}','${m.side}')">Buy</button><button class="qbtn ${_slipHasSide(m.slug, m.side) ? 'active' : ''}" onclick="event.stopPropagation();claudeToSlip('${m.slug}','${m.side}')" title="Add to the bet slip on the Model Plays tab">${_slipHasSide(m.slug, m.side) ? 'In slip' : '+ Slip'}</button></div>`;
 
-function claudeToSlip(slug, side) {
-  const f = cvFind(slug, side);
-  if (!f) return;
+function claudeToSlip(slug, side, ev) {
+  if (ev) ev.stopPropagation();
+  const p = cvDeskPlays().find(x => x.market_slug === slug && x.side === side);
+  if (!p) return;
   if (_slipHasSide(slug, side)) { SELECTED_SLUGS.delete(slug); delete CUSTOM_PLAYS[slug]; }
   else {
-    const { s, g, m } = f, fair = m.model ?? m.ask;
-    CUSTOM_PLAYS[slug] = { market_slug: slug, event_date: g.start_utc.slice(0, 10), sport: s, matchup: `${g.away} @ ${g.home}`, side, selection: `${m.pick}${m.type === 'ML' ? ' to win' : ''}`,
-      price_paid: m.ask, effective_cost: m.ask + m.fee, maker_bid_price: m.maker_bid ?? m.bid, combined_prob: fair, raw_model_prob: fair, value_score: 50, rec_units: 1, signal_rank: 1, tick: 0.01 };
+    CUSTOM_PLAYS[slug] = p;
     SELECTED_SLUGS.add(slug);
-    if (!CUSTOM_STAKES[slug]) CUSTOM_STAKES[slug] = CT_STAKE;
+    if (!CUSTOM_STAKES[slug]) CUSTOM_STAKES[slug] = _defaultStakeForNewPick();
   }
-  renderBetSlip();
-  renderClaude();
+  renderBestValue();
+}
+// Picks already in the slip follow the board's newest prices.
+function cvRefreshSlip() {
+  const fresh = cvDeskPlays();
+  for (const [slug, old] of Object.entries(CUSTOM_PLAYS)) {
+    if (!old || old.source !== 'claude') continue;
+    const now = fresh.find(x => x.market_slug === slug && x.side === old.side);
+    if (now) CUSTOM_PLAYS[slug] = now;
+  }
 }
 
 function openClaudePlay(slug, side) {
@@ -2958,7 +3018,11 @@ function openClaudePlay(slug, side) {
   const age = Math.max(0, Math.round((Date.now() - Date.parse(v.quotes_utc)) / 60000));
   const pct = x => x == null ? '–' : (100 * x).toFixed(1) + '%', fair = m.model;
   CT = { slug, side, s, g, m, fair, age, book: null };
-  document.getElementById('m-badges').innerHTML = `<span class="badge b-spt">${names[s]}</span> <span class="badge ${m.anchored ? 'b-ap' : 'b-inj'}">${m.anchored ? 'Fair price from Pinnacle' : 'Our model, not proven'}</span>`;
+  const dp = cvDeskPlays().find(x => x.market_slug === slug && x.side === side) || {};
+  document.getElementById('m-badges').innerHTML = `${dp.source ? cvPill(dp) : ''} <span class="badge b-spt">${names[s]} &bull; ${m.type}</span> ${m.anchored ? '<span class="badge b-ap">Fair price from Pinnacle</span>' : (dp.source ? '' : '<span class="badge b-inj">Our model, not proven</span>')} ${dp.source ? cvTags(dp) : ''}`;
+  const gapTxt = dp.proj_gap == null ? '' : ` &middot; <b class="${dp.proj_gap >= 0 ? 'pos' : 'neg'}">${dp.proj_gap >= 0 ? '+' : ''}${dp.proj_gap.toFixed(1)}</b> ${dp.proj_gap >= 0 ? 'for this pick' : 'against this pick'}`;
+  const projBox = dp.proj_vs_line ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Our projection vs the line:</b> <span style="font-weight:800;margin-left:4px;">${escHtml(dp.proj_vs_line)}</span>${gapTxt}
+    <div class="kpi-s">${dp.second_prob == null ? '' : `${dp.second_label === 'Pinnacle' ? 'Pinnacle' : 'Our model'} gives this pick ${pct(dp.second_prob)}. `}${g.kenpom_margin == null ? '' : `KenPom: ${g.kenpom_margin >= 0 ? escHtml(g.home) : escHtml(g.away)} by ${Math.abs(g.kenpom_margin).toFixed(1)}.`}</div></div>` : '';
   document.getElementById('m-title').textContent = `${m.pick}${m.type === 'ML' ? ' to win' : ''}`;
   document.getElementById('m-sub').textContent = `${g.away} at ${g.home}, ${when} ET`;
   const ok = Boolean(DATA?.account?.connected), box = (l, val, sub) => `<div class="m-box"><div class="kpi-l">${l}</div><div class="kpi-v" style="font-size:18px;">${val}</div><div class="kpi-s">${sub}</div></div>`;
@@ -2973,6 +3037,7 @@ function openClaudePlay(slug, side) {
       ${box('Fair price', pct(fair), `${age} min old`)}
       ${box('EV at your price', '<span id="ct-ev">...</span>', 'After the fee')}
     </div>
+    ${projBox}
     ${warn.map(w => `<div class="warn" style="font-size:12.5px;">${w}</div>`).join('')}
     <div class="m-box" style="display:grid;gap:10px;">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
@@ -3047,27 +3112,26 @@ async function previewClaudeOrder() {
   finally { btn.textContent = 'Preview order →'; btn.disabled = false; }
 }
 
-function setCvSport(s) { CUR_CV_SPORT = s; renderClaude(); }
 
 function renderClaude() {
   const now = Date.now();
-  const games = Object.values((CLAUDE && CLAUDE.sports) || {}).flatMap(s => s.games || []).filter(g => Date.parse(g.start_utc) > now);
-  const rows = games.flatMap(g => g.markets.map(m => ({ g, m: cvPriced(g, m) })));
-  document.getElementById('cv-cnt').textContent = cvPlays(now).plays.length;
+  const all = cvDeskPlays();
+  document.getElementById('cv-cnt').textContent = all.filter(p => p.is_play).length;
+  cvRefreshSlip();
   if (CUR_TAB !== 'claude') return;
+  renderBestValue();
   renderClaudeMaker();
   const note = document.getElementById('cv-note');
   if (!CLAUDE || !CLAUDE.sports) {
-    note.innerHTML = 'The board has not been built yet. It refreshes about every 15 minutes.';
-    document.getElementById('cv-plays').innerHTML = '<b style="font-size:16px;">Plays right now</b><div class="sub">No price data right now, so no plays are shown.</div>';
+    note.innerHTML = 'The Claude board has not been built yet. It refreshes about every 15 to 30 minutes.';
     return;
   }
-  renderClaudePlays(now);
-  const age = Math.round((now - Date.parse(CLAUDE.generated_utc)) / 60000);
-  note.innerHTML = `<b>Our model against live Polymarket prices.</b> <b>Taker</b>: buy now at the ask and pay the fee. <b>Maker</b>: post a bid one tick under the ask, pay no fee, and wait; it may never fill, and bids tend to fill when the price is moving against you.
-    <div style="margin:6px 0;"><b class="warn">Our model has not beaten Polymarket in any sport.</b> ${['NBA', 'NCAAB'].every(cvAnchored) ? `In NBA and college its edges lost money, so those fair prices now come from Pinnacle, and our own forecast is shown only for comparison. NFL and NHL still use our model, which is not proven there. In a past test, small edges against sportsbook prices lost money too.` : ''}</div>
-    Click <b>Buy</b> to open an order ticket. Nothing is sent until you preview it and confirm.
-    <span class="${age > 40 ? 'warn' : 'sub'}">Updated ${age} min ago${age > 40 ? ': prices are stale' : ''}.</span>`;
+  const nm = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College' };
+  const ages = Object.entries(CLAUDE.sports).map(([s, v]) => { const a = Math.round((now - Date.parse(v.quotes_utc)) / 60000); return `${nm[s] || s} <b class="${a > CV_MAX_AGE_MIN ? 'warn' : ''}">${a} min</b>`; }).join(' &middot; ');
+  const pin = Object.keys(CLAUDE.sports).filter(cvAnchored).map(s => nm[s]).join(' and '), own = Object.keys(CLAUDE.sports).filter(s => !cvAnchored(s)).map(s => nm[s]).join(' and ');
+  note.innerHTML = `<b>Fair price:</b> ${pin ? `${pin} use Pinnacle&#39;s price. ` : ''}${own ? `${own} use our own model, which is <b class="warn">not proven</b>. ` : ''}
+    <b>Play</b> = beats the fair price by more than 1&cent; after the fee. In testing, edges like these only broke even, so keep stakes small.
+    <span class="sub">Fair price age: ${ages}. Polymarket prices marked Live are seconds old.</span>`;
   const names = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College' };
   document.getElementById('cv-test').innerHTML = Object.entries(CLAUDE.market_test || {}).map(([s, t]) => {
     const rec = ((CLAUDE.record || {})[s] || {}).moneyline;
@@ -3078,28 +3142,6 @@ function renderClaude() {
       <div class="kpi-s">Log loss ${t.model.toFixed(3)} vs ${t.close.toFixed(3)} for the line, ${Number(t.n).toLocaleString()} past games</div>
       <div class="kpi-s">${rec ? `Live: ${rec.claude_v1.toFixed(3)} vs Pinnacle ${rec.pinnacle.toFixed(3)} on ${rec.n} games` : 'Live: no finished games yet'}</div></div>`;
   }).join('');
-  const inSport = r => CUR_CV_SPORT === 'ALL' || r.g.sport === CUR_CV_SPORT;
-  document.getElementById('cv-sports').innerHTML = ['ALL', 'NFL', 'NBA', 'NHL', 'NCAAB'].map(s =>
-    `<button class="sp-btn ${s === CUR_CV_SPORT ? 'active' : ''}" onclick="setCvSport('${s}')">${s === 'ALL' ? 'All' : names[s]} <span style="opacity:.7;">(${games.filter(g => s === 'ALL' || g.sport === s).length})</span></button>`).join('');
-  const show = document.getElementById('cv-show').value;
-  const key = document.getElementById('cv-sort').value === 'maker_edge' ? 'maker_edge' : 'edge';
-  const ev = m => key === 'edge' ? cvTakerEv(m, m.edge) : cvMakerEv(m, m.maker_edge);
-  const rank = { TAKER: 0, MAKER: 1, NONE: 2, NO: 3, NEWS: 4 };
-  const group = m => cvAgrees(m) ? rank[cvCheck(m)] : Math.max(2, rank[cvCheck(m)]);
-  const list = rows.filter(r => inSport(r) && (CV_SHOW[show] || CV_SHOW.ALL)(r.m)).sort((a, b) => group(a.m) - group(b.m) || (ev(b.m) ?? -9) - (ev(a.m) ?? -9));
-  document.getElementById('cv-tbl').innerHTML = `<tr><th>Pick</th><th class="num">Fair price</th><th class="num">Taker EV</th><th class="num">Maker EV, if filled</th><th class="num">Pinnacle, and its EV</th><th>Pinnacle check</th><th></th></tr>` +
-    (list.map(({ g, m }) => {
-      const [c, label, why] = m.anchored && m.pinnacle != null ? ['b-spt', 'Sets the price', 'Pinnacle sets the fair price in this sport, so this is not a second opinion'] : CV_CHECK[cvCheck(m)];
-      const fill = m.first_in_line ? ', first in line' : ', joins queue';
-      const when = new Date(g.start_utc).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
-      const lean = g.margin >= 0 ? `${g.home} by ${g.margin.toFixed(1)}` : `${g.away} by ${(-g.margin).toFixed(1)}`;
-      const kp = g.kenpom_margin == null ? '' : ` · KenPom ${g.kenpom_margin >= 0 ? g.home : g.away} by ${Math.abs(g.kenpom_margin).toFixed(1)}`;
-      return `<tr onclick="openClaudePlay('${m.slug}','${m.side}')" style="cursor:pointer;"><td><b>${escHtml(m.pick)}</b>${m.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(g.away)} at ${escHtml(g.home)}${g.neutral ? ' (neutral)' : ''} · ${when} ET</div><div class="sub">Model: ${escHtml(lean)}, total ${g.total.toFixed(1)}${escHtml(kp)}</div></td>
-        <td class="num"><b>${cvPct(m.model)}</b>${m.anchored ? `<div class="sub">our model ${cvPct(m.raw)}</div>` : ''}</td>
-        <td class="num ${cls(m.edge)}"><b>${cvEv(cvTakerEv(m, m.edge))}</b><div class="sub">${cvEdge(m.edge)}, buy at ${(100 * m.ask).toFixed(1)}¢</div></td>
-        <td class="num ${cls(m.maker_edge)}"><b>${cvEv(cvMakerEv(m, m.maker_edge))}</b><div class="sub">${m.maker_bid == null ? '' : `${cvEdge(m.maker_edge)}, bid ${(100 * m.maker_bid).toFixed(1)}¢${fill}`}</div></td>
-        <td class="num">${cvPct(m.pinnacle)}<div class="sub">${m.pinnacle_edge == null ? '' : `${cvEv(cvTakerEv(m, m.pinnacle_edge))} taker, ${cvEv(cvMakerEv(m, m.pinnacle_maker_edge))} maker`}</div></td><td><span class="badge ${c}" title="${why}">${label}</span></td><td>${cvButtons(m)}</td></tr>`;
-    }).join('') || `<tr><td colspan="7" class="sub" style="padding:18px;">No picks match these filters right now.</td></tr>`);
   const quotes = Object.entries(CLAUDE.sports).map(([s, v]) => `${names[s]} ${String(v.quotes_utc || '').slice(11, 16)}`).join(', ');
   const kpd = (CLAUDE.sports.NCAAB || {}).kenpom_date;
   const errs = Object.keys(CLAUDE.errors || {});
@@ -4392,7 +4434,7 @@ function toggleSlip(slug, ev, side) {
 function quickPickTop(n) {
   const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0);
   SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {};
-  cleanVis.slice(0, n).forEach(p => SELECTED_SLUGS.add(p.market_slug));
+  cleanVis.slice(0, n).forEach(p => { SELECTED_SLUGS.add(p.market_slug); if (p.source === 'claude') CUSTOM_PLAYS[p.market_slug] = p; });
   autoSplitCustomStakes('ev', false);
   renderBestValue();
 }
@@ -4713,23 +4755,30 @@ function renderBestValue() {
   if (beCnt) beCnt.textContent = pinCount;
 
   const isBooks = CUR_DESK_MODE === 'books';
+  const isClaude = CUR_DESK_MODE === 'claude';
+  const cvAll = isClaude ? cvDeskPlays() : [];
   const scopeEl = document.getElementById('bv-scope');
-  if (scopeEl) {
+  if (scopeEl && isClaude) {
+    scopeEl.classList.remove('hidden');
+    scopeEl.innerHTML = Object.entries(CV_SCOPES).map(([k, [lbl, fn]]) => `<option value="${k}">${lbl} (${cvAll.filter(p => fn(p, PRICE_MODE === 'bid')).length})</option>`).join('');
+    scopeEl.value = CV_SCOPES[SCOPE_BY_MODE.claude] ? SCOPE_BY_MODE.claude : 'PLAYS';
+  } else if (scopeEl) {
     scopeEl.classList.toggle('hidden', isBooks);
-    const prevScope = scopeEl.value || 'ALL';
+    const prevScope = SCOPE_BY_MODE.model || 'ALL';
     scopeEl.innerHTML = `<option value="ALL">All Tracked Plays (${trackedList.length})</option>` +
       `<option value="GOLD">&#9733; Gold Only (${goldCount})</option>` +
       `<option value="PURE">Pure Model +EV Only (${pureList.length})</option>`;
     if ([...scopeEl.options].some(o => o.value === prevScope)) scopeEl.value = prevScope;
   }
-  const curScope = (!isBooks && scopeEl) ? (scopeEl.value || 'ALL') : 'ALL';
+  const curScope = (!isBooks && !isClaude && scopeEl) ? (scopeEl.value || 'ALL') : 'ALL';
+  const cvScope = CV_SCOPES[SCOPE_BY_MODE.claude] ? SCOPE_BY_MODE.claude : 'PLAYS';
   const isPureMode = (!isBooks && curScope === 'PURE');
   // On Pinnacle Edge tab: default STRICTLY to verified Pinnacle lines (BEST_ONLY acts as "+ Include Other Books" toggle)
   const bookPool = (isBooks && !BEST_ONLY && pinOnlyBooks.length) ? pinOnlyBooks : bookListRaw;
   const modelPool = curScope === 'PURE'
     ? pureList
     : (curScope === 'GOLD' ? trackedList.filter(p => p.signal_rank === 3) : trackedList);
-  const allPlays = isBooks ? bookPool : modelPool;
+  const allPlays = isClaude ? cvAll.filter(p => CV_SCOPES[cvScope][1](p, PRICE_MODE === 'bid')) : (isBooks ? bookPool : modelPool);
 
   // Update mode banner & headers cleanly
   _syncBoardControlsFromPrefs();
@@ -4751,7 +4800,21 @@ function renderBestValue() {
     const arrow = active ? (SORT_DIR === 'asc' ? '▲' : '▼') : '';
     el.innerHTML = `${label} <span class="s-arr" data-col="${col}">${arrow}</span>`;
   };
-  if (isBooks) {
+  if (isClaude) {
+    const fairAges = Object.entries((CLAUDE && CLAUDE.sports) || {}).filter(([s]) => cvAnchored(s)).map(([, v]) => Math.round((Date.now() - Date.parse(v.quotes_utc)) / 60000)).filter(Number.isFinite);
+    const oldest = fairAges.length ? Math.max(...fairAges) : null;
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Claude model</b> &mdash; Edge = Fair % &minus; <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + fee)'}</b>. Click a column header to sort or a row to trade.` +
+      (oldest == null ? '' : ` <span class="${oldest > CV_MAX_AGE_MIN ? 'warn' : 'sub'}">Fair price ${oldest}m old${oldest > CV_MAX_AGE_MIN ? ', waiting for a refresh' : ''}.</span>`);
+    if (scanBtn) scanBtn.classList.add('hidden');
+    if (bestBtn) bestBtn.classList.add('hidden');
+    _setSortHdr(titleHdr, 'start', `Play / Start (${allPlays.length})`);
+    _setSortHdr(projHdr, 'proj_gap', 'Our projection');
+    _setSortHdr(pxHdr, 'price', showBid ? 'At my bid' : 'Fill now');
+    _setSortHdr(fairHdr, 'fair', 'Fair %');
+    _setSortHdr(edgeHdr, 'edge', showBid ? 'Edge (at my bid)' : 'Edge (fill now)');
+    _setSortHdr(pinHdr, 'pin_edge', 'Max to pay');
+    _setSortHdr(liqHdr, 'liquidity', '2nd opinion');
+  } else if (isBooks) {
     const meta = DATA.book_edge_meta || {};
     const byS = meta.by_sport || {};
     const hasDirect = Object.values(byS).some(v => v && (Number(v.pinnacle_direct_plays || 0) > 0 || String(v.source || '').includes('pinnacle_direct')));
@@ -4790,7 +4853,7 @@ function renderBestValue() {
   // Clean single-row Sport Pills
   const sportDefs = [
     ['ALL', 'All', allPlays.length],
-    ['NFL', isBooks ? 'NFL' : 'NFL (Games + Props)', allPlays.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
+    ['NFL', (isBooks || isClaude) ? 'NFL' : 'NFL (Games + Props)', allPlays.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
     ['NBA', 'NBA', allPlays.filter(p => p.sport === 'NBA').length],
     ['NHL', 'NHL', allPlays.filter(p => p.sport === 'NHL').length],
     ['NCAAB', 'NCAAB', allPlays.filter(p => p.sport === 'NCAAB').length],
@@ -4854,6 +4917,11 @@ function renderBestValue() {
     const liqVal = p.market_volume_usd != null ? Number(p.market_volume_usd) : Number(p.top3_book_depth_usd || 0);
     const projGap = p.proj_gap != null ? Number(p.proj_gap) : null;
     const startKey = String(p.start_time || (p.event_date ? p.event_date + 'T23:59:59Z' : '9999'));
+    if (isClaude) {
+      const secDisp = p.second_prob != null ? _r1(p.second_prob * 100) : null;
+      return { fairP, execPx, fairDisp, pxDisp, edgeDisp, pinRaw, pinDisp, pinEdgeDisp: p.max_price != null ? _r1(p.max_price * 100) : null,
+        liqVal: secDisp != null ? _r1(secDisp - pxDisp) : null, secDisp, evPct: execPx > 0 ? 100 * (fairP - execPx) / execPx : null, projGap, startKey };
+    }
     return { fairP, execPx, fairDisp, pxDisp, edgeDisp, pinRaw, pinDisp, pinEdgeDisp, liqVal, projGap, startKey };
   };
 
@@ -4913,8 +4981,37 @@ function renderBestValue() {
     return '';
   };
 
+  const _renderClaudeRow = (p, m) => {
+    const inSlip = _slipHasSide(p.market_slug, p.side) && (CUSTOM_PLAYS[p.market_slug] || {}).source === 'claude';
+    const stTxt = _fmtStart(p), gap = m.projGap;
+    const projHtml = p.proj_vs_line ? `<div class="pk-proj" title="Our own model&#39;s projection against the market line"><div class="pk-proj-main">${escHtml(p.proj_vs_line)}</div>
+        <div class="pk-proj-gap ${gap >= 0 ? 'pos' : 'neg'}">&middot; ${gap >= 0 ? '+' : ''}${gap.toFixed(1)}</div></div>` : `<div class="pk-proj"><div class="pk-proj-main" style="color:var(--dim);">&mdash;</div></div>`;
+    const ageS = Math.max(0, Math.round((Date.now() - Date.parse(p.snapshot_utc)) / 1000));
+    const freshSub = !Number.isFinite(ageS) ? '' : (p.live_quote_utc && ageS < 180) ? `<div class="pk-tiny pos" title="Live Polymarket price checked ${escHtml(p.live_quote_utc)}">Live ${ageS < 60 ? ageS + 's' : Math.round(ageS / 60) + 'm'}</div>`
+      : `<div class="pk-tiny ${ageS >= 1800 ? 'warn' : ''}" title="Polymarket price checked ${escHtml(p.snapshot_utc)}">${Math.round(ageS / 60)}m ago</div>`;
+    const canPay = p.price_paid <= p.max_price + 1e-9;
+    const secCls = m.liqVal == null ? '' : (m.liqVal > 0 ? 'pos' : 'neg');
+    return `<div class="pick-row ${inSlip ? 'selected' : ''}" data-slug="${p.market_slug}" data-side="${p.side}" onclick="openClaudePlay('${p.market_slug}','${p.side}')">
+      <div class="pk-main">
+        <div class="pk-title">${cvPill(p)} <span>${escHtml(p.selection)}</span> ${cvTags(p)}</div>
+        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${p.sport} &bull; ${(p.event_date || '').slice(5)}${stTxt ? ' ' + escHtml(stTxt) : ''}</div>
+      </div>
+      ${projHtml}
+      <div class="pk-cell"><div class="pk-big blue">${m.pxDisp.toFixed(1)}&cent;</div>${freshSub}</div>
+      <div class="pk-cell" title="${p.anchored ? 'Pinnacle fair price' : 'Our model, not proven'}, read ${p.fair_age_min} min ago"><div class="pk-big">${m.fairDisp.toFixed(1)}%</div><div class="pk-tiny ${p.stale ? 'warn' : ''}"><span class="cv-lbl">fair &middot; </span>${p.anchored ? 'Pin' : 'model'} ${p.fair_age_min}m</div></div>
+      <div class="pk-cell" title="${m.fairDisp.toFixed(1)}% minus ${m.pxDisp.toFixed(1)}¢ (${showBid ? 'at my bid, if it fills' : 'fill now, fee included'})">
+        <div class="pk-big ${m.edgeDisp < 0 ? 'neg' : (p.anchored && !p.stale ? 'pos' : 'warn')}">${m.edgeDisp >= 0 ? '+' : ''}${m.edgeDisp.toFixed(1)}%</div>
+        <div class="pk-tiny">EV ${m.evPct == null ? '–' : (m.evPct >= 0 ? '+' : '') + m.evPct.toFixed(1) + '%'}</div>
+      </div>
+      <div class="pk-cell" title="Highest ask that still leaves 1 cent of edge after the fee"><div class="pk-big ${canPay ? 'pos' : ''}" style="${canPay ? '' : 'color:var(--dim);'}">${m.pinEdgeDisp == null ? '&mdash;' : m.pinEdgeDisp.toFixed(1) + '&cent;'}</div><div class="pk-tiny"><span class="cv-lbl">max &middot; </span>ask ${(100 * p.price_paid).toFixed(1)}&cent;</div></div>
+      <div class="pk-cell" title="${p.second_label === 'Pinnacle' ? 'Pinnacle fair price' : 'Our own model, shown for comparison only'}"><div style="font-size:12.5px;font-weight:700;color:#e2e8f0;">${m.secDisp == null ? '&mdash;' : m.secDisp.toFixed(1) + '%'}</div><div class="pk-tiny ${secCls}">${escHtml(p.second_label)}</div></div>
+      <div><button class="bet-btn ${inSlip ? 'added' : ''}" onclick="claudeToSlip('${p.market_slug}','${p.side}',event)">${inSlip ? '✓ Added' : '+ Bet'}</button></div>
+    </div>`;
+  };
+
   const _renderRow = (p) => {
     const m = _rowMetrics(p);
+    if (isClaude) return _renderClaudeRow(p, m);
     const inSlip = _slipHasSide(p.market_slug, p.side);
     const fillP = p.maker_fill_prob != null ? Number(p.maker_fill_prob) : null;
     const fillPct = fillP != null ? Math.round(fillP * 100) : null;
@@ -5011,7 +5108,15 @@ function renderBestValue() {
   };
 
   let bodyHtml = '';
-  if (!shown.length) {
+  if (!shown.length && isClaude) {
+    const waiting = cvAll.filter(p => p.would_play && p.stale).length, anyEdge = cvAll.filter(p => CV_SCOPES.EDGE[1](p, showBid)).length;
+    const why = !CLAUDE || !CLAUDE.sports ? 'The Claude board has not loaded yet.'
+      : cvScope !== 'PLAYS' ? 'Nothing matches these filters. Try lowering the Min Edge slider or picking another sport.'
+      : waiting ? `<b>${waiting}</b> pick${waiting === 1 ? '' : 's'} would qualify, but the fair price is more than ${CV_MAX_AGE_MIN} minutes old. They come back at the next refresh.`
+      : 'No pick beats the Pinnacle fair price by more than 1&cent; after the fee right now.';
+    bodyHtml = `<div style="padding:28px;text-align:center;color:var(--muted);">${why}
+      <div class="qbtns" style="justify-content:center;margin-top:12px;">${cvScope === 'PLAYS' ? `<button class="qbtn" onclick="setBvScope('EDGE')">Show any edge vs Pinnacle (${anyEdge})</button>` : ''}${cvScope !== 'ALL' ? `<button class="qbtn" onclick="setBvScope('ALL')">Show all markets (${cvAll.length})</button>` : ''}</div></div>`;
+  } else if (!shown.length) {
     bodyHtml = isBooks
       ? '<div style="padding:28px;text-align:center;color:var(--muted);">No Pinnacle / sharp plays match this filter (check Min Edge slider or click <b>&#8635; Scan Pinnacle</b>).</div>'
       : '<div style="padding:28px;text-align:center;color:var(--muted);">No model plays match this filter. Try lowering the Min Edge slider or switching to All.</div>';
@@ -5165,13 +5270,14 @@ async function previewStraightSlip() {
   }
   const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0).slice(0, BOARD_LIMIT);
   if (!cleanVis.length) return;
-  if (style === 'split') {
+  if (style === 'split' || CUR_DESK_MODE === 'claude') {
     const budget = _getAvailBudget();
     const minBet = Math.max(10, _getMinBetUsd());
     const nPlays = Math.max(1, Math.min(cleanVis.length, 6, Math.floor(budget / minBet)));
-    const each = Math.round((budget / nPlays) * 100) / 100;
+    // Claude picks: never more than a quarter of the budget on one pick (the model slate route applies the same cap server-side).
+    const each = Math.round((CUR_DESK_MODE === 'claude' ? Math.min(budget / nPlays, 0.25 * budget) : budget / nPlays) * 100) / 100;
     const items = cleanVis.slice(0, nPlays).map(p => ({ market_slug:p.market_slug, side:p.side, stake_usd:each, selection:p.selection, sport:p.sport, matchup:p.matchup }));
-    await _postCustomOrdersPreview(items, 'split', `Top ${nPlays} ${_sportName(CUR_BV_SPORT)} Plays (Split 50/50)`, btn);
+    await _postCustomOrdersPreview(items, style, `Top ${nPlays} ${_sportName(CUR_BV_SPORT)} Plays${style === 'split' ? ' (Split 50/50)' : ''}`, btn);
     return;
   }
   if (btn) { btn.disabled = true; btn.textContent = 'Previewing...'; }
@@ -5203,7 +5309,8 @@ async function previewRRAsStraight() {
 }
 
 async function previewPriceLadder() {
-  const p = _getPlayBySlug(document.getElementById('lad-play')?.value || ''); if (!p) return;
+  const ladSlug = document.getElementById('lad-play')?.value || '';
+  const p = (SELECTED_SLUGS.has(ladSlug) && CUSTOM_PLAYS[ladSlug]) || (CUR_DESK_MODE === 'claude' ? LAST_VISIBLE.find(x => x.market_slug === ladSlug && x.signal_rank > 0) : null) || _getPlayBySlug(ladSlug); if (!p) return;
   const btn = document.getElementById('btn-lad-price');
   const rungs = parseInt(document.getElementById('lad-rungs')?.value || '4', 10);
   if (btn) { btn.disabled = true; btn.textContent = `Previewing ${rungs} rungs...`; }
@@ -6231,7 +6338,7 @@ function openKpi(card) {
   const subs = [...card.querySelectorAll('.kpi-s')].map(x => `<div style="padding:5px 0;border-bottom:1px solid var(--border-soft);">${_cleanCopy(x).innerHTML}</div>`).join('');
   let text = info ? info[0] : '', acts = info ? [[info[1], info[2]]] : [];
   const cv = card.closest('#cv-test') && Object.entries({ NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', College: 'NCAAB' }).find(([n]) => title.startsWith(n + ':'));
-  if (cv) { text = 'Log loss measures how far off the win chances were. Lower is better, and the line column is what we have to beat. The return is what buying every model edge would have made on real past Polymarket prices.'; acts = [[`Show ${cv[0]} picks`, () => { setCvSport(cv[1]); goTo('claude', 'cv-tbl'); }]]; }
+  if (cv) { text = 'Log loss measures how far off the win chances were. Lower is better, and the line column is what we have to beat. The return is what buying every model edge would have made on real past Polymarket prices.'; acts = [[`Show ${cv[0]} picks`, () => { CUR_BV_SPORT = cv[1]; SCOPE_BY_MODE.claude = 'ALL'; closeModal(); showTab('claude'); window.scrollTo({ top: 0 }); }]]; }
   if (card.closest('#mm-shadow-kpis')) { text = 'From the paper market-making simulator. No real orders.'; acts = [['See the paper quotes', () => goTo('mm', 'mm-shadow-tbl')]]; }
   openInfo(title, '', `<div style="font-size:26px;font-weight:800;">${part('.kpi-v') ? _cleanCopy(part('.kpi-v')).innerHTML : ''}</div>${subs}${text ? `<div class="sub">${text}</div>` : ''}`, acts);
 }
@@ -6289,6 +6396,7 @@ function _syncMobNav(t) {
   document.getElementById('mds-picks')?.classList.toggle('active', t === 'picks');
   document.getElementById('mds-books')?.classList.toggle('active', t === 'books');
   document.getElementById('mds-arena')?.classList.toggle('active', t === 'arena');
+  document.getElementById('mds-claude')?.classList.toggle('active', t === 'claude');
 }
 const _origShowTab = showTab;
 showTab = function(t) {
@@ -6543,7 +6651,12 @@ def make_handler(
             elif parsed.path == "/api/claude-v1":
                 board = reports_dir / "claude_v1_board.json"
                 try:
-                    self._send_json(200, json.loads(board.read_text(encoding="utf-8")))
+                    payload = json.loads(board.read_text(encoding="utf-8"))
+                    try:
+                        payload = _overlay_live_bbo_on_claude_board(payload)
+                    except Exception:
+                        pass
+                    self._send_json(200, payload)
                 except (OSError, ValueError):
                     self._send_json(404, {"ok": False, "error": "claude_v1 board not built yet"})
             elif parsed.path == "/api/market/search":

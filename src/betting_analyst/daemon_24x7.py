@@ -243,9 +243,10 @@ def decide_due_jobs(
     if (now_ep - last_mm_ep) >= 1200.0:
         due.append("mm_scan")
 
-    # 5. claude_v1 board every 15 min (public data only, no orders)
+    # 5. claude_v1 board every 15 min (public data only, no orders). It runs first: it takes about two minutes,
+    #    and behind the longer jobs it was starved whenever a deploy restarted the daemon.
     if (now_ep - float(state.get("last_claude_v1_epoch", 0.0))) >= 900.0:
-        due.append("claude_v1")
+        due.insert(0, "claude_v1")
 
     return due
 

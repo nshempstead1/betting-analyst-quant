@@ -132,5 +132,56 @@ class PastLines(unittest.TestCase):
         self.assertEqual(lines.coverage(lines.attach("NBA", self.games)), 0.0)
 
 
+class LiveBoard(unittest.TestCase):
+    """The dashboard refreshes the board's Polymarket prices from its live quote cache."""
+
+    def board(self) -> dict:
+        row = {"type": "TOTAL", "pick": "Under 50.5", "slug": "tsc-x", "side": "NO", "line": 50.5, "model": 0.55, "ask": 0.49, "bid": 0.47, "fee": 0.0174,
+               "edge": 0.0426, "maker_bid": 0.48, "first_in_line": True, "maker_edge": 0.07, "pinnacle": 0.52, "pinnacle_edge": 0.0126,
+               "pinnacle_maker_edge": 0.04, "fair": 0.52, "fair_edge": 0.0126}
+        return {"sports": {"NBA": {"quotes_utc": "2026-12-16T20:00:00Z", "games": [{"quotes_utc": "2026-12-16T20:00:00Z", "markets": [row, dict(row, slug="tsc-y")]}]}}}
+
+    def overlay(self, cache: dict) -> dict:
+        from betting_analyst import dashboard
+
+        with mock.patch.dict(dashboard._LIVE_BBO_CACHE, cache, clear=True), mock.patch("betting_analyst.pm_us_ws_recorder.load_fresh_ws_books", return_value=({}, {})):
+            return dashboard._overlay_live_bbo_on_claude_board(self.board())["sports"]["NBA"]["games"][0]["markets"]
+
+    def test_newer_quote_reprices_the_side_and_its_edges(self) -> None:
+        a, b = self.overlay({"tsc-x": {"yes_bid": 0.46, "yes_ask": 0.48, "checked_utc": "2026-12-16T20:10:00Z", "epoch": 0.0}})
+        self.assertEqual((a["ask"], a["bid"], a["maker_bid"]), (0.54, 0.52, 0.53))  # NO side: 1 - yes bid, 1 - yes ask, one tick under the ask
+        self.assertAlmostEqual(a["fee"], 0.0695 * 0.54 * 0.46, places=4)
+        self.assertAlmostEqual(a["fair_edge"], 0.52 - 0.54 - a["fee"], places=4)
+        self.assertAlmostEqual(a["edge"], 0.55 - 0.54 - a["fee"], places=4)
+        self.assertAlmostEqual(a["pinnacle_maker_edge"], 0.52 - 0.53, places=4)
+        self.assertEqual((a["model"], a["fair"], a["pinnacle"]), (0.55, 0.52, 0.52))  # probabilities never move
+        self.assertEqual(a["live_quote_utc"], "2026-12-16T20:10:00Z")
+        self.assertNotIn("live_quote_utc", b)  # no quote for that market: left alone
+
+    def test_older_or_broken_quotes_are_ignored(self) -> None:
+        for q in ({"yes_bid": 0.46, "yes_ask": 0.48, "checked_utc": "2026-12-16T19:00:00Z"}, {"yes_bid": 0.6, "yes_ask": 0.5, "checked_utc": "2026-12-16T20:10:00Z"}):
+            a, _ = self.overlay({"tsc-x": q})
+            self.assertEqual((a["ask"], a["fair_edge"]), (0.49, 0.0126))
+            self.assertNotIn("live_quote_utc", a)
+
+    def test_page_draws_claude_picks_on_the_shared_board(self) -> None:
+        from betting_analyst.dashboard import DASHBOARD_HTML
+
+        for marker in ("cvDeskPlays", "_renderClaudeRow", "claudeToSlip", "setBvScope", "mds-claude", "CUR_DESK_MODE === 'claude'"):
+            self.assertIn(marker, DASHBOARD_HTML)
+        for gone in ('id="cv-plays"', 'id="cv-tbl"'):
+            self.assertNotIn(gone, DASHBOARD_HTML)
+
+    def test_board_refresh_runs_first_when_due(self) -> None:
+        from datetime import datetime, timezone
+
+        from betting_analyst.daemon_24x7 import decide_due_jobs
+
+        due = decide_due_jobs({}, datetime(2026, 12, 16, 20, 0, tzinfo=timezone.utc))
+        self.assertEqual(due[0], "claude_v1")
+        now = datetime(2026, 12, 16, 20, 0, tzinfo=timezone.utc)
+        self.assertNotIn("claude_v1", decide_due_jobs({"last_claude_v1_epoch": now.timestamp() - 60}, now))
+
+
 if __name__ == "__main__":
     unittest.main()

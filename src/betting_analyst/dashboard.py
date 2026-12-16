@@ -6826,14 +6826,20 @@ def serve_dashboard(
         except Exception as exc:
             print(f"[Dashboard] WebSocket L2 recorder standby ({type(exc).__name__})", flush=True)
     try:
-        # Seed upcoming slugs immediately at boot so live BBO & Pinnacle quotes start refreshing right away
-        init_pending = [t for t in _load_all_ledgers(LEDGER_DIR) if t.get("status") == "PENDING"]
+        init_pending: list[dict[str, Any]] = []
+        if LEDGER_DIR.exists():
+            for lp in sorted(LEDGER_DIR.glob("*_paper_ledger.jsonl")):
+                sp = lp.stem.replace("_paper_ledger", "").upper()
+                for r in _read_jsonl(lp):
+                    if r.get("status") == "PENDING":
+                        r.setdefault("sport", sp)
+                        init_pending.append(r)
         init_be = list((load_latest_book_edge(reports_dir=REPORTS_DIR, exclude_started=True) or {}).get("plays") or [])
         _register_live_watch_plays(init_pending, init_be)
         if start_live_quote_poller():
             print("[Dashboard] Started live Polymarket US BBO & Pinnacle direct quote poller.", flush=True)
     except Exception as exc:
-        print(f"[Dashboard] Live quote poller standby ({type(exc).__name__})", flush=True)
+        print(f"[Dashboard] Live quote poller standby ({type(exc).__name__}: {exc})", flush=True)
     server = ThreadingHTTPServer((host, port), make_handler(include_account=include_account))
     url = f"http://{host}:{port}"
     mode_lbl = "with local read-only Polymarket US account" if include_account else "public market data only"

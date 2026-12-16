@@ -1638,6 +1638,7 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
     <div class="board-card"><div class="scroll" style="max-height:none;"><table id="cv-tbl"></table></div></div>
     <div id="cv-foot" class="sub"></div>
+    <div class="board-card"><div id="cv-maker" style="padding:14px 16px;"></div></div>
   </section>
 
   <!-- TAB TRADE: DIRECT API ORDER DESK (ANY POLYMARKET US MARKET + LIVE ORDER BOOK + 70% REBATE MATH) -->
@@ -2107,6 +2108,28 @@ async function loadClaude() {
   renderClaude();
 }
 
+function renderClaudeMaker() {
+  const box = document.getElementById('cv-maker');
+  const mk = CLAUDE && CLAUDE.maker;
+  if (!mk || !mk.groups) { box.innerHTML = '<b>Paper maker bids</b><div class="sub">Tracking starts at the next refresh.</div>'; return; }
+  const pct = (n, d) => d ? `${n} (${Math.round(100 * n / d)}%)` : '–';
+  const roi = r => r.roi_pct == null ? '–' : `${cvSigned(r.roi_pct)}% <span class="sub">(${r.settled})</span>`;
+  const close = r => r.close_cents == null ? '–' : `${cvSigned(r.close_cents)}¢ <span class="sub">(${r.close_n})</span>`;
+  const line = (name, g) => `<tr><td><b>${name}</b><div class="sub">${g.waiting} waiting</div></td><td class="num">${g.checked}</td><td class="num">${pct(g.filled, g.checked)}</td><td class="num">${pct(g.maybe, g.checked)}</td><td class="num">${pct(g.missed, g.checked)}</td>
+    <td class="num">${close(g.fills)}</td><td class="num">${roi(g.fills)}</td><td class="num">${roi(g.if_all_filled)}</td></tr>`;
+  const badge = { filled: ['b-ap', 'Filled'], maybe: ['b-a', 'Maybe'], missed: ['b-spt', 'Not filled'] };
+  const recent = (mk.recent || []).map(b => `<tr><td><b>${escHtml(b.pick)}</b>${b.type === 'ML' ? ' to win' : ''}<div class="sub">${escHtml(b.away)} at ${escHtml(b.home)}</div></td><td class="num">${(100 * b.price).toFixed(1)}¢</td>
+    <td><span class="badge ${badge[b.status][0]}">${badge[b.status][1]}</span></td><td>${b.agrees ? 'Agrees' : '–'}</td><td>${b.won == null ? '–' : b.won ? 'Won' : 'Lost'}</td></tr>`).join('');
+  const file = mk.last_file ? `${mk.last_file.slice(4, 6)}/${mk.last_file.slice(6)}` : null;
+  box.innerHTML = `<b>Paper maker bids: would they have filled?</b>
+    <div class="sub" style="margin:4px 0 10px;">No real orders. For each game and market type, a pretend ${mk.size}-contract bid goes in at the first maker price shown. It stays until the game starts or the model's edge is gone, then is checked against every real Polymarket trade.
+      ${file ? `Trades checked through 5 PM ET on ${file}.` : 'No trades checked yet.'} Polymarket posts each day's trades around 6:30 PM ET, so night games show up the next evening.</div>
+    <div class="scroll"><table><tr><th>Our picks</th><th class="num">Checked</th><th class="num">Filled</th><th class="num">Maybe</th><th class="num">Not filled</th><th class="num">Fills vs Pinnacle close</th><th class="num">Return on fills</th><th class="num">Return if all filled</th></tr>
+      ${line('Pinnacle agrees', mk.groups.agrees)}${line('All other picks', mk.groups.other)}</table></div>
+    ${recent ? `<div class="scroll" style="margin-top:12px;"><table><tr><th>Latest checked bids</th><th class="num">Bid</th><th>Result</th><th>Pinnacle</th><th>Game</th></tr>${recent}</table></div>` : ''}
+    <div class="sub" style="margin-top:8px;">Filled: trades went below the bid, or hit it while it was first in line. Maybe: trades reached the price, but other bids could have been ahead. If fills return less than "if all filled", the bids are filling when they are wrong. Numbers in brackets are how many bids each figure covers; under a few hundred, returns are mostly luck.</div>`;
+}
+
 function setCvSport(s) { CUR_CV_SPORT = s; renderClaude(); }
 
 function renderClaude() {
@@ -2115,6 +2138,7 @@ function renderClaude() {
   const rows = games.flatMap(g => g.markets.map(m => ({ g, m })));
   document.getElementById('cv-cnt').textContent = rows.filter(r => r.m.edge > 0 && cvCheck(r.m) === 'TAKER').length;
   if (CUR_TAB !== 'claude') return;
+  renderClaudeMaker();
   const note = document.getElementById('cv-note');
   if (!CLAUDE || !CLAUDE.sports) {
     note.innerHTML = 'The board has not been built yet. It refreshes about every 15 minutes.';

@@ -3,9 +3,17 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from betting_analyst.agent_models import build_agent_models, build_claude, build_codex, parse_leaderboard
+from betting_analyst.agent_models import (
+    build_agent_models,
+    build_claude,
+    build_codex,
+    claude_board_records,
+    merge_agent_plays,
+    parse_leaderboard,
+)
 from betting_analyst.dashboard import DASHBOARD_HTML, build_dashboard_payload
 
 BRIEF = """# Quant Lab V2 - Shared Live Research Brief
@@ -178,6 +186,104 @@ class DashboardWiringTests(unittest.TestCase):
         for token in ('id="tab-agents"', 'id="nt-agents"', 'id="mn-agents"', "function renderAgents()", "showTab('agents')"):
             self.assertIn(token, DASHBOARD_HTML)
         self.assertNotIn("/api/order", DASHBOARD_HTML.split('id="tab-agents"')[1].split('id="tab-record"')[0])
+
+
+def _fresh_board(*, age_hours: float = 0.0, verdict: str = "VALUE", sport: str = "NBA", anchor: bool = True) -> dict:
+    now = datetime.now(timezone.utc)
+    start = (now + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    mk = lambda slug, v, model, fair: {  # noqa: E731
+        "type": "ML", "pick": "BBB", "slug": slug, "side": "YES", "line": None, "model": model,
+        "ask": 0.50, "bid": 0.49, "fee": 0.0174, "edge": 0.0, "maker_bid": 0.49, "maker_edge": 0.0,
+        "fair": fair, "fair_edge": 0.05, "verdict": v,
+    }
+    return {
+        "generated_utc": (now - timedelta(hours=age_hours)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "model": {sport: "claude_v2"},
+        "sports": {sport: {"games": [{
+            "sport": sport, "start_utc": start, "away": "AAA", "home": "BBB", "version": "claude_v2",
+            "markets": [
+                mk("aec-nba-aaa-bbb-2099-01-01", verdict, 0.40, 0.60),       # model says no, Pinnacle anchor says yes
+                mk("aec-nba-aaa-ccc-2099-01-01", "MODEL_ONLY", 0.80, 0.60),  # not a Claude VALUE/LEAN tag -> excluded
+            ],
+        }]}},
+        "market_test": {sport: {"version": "claude_v2", "n": 10, "model": 0.6, "close": 0.59, "weight": 0, "anchor": anchor or None}},
+        "record": {}, "maker": {}, "errors": {},
+    }
+
+
+class AgentPlaysIntoEdgeTests(unittest.TestCase):
+    def _recs(self, board: dict, **kw):
+        with tempfile.TemporaryDirectory() as td:
+            Path(td, "claude_v1_board.json").write_text(json.dumps(board), encoding="utf-8")
+            return claude_board_records(td, **kw)
+
+    def test_only_claude_value_lean_markets_become_records(self) -> None:
+        recs = self._recs(_fresh_board())
+        self.assertEqual([r["market_slug"] for r in recs], ["aec-nba-aaa-bbb-2099-01-01"])
+        r = recs[0]
+        self.assertEqual((r["agent"], r["agent_name"], r["source"]), ("claude", "Claude Code", "claude_board"))
+        self.assertEqual(r["side"], "YES")
+        self.assertEqual(r["selection"], "BBB ML (YES)")
+        self.assertAlmostEqual(r["market_mid_prob"], 0.495)
+
+    def test_anchored_sport_uses_pinnacle_fair_not_model(self) -> None:
+        r = self._recs(_fresh_board(anchor=True))[0]
+        self.assertEqual(r["prob_source"], "pinnacle_anchor")
+        self.assertAlmostEqual(r["raw_model_prob"], 0.60)
+        self.assertAlmostEqual(r["model_prob_original"], 0.40)
+
+    def test_unanchored_sport_uses_model(self) -> None:
+        r = self._recs(_fresh_board(anchor=False))[0]
+        self.assertEqual(r["prob_source"], "model")
+        self.assertAlmostEqual(r["raw_model_prob"], 0.40)
+
+    def test_stale_or_bad_board_yields_nothing(self) -> None:
+        self.assertEqual(self._recs(_fresh_board(age_hours=7)), [])
+        self.assertEqual(self._recs({"generated_utc": "not-a-date", "sports": {}}), [])
+        self.assertEqual(claude_board_records("/nonexistent/dir"), [])
+
+    def test_merge_drops_slug_collisions_and_reranks(self) -> None:
+        base = [{"market_slug": "a", "side": "NO", "signal_rank": 3, "fee_adj_ev_pct": 5.0, "value_score": 1}]
+        extra = [
+            {"market_slug": "a", "side": "YES", "signal_rank": 9, "fee_adj_ev_pct": 99.0, "value_score": 9},  # collides -> dropped
+            {"market_slug": "b", "side": "YES", "signal_rank": 4, "fee_adj_ev_pct": 2.0, "value_score": 1},
+        ]
+        merged, added = merge_agent_plays(base, extra)
+        self.assertEqual(added, 1)
+        self.assertEqual([x["market_slug"] for x in merged], ["b", "a"])  # sorted by signal_rank desc
+        self.assertEqual([x["rank"] for x in merged], [1, 2])
+        self.assertEqual(base[0]["side"], "NO")  # the existing Antigravity play is never re-pointed
+
+    def test_payload_surfaces_claude_play_labelled_and_keeps_antigravity_lane_clean(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ldg, rep, bot = Path(td, "l"), Path(td, "r"), Path(td, "b")
+            for d in (ldg, rep, bot):
+                d.mkdir()
+            (rep / "claude_v1_board.json").write_text(json.dumps(_fresh_board()), encoding="utf-8")
+            payload = build_dashboard_payload(ledger_dir=ldg, reports_dir=rep, bot_state_dir=bot)
+        claude = [p for p in payload["model_plays"] if p.get("agent") == "claude"]
+        self.assertEqual(len(claude), 1)
+        self.assertEqual(claude[0]["agent_name"], "Claude Code")
+        self.assertEqual(claude[0]["prob_source"], "pinnacle_anchor")
+        self.assertEqual(claude[0]["market_slug"], "aec-nba-aaa-bbb-2099-01-01")
+        self.assertEqual([p["rank"] for p in payload["model_plays"]], list(range(1, len(payload["model_plays"]) + 1)))
+        agents = {a["id"]: a for a in payload["agent_models"]["agents"]}
+        self.assertEqual(agents["claude"]["live_in_edge"], 1)
+        self.assertEqual(agents["claude"]["status"], "LIVE_IN_EDGE")
+        self.assertEqual(agents["antigravity"]["plays_total"], 0)  # Claude's play is not counted as Antigravity's
+
+    def test_payload_without_board_has_no_agent_plays(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ldg, rep, bot = Path(td, "l"), Path(td, "r"), Path(td, "b")
+            for d in (ldg, rep, bot):
+                d.mkdir()
+            payload = build_dashboard_payload(ledger_dir=ldg, reports_dir=rep, bot_state_dir=bot)
+        self.assertFalse([p for p in payload["model_plays"] if p.get("agent")])
+        self.assertEqual({a["id"]: a["live_in_edge"] for a in payload["agent_models"]["agents"]}["claude"], 0)
+
+    def test_html_shows_agent_badge(self) -> None:
+        self.assertIn("p.agent_name", DASHBOARD_HTML)
+        self.assertIn("agentBadge", DASHBOARD_HTML)
 
 
 if __name__ == "__main__":

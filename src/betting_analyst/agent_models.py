@@ -46,7 +46,7 @@ AGENT_META: dict[str, dict[str, str]] = {
         "engine": "Claude",
         "status": "PAPER_FORWARD_TEST",
         "status_label": "Paper forward-test",
-        "blurb": "Standalone claude_v1-v3 game models with a live board, market test and maker paper-bid tracker. Not merged into Edge.",
+        "blurb": "Standalone claude_v1-v3 game models with a live board and maker paper-bid tracker. Picks that clear Edge's model-EV filters appear in Model Plays with a Claude Code badge.",
     },
     "codex": {
         "name": "Codex",
@@ -439,6 +439,135 @@ def build_codex(
     }
 
 
+
+# --------------------------------------------------------------------------- agent plays -> Edge
+CLAUDE_MAX_BOARD_AGE_SEC = 6 * 3600
+
+
+def claude_board_records(
+    reports_dir: Path | str,
+    *,
+    max_age_sec: float = CLAUDE_MAX_BOARD_AGE_SEC,
+    now: datetime | None = None,
+    verdicts: frozenset[str] = frozenset({"VALUE", "LEAN"}),
+) -> list[dict[str, Any]]:
+    """Turn Claude's forward board into paper-ledger-shaped records.
+
+    The records go through Edge's own `rank_pure_model_plays` (model probability vs
+    Polymarket ask + taker fee), so Claude's picks are filtered exactly like
+    Antigravity's. Only markets Claude itself tags VALUE or LEAN are emitted, and for
+    the sports Claude anchors to Pinnacle (market_test.anchor, currently NBA/NCAAB, where
+    the model earned zero weight beside the closing line) the probability used is the
+    Pinnacle fair price, exactly as claude_v3 does. A stale board (older than `max_age_sec`) yields nothing so old
+    prices never reach the order ticket. Pure data transform: no I/O except the read.
+    """
+    board = _load_json(Path(reports_dir) / CLAUDE_BOARD_NAME)
+    if not isinstance(board, dict):
+        return []
+    gen = str(board.get("generated_utc") or "")
+    try:
+        gen_dt = datetime.strptime(gen, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return []
+    ref = now or datetime.now(timezone.utc)
+    if (ref - gen_dt).total_seconds() > max_age_sec:
+        return []
+
+    anchored = {str(s).upper() for s, t in (board.get("market_test") or {}).items() if (t or {}).get("anchor")}
+    out: list[dict[str, Any]] = []
+    for sport, blk in (board.get("sports") or {}).items():
+        sport_u = str(sport).upper()
+        for g in (blk or {}).get("games") or []:
+            start = str(g.get("start_utc") or "")
+            away, home = str(g.get("away") or ""), str(g.get("home") or "")
+            ver = str(g.get("version") or (board.get("model") or {}).get(sport) or "claude_v1")
+            for m in g.get("markets") or []:
+                slug = str(m.get("slug") or "")
+                side = str(m.get("side") or "").upper()
+                mtype = str(m.get("type") or "").upper()
+                ask, bid, model = _num(m.get("ask")), _num(m.get("bid")), _num(m.get("model"))
+                if not slug or side not in {"YES", "NO"} or mtype not in {"ML", "SPREAD", "TOTAL"}:
+                    continue
+                if str(m.get("verdict") or "") not in verdicts:
+                    continue
+                fair = _num(m.get("fair"))
+                use_fair = sport_u in anchored and fair is not None
+                prob = fair if use_fair else model
+                if ask is None or bid is None or model is None or not (0.02 <= ask <= 0.98) or bid > ask:
+                    continue
+                maker = _num(m.get("maker_bid"))
+                pick = str(m.get("pick") or "")
+                selection = f"{pick} ML ({side})" if mtype == "ML" else f"{pick} ({side})"
+                out.append(
+                    {
+                        "source": "claude_board",
+                        "agent": "claude",
+                        "agent_name": "Claude Code",
+                        "trade_id": f"{ver}__{slug}__{side}",
+                        "sport": sport_u,
+                        "model_version": ver,
+                        "event_slug": f"{sport_u}-{away}-{home}-{start[:10]}".lower(),
+                        "event_date": start[:10],
+                        "start_time": start,
+                        "market_slug": slug,
+                        "market_type": mtype,
+                        "line": m.get("line"),
+                        "matchup": f"{away} @ {home}",
+                        "away_team": away,
+                        "home_team": home,
+                        "side": side,
+                        "selection": selection,
+                        "price_paid": ask,
+                        "side_bid": bid,
+                        "maker_bid_price": maker if maker is not None else bid,
+                        "market_mid_prob": round((ask + bid) / 2.0, 4),
+                        "spread_cents": round((ask - bid) * 100.0, 2),
+                        "tick": 0.01,
+                        "raw_model_prob": prob,
+                        "blended_prob": prob,
+                        "prob_source": "pinnacle_anchor" if use_fair else "model",
+                        "model_prob_original": model,
+                        "snapshot_utc": gen,
+                        "claude_verdict": m.get("verdict"),
+                        "claude_fair_edge": _num(m.get("fair_edge")),
+                    }
+                )
+    return out
+
+
+def merge_agent_plays(
+    base: list[dict[str, Any]],
+    extra: list[dict[str, Any]],
+    *,
+    top_n: int = 80,
+) -> tuple[list[dict[str, Any]], int]:
+    """Merge agent plays into the Model Plays list without slug collisions.
+
+    The order ticket resolves a play by market slug, so an agent play whose slug is
+    already present is dropped (never silently re-pointed at a different side).
+    Returns (merged list ranked like Edge's own, number of agent plays added).
+    """
+    taken = {str(x.get("market_slug") or "") for x in base}
+    added: list[dict[str, Any]] = []
+    for x in extra:
+        slug = str(x.get("market_slug") or "")
+        if slug and slug not in taken:
+            taken.add(slug)
+            added.append(x)
+    merged = list(base) + added
+    merged.sort(
+        key=lambda x: (
+            -(_num(x.get("signal_rank")) or 0.0),
+            -(_num(x.get("fee_adj_ev_pct")) or 0.0),
+            -(_num(x.get("value_score")) or 0.0),
+        )
+    )
+    merged = merged[:top_n]
+    for i, x in enumerate(merged, start=1):
+        x["rank"] = i
+    kept = {id(x) for x in merged}
+    return merged, sum(1 for x in added if id(x) in kept)
+
 # --------------------------------------------------------------------------- top level
 def _comparison(leaderboard: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """One row per sport: incumbent plus the best row from each agent (dev walk-forward)."""
@@ -478,6 +607,7 @@ def build_agent_models(
     clean_summary: dict[str, Any] | None = None,
     reports_dir: Path | str | None = None,
     shared_dir: Path | str | None = None,
+    live_counts: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Assemble the three-agent payload. Never raises."""
     shared = Path(shared_dir) if shared_dir else DEFAULT_SHARED_DIR
@@ -507,6 +637,15 @@ def build_agent_models(
         agents.append(build_codex(shared, leaderboard))
     except Exception as exc:  # noqa: BLE001
         agents.append({"id": "codex", **AGENT_META["codex"], "models": [], "plays": [], "plays_total": 0, "record": None, "lab_rows": [], "notes": [f"build error: {exc}"]})
+
+    counts = live_counts or {}
+    for a in agents:
+        n = counts.get(a["id"])
+        if n is None:
+            n = a.get("plays_total", 0) if a["id"] == "antigravity" else 0
+        a["live_in_edge"] = int(n)
+        if a["id"] == "claude" and n:
+            a["status"], a["status_label"] = "LIVE_IN_EDGE", "Live in Edge"
 
     return {
         "generated_utc": _utc_now(),

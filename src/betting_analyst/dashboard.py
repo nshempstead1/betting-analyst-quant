@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from betting_analyst.agent_models import build_agent_models
+from betting_analyst.agent_models import build_agent_models, claude_board_records, merge_agent_plays
 from betting_analyst.best_value import rank_best_value_bets, rank_pure_model_plays
 from betting_analyst.book_edge import (
     enrich_model_plays_with_cached_pinnacle,
@@ -1387,6 +1387,31 @@ def build_dashboard_payload(
         dedupe_per_game_market=True,
         top_n=80,
     )
+    # Agent picks (Claude Code): same model-EV scoring as Antigravity's, labelled, order flow unchanged.
+    agent_live_counts: dict[str, int] = {}
+    try:
+        claude_recs = claude_board_records(reports_dir)
+        if claude_recs:
+            claude_recs = _overlay_live_bbo_on_pending_plays(claude_recs, ws_live_books=ws_live_books)
+            claude_ranked = rank_pure_model_plays(
+                claude_recs,
+                min_taker_ev_pct=1.0,
+                max_pm_gap_pct=12.0,
+                exclude_injury_flagged=True,
+                exclude_started=True,
+                dedupe_per_game_market=True,
+                top_n=15,
+            )
+            claude_by_key = {(r["market_slug"], r["side"]): r for r in claude_recs}
+            for x in claude_ranked:
+                x["agent"], x["agent_name"] = "claude", "Claude Code"
+                src_rec = claude_by_key.get((x.get("market_slug"), str(x.get("side") or "").upper())) or {}
+                for k in ("prob_source", "model_prob_original", "claude_verdict", "claude_fair_edge"):
+                    x[k] = src_rec.get(k)
+            model_plays, n_added = merge_agent_plays(model_plays, claude_ranked, top_n=80)
+            agent_live_counts["claude"] = n_added
+    except Exception:  # agent picks must never break the overview
+        agent_live_counts = {}
     enrich_model_plays_with_cached_pinnacle(model_plays)
     enrich_model_plays_with_cached_pinnacle(best_value_bets)
     pure_slugs = {str(x.get("market_slug") or "") for x in model_plays}
@@ -1545,9 +1570,10 @@ def build_dashboard_payload(
         agent_models_data = build_agent_models(
             by_model_clean=by_model_clean,
             model_configs=model_configs,
-            model_plays=model_plays,
+            model_plays=[x for x in model_plays if not x.get("agent")],
             clean_summary=clean_summary,
             reports_dir=reports_dir,
+            live_counts=agent_live_counts,
         )
     except Exception as exc:  # panel must never break the overview
         agent_models_data = {"read_only": True, "agents": [], "comparison": [], "sources": [], "error": str(exc)}
@@ -4683,9 +4709,10 @@ function renderBestValue() {
     const arenaBadge = (!isBooks && ac && ac.total_llms >= 2 && ac.agree_count >= 2)
       ? `<span class="badge ${ac.agree_count >= ac.total_llms ? 'b-gold' : 'b-sharp'}" title="Claude ${ac.claude_prob!=null?(ac.claude_prob*100).toFixed(1)+'%':'—'} • OpenAI ${ac.openai_prob!=null?(ac.openai_prob*100).toFixed(1)+'%':'—'} • Gemini ${ac.gemini_prob!=null?(ac.gemini_prob*100).toFixed(1)+'%':'—'} (Ens ${ac.ensemble_prob!=null?(ac.ensemble_prob*100).toFixed(1)+'%':'—'})">${ac.agree_count}/${ac.total_llms} LLMs</span>`
       : '';
+    const agentBadge = p.agent_name ? `<span class="badge b-gold" title="${escHtml(p.agent_name)} forward-test model (${escHtml(p.model_version || '')}). Probability: ${p.prob_source === 'pinnacle_anchor' ? 'Pinnacle fair price (Claude v3 anchor)' : 'Claude model'}. Its own backtests trail the closing line; not an Antigravity model.">${escHtml(p.agent_name)}</span>` : '';
     const extraTag = isBooks
       ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${thinAskBadge}`
-      : `${execBadge} ${arenaBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
+      : `${agentBadge} ${execBadge} ${arenaBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
 
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
@@ -4793,7 +4820,7 @@ function openPlayModal(slug) {
     : '';
   const fairSub = isBook
     ? `${p.pinnacle_quote_str ? 'Raw Pin ' + escHtml(p.pinnacle_quote_str) : escHtml(p.book_label || 'Pinnacle')}${p.consensus_prob!=null && p.has_pinnacle ? ' • Consensus ' + (p.consensus_prob*100).toFixed(1) + '%' : ''}`
-    : `${escHtml(p.model_version || 'Prediction Model')}${uncTxt}`;
+    : `${p.agent_name ? escHtml(p.agent_name) + ' / ' : ''}${escHtml(p.model_version || 'Prediction Model')}${p.agent_name ? ' (forward-test)' : ''}${uncTxt}`;
   const execBox = p.exec_tag
     ? `<div class="m-box" style="border-color:${p.exec_tag==='TAKE NOW'?'rgba(34,197,94,0.45)':(p.exec_tag==='SPLIT 50/50'?'rgba(56,189,248,0.45)':(p.exec_tag==='LOW FILL'?'rgba(239,68,68,0.5)':'rgba(99,102,241,0.45)'))};">
          <b>Smart Execution Advisor: <span class="${p.exec_tag==='TAKE NOW'?'pos':(p.exec_tag==='SPLIT 50/50'?'blue':(p.exec_tag==='LOW FILL'?'neg':'warn'))}">${escHtml(p.exec_tag)}</span></b>
@@ -5194,7 +5221,7 @@ function _agKpis(a) {
     const own = (a.models || []).map(m => m.version).filter(Boolean);
     return [['Versions', own.length ? Array.from(new Set(own)).join(', ') : '-'], ['VALUE/LEAN now', a.plays_total || 0],
       ['Forward graded', r.settled ?? 0], ['Forward pending', r.pending ?? 0],
-      ['Updated', (a.updated_utc || '').slice(5, 16) || '-'], ['Edge in Edge?', 'No']];
+      ['Updated', (a.updated_utc || '').slice(5, 16) || '-'], ['In Model Plays', a.live_in_edge ?? 0]];
   }
   const ds = (a.models || []).map(m => m.delta_ll).filter(x => x !== null && x !== undefined);
   const best = ds.length ? Math.min.apply(null, ds) : null;

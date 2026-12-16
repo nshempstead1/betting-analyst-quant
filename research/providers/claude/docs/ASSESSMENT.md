@@ -1,6 +1,6 @@
 # Claude Quant: initial assessment
 
-Research only. Nothing here changes production, a shared model or a live setting. Server and repository state were checked on 2026-12-15 between 22:41 and 23:15 UTC.
+Research only. Nothing here changes production, a shared model or a live setting. Server and repository state were checked on 2026-12-15 between 22:41 and 23:15 UTC. The Claude repository was reviewed on 2026-12-16.
 
 ## Main conclusions
 
@@ -8,7 +8,8 @@ Research only. Nothing here changes production, a shared model or a live setting
 2. **The recorded claim that `nfl_v4` beats Vegas on margin error is a scoring mistake.** The lab drops pushes from the line's average but not from the model's. On the same 1,046 games the line's error is 9.700 points and the model's is 9.924, not 9.937 against 9.924.
 3. **The NBA, NHL and college basketball models beat simple ratings, but nobody knows whether they beat the market.** The data for those sports has no closing prices. Collecting them matters more than any model change.
 4. **No Round 1 tuning result is real.** The best of 28 NFL variants has a selection-adjusted p-value of 0.92.
-5. **The market-making simulator still has 13 integrity gaps,** although PR #7 describes findings A1–A10 as resolved.
+5. **The separate Claude repository's NFL model is not better.** Its win probabilities are indistinguishable from `main`'s, and it also loses to the closing line.
+6. **The market-making simulator still has 13 integrity gaps,** although PR #7 describes findings A1–A10 as resolved.
 
 ## What changed since the brief was written
 
@@ -81,15 +82,26 @@ The NHL gain is real but small, and it depends on knowing the starter. Live pric
 | College basketball | `ncaab_v6`, 78 features | v1–v5 | None |
 | NFL props | `nfl_props_v3`, 12 prop types | v1–v2 | None found; its 12,804-prop result was not re-run here |
 
-**The separate Claude repository could not be reviewed.** `betting-analyst-quant-claude` returns "not found" to this server's GitHub token. The comparison below uses the Claude branch from closed PR #1 instead.
+### The separate Claude repository
 
-| On the Claude branch, not on `main` | Recommendation |
+Reviewed on 2026-12-16, once access was granted. It is the branch from closed PR #1 made standalone, with its own NFL models as the defaults. Its NBA, NHL and college basketball configs are older than those on `main`: v3 for NBA and NHL, and v5 for college basketball.
+
+Its game model is also called `nfl_v4`, but it is a different model. It adds team ratings built from past closing lines, trains toward the market, and uses separate blend weights per market. I tested it once against `main` on the same 1,046 games:
+
+| Measure | `main` | Claude repository | Closing line | Claude minus `main` (95% interval) |
+|---|---|---|---|---|
+| Moneyline log loss (primary) | 0.61815 | 0.61622 | 0.60598 | −0.0019 (−0.0065 to +0.0029) |
+| Margin error, points | 9.924 | 9.915 | 9.700 | −0.009 (−0.097 to +0.081) |
+| Total error, points | 10.567 | 10.429 | 10.239 | −0.137 (−0.246 to −0.029) |
+
+**The primary result is null.** Win probabilities and margins are not distinguishable. Totals are closer, but that was a secondary measure. Both models are worse than the closing line on all three measures, which agrees with the Claude repository's own README.
+
+| Claude repository component | Recommendation |
 |---|---|
-| Ratings built from past closing spreads | Test first; it uses the strongest information available |
-| Training targets smoothed toward the market | Test second |
-| Separate blend weights per market | Test; the NFL result above suggests lower weights |
-| `props_lab.py` and `nfl_props_v4` | Port the evaluation code before judging the model |
-| Its own `nfl_v4` | Rename; a different `nfl_v4` is on `main` |
+| Its `nfl_v4` | Do not promote. Rename it, so two models do not share one name |
+| Market-based total ratings | Retest on unseen games as a single pre-stated hypothesis |
+| Separate blend weights: 0.10 moneyline, 0.08 spread, 0 total | Adopt the idea; low weights match the evidence here |
+| `props_lab.py` and `nfl_props_v4` | Port the evaluation code first, then re-run its results, which I have not checked |
 
 ## Market-making simulator
 
@@ -113,14 +125,14 @@ The live shadow market maker, `pm_us_mm.py`, is separate code. By reading it, fi
 |---|---|---|---|
 | 1 | NBA, NHL, NCAAB | Join time-stamped closing and earlier prices | Each scored game has a price with a known capture time |
 | 2 | All | Seal a holdout before more tuning | The sealed range is recorded and no provider can read it |
-| 3 | NFL | Fix the push mismatch; test market-based ratings | One pre-stated test beats the line on unseen games, or a null is recorded |
+| 3 | NFL | Fix the push mismatch; retest market-based total ratings on unseen games | One pre-stated test beats the line on unseen games, or a null is recorded |
 | 4 | NBA | Compare the linear model with the ensemble against prices | The simpler model is chosen unless the ensemble adds something |
 | 5 | NHL | Use announced goalies with their announcement time | The goalie gain is measured on what was known at bet time |
 | 6 | NCAAB | Test early-season and neutral-site games separately | Calibration is reported for each group |
 | 7 | Props | Port `props_lab.py`; score against recorded prop prices | Results cover each prop type with sample sizes |
 | 8 | Market making | Close the 13 gaps, then replay recorded data | All 17 probes pass without expected failures |
 
-Further tuning on the current NFL games is not worth doing: 30 configurations, including the baseline, have now been scored on the same 1,046 games.
+Further tuning on the current NFL games is not worth doing: 31 configurations, including the baseline, have now been scored on the same 1,046 games.
 
 ## Server setup
 
@@ -150,18 +162,15 @@ The first script was run twice and gave the same results both times.
 
 ## Blockers
 
-1. The separate Claude repository is not accessible.
-2. There are no historical prices for NBA, NHL or college basketball.
-3. No holdout is sealed by any code path outside the tests. I did not open the holdout directory.
-4. Gemini's Round 1 NFL job failed both attempts, so there is no three-way comparison.
-5. The Claude worker's own Round 1 files are uncommitted on the server.
-6. This server's GitHub token is read-only. Its first attempt to push this branch and open a pull request was refused.
+1. There are no historical prices for NBA, NHL or college basketball.
+2. No holdout is sealed by any code path outside the tests. I did not open the holdout directory.
+3. Gemini's Round 1 NFL job failed both attempts, so there is no three-way comparison.
+4. The Claude worker's own Round 1 files are uncommitted on the server.
 
 ## Needs Nick's approval
 
-1. **Give this server's token write access to this repository** (contents and pull requests), and read access to `betting-analyst-quant-claude`, or confirm PR #1 holds everything that matters.
-2. **Choose a price source** for NBA, NHL and college basketball. A paid feed would be a purchase.
-3. **Approve a holdout range.** I suggest every game from 2026-12-16 onward, because no model has seen those.
-4. **Lower the NFL model weight in the paper-trading config,** currently 0.22. The evidence supports a value near zero against the closing line.
-5. **Turn on branch protection** for `main` and `deploy/prod`.
-6. **Approve the controller fixes** in PERSISTENT_AGENT.md, which touch shared code.
+1. **Choose a price source** for NBA, NHL and college basketball. A paid feed would be a purchase.
+2. **Approve a holdout range.** I suggest every game from 2026-12-16 onward, because no model has seen those.
+3. **Lower the NFL model weight in the paper-trading config,** currently 0.22. The evidence supports a value near zero against the closing line.
+4. **Turn on branch protection** for `main` and `deploy/prod`.
+5. **Approve the controller fixes** in PERSISTENT_AGENT.md, which touch shared code.

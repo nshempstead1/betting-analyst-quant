@@ -1044,6 +1044,12 @@ class TestMarketMakerEngine(unittest.TestCase):
             "cal-chart",
             "edge-bucket-tbl",
             "proj-acc-tbl",
+            "nt-trade",
+            "tab-trade",
+            "trd-book-grid",
+            "trd-fee-box",
+            "previewTradeTicket",
+            "loadTradeBook",
         ]:
             self.assertIn(marker, DASHBOARD_HTML, f"Missing marker in DASHBOARD_HTML: {marker}")
 

@@ -1134,6 +1134,81 @@ class TestMarketMakerEngine(unittest.TestCase):
         self.assertFalse(g4)
         self.assertIsNone(r4)
 
+    def test_reset_watch_window_snapshot_and_trade_ui(self) -> None:
+        from betting_analyst.dashboard import (
+            DASHBOARD_HTML,
+            _fetch_reset_watch_snapshot,
+            compute_thu_reset_window,
+        )
+
+        # 1. Normal Wed afternoon -> Thu 8:00 AM EST (13:00 UTC)
+        w_wed = compute_thu_reset_window(datetime(2026, 12, 16, 22, 45, 0, tzinfo=timezone.utc))
+        self.assertEqual(w_wed["phase"], "normal")
+        self.assertEqual(w_wed["next_reopen_utc"], "2026-12-17T13:00:00Z")
+
+        # 2. Inside Thu 6:00-8:00 AM EST maintenance window (7:30 AM EST = 12:30 UTC)
+        w_maint = compute_thu_reset_window(datetime(2026, 12, 17, 12, 30, 0, tzinfo=timezone.utc))
+        self.assertEqual(w_maint["phase"], "maintenance")
+        self.assertEqual(w_maint["seconds_to_reopen"], 1800)
+
+        # 3. Fresh reopen window (Thu 8:05 AM EST = 13:05 UTC)
+        w_fresh = compute_thu_reset_window(datetime(2026, 12, 17, 13, 5, 0, tzinfo=timezone.utc))
+        self.assertEqual(w_fresh["phase"], "fresh_reopen")
+
+        # 4. Parallel reset watch snapshot detects empty queue, spread gap, and bid imbalance
+        fake_books = {
+            "tec-nfl-champ-2027-02-14-w-chibea": {
+                "ok": True,
+                "market_slug": "tec-nfl-champ-2027-02-14-w-chibea",
+                "title": "Bears Super Bowl 2027",
+                "status": "MARKET_STATUS_OPEN",
+                "tick": 0.01,
+                "checked_utc": "2026-12-17T13:00:05Z",
+                "yes_bid": 0.09,
+                "yes_ask": 0.10,
+                "spread_cents": 1.0,
+                "yes_bids": [{"price": 0.09, "contracts": 10.0, "usd": 0.90}],
+                "yes_asks": [{"price": 0.10, "contracts": 500.0, "usd": 50.0}],
+            },
+            "tec-nfl-nfcchamp-2027-01-31-w-chi": {
+                "ok": True,
+                "market_slug": "tec-nfl-nfcchamp-2027-01-31-w-chi",
+                "title": "Bears NFC Champ 2027",
+                "status": "MARKET_STATUS_OPEN",
+                "tick": 0.01,
+                "checked_utc": "2026-12-17T13:00:05Z",
+                "yes_bid": 0.16,
+                "yes_ask": 0.18,
+                "spread_cents": 2.0,
+                "yes_bids": [{"price": 0.16, "contracts": 4000.0, "usd": 640.0}],
+                "yes_asks": [{"price": 0.18, "contracts": 1000.0, "usd": 180.0}],
+            },
+        }
+        snap = _fetch_reset_watch_snapshot(
+            ["tec-nfl-champ-2027-02-14-w-chibea", "tec-nfl-nfcchamp-2027-01-31-w-chi"],
+            book_fetcher=lambda s: fake_books[s],
+            now_utc=datetime(2026, 12, 17, 13, 0, 5, tzinfo=timezone.utc),
+        )
+        self.assertTrue(snap["ok"])
+        self.assertEqual(snap["reset_window"]["phase"], "fresh_reopen")
+        m_sb, m_nfc = snap["markets"]
+        self.assertTrue(m_sb["empty_bid_queue"])
+        self.assertIsNone(m_sb["gap_tick_bid"])
+        self.assertFalse(m_nfc["empty_bid_queue"])
+        self.assertEqual(m_nfc["gap_tick_bid"], 0.17)
+        self.assertEqual(m_nfc["bid_imbalance_pct"], 80.0)
+
+        # 5. Dashboard HTML wires Reset Watch Strip strictly as human-confirmed prefill
+        for marker in (
+            'id="rw-panel"',
+            'id="rw-clock-pill"',
+            'id="rw-cards"',
+            "/api/market/reset_watch",
+            "prefillResetWatchOrder",
+            "addCurrentMarketToResetWatch",
+        ):
+            self.assertIn(marker, DASHBOARD_HTML)
+
 
 if __name__ == "__main__":
     unittest.main()

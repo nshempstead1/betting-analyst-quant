@@ -23,11 +23,13 @@ import threading
 import time
 import uuid
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -362,6 +364,159 @@ def _fetch_live_pm_us_book(slug: str) -> dict[str, Any]:
     with _MARKET_SEARCH_LOCK:
         _MARKET_BOOK_CACHE[mslug] = (now_ts, payload)
     return dict(payload)
+
+
+DEFAULT_RESET_WATCH_MARKETS: list[dict[str, Any]] = [
+    {
+        "slug": "aec-nfl-chi-buf-2026-12-19",
+        "label": "Bears ML (Sat Dec 19)",
+        "default_ask_target": 0.4100,
+        "default_bid_target": 0.4100,
+    },
+    {
+        "slug": "tec-nfl-champ-2027-02-14-w-chibea",
+        "label": "Bears Super Bowl 2027",
+        "default_ask_target": 0.0900,
+        "default_bid_target": 0.0900,
+    },
+    {
+        "slug": "tec-nfl-nfcchamp-2027-01-31-w-chi",
+        "label": "Bears NFC Champ 2027",
+        "default_ask_target": 0.1700,
+        "default_bid_target": 0.1700,
+    },
+]
+_DEFAULT_RESET_LABELS: dict[str, str] = {m["slug"]: m["label"] for m in DEFAULT_RESET_WATCH_MARKETS}
+
+
+def compute_thu_reset_window(now_utc: datetime | None = None) -> dict[str, Any]:
+    """Compute Polymarket US Thursday 6:00-8:00 AM ET maintenance reset & 8:00 AM ET reopen countdown."""
+    now = now_utc or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    else:
+        now = now.astimezone(timezone.utc)
+
+    et_tz = ZoneInfo("America/New_York")
+    now_et = now.astimezone(et_tz)
+
+    # Monday=0 ... Thursday=3
+    days_to_thu = (3 - now_et.weekday()) % 7
+    thu_date = now_et.date() + timedelta(days=days_to_thu)
+    win_start = datetime(thu_date.year, thu_date.month, thu_date.day, 6, 0, 0, tzinfo=et_tz)
+    win_reopen = datetime(thu_date.year, thu_date.month, thu_date.day, 8, 0, 0, tzinfo=et_tz)
+    fresh_end = datetime(thu_date.year, thu_date.month, thu_date.day, 8, 15, 0, tzinfo=et_tz)
+
+    if win_start <= now_et < win_reopen:
+        phase = "maintenance"
+        next_start = win_start + timedelta(days=7)
+        next_reopen = win_reopen
+    elif win_reopen <= now_et < fresh_end:
+        phase = "fresh_reopen"
+        next_start = win_start + timedelta(days=7)
+        next_reopen = win_reopen + timedelta(days=7)
+    else:
+        phase = "normal"
+        if now_et >= win_reopen:
+            win_start = win_start + timedelta(days=7)
+            win_reopen = win_reopen + timedelta(days=7)
+        next_start = win_start
+        next_reopen = win_reopen
+
+    return {
+        "checked_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "now_et": now_et.strftime("%Y-%m-%d %H:%M:%S %Z"),
+        "phase": phase,
+        "next_reset_start_utc": next_start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "next_reset_start_et": next_start.strftime("%a %b %d, %I:%M %p %Z"),
+        "next_reopen_utc": next_reopen.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "next_reopen_et": next_reopen.strftime("%a %b %d, %I:%M %p %Z"),
+        "seconds_to_reset_start": max(0, int((next_start.astimezone(timezone.utc) - now).total_seconds())),
+        "seconds_to_reopen": max(0, int((next_reopen.astimezone(timezone.utc) - now).total_seconds())),
+    }
+
+
+def _fetch_reset_watch_snapshot(
+    slugs: list[str] | None = None,
+    *,
+    book_fetcher: Callable[[str], dict[str, Any]] | None = None,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Read-only parallel order-book snapshot for Reset Queue & Low-Ask Watch Strip."""
+    clean_slugs: list[str] = []
+    seen: set[str] = set()
+    for raw in (slugs or [m["slug"] for m in DEFAULT_RESET_WATCH_MARKETS]):
+        s = str(raw or "").strip()
+        if len(s) >= 4 and s not in seen:
+            seen.add(s)
+            clean_slugs.append(s)
+        if len(clean_slugs) >= 8:
+            break
+    if not clean_slugs:
+        clean_slugs = [m["slug"] for m in DEFAULT_RESET_WATCH_MARKETS]
+
+    fetcher = book_fetcher or _fetch_live_pm_us_book
+    reset_win = compute_thu_reset_window(now_utc)
+
+    def _one(slug: str) -> dict[str, Any]:
+        bk = fetcher(slug) or {}
+        if not bk.get("ok"):
+            return {
+                "slug": slug,
+                "label": _DEFAULT_RESET_LABELS.get(slug, slug),
+                "ok": False,
+                "error": str(bk.get("error") or "Book unavailable"),
+                "checked_utc": bk.get("checked_utc") or reset_win["checked_utc"],
+            }
+        yes_bids = bk.get("yes_bids") or []
+        yes_asks = bk.get("yes_asks") or []
+        top_bid = yes_bids[0] if yes_bids else {}
+        top_ask = yes_asks[0] if yes_asks else {}
+        best_bid = bk.get("yes_bid")
+        best_ask = bk.get("yes_ask")
+        bid_qty = float(top_bid.get("contracts") or 0.0)
+        bid_usd = float(top_bid.get("usd") or 0.0)
+        ask_qty = float(top_ask.get("contracts") or 0.0)
+        ask_usd = float(top_ask.get("usd") or 0.0)
+        tick = float(bk.get("tick") or 0.01)
+        tot_qty = bid_qty + ask_qty
+        bid_imb_pct = round((bid_qty / tot_qty) * 100.0, 1) if tot_qty > 0 else None
+
+        gap_tick_bid = None
+        if best_bid is not None and best_ask is not None and (best_ask - best_bid) >= (2.0 * tick - 1e-9):
+            gap_tick_bid = round(best_bid + tick, 4)
+
+        return {
+            "slug": bk.get("market_slug") or slug,
+            "label": _DEFAULT_RESET_LABELS.get(slug) or str(bk.get("title") or slug),
+            "title": str(bk.get("title") or bk.get("question") or slug),
+            "ok": True,
+            "status": str(bk.get("status") or ""),
+            "tick": tick,
+            "checked_utc": str(bk.get("checked_utc") or reset_win["checked_utc"]),
+            "price_source": str(bk.get("price_source") or "bestBid/bestAsk & book bids/offers"),
+            "best_bid": best_bid,
+            "best_bid_qty": round(bid_qty, 2),
+            "best_bid_usd": round(bid_usd, 2),
+            "best_ask": best_ask,
+            "best_ask_qty": round(ask_qty, 2),
+            "best_ask_usd": round(ask_usd, 2),
+            "spread_cents": bk.get("spread_cents"),
+            "last_trade_px": bk.get("last_trade_px"),
+            "bid_imbalance_pct": bid_imb_pct,
+            "empty_bid_queue": bool(bid_qty < 25.0),
+            "gap_tick_bid": gap_tick_bid,
+        }
+
+    with ThreadPoolExecutor(max_workers=min(4, len(clean_slugs))) as pool:
+        markets = list(pool.map(_one, clean_slugs))
+
+    return {
+        "ok": True,
+        "checked_utc": reset_win["checked_utc"],
+        "reset_window": reset_win,
+        "markets": markets,
+    }
 
 
 def is_live_trading_armed(include_account: bool) -> bool:
@@ -1461,6 +1616,20 @@ DASHBOARD_HTML = """<!doctype html>
     .mn-btn svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
     .mn-btn.active { color:var(--blue); background:rgba(56,189,248,0.10); }
   }
+  /* Reset Queue & Low-Ask Watch Strip (Trade API tab) */
+  .rw-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(265px, 1fr)); gap:10px; }
+  .rw-card { background:rgba(15,23,42,0.58); border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:grid; gap:8px; transition:border-color 0.2s, box-shadow 0.2s; }
+  .rw-card.rw-hit { border-color:rgba(16,185,129,0.85); box-shadow:0 0 0 1px rgba(16,185,129,0.35), 0 0 16px rgba(16,185,129,0.16); background:rgba(6,78,59,0.18); }
+  .rw-card.rw-empty { border-color:rgba(56,189,248,0.85); box-shadow:0 0 0 1px rgba(56,189,248,0.3); background:rgba(14,116,144,0.16); }
+  .rw-card.rw-gap { border-color:rgba(245,158,11,0.7); }
+  .rw-nums { display:grid; grid-template-columns:1fr 1fr; gap:8px; background:rgba(2,6,23,0.45); border:1px solid rgba(148,163,184,0.14); border-radius:8px; padding:7px 9px; }
+  .rw-bar { height:5px; border-radius:999px; background:rgba(239,68,68,0.38); overflow:hidden; }
+  .rw-bar > span { display:block; height:100%; background:var(--green); transition:width 0.25s; }
+  .rw-tgt-row { display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11px; }
+  .rw-tgt-row label { display:grid; gap:3px; color:var(--muted); font-weight:600; }
+  .rw-tgt-row input { padding:4px 6px; font-size:12px; font-weight:700; width:100%; }
+  .rw-btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .rw-flash { box-shadow:0 0 0 2px var(--green), 0 0 18px rgba(16,185,129,0.4) !important; }
 </style>
 </head>
 <body>
@@ -1842,6 +2011,38 @@ DASHBOARD_HTML = """<!doctype html>
         Flat <span class="pos">0.0695</span> taker fee + <b>70% daily API rebate</b> thru Dec 31, 2026 (<b>~81% cheaper</b> than App Tier 1) &bull; <b>$0 fee</b> Post-Only GTC makers &bull; exact exchange ticks.
       </span>
       <span id="trd-bp-pill" class="pill live">Avail: $0.00</span>
+    </div>
+
+    <!-- RESET QUEUE & LOW-ASK WATCH STRIP (HUMAN-CONFIRMED PREFILL ONLY) -->
+    <div id="rw-panel" class="card" style="display:grid;gap:10px;border-color:rgba(56,189,248,0.35);">
+      <div class="bar-row" style="gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <b style="font-size:14px;">Reset Queue &amp; Low-Ask Watch Strip</b>
+          <span id="rw-clock-pill" class="pill">Thu 8:00 AM ET Reopen: &mdash;</span>
+          <span id="rw-alert-pill" class="pill hidden"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <label class="sub" style="display:flex;align-items:center;gap:4px;font-size:11.5px;">
+            Auto:
+            <select id="rw-poll-sec" onchange="onResetWatchPollChange()" style="padding:3px 6px;font-size:11.5px;">
+              <option value="0">Off</option>
+              <option value="15" selected>15s</option>
+              <option value="5">5s (Reset Live)</option>
+            </select>
+          </label>
+          <label class="sub" style="display:flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer;" title="Play a short chime when a Low-Ask target hits or a bid queue empties">
+            <input id="rw-sound" type="checkbox" onchange="onResetWatchSoundChange()"/> Chime
+          </label>
+          <button class="qbtn" onclick="addCurrentMarketToResetWatch()" title="Pin whichever market is currently loaded below into this watch strip">+ Watch Loaded</button>
+          <button class="qbtn active" onclick="loadResetWatch(true)">&#8635; Refresh</button>
+        </div>
+      </div>
+      <div id="rw-sub" class="sub" style="font-size:11.5px;">
+        Monitors live <code>bestBid</code> queue depth &amp; <code>bestAsk</code> offers across your watched Bears markets. Every <b>Thu 6:00&ndash;8:00 AM ET</b> GTC orders clear &mdash; 1-click buttons prefill the ticket below for your review (never auto-submits).
+      </div>
+      <div id="rw-cards" class="rw-grid">
+        <div class="sub">Loading live watched books...</div>
+      </div>
     </div>
 
     <div class="desk-grid">
@@ -2268,6 +2469,7 @@ function showTab(t) {
   if (t === 'mm') renderMarketMaker();
   if (t === 'claude') renderClaude();
   if (t === 'trade') initTradeTab();
+  else stopResetWatchTimers();
 }
 
 // Claude board: its own read-only file and endpoint. Orders use the dashboard's normal preview and confirm steps.
@@ -2558,6 +2760,333 @@ let TRD_BOOK = null;
 let TRD_SIDE = 'YES';
 let TRD_SEARCH_RESULTS = [];
 
+// =========================================================================
+// RESET QUEUE & LOW-ASK WATCH STRIP (READ-ONLY MONITOR + 1-CLICK PREFILL)
+// =========================================================================
+const RW_STORAGE_KEY = 'pm_reset_watch_v1';
+const RW_DEFAULT_ITEMS = [
+  { slug: 'aec-nfl-chi-buf-2026-12-19', label: 'Bears ML (Sat Dec 19)', askTarget: 0.4100, bidTarget: 0.4100, builtin: true },
+  { slug: 'tec-nfl-champ-2027-02-14-w-chibea', label: 'Bears Super Bowl 2027', askTarget: 0.0900, bidTarget: 0.0900, builtin: true },
+  { slug: 'tec-nfl-nfcchamp-2027-01-31-w-chi', label: 'Bears NFC Champ 2027', askTarget: 0.1700, bidTarget: 0.1700, builtin: true },
+];
+let RW_STATE = null;
+let RW_SNAPSHOT = null;
+let RW_POLL_TIMER = null;
+let RW_CLOCK_TIMER = null;
+let RW_LAST_CHIME_KEY = '';
+
+function _rwLoadState() {
+  if (RW_STATE) return RW_STATE;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(RW_STORAGE_KEY) || 'null'); } catch (_) {}
+  const items = Array.isArray(saved?.items) && saved.items.length
+    ? saved.items.map(it => ({
+        slug: String(it.slug || '').trim(),
+        label: String(it.label || it.slug || ''),
+        askTarget: Number(it.askTarget),
+        bidTarget: Number(it.bidTarget),
+        builtin: Boolean(it.builtin),
+      })).filter(it => it.slug.length >= 4)
+    : RW_DEFAULT_ITEMS.map(x => ({ ...x }));
+  RW_STATE = {
+    items: items.length ? items : RW_DEFAULT_ITEMS.map(x => ({ ...x })),
+    pollSec: (saved && typeof saved.pollSec === 'number') ? saved.pollSec : 15,
+    sound: Boolean(saved?.sound),
+  };
+  return RW_STATE;
+}
+function _rwSaveState() {
+  if (!RW_STATE) return;
+  try { localStorage.setItem(RW_STORAGE_KEY, JSON.stringify(RW_STATE)); } catch (_) {}
+}
+function stopResetWatchTimers() {
+  if (RW_POLL_TIMER) { clearInterval(RW_POLL_TIMER); RW_POLL_TIMER = null; }
+  if (RW_CLOCK_TIMER) { clearInterval(RW_CLOCK_TIMER); RW_CLOCK_TIMER = null; }
+}
+function _rwScheduleTimers() {
+  stopResetWatchTimers();
+  if (CUR_TAB !== 'trade' || window.__STATIC_OVERVIEW__) return;
+  const st = _rwLoadState();
+  if (st.pollSec > 0) {
+    RW_POLL_TIMER = setInterval(() => {
+      if (CUR_TAB === 'trade' && !document.hidden) loadResetWatch(false);
+    }, st.pollSec * 1000);
+  }
+  RW_CLOCK_TIMER = setInterval(_rwRenderClock, 1000);
+}
+function onResetWatchPollChange() {
+  const st = _rwLoadState();
+  st.pollSec = Number(document.getElementById('rw-poll-sec')?.value || 0);
+  _rwSaveState();
+  _rwScheduleTimers();
+}
+function onResetWatchSoundChange() {
+  const st = _rwLoadState();
+  st.sound = Boolean(document.getElementById('rw-sound')?.checked);
+  _rwSaveState();
+  if (st.sound) _rwPlayChime();
+}
+function _rwPlayChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.29);
+  } catch (_) {}
+}
+function _rwFmtDur(totalSec) {
+  const s = Math.max(0, Math.floor(Number(totalSec || 0)));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  const pad = n => String(n).padStart(2, '0');
+  if (d > 0) return `${d}d ${pad(h)}h ${pad(m)}m`;
+  return `${pad(h)}:${pad(m)}:${pad(rem)}`;
+}
+function _rwRenderClock() {
+  const el = document.getElementById('rw-clock-pill');
+  const rw = RW_SNAPSHOT?.reset_window;
+  if (!el || !rw) return;
+  const nowMs = Date.now();
+  const reopenMs = Date.parse(rw.next_reopen_utc || '');
+  const startMs = Date.parse(rw.next_reset_start_utc || '');
+  if (rw.phase === 'maintenance') {
+    const secLeft = Number.isFinite(reopenMs) ? Math.max(0, (reopenMs - nowMs) / 1000) : rw.seconds_to_reopen;
+    el.className = 'pill warn';
+    el.textContent = `MAINTENANCE ACTIVE (GTCs Cleared) • Reopens in ${_rwFmtDur(secLeft)}`;
+  } else if (rw.phase === 'fresh_reopen') {
+    el.className = 'pill live';
+    el.textContent = 'FRESH 8:00 AM ET REOPEN • #1 FIFO Window Live';
+  } else {
+    const secLeft = Number.isFinite(reopenMs) ? Math.max(0, (reopenMs - nowMs) / 1000) : rw.seconds_to_reopen;
+    const cancelLeft = Number.isFinite(startMs) ? Math.max(0, (startMs - nowMs) / 1000) : rw.seconds_to_reset_start;
+    el.className = (cancelLeft <= 3600) ? 'pill warn' : 'pill';
+    el.textContent = `Thu 8:00 AM ET Reopen: ${_rwFmtDur(secLeft)} (${rw.next_reopen_et || ''})`;
+  }
+}
+async function loadResetWatch(force) {
+  if (window.__STATIC_OVERVIEW__) return;
+  const st = _rwLoadState();
+  const pollEl = document.getElementById('rw-poll-sec');
+  const sndEl = document.getElementById('rw-sound');
+  if (pollEl) pollEl.value = String(st.pollSec);
+  if (sndEl) sndEl.checked = Boolean(st.sound);
+  const slugs = st.items.map(i => i.slug).join(',');
+  try {
+    const r = await fetch(`/api/market/reset_watch?slugs=${encodeURIComponent(slugs)}${force ? '&_=' + Date.now() : ''}`);
+    const d = await r.json();
+    if (!r.ok || !d.ok) return;
+    RW_SNAPSHOT = d;
+    _rwRenderClock();
+    renderResetWatch();
+  } catch (err) {
+    const box = document.getElementById('rw-cards');
+    if (box && !RW_SNAPSHOT) box.innerHTML = `<div class="neg">${escHtml(String(err))}</div>`;
+  }
+}
+function setResetWatchTarget(slug, field, rawVal) {
+  const st = _rwLoadState();
+  const item = st.items.find(x => x.slug === slug);
+  const num = Number(rawVal);
+  if (!item || !Number.isFinite(num) || num <= 0 || num >= 1) return;
+  item[field] = Number(num.toFixed(4));
+  _rwSaveState();
+  renderResetWatch();
+}
+function addCurrentMarketToResetWatch() {
+  if (!TRD_BOOK?.market_slug) {
+    alert('Load a market into the order book below first, then click + Watch Loaded.');
+    return;
+  }
+  const st = _rwLoadState();
+  const slug = TRD_BOOK.market_slug;
+  if (st.items.some(x => x.slug === slug)) {
+    loadResetWatch(true);
+    return;
+  }
+  if (st.items.length >= 8) {
+    alert('Watch strip holds up to 8 markets. Remove one before adding another.');
+    return;
+  }
+  const bid = Number(TRD_BOOK.yes_bid ?? TRD_BOOK.yes_ask ?? 0.5);
+  const ask = Number(TRD_BOOK.yes_ask ?? bid);
+  st.items.push({
+    slug,
+    label: String(TRD_BOOK.title || TRD_BOOK.question || slug).slice(0, 36),
+    askTarget: Number(Math.max(0.01, Math.min(0.99, bid)).toFixed(4)),
+    bidTarget: Number(Math.max(0.01, Math.min(0.99, bid)).toFixed(4)),
+    builtin: false,
+  });
+  _rwSaveState();
+  loadResetWatch(true);
+}
+function removeResetWatchSlug(slug) {
+  const st = _rwLoadState();
+  st.items = st.items.filter(x => x.slug !== slug);
+  if (!st.items.length) st.items = RW_DEFAULT_ITEMS.map(x => ({ ...x }));
+  _rwSaveState();
+  loadResetWatch(true);
+}
+async function prefillResetWatchOrder(slug, style, targetPrice) {
+  await loadTradeBook(slug, 'YES');
+  const stSel = document.getElementById('trd-style');
+  if (stSel) stSel.value = (style === 'ioc') ? 'ioc' : 'maker';
+  const tk = Number(TRD_BOOK?.tick || 0.01);
+  const dec = _tickDecimals(tk);
+  const pxNum = Number(targetPrice);
+  const pxInp = document.getElementById('trd-px');
+  if (pxInp && Number.isFinite(pxNum) && pxNum > 0 && pxNum < 1) {
+    const snapped = Math.min(0.99, Math.max(0.01, Math.round(pxNum / tk) * tk));
+    pxInp.value = snapped.toFixed(dec);
+  } else {
+    snapTradePrice(style === 'ioc' ? 'ask' : 'bid');
+  }
+  recalcTradeTicket();
+  const prevBtn = document.getElementById('btn-trd-preview');
+  if (prevBtn) {
+    prevBtn.classList.add('rw-flash');
+    prevBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => prevBtn.classList.remove('rw-flash'), 1600);
+  }
+}
+function renderResetWatch() {
+  const box = document.getElementById('rw-cards');
+  const subEl = document.getElementById('rw-sub');
+  const alertPill = document.getElementById('rw-alert-pill');
+  if (!box) return;
+  const st = _rwLoadState();
+  const snap = RW_SNAPSHOT;
+  if (!snap || !Array.isArray(snap.markets)) {
+    box.innerHTML = '<div class="sub">Loading live watched books...</div>';
+    return;
+  }
+  if (subEl) {
+    subEl.innerHTML = `Checked <b>${escHtml(snap.checked_utc || '')}</b> &bull; <code>bestBid/bestAsk &amp; book bids/offers</code> &bull; Every <b>Thu 6:00&ndash;8:00 AM ET</b> GTC orders clear. Buttons only <b>prefill</b> your Order Ticket below (never auto-submit).`;
+  }
+
+  const bySlug = {};
+  snap.markets.forEach(m => { bySlug[m.slug] = m; });
+
+  const triggeredKeys = [];
+  box.innerHTML = st.items.map(cfg => {
+    const m = bySlug[cfg.slug];
+    if (!m || !m.ok) {
+      return `<div class="rw-card">
+        <div class="bar-row"><b>${escHtml(cfg.label)}</b>${cfg.builtin ? '' : `<button class="qbtn" onclick="removeResetWatchSlug('${escHtml(cfg.slug)}')">&#10005;</button>`}</div>
+        <div class="neg" style="font-size:11.5px;">${escHtml(m?.error || 'Book unavailable')}</div>
+      </div>`;
+    }
+    const tk = Number(m.tick || 0.01);
+    const dec = _tickDecimals(tk);
+    const bid = m.best_bid;
+    const ask = m.best_ask;
+    const askTgt = Number.isFinite(cfg.askTarget) ? cfg.askTarget : (bid ?? ask ?? 0.5);
+    const bidTgt = Number.isFinite(cfg.bidTarget) ? cfg.bidTarget : (m.gap_tick_bid ?? bid ?? 0.5);
+    const lowAskHit = (ask != null && ask <= askTgt + 1e-9);
+    const emptyQ = Boolean(m.empty_bid_queue);
+    const gapOpen = (m.gap_tick_bid != null);
+
+    let cardCls = 'rw-card';
+    let badgeHtml = `<span class="badge b-mod">Queue: ${Math.round(Number(m.best_bid_qty || 0)).toLocaleString()} sh</span>`;
+    if (lowAskHit) {
+      cardCls += ' rw-hit';
+      badgeHtml = `<span class="badge b-gold">LOW ASK HIT (&le; $${askTgt.toFixed(dec)})</span>`;
+      triggeredKeys.push(`ask:${cfg.slug}:${ask}`);
+    } else if (emptyQ) {
+      cardCls += ' rw-empty';
+      badgeHtml = `<span class="badge b-sharp">#1 FIFO EMPTY QUEUE</span>`;
+      triggeredKeys.push(`empty:${cfg.slug}`);
+    } else if (gapOpen) {
+      cardCls += ' rw-gap';
+      badgeHtml = `<span class="badge b-gold">GAP OPEN ($${Number(m.gap_tick_bid).toFixed(dec)} #1 Bid)</span>`;
+    }
+
+    const imb = (m.bid_imbalance_pct != null) ? Number(m.bid_imbalance_pct) : 50;
+    const makerPx = gapOpen ? Number(m.gap_tick_bid) : bidTgt;
+    const makerLbl = emptyQ
+      ? `Bid #1 $${makerPx.toFixed(dec)} (0%)`
+      : (gapOpen ? `Jump Bid $${makerPx.toFixed(dec)} (0%)` : `Maker Bid $${makerPx.toFixed(dec)}`);
+    const askPx = (ask != null) ? Number(ask) : askTgt;
+    const askLbl = lowAskHit ? `Snipe Ask $${askPx.toFixed(dec)}!` : `Take Ask $${askPx.toFixed(dec)}`;
+
+    return `<div class="${cardCls}">
+      <div class="bar-row" style="align-items:flex-start;gap:6px;">
+        <div>
+          <div style="font-weight:800;font-size:13px;line-height:1.25;">${escHtml(cfg.label)}</div>
+          <div class="sub" style="font-size:10.5px;"><code>${escHtml(m.slug)}</code> &bull; Tick $${tk.toFixed(dec)}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:4px;">
+          ${badgeHtml}
+          ${cfg.builtin ? '' : `<button class="qbtn" style="padding:2px 6px;" onclick="removeResetWatchSlug('${escHtml(cfg.slug)}')" title="Remove from watch strip">&#10005;</button>`}
+        </div>
+      </div>
+
+      <div class="rw-nums">
+        <div>
+          <div class="sub" style="font-size:10.5px;">Best Bid (Queue Ahead)</div>
+          <div class="pos" style="font-weight:800;font-size:14px;">${bid != null ? '$' + Number(bid).toFixed(dec) : '—'} <span class="sub" style="font-size:11px;">(${_fmtCentsExact(bid, tk)})</span></div>
+          <div class="sub" style="font-size:11px;"><b>${Math.round(Number(m.best_bid_qty || 0)).toLocaleString()}</b> sh ($${Math.round(Number(m.best_bid_usd || 0)).toLocaleString()})</div>
+        </div>
+        <div style="text-align:right;">
+          <div class="sub" style="font-size:10.5px;">Best Ask (Depth Left)</div>
+          <div class="neg" style="font-weight:800;font-size:14px;">${ask != null ? '$' + Number(ask).toFixed(dec) : '—'} <span class="sub" style="font-size:11px;">(${_fmtCentsExact(ask, tk)})</span></div>
+          <div class="sub" style="font-size:11px;"><b>${Math.round(Number(m.best_ask_qty || 0)).toLocaleString()}</b> sh ($${Math.round(Number(m.best_ask_usd || 0)).toLocaleString()})</div>
+        </div>
+      </div>
+
+      <div style="display:grid;gap:3px;">
+        <div class="bar-row" style="font-size:10.5px;">
+          <span class="pos">Bid Pressure ${imb.toFixed(0)}%</span>
+          <span class="sub">${m.spread_cents != null ? Number(m.spread_cents).toFixed(tk < 0.01 ? 2 : 1) + 'c spread' : ''}</span>
+          <span class="neg">Ask ${(100 - imb).toFixed(0)}%</span>
+        </div>
+        <div class="rw-bar"><span style="width:${Math.max(4, Math.min(96, imb))}%;"></span></div>
+      </div>
+
+      <div class="rw-tgt-row">
+        <label>Alert Ask &le; ($)
+          <input type="number" step="${tk}" min="0.01" max="0.99" value="${askTgt.toFixed(dec)}" onchange="setResetWatchTarget('${escHtml(cfg.slug)}','askTarget',this.value)"/>
+        </label>
+        <label>Reset Maker Bid ($)
+          <input type="number" step="${tk}" min="0.01" max="0.99" value="${bidTgt.toFixed(dec)}" onchange="setResetWatchTarget('${escHtml(cfg.slug)}','bidTarget',this.value)"/>
+        </label>
+      </div>
+
+      <div class="rw-btns">
+        <button class="qbtn ${emptyQ || gapOpen ? 'active' : ''}" style="padding:6px 8px;font-size:11.5px;font-weight:700;" onclick="prefillResetWatchOrder('${escHtml(cfg.slug)}','maker',${makerPx})">${makerLbl}</button>
+        <button class="${lowAskHit ? 'btn-primary' : 'qbtn'}" style="padding:6px 8px;font-size:11.5px;font-weight:700;" onclick="prefillResetWatchOrder('${escHtml(cfg.slug)}','ioc',${askPx})">${askLbl}</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  if (alertPill) {
+    if (triggeredKeys.length) {
+      alertPill.classList.remove('hidden');
+      alertPill.className = 'pill live';
+      alertPill.textContent = `${triggeredKeys.length} Target Ready`;
+      const sig = triggeredKeys.join('|');
+      if (st.sound && sig !== RW_LAST_CHIME_KEY) {
+        RW_LAST_CHIME_KEY = sig;
+        _rwPlayChime();
+      }
+    } else {
+      alertPill.classList.add('hidden');
+      RW_LAST_CHIME_KEY = '';
+    }
+  }
+}
+
 function _tickDecimals(tick) {
   const s = String(Number(tick || 0.01));
   const dot = s.indexOf('.');
@@ -2581,6 +3110,8 @@ function _syncTradeBpPill() {
 }
 function initTradeTab() {
   _syncTradeBpPill();
+  loadResetWatch(false);
+  _rwScheduleTimers();
   if (!TRD_BOOK && !window.__STATIC_OVERVIEW__) {
     loadTradeBook('aec-nfl-chi-buf-2026-12-19', 'YES');
   } else {
@@ -5386,6 +5917,15 @@ def make_handler(
                 try:
                     res = _fetch_live_pm_us_book(slug)
                     self._send_json(200 if res.get("ok") else 400, res)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/market/reset_watch":
+                qs = parse_qs(parsed.query)
+                raw_slugs = (qs.get("slugs") or [""])[0]
+                slugs = [s.strip() for s in raw_slugs.split(",") if s.strip()] if raw_slugs else None
+                try:
+                    res = _fetch_reset_watch_snapshot(slugs)
+                    self._send_json(200, res)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/refresh-status":

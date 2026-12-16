@@ -8,7 +8,11 @@ Updated 2026-12-16. Read `docs/ASSESSMENT.md` for the evidence.
 - Pinnacle odds for new games are recorded every 30 minutes in `/opt/quant-lab-v2/data/forward_tape/pinnacle`, since 2026-12-15.
 - Nothing is ready for promotion. Promotion and merging are Nick's decisions.
 
+- `claude_v1` is built: better than the current NBA and college models, level on NHL and NFL. See `docs/CLAUDE_V1.md`.
+- Its first 77 forward forecasts are in `forecasts/`.
+
 ## Next
+0. Price new slates with `models/price.py` and grade them with `models/grade.py`.
 1. Wait for Nick's decision on the holdout range.
 2. Match the recorded Pinnacle prices to NBA, NHL and NCAAB games and results.
 3. Retest market-based NFL total ratings on unseen games, as one pre-stated hypothesis.

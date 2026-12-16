@@ -158,7 +158,7 @@ Worker gaps, the proposed fixes and authentication are in [PERSISTENT_AGENT.md](
 
 ## Test results
 
-The full suite ran 127 tests on this branch: `OK (expected failures=19)`. An expected failure is a reproduced defect, not a passing check. When the defect is fixed, the marker must be removed or the run fails.
+The full suite ran 135 tests on this branch: `OK (expected failures=19)`. An expected failure is a reproduced defect, not a passing check. When the defect is fixed, the marker must be removed or the run fails.
 
 | File | Tests | Expected failures |
 |---|---|---|

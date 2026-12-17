@@ -125,6 +125,12 @@ def run_morning_refresh_and_grade() -> dict[str, Any]:
             summary["graded_counts"]["NFL_PROPS"] = grade_nfl_prop_trades(DEFAULT_PROPS_LEDGER, refresh_stats=False)
         except Exception as exc:
             summary["errors"].append(f"grade_NFL_PROPS: {exc}")
+    try:
+        from betting_analyst.model_arena import grade_arena_ledger
+
+        summary["graded_counts"]["MODEL_ARENA"] = grade_arena_ledger(refresh_scores=False)
+    except Exception as exc:
+        summary["errors"].append(f"grade_MODEL_ARENA: {exc}")
 
     rep = save_daily_health_report()
     summary["health_report"] = str(rep)
@@ -154,6 +160,15 @@ def run_public_snapshots() -> dict[str, Any]:
     except Exception as exc:
         print(f"[Snapshot WARN] book_edge failed: {exc}", flush=True)
         summary["errors"].append(f"book_edge: {exc}")
+    try:
+        from betting_analyst.model_arena import run_arena_snapshot
+
+        ar = run_arena_snapshot()
+        summary["model_arena_added"] = ar.get("added_by_provider") or {}
+        summary["model_arena_consensus"] = len(ar.get("consensus_board") or [])
+    except Exception as exc:
+        print(f"[Snapshot WARN] model_arena failed: {exc}", flush=True)
+        summary["errors"].append(f"model_arena: {exc}")
     return summary
 
 
@@ -184,6 +199,12 @@ def run_clv_capture_pass() -> dict[str, Any]:
             summary["updated"]["NFL_PROPS"] = capture_props_close(DEFAULT_PROPS_LEDGER, pause_s=0.30)
         except Exception as exc:
             summary["errors"].append(f"clv_NFL_PROPS: {exc}")
+    try:
+        from betting_analyst.model_arena import capture_arena_clv
+
+        summary["updated"]["MODEL_ARENA"] = capture_arena_clv()
+    except Exception as exc:
+        summary["errors"].append(f"clv_MODEL_ARENA: {exc}")
     return summary
 
 

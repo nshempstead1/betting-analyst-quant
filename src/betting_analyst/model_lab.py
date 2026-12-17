@@ -1096,10 +1096,14 @@ def evaluate_config_walk_forward(
             mkt_sub["home_win"].to_numpy(dtype=np.int64),
             sport,
         )
-        market_bench["vegas_ml_log_loss"] = models_eval["vegas_closing_ml_benchmark"]["log_loss"]
-        market_bench["model_vs_vegas_ll_gap"] = round(
-            models_eval["final_ml_plus_mc_hybrid"]["log_loss"] - models_eval["vegas_closing_ml_benchmark"]["log_loss"], 5
-        )
+        vegas_ll = float(models_eval["vegas_closing_ml_benchmark"]["log_loss"])
+        vegas_br = float(models_eval["vegas_closing_ml_benchmark"]["brier"])
+        mod_ll = float(models_eval["final_ml_plus_mc_hybrid"]["log_loss"])
+        mod_br = float(models_eval["final_ml_plus_mc_hybrid"]["brier"])
+        market_bench["vegas_ml_log_loss"] = round(vegas_ll, 5)
+        market_bench["vegas_ml_brier"] = round(vegas_br, 5)
+        market_bench["model_vs_vegas_ll_gap"] = round(mod_ll - vegas_ll, 5)
+        market_bench["brier_skill_vs_market"] = round(1.0 - (mod_br / vegas_br), 5) if vegas_br > 1e-9 else None
     if "market_spread_home" in oos.columns and oos["prob_spread_home_cal"].notna().sum() >= 100:
         sp_sub = oos[oos["prob_spread_home_cal"].notna() & ((oos["margin_home"] + oos["market_spread_home"]).abs() > 1e-6)]
         if len(sp_sub) >= 50:
@@ -1139,6 +1143,8 @@ def evaluate_config_walk_forward(
         "total_cal_temp": round(float(last_ens.total_cal_temp), 4) if last_ens else 1.0,
     }
 
+    ens_margin_mae = round(float(np.mean(np.abs(oos["margin_home"] - oos["pred_margin_home"]))), 3)
+    ens_total_mae = round(float(np.mean(np.abs(oos["total_points"] - oos["pred_total"]))), 3)
     return {
         "model_version": config["model_version"],
         "sport": sport,
@@ -1150,11 +1156,16 @@ def evaluate_config_walk_forward(
         "models": models_eval,
         "market_benchmark": market_bench,
         "distribution_diagnostics": dist_diag,
+        "margin_mae": ens_margin_mae,
+        "total_mae": ens_total_mae,
+        "spread_ats_ll": (market_bench.get("spread_ats") or {}).get("log_loss"),
+        "total_ou_ll": (market_bench.get("total_ou") or {}).get("log_loss"),
+        "brier_skill_vs_market": market_bench.get("brier_skill_vs_market"),
         "scoring_accuracy": {
             "public_avg_margin_mae": round(float(np.mean(np.abs(oos["margin_home"] - oos["pred_margin_public_avg"]))), 3),
-            "ensemble_margin_mae": round(float(np.mean(np.abs(oos["margin_home"] - oos["pred_margin_home"]))), 3),
+            "ensemble_margin_mae": ens_margin_mae,
             "public_avg_total_mae": round(float(np.mean(np.abs(oos["total_points"] - oos["pred_total_public_avg"]))), 3),
-            "ensemble_total_mae": round(float(np.mean(np.abs(oos["total_points"] - oos["pred_total"]))), 3),
+            "ensemble_total_mae": ens_total_mae,
         },
     }
 

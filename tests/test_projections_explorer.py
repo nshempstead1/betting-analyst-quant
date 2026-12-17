@@ -241,21 +241,33 @@ class TestProjectionsExplorer(unittest.TestCase):
                 "sport": "NFL",
                 "event_slug": "nfl-sf-lac-2026-12-17",
                 "event_date": "2026-12-17",
+                "start_time": "2026-12-18T01:15:00Z",
                 "away_team": "SF",
                 "home_team": "LAC",
                 "matchup": "SF @ LAC",
                 "proj_total": 50.5,
                 "model_home_prob": 0.25,
-            }
+            },
+            {
+                "sport": "NFL",
+                "event_slug": "nfl-sf-kc-2026-12-24",
+                "event_date": "2026-12-24",
+                "start_time": "2026-12-25T01:15:00Z",
+                "away_team": "SF",
+                "home_team": "KC",
+                "matchup": "SF @ KC",
+                "proj_total": 47.5,
+                "model_home_prob": 0.55,
+            },
         ]
         with tempfile.TemporaryDirectory() as td:
             p_cache = Path(td) / "nfl_player_weeks.csv"
             pd.DataFrame(rows).to_csv(p_cache, index=False)
 
+            # Even without passing event_slug, SF must resolve to its SOONEST upcoming game (LAC, not KC)
             out = build_nfl_player_prop_projections(
                 games=games,
                 player_cache_path=p_cache,
-                event_slug="nfl-sf-lac-2026-12-17",
                 player_query="George Kittle",
                 custom_prop_type="REC_YDS",
                 custom_line=54.5,
@@ -277,6 +289,7 @@ class TestProjectionsExplorer(unittest.TestCase):
 
     def test_dashboard_projections_wiring_js_syntax_and_readonly(self) -> None:
         for token in (
+            'class="topbar-nav"',
             'id="nt-proj"',
             'id="mds-proj"',
             'id="tab-proj"',
@@ -287,7 +300,7 @@ class TestProjectionsExplorer(unittest.TestCase):
             "/api/projections/nfl-props",
         ):
             self.assertIn(token, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v3", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v4", PWA_SERVICE_WORKER_JS)
 
         # Verify embedded dashboard JS parses cleanly under node --check
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)

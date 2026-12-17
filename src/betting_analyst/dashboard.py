@@ -2230,8 +2230,12 @@ DASHBOARD_HTML = """<!doctype html>
     .slip-tabs {flex-wrap:wrap}
     #desk-links button {font-size:13px;padding:8px}
   }
-  @media(max-width:370px){
+  @media(max-width:440px){
     #hdr-bal-btn:not(.hidden) {display:none}
+    .slip-panel .bar-row {flex-wrap:wrap}
+    .topbar-in,.top-right {gap:5px}
+  }
+  @media(max-width:370px){
     .gm-line {padding:9px 6px;font-size:13px}
     .gm-line>:nth-child(n+3):before {font-size:10px}
     #gm-sports button {padding:0 4px}
@@ -3110,7 +3114,7 @@ DASHBOARD_HTML = """<!doctype html>
 let DATA = null;
 let CUR_TAB = 'picks';
 let CUR_DESK_MODE = 'model'; // 'model' (Antigravity) | 'combined' (1/3 equal mesh) | 'codex' (Codex) | 'claude' (Claude) | 'books' (Pinnacle)
-const SCOPE_BY_MODE = { model: 'EV', claude: 'AUTO', combined: 'EV', codex: 'EV' };
+const SCOPE_BY_MODE = { model: 'EV', claude: 'AUTO', combined: 'EV', codex: 'REVIEW' };
 function setBvScope(v) { SCOPE_BY_MODE[CUR_DESK_MODE] = v; renderBestValue(); }
 let CUR_BREAK = 'by_sport_clean';
 let CUR_BV_SPORT = 'ALL';
@@ -3797,6 +3801,18 @@ async function loadSlate() {
   }
 }
 
+// Raw disagreement alone has no validated trading rule. Review at the
+// quoted ask without assuming a rebate, independent of slip price mode.
+function codexAskGap(p) {
+  return p.raw_model_prob - p.price_paid - p.fee_per_contract;
+}
+function codexReview(p, now) {
+  const age = now - Date.parse(p.live_quote_utc || '');
+  return age >= 0 && age < 1800000 && Date.parse(p.start_time) > now &&
+    Number.isFinite(p.raw_model_prob) && p.raw_model_prob <= 1 &&
+    codexAskGap(p) >= 0.02;
+}
+
 function slateDeskPlays(mode) {
   const games = (fullSlate && Array.isArray(fullSlate.games)) ? fullSlate.games : [];
   const now = Date.now();
@@ -3894,7 +3910,7 @@ function slateDeskPlays(mode) {
         p_ag: best.ag,
         p_cl: best.cl,
         p_cx: best.cx,
-        signal_rank: (best.edgeNow >= 0.02 || (mode === 'combined' && agreeCnt === 3 && best.edgeBid >= 0.02)) ? 3 : (best.edgeBid >= 0.02 ? 2 : 0),
+        signal_rank: mode === 'codex' ? 0 : (best.edgeNow >= 0.02 || (mode === 'combined' && agreeCnt === 3 && best.edgeBid >= 0.02)) ? 3 : (best.edgeBid >= 0.02 ? 2 : 0),
         snapshot_utc: g.checked || fullSlate.generated || '',
         live_quote_utc: g.checked || null,
         tick: 0.01,
@@ -5821,6 +5837,7 @@ function _priceIsOld(p) { const a = _pinAgeMin(p); return p.source === 'book_edg
 function _execTag(p) { return !p.exec_tag ? '' : _priceIsOld(p) ? 'OLD PRICE' : p.exec_tag; }
 function _execWhy(p) { const a = _pinAgeMin(p); return _priceIsOld(p) ? 'The Pinnacle price behind this edge is ' + (a >= 90 ? (a / 60).toFixed(1) + ' hours' : Math.round(a) + ' minutes') + ' old. Click Scan Pinnacle before acting.' : (p.exec_reason || ''); }
 function quickPickTop(n) {
+  if (CUR_DESK_MODE === 'codex') return;
   const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p));
   SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {};
   cleanVis.slice(0, n).forEach(p => { SELECTED_SLUGS.add(p.market_slug); if (p.source === 'claude') CUSTOM_PLAYS[p.market_slug] = p; });
@@ -6144,6 +6161,7 @@ function renderBestValue() {
   const isClaude = CUR_DESK_MODE === 'claude';
   const isCombined = CUR_DESK_MODE === 'combined';
   const isCodex = CUR_DESK_MODE === 'codex';
+  document.querySelectorAll('button[onclick^="quickPickTop"]').forEach(btn => btn.disabled = isCodex);
   const isAntigravity = CUR_DESK_MODE === 'model';
   const isSlateMode = (isCombined || isCodex || (isAntigravity && hasLiveSlate));
   const cvAll = isClaude ? cvDeskPlays() : [], cvOwn = isClaude ? cvDeskPlays(true) : [];
@@ -6153,6 +6171,8 @@ function renderBestValue() {
   const cvAuto = !CV_SCOPES[SCOPE_BY_MODE.claude];
   const cvScope = !cvAuto ? SCOPE_BY_MODE.claude : cvCount('PLAYS') ? 'PLAYS' : cvCount('OWN') ? 'OWN' : cvCount('EDGE') ? 'EDGE' : cvCount('PIN') ? 'PIN' : 'ALL';
   const slateEdgeVal = p => (p.raw_model_prob - (PRICE_MODE === 'bid' ? p.maker_bid_price : p.effective_cost));
+  const reviewTime = Date.now();
+  const cxReview = isCodex ? slateAll.filter(p => codexReview(p, reviewTime)) : [];
   const slateEvCnt = slateAll.filter(p => slateEdgeVal(p) >= 0.02).length;
   const slate3Cnt = slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.02).length;
   const agNavCnt = hasLiveSlate
@@ -6166,6 +6186,12 @@ function renderBestValue() {
     scopeEl.classList.remove('hidden');
     scopeEl.innerHTML = Object.keys(CV_SCOPES).map(k => `<option value="${k}">${CV_SCOPES[k][0]} (${cvCount(k)})</option>`).join('');
     scopeEl.value = cvScope;
+  } else if (scopeEl && isCodex) {
+    scopeEl.classList.remove('hidden');
+    scopeEl.innerHTML = `<option value="REVIEW">Ask + full fee ≥2 pp (${cxReview.length})</option>
+      <option value="EV">Raw ${PRICE_MODE === 'bid' ? 'bid' : 'net ask'} gaps ≥2 pp (${slateEvCnt})</option>
+      <option value="ALL">All main (${slateAll.length})</option>`;
+    scopeEl.value = SCOPE_BY_MODE.codex;
   } else if (scopeEl && isSlateMode) {
     scopeEl.classList.remove('hidden');
     const prevS = SCOPE_BY_MODE[CUR_DESK_MODE] || 'EV';
@@ -6188,7 +6214,7 @@ function renderBestValue() {
   const modelPool = curScope === 'PURE'
     ? pureList
     : (curScope === 'GOLD' ? trackedList.filter(p => p.signal_rank === 3) : trackedList);
-  const slatePool = slateScope === 'ALL'
+  const slatePool = isCodex && slateScope === 'REVIEW' ? cxReview : slateScope === 'ALL'
     ? slateAll
     : (slateScope === 'AGREE3' ? slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.02) : slateAll.filter(p => slateEdgeVal(p) >= 0.02));
   const allPlays = isClaude
@@ -6238,14 +6264,14 @@ function renderBestValue() {
     _setSortHdr(pinHdr, 'pin_edge', 'Codex');
     _setSortHdr(liqHdr, 'liquidity', 'Claude');
   } else if (isCodex) {
-    if (bannerTxt) bannerTxt.innerHTML = `<b>Codex (OpenAI)</b> &mdash; Independent Codex win % vs <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + net API fee)'}</b>. Click any row to open the live book.`;
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Codex · research only</b> &mdash; No validated plays. ${slateScope === 'REVIEW' ? 'Review shows quotes under 30 min old with a gap of at least 2 pp after the full estimated fee.' : 'Raw gaps can overstate the available price advantage.'} The price column uses ${showBid ? 'your bid (fill uncertain)' : 'the ask with an assumed fee rebate'}.`;
     if (scanBtn) scanBtn.classList.add('hidden');
     if (bestBtn) bestBtn.classList.add('hidden');
-    _setSortHdr(titleHdr, 'start', `Play / Start (${allPlays.length})`);
+    _setSortHdr(titleHdr, 'start', `Market / Start (${allPlays.length})`);
     _setSortHdr(projHdr, 'proj_gap', 'Other Models');
     _setSortHdr(pxHdr, 'price', showBid ? 'At my bid' : 'Fill now');
     _setSortHdr(fairHdr, 'fair', 'Codex %');
-    _setSortHdr(edgeHdr, 'edge', showBid ? 'Edge (at my bid)' : 'Edge (fill now)');
+    _setSortHdr(edgeHdr, 'edge', showBid ? 'Bid gap (pp)' : 'Net gap (pp)');
     _setSortHdr(pinHdr, 'pin_edge', 'Antigravity');
     _setSortHdr(liqHdr, 'liquidity', 'Claude');
   } else if (isClaude) {
@@ -6475,7 +6501,7 @@ function renderBestValue() {
           : (p.agree_count === 2 ? `<span class="badge b-sharp">2/3 Agree</span>` : `<span class="badge b-mod">1/3 Mesh</span>`))
       : (isAntigravity
           ? (m.edgeDisp >= 3 ? `<span class="badge b-gold">&#9733; Antigravity +EV</span>` : `<span class="badge b-ap">Antigravity</span>`)
-          : (m.edgeDisp >= 3 ? `<span class="badge b-gold">&#9733; Codex +EV</span>` : `<span class="badge b-sharp">Codex</span>`));
+          : `<span class="badge b-mod">Ask + full fee gap ${(100 * codexAskGap(p)).toFixed(1)} pp</span>`);
     const col6Html = isCombined
       ? `<div class="pk-cell" title="Max minus min model probability across Antigravity, Claude, and Codex"><div class="pk-big ${p.proj_gap != null && p.proj_gap > 10 ? 'warn' : ''}">${p.proj_gap != null ? p.proj_gap.toFixed(1) + 'pp' : '&mdash;'}</div><div class="pk-tiny">spread</div></div>`
       : (isAntigravity
@@ -6496,7 +6522,7 @@ function renderBestValue() {
       <div class="pk-proj"><div class="pk-proj-main" style="font-size:12px;">${escHtml(p.proj_vs_line || '—')}</div></div>
       <div class="pk-cell"><div class="pk-big blue">${m.pxDisp.toFixed(1)}&cent;</div>${freshSub}</div>
       <div class="pk-cell"><div class="pk-big">${m.fairDisp.toFixed(1)}%</div><div class="pk-tiny">${isCombined ? '1/3 mesh' : (isAntigravity ? 'Antigravity' : 'Codex')}</div></div>
-      <div class="pk-cell"><div class="pk-big ${m.edgeDisp >= 0 ? 'pos' : 'neg'}">${m.edgeDisp >= 0 ? '+' : ''}${m.edgeDisp.toFixed(1)}%</div></div>
+      <div class="pk-cell"><div class="pk-big ${isCodex ? '' : m.edgeDisp >= 0 ? 'pos' : 'neg'}">${m.edgeDisp >= 0 ? '+' : ''}${m.edgeDisp.toFixed(1)}${isCodex ? ' pp' : '%'}</div></div>
       ${col6Html}
       ${col7Html}
       <div><button class="bet-btn ${inSlip ? 'added' : ''}" onclick="slateToSlip('${escHtml(p.market_slug)}','${p.side}','${CUR_DESK_MODE}',event)">${inSlip ? '✓ Added' : '+ Bet'}</button></div>
@@ -6599,7 +6625,10 @@ function renderBestValue() {
   };
 
   let bodyHtml = '';
-  if (!shown.length && isClaude) {
+  if (!shown.length && isCodex) {
+    bodyHtml = `<div style="padding:24px;text-align:center;color:var(--muted)">No Codex forecasts match these filters.
+      <button class="qbtn" onclick="setBvScope('ALL')">All main markets (${slateAll.length})</button></div>`;
+  } else if (!shown.length && isClaude) {
     const waiting = cvAll.filter(p => p.would_play && p.stale).length, anyEdge = cvAll.filter(p => CV_SCOPES.EDGE[1](p, showBid)).length;
     const why = !CLAUDE || !CLAUDE.sports ? 'The Claude board has not loaded yet.'
       : cvScope !== 'PLAYS' ? 'Nothing matches these filters. Try lowering the Min Edge slider or picking another sport.'

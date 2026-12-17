@@ -425,6 +425,322 @@ class CollegeBasketballDataAdapter(BaseProviderAdapter):
         timestamp_granularity="Exact UTC game startDate; lines/ratings season-to-date or game-level",
     )
 
+    @staticmethod
+    def _et_game_date(start_ts: datetime) -> str:
+        # CBBD startDate is UTC (e.g. 7pm ET on Dec 9 = 2026-12-10T00:00:00Z); shift -5h to match US Eastern game_date.
+        return (start_ts - timedelta(hours=5)).strftime("%Y-%m-%d")
+
+    @classmethod
+    def normalize_lines(
+        cls,
+        raw_games: Sequence[Mapping[str, Any]],
+        *,
+        season: int,
+        quality_flags: Sequence[str] = (),
+    ) -> list[dict[str, Any]]:
+        """Normalize CBBD `/lines` response into `historical_sportsbook_odds` (opening spread/total + closing ML/spread/total)."""
+        now_utc = datetime.now(timezone.utc)
+        rows: list[dict[str, Any]] = []
+        std_dec = decimal_from_american(-110) or 1.909091
+        std_nv = normalize_two_way_novig(std_dec, std_dec)
+
+        for g in raw_games:
+            home = str(g.get("homeTeam") or "").strip()
+            away = str(g.get("awayTeam") or "").strip()
+            st = ensure_utc(g.get("startDate"), allow_none=True)
+            if not home or not away or st is None:
+                continue
+            gdate = cls._et_game_date(st)
+            gid = make_game_id("NCAAB", gdate, away, home)
+            open_ts = st - timedelta(hours=24)
+            close_ts = st - timedelta(minutes=5)
+
+            for ln in g.get("lines") or []:
+                book = re.sub(r"[^a-z0-9]+", "_", str(ln.get("provider") or "cbbd").lower()).strip("_") or "cbbd"
+
+                # 1. Opening Spread & Opening Total (when published; standard -110/-110 juice explicitly flagged)
+                sp_open = ln.get("spreadOpen")
+                if sp_open is not None:
+                    sp_o = float(sp_open)
+                    rows.append(
+                        {
+                            "record_id": make_record_id("historical_sportsbook_odds", gid, book, "SPREAD", "opening", sp_o),
+                            "sport": "NCAAB",
+                            "season": season,
+                            "source": cls.spec.provider_id,
+                            "event_ts": st,
+                            "published_ts": open_ts,
+                            "ingested_ts": now_utc,
+                            "available_at_ts": open_ts,
+                            "data_version": "v1",
+                            "quality_flags": list(quality_flags) + ["cbbd_open_line_standard_110_juice"],
+                            "game_id": gid,
+                            "bookmaker": book,
+                            "market_type": "SPREAD",
+                            "horizon_bucket": "opening",
+                            "minutes_before_start": 1440.0,
+                            "line": sp_o,
+                            "side_a_label": "HOME",
+                            "side_b_label": "AWAY",
+                            "side_a_decimal_odds": std_dec,
+                            "side_b_decimal_odds": std_dec,
+                            "side_a_novig_prob": std_nv["prob_a"],
+                            "side_b_novig_prob": std_nv["prob_b"],
+                            "overround": std_nv["overround"],
+                            "settlement_rules": "regulation_plus_ot_push_refund",
+                            "is_closing_line": False,
+                        }
+                    )
+                ou_open = ln.get("overUnderOpen")
+                if ou_open is not None:
+                    ou_o = float(ou_open)
+                    rows.append(
+                        {
+                            "record_id": make_record_id("historical_sportsbook_odds", gid, book, "TOTAL", "opening", ou_o),
+                            "sport": "NCAAB",
+                            "season": season,
+                            "source": cls.spec.provider_id,
+                            "event_ts": st,
+                            "published_ts": open_ts,
+                            "ingested_ts": now_utc,
+                            "available_at_ts": open_ts,
+                            "data_version": "v1",
+                            "quality_flags": list(quality_flags) + ["cbbd_open_line_standard_110_juice"],
+                            "game_id": gid,
+                            "bookmaker": book,
+                            "market_type": "TOTAL",
+                            "horizon_bucket": "opening",
+                            "minutes_before_start": 1440.0,
+                            "line": ou_o,
+                            "side_a_label": "OVER",
+                            "side_b_label": "UNDER",
+                            "side_a_decimal_odds": std_dec,
+                            "side_b_decimal_odds": std_dec,
+                            "side_a_novig_prob": std_nv["prob_a"],
+                            "side_b_novig_prob": std_nv["prob_b"],
+                            "overround": std_nv["overround"],
+                            "settlement_rules": "regulation_plus_ot_push_refund",
+                            "is_closing_line": False,
+                        }
+                    )
+
+                # 2. Closing Moneyline (exact two-way American odds -> decimal & no-vig probability!)
+                h_ml = decimal_from_american(ln.get("homeMoneyline"))
+                a_ml = decimal_from_american(ln.get("awayMoneyline"))
+                if h_ml and a_ml and h_ml > 1.0 and a_ml > 1.0:
+                    nv_ml = normalize_two_way_novig(h_ml, a_ml, method="proportional")
+                    rows.append(
+                        {
+                            "record_id": make_record_id("historical_sportsbook_odds", gid, book, "ML", "last_valid_pregame_close"),
+                            "sport": "NCAAB",
+                            "season": season,
+                            "source": cls.spec.provider_id,
+                            "event_ts": st,
+                            "published_ts": close_ts,
+                            "ingested_ts": now_utc,
+                            "available_at_ts": close_ts,
+                            "data_version": "v1",
+                            "quality_flags": list(quality_flags) + ["cbbd_closing_line_retrospective"],
+                            "game_id": gid,
+                            "bookmaker": book,
+                            "market_type": "ML",
+                            "horizon_bucket": "last_valid_pregame_close",
+                            "minutes_before_start": 5.0,
+                            "line": None,
+                            "side_a_label": "HOME",
+                            "side_b_label": "AWAY",
+                            "side_a_decimal_odds": h_ml,
+                            "side_b_decimal_odds": a_ml,
+                            "side_a_novig_prob": nv_ml["prob_a"],
+                            "side_b_novig_prob": nv_ml["prob_b"],
+                            "overround": nv_ml["overround"],
+                            "settlement_rules": "regulation_plus_ot",
+                            "is_closing_line": True,
+                        }
+                    )
+
+                # 3. Closing Spread & Closing Total
+                sp_cl = ln.get("spread")
+                if sp_cl is not None:
+                    sp_c = float(sp_cl)
+                    rows.append(
+                        {
+                            "record_id": make_record_id("historical_sportsbook_odds", gid, book, "SPREAD", "last_valid_pregame_close", sp_c),
+                            "sport": "NCAAB",
+                            "season": season,
+                            "source": cls.spec.provider_id,
+                            "event_ts": st,
+                            "published_ts": close_ts,
+                            "ingested_ts": now_utc,
+                            "available_at_ts": close_ts,
+                            "data_version": "v1",
+                            "quality_flags": list(quality_flags) + ["cbbd_closing_line_standard_110_juice"],
+                            "game_id": gid,
+                            "bookmaker": book,
+                            "market_type": "SPREAD",
+                            "horizon_bucket": "last_valid_pregame_close",
+                            "minutes_before_start": 5.0,
+                            "line": sp_c,
+                            "side_a_label": "HOME",
+                            "side_b_label": "AWAY",
+                            "side_a_decimal_odds": std_dec,
+                            "side_b_decimal_odds": std_dec,
+                            "side_a_novig_prob": std_nv["prob_a"],
+                            "side_b_novig_prob": std_nv["prob_b"],
+                            "overround": std_nv["overround"],
+                            "settlement_rules": "regulation_plus_ot_push_refund",
+                            "is_closing_line": True,
+                        }
+                    )
+                ou_cl = ln.get("overUnder")
+                if ou_cl is not None:
+                    ou_c = float(ou_cl)
+                    rows.append(
+                        {
+                            "record_id": make_record_id("historical_sportsbook_odds", gid, book, "TOTAL", "last_valid_pregame_close", ou_c),
+                            "sport": "NCAAB",
+                            "season": season,
+                            "source": cls.spec.provider_id,
+                            "event_ts": st,
+                            "published_ts": close_ts,
+                            "ingested_ts": now_utc,
+                            "available_at_ts": close_ts,
+                            "data_version": "v1",
+                            "quality_flags": list(quality_flags) + ["cbbd_closing_line_standard_110_juice"],
+                            "game_id": gid,
+                            "bookmaker": book,
+                            "market_type": "TOTAL",
+                            "horizon_bucket": "last_valid_pregame_close",
+                            "minutes_before_start": 5.0,
+                            "line": ou_c,
+                            "side_a_label": "OVER",
+                            "side_b_label": "UNDER",
+                            "side_a_decimal_odds": std_dec,
+                            "side_b_decimal_odds": std_dec,
+                            "side_a_novig_prob": std_nv["prob_a"],
+                            "side_b_novig_prob": std_nv["prob_b"],
+                            "overround": std_nv["overround"],
+                            "settlement_rules": "regulation_plus_ot_push_refund",
+                            "is_closing_line": True,
+                        }
+                    )
+        return rows
+
+    @classmethod
+    def normalize_adjusted_ratings(
+        cls,
+        raw_ratings: Sequence[Mapping[str, Any]],
+        *,
+        season: int,
+        as_of_date: str | None = None,
+        quality_flags: Sequence[str] = (),
+    ) -> list[dict[str, Any]]:
+        now_utc = datetime.now(timezone.utc)
+        ds = (as_of_date or now_utc.strftime("%Y-%m-%d"))[:10]
+        pub_ts = now_utc
+        out: list[dict[str, Any]] = []
+        for r in raw_ratings:
+            team = str(r.get("team") or "").strip()
+            if not team:
+                continue
+            tid = make_team_id("NCAAB", team)
+            ranks = r.get("rankings") or {}
+            out.append(
+                {
+                    "record_id": make_record_id("team_ratings", "NCAAB", season, "cbbd_adjusted", ds, tid),
+                    "sport": "NCAAB",
+                    "season": season,
+                    "source": cls.spec.provider_id,
+                    "event_ts": pub_ts,
+                    "published_ts": pub_ts,
+                    "ingested_ts": now_utc,
+                    "available_at_ts": pub_ts,
+                    "data_version": "v1",
+                    "quality_flags": list(quality_flags),
+                    "team_id": tid,
+                    "team_name": team,
+                    "rating_system": "cbbd_adjusted",
+                    "as_of_date": ds,
+                    "adj_em": float(r["netRating"]) if r.get("netRating") is not None else None,
+                    "adj_oe": float(r["offensiveRating"]) if r.get("offensiveRating") is not None else None,
+                    "adj_de": float(r["defensiveRating"]) if r.get("defensiveRating") is not None else None,
+                    "adj_tempo": None,
+                    "rank": int(ranks["net"]) if ranks.get("net") is not None else None,
+                    "sos": None,
+                    "luck": None,
+                    "extra_json": json.dumps({"conference": r.get("conference"), "rankings": ranks}, sort_keys=True),
+                }
+            )
+        return out
+
+    @classmethod
+    def normalize_rosters(
+        cls,
+        raw_rosters: Sequence[Mapping[str, Any]],
+        *,
+        season: int,
+        quality_flags: Sequence[str] = (),
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        now_utc = datetime.now(timezone.utc)
+        players_out: list[dict[str, Any]] = []
+        rosters_out: list[dict[str, Any]] = []
+        for t in raw_rosters:
+            tname = str(t.get("team") or "").strip()
+            if not tname:
+                continue
+            tid = make_team_id("NCAAB", tname)
+            for p in t.get("players") or []:
+                pname = str(p.get("name") or "").strip()
+                if not pname:
+                    continue
+                ext_id = str(p.get("id") or p.get("sourceId") or "") or None
+                pid = make_player_id("NCAAB", pname, ext_id)
+                pos = str(p.get("position") or "").strip() or None
+                players_out.append(
+                    {
+                        "record_id": make_record_id("players", "NCAAB", season, pid),
+                        "sport": "NCAAB",
+                        "season": season,
+                        "source": cls.spec.provider_id,
+                        "event_ts": now_utc,
+                        "published_ts": now_utc,
+                        "ingested_ts": now_utc,
+                        "available_at_ts": now_utc,
+                        "data_version": "v1",
+                        "quality_flags": list(quality_flags),
+                        "player_id": pid,
+                        "full_name": pname,
+                        "position": pos,
+                        "team_id": tid,
+                        "external_ids_json": json.dumps({"cbbd_id": p.get("id"), "sourceId": p.get("sourceId")}),
+                        "height_in": float(p["height"]) if p.get("height") is not None else None,
+                        "weight_lb": float(p["weight"]) if p.get("weight") is not None else None,
+                        "class_year": f"{p.get('startSeason')}-{p.get('endSeason')}" if p.get("startSeason") else None,
+                    }
+                )
+                rosters_out.append(
+                    {
+                        "record_id": make_record_id("rosters", "NCAAB", season, tid, pid),
+                        "sport": "NCAAB",
+                        "season": season,
+                        "source": cls.spec.provider_id,
+                        "event_ts": now_utc,
+                        "published_ts": now_utc,
+                        "ingested_ts": now_utc,
+                        "available_at_ts": now_utc,
+                        "data_version": "v1",
+                        "quality_flags": list(quality_flags),
+                        "team_id": tid,
+                        "player_id": pid,
+                        "player_name": pname,
+                        "position": pos,
+                        "depth_chart_rank": None,
+                        "roster_status": "ACTIVE",
+                        "week": None,
+                    }
+                )
+        return players_out, rosters_out
+
     def fetch_offline_fixture(self, *, season: int = 2027, **_: Any) -> AdapterResult:
         now_utc = datetime.now(timezone.utc)
         ev_ts = ensure_utc("2026-12-18T00:00:00Z")
@@ -458,17 +774,42 @@ class CollegeBasketballDataAdapter(BaseProviderAdapter):
             "roof_type": "indoor",
             "status": "SCHEDULED",
         }
+        line_rows = self.normalize_lines(
+            [
+                {
+                    "gameId": 401724001,
+                    "season": season,
+                    "startDate": "2026-12-18T00:00:00.000Z",
+                    "homeTeam": "Duke",
+                    "awayTeam": "North Carolina",
+                    "lines": [
+                        {
+                            "provider": "Draft Kings",
+                            "spread": -5.5,
+                            "spreadOpen": -4.5,
+                            "overUnder": 146.5,
+                            "overUnderOpen": 145.5,
+                            "homeMoneyline": -220,
+                            "awayMoneyline": 180,
+                        }
+                    ],
+                }
+            ],
+            season=season,
+            quality_flags=["offline_fixture"],
+        )
         return AdapterResult(
             provider_id=self.spec.provider_id,
             mode="offline_fixture",
-            records_by_table={"games": [game_row]},
+            records_by_table={"games": [game_row], "historical_sportsbook_odds": line_rows},
         )
 
     def fetch_live(self, *, season: int = 2027, endpoint: str = "games", **params: Any) -> AdapterResult:
         key = self._require_live_authorization()
+        ep = endpoint.strip("/")
         q = {"season": season, **params}
         resp = requests.get(
-            f"{self.spec.base_url}/{endpoint.lstrip('/')}",
+            f"{self.spec.base_url}/{ep}",
             params=q,
             headers={"Authorization": f"Bearer {key}", "Accept": "application/json"},
             timeout=self.timeout_seconds,
@@ -476,15 +817,17 @@ class CollegeBasketballDataAdapter(BaseProviderAdapter):
         resp.raise_for_status()
         data = resp.json()
         now_utc = datetime.now(timezone.utc)
-        games_out: list[dict[str, Any]] = []
-        if endpoint.strip("/") == "games" and isinstance(data, list):
+        records: dict[str, list[dict[str, Any]]] = {}
+
+        if ep == "games" and isinstance(data, list):
+            games_out: list[dict[str, Any]] = []
             for g in data:
                 home = str(g.get("homeTeam") or "").strip()
                 away = str(g.get("awayTeam") or "").strip()
                 st = ensure_utc(g.get("startDate"), allow_none=True)
                 if not home or not away or st is None:
                     continue
-                gdate = st.strftime("%Y-%m-%d")
+                gdate = self._et_game_date(st)
                 gid = make_game_id("NCAAB", gdate, away, home)
                 games_out.append(
                     {
@@ -516,10 +859,20 @@ class CollegeBasketballDataAdapter(BaseProviderAdapter):
                         "status": str(g.get("status") or "SCHEDULED").upper(),
                     }
                 )
+            records["games"] = games_out
+        elif ep == "lines" and isinstance(data, list):
+            records["historical_sportsbook_odds"] = self.normalize_lines(data, season=season)
+        elif ep == "ratings/adjusted" and isinstance(data, list):
+            records["team_ratings"] = self.normalize_adjusted_ratings(data, season=season)
+        elif ep == "teams/roster" and isinstance(data, list):
+            players_out, rosters_out = self.normalize_rosters(data, season=season)
+            records["players"] = players_out
+            records["rosters"] = rosters_out
+
         return AdapterResult(
             provider_id=self.spec.provider_id,
             mode="live",
-            records_by_table={"games": games_out},
+            records_by_table=records,
         )
 
 

@@ -167,7 +167,7 @@ class LiveBoard(unittest.TestCase):
     def test_page_draws_claude_picks_on_the_shared_board(self) -> None:
         from betting_analyst.dashboard import DASHBOARD_HTML
 
-        for marker in ("cvDeskPlays", "_renderClaudeRow", "claudeToSlip", "setBvScope", "mds-claude", "CUR_DESK_MODE === 'claude'"):
+        for marker in ("cvDeskPlays", "_renderClaudeRow", "claudeToSlip", "setBvScope", "mds-claude", "cv-noplays", "claude: 'AUTO'", "CUR_DESK_MODE === 'claude'"):
             self.assertIn(marker, DASHBOARD_HTML)
         for gone in ('id="cv-plays"', 'id="cv-tbl"'):
             self.assertNotIn(gone, DASHBOARD_HTML)

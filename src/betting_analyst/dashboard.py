@@ -2749,7 +2749,7 @@ DASHBOARD_HTML = """<!doctype html>
 let DATA = null;
 let CUR_TAB = 'picks';
 let CUR_DESK_MODE = 'model'; // 'model' (pure prediction model) | 'books' (raw sportsbook vs Polymarket) | 'claude' (Claude board)
-const SCOPE_BY_MODE = { model: 'ALL', claude: 'PLAYS' };
+const SCOPE_BY_MODE = { model: 'ALL', claude: 'AUTO' };
 function setBvScope(v) { SCOPE_BY_MODE[CUR_DESK_MODE === 'claude' ? 'claude' : 'model'] = v; renderBestValue(); }
 let CUR_BREAK = 'by_sport_clean';
 let CUR_BV_SPORT = 'ALL';
@@ -3169,7 +3169,8 @@ async function previewClaudeOrder() {
 function renderClaude() {
   const now = Date.now();
   const all = cvDeskPlays();
-  document.getElementById('cv-cnt').textContent = all.filter(p => p.is_play).length;
+  const nPlays = all.filter(p => p.is_play).length;
+  document.getElementById('cv-cnt').textContent = nPlays === 1 ? '1 play' : nPlays + ' plays';
   cvRefreshSlip();
   if (CUR_TAB !== 'claude') return;
   renderBestValue();
@@ -5140,11 +5141,14 @@ function renderBestValue() {
   const isBooks = CUR_DESK_MODE === 'books';
   const isClaude = CUR_DESK_MODE === 'claude';
   const cvAll = isClaude ? cvDeskPlays() : [];
+  const cvCount = k => cvAll.filter(p => CV_SCOPES[k][1](p, PRICE_MODE === 'bid')).length;
+  const cvAuto = !CV_SCOPES[SCOPE_BY_MODE.claude];
+  const cvScope = !cvAuto ? SCOPE_BY_MODE.claude : cvCount('PLAYS') ? 'PLAYS' : cvCount('EDGE') ? 'EDGE' : 'ALL';
   const scopeEl = document.getElementById('bv-scope');
   if (scopeEl && isClaude) {
     scopeEl.classList.remove('hidden');
     scopeEl.innerHTML = Object.entries(CV_SCOPES).map(([k, [lbl, fn]]) => `<option value="${k}">${lbl} (${cvAll.filter(p => fn(p, PRICE_MODE === 'bid')).length})</option>`).join('');
-    scopeEl.value = CV_SCOPES[SCOPE_BY_MODE.claude] ? SCOPE_BY_MODE.claude : 'PLAYS';
+    scopeEl.value = cvScope;
   } else if (scopeEl) {
     scopeEl.classList.toggle('hidden', isBooks);
     const prevScope = SCOPE_BY_MODE.model || 'ALL';
@@ -5154,7 +5158,6 @@ function renderBestValue() {
     if ([...scopeEl.options].some(o => o.value === prevScope)) scopeEl.value = prevScope;
   }
   const curScope = (!isBooks && !isClaude && scopeEl) ? (scopeEl.value || 'ALL') : 'ALL';
-  const cvScope = CV_SCOPES[SCOPE_BY_MODE.claude] ? SCOPE_BY_MODE.claude : 'PLAYS';
   const isPureMode = (!isBooks && curScope === 'PURE');
   // On Pinnacle Edge tab: default STRICTLY to verified Pinnacle lines (BEST_ONLY acts as "+ Include Other Books" toggle)
   const bookPool = (isBooks && !BEST_ONLY && pinOnlyBooks.length) ? pinOnlyBooks : bookListRaw;
@@ -5520,6 +5523,12 @@ function renderBestValue() {
     }).join('');
   } else {
     bodyHtml = shown.map(_renderRow).join('');
+  }
+  if (isClaude && cvAuto && cvScope !== 'PLAYS' && shown.length) {
+    const waiting = cvAll.filter(p => p.would_play && p.stale).length;
+    const why = waiting ? `<b>${waiting}</b> pick${waiting === 1 ? '' : 's'} would qualify, but the fair price is more than ${CV_MAX_AGE_MIN} minutes old.` : 'Nothing can be bought now for more than 1&cent; under the fair price after the fee.';
+    const what = cvScope === 'EDGE' ? 'Showing the closest ones instead, best first. Most only work as a resting bid.' : 'Showing every market instead, best edge first.';
+    bodyHtml = `<div id="cv-noplays" style="padding:10px 14px;border-bottom:1px solid var(--border);color:var(--amber, #f59e0b);font-size:12.5px;"><b>No plays to buy right now.</b> ${why} ${what}</div>` + bodyHtml;
   }
   document.getElementById('picks-list').innerHTML = bodyHtml;
 

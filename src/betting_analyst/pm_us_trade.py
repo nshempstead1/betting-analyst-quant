@@ -26,6 +26,7 @@ from typing import Any
 
 from polymarket_us import PolymarketUS
 
+from betting_analyst.pm_us_fees import COMBO_P8_TERM_START_UTC, combo_taker_fee_estimate
 from betting_analyst.pm_us_paper import DEFAULT_LEDGER_DIR, DEFAULT_TAKER_FEE_THETA
 
 DEFAULT_ORDER_AUDIT_LOG = DEFAULT_LEDGER_DIR / "pm_us_order_audit.jsonl"
@@ -1218,6 +1219,13 @@ def request_combo_rfq_quote(
         "quote_status": best_quote.get("status"),
         "legs": legs,
     }
+    # Combo taker fee estimate (single fill). Straight-order fee math does NOT apply to combos.
+    try:
+        out["fee_est"] = combo_taker_fee_estimate(buy_px, contracts)
+        if datetime.now(timezone.utc) < COMBO_P8_TERM_START_UTC:
+            out["fee_est_after_change"] = combo_taker_fee_estimate(buy_px, contracts, now_utc=COMBO_P8_TERM_START_UTC)
+    except ValueError:
+        out["fee_est"] = None
     _append_audit({"event": "combo_rfq_quoted", **out}, audit_path)
     return out
 

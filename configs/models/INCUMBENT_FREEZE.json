@@ -1,8 +1,8 @@
 {
   "schema_version": "quant_lab_v2.incumbent_freeze.v1",
-  "frozen_utc": "2026-12-17T15:03:29Z",
-  "base_commit_sha": "bde6f63116c98b0b08bfc0ff86966360a442eda6",
-  "verified_deployed_server_sha": "bde6f63116c98b0b08bfc0ff86966360a442eda6",
+  "frozen_utc": "2026-12-17T18:49:08Z",
+  "base_commit_sha": "d9addfdef07c4bdd5587730ecb7b04b7cef1c297",
+  "verified_deployed_server_sha": "d9addfdef07c4bdd5587730ecb7b04b7cef1c297",
   "verified_deployed_host": "seeker-02",
   "policy": {
     "immutable_incumbents": true,
@@ -62,7 +62,7 @@
       "reconciled_drift": true
     }
   },
-  "all_versioned_configs_count": 29,
+  "all_versioned_configs_count": 30,
   "all_versioned_configs": {
     "nba_v1": {
       "config_path": "configs/models/nba_v1.json",
@@ -149,6 +149,11 @@
       "sha256": "91181bd7fad011db958ea33772ae5493dec5fc517bb04ac0aaa2a3bc9c397227",
       "bytes": 1658
     },
+    "nfl_props_v4": {
+      "config_path": "configs/models/nfl_props_v4.json",
+      "sha256": "a9b13f1c612ec1a76ba66e1e1c7e90491335388b2aa022cd3c20db2d91209d99",
+      "bytes": 1715
+    },
     "nfl_v1": {
       "config_path": "configs/models/nfl_v1.json",
       "sha256": "fbfb9c618c0f75d1a0c95d802c5fbf9c61ef9a0ae6a9a7173cb22c5862f92819",
@@ -211,8 +216,8 @@
     }
   },
   "serving_module_hashes": {
-    "src/betting_analyst/pm_us_paper.py": "1e2d2461f885c2dccdb555fbbf13e0a553650cedc0dff0c8b5c57cfa6a7c6084",
-    "src/betting_analyst/pm_us_props.py": "99e483361a8126b1331cd2f162cba20049eda863c140f7a4cd6720977c9ba2ed",
+    "src/betting_analyst/pm_us_paper.py": "aa6406891c2f99a58c4a2e84d28e6cd48c9c30ec893fd55f2a83d6075f6372ba",
+    "src/betting_analyst/pm_us_props.py": "bfffac264b91af5c0c0e580ff40a46b0f5ea2222fa5d0d60a0d7dfff5fa971b6",
     "src/betting_analyst/best_value.py": "afdb2f1534388776900eb3d0b9dd860923467ed82001b50ebb0ba9344fd98502",
     "src/betting_analyst/model_lab.py": "0cae6263c85ae81b42547cdb175832ff310cdb2d108eb46350412a3269a29c21"
   }

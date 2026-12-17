@@ -1838,8 +1838,6 @@ DASHBOARD_HTML = """<!doctype html>
   .nav-tabs { display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:0; }
   #pr-body .scroll { max-height:64vh !important; }
   .cv-loading { padding:34px; text-align:center; color:var(--muted); font-size:14px; }
-  @media (min-width:1700px) { .wrap, .topbar-in, .topbar-nav-in { zoom:1.15; } }
-  @media (min-width:1900px) { .wrap, .topbar-in, .topbar-nav-in { zoom:1.25; } }
   .ntab { cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted); padding:5px 11px; border-radius:8px; font-size:12.5px; font-weight:600; transition:all .12s; white-space:nowrap; flex-shrink:0; }
   .ntab:hover { color:var(--txt); background:rgba(255,255,255,0.06); }
   .top-right .qbtn { white-space:nowrap; }
@@ -2237,6 +2235,7 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="nt-trade" onclick="showTab('trade')">Order book &amp; ticket</button>
           <button id="nt-picks" onclick="showTab('picks')">Model plays &amp; bet slip</button>
           <button id="nt-books" onclick="showTab('books')">Pinnacle Edge</button>
+          <button id="menu-claude" onclick="showTab('claude')">Claude model (Pinnacle-priced)</button>
           <button id="nt-mm" onclick="showTab('mm')">Market maker</button>
           <small>Research</small>
           <button id="nt-arena" onclick="showTab('arena')">Research Archive</button>
@@ -2299,6 +2298,7 @@ DASHBOARD_HTML = """<!doctype html>
   <button onclick="showTab('picks')">Model plays &amp; slip</button>
   <button onclick="showTab('trade')">Order book</button>
   <button onclick="showTab('books')">Pinnacle</button>
+  <button onclick="showTab('claude')">Claude model</button>
   <button onclick="showTab('mm')">Market maker</button>
 </nav>
 

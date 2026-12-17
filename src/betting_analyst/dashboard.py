@@ -34,6 +34,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from betting_analyst.best_value import rank_best_value_bets, rank_pure_model_plays
+from betting_analyst.clv_quality import gross_clv_cents, is_valid_close
+from betting_analyst.edge_evidence import edge_evidence
 from betting_analyst.book_edge import (
     enrich_model_plays_with_cached_pinnacle,
     load_latest_book_edge,
@@ -1023,7 +1025,10 @@ def _trade_unit_size(trade: dict[str, Any]) -> float:
 def _summarize_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
     settled = [x for x in items if x.get("status") in {"WON", "LOST"}]
     pending = [x for x in items if x.get("status") == "PENDING"]
-    with_clv = [x for x in items if x.get("clv_cents") is not None]
+    all_clv = [x for x in items if x.get("clv_cents") is not None]
+    # Only closes captured strictly before the start count. Earlier code kept overwriting the closing quote after
+    # kickoff, so most 'closing' values were in-play/post-game prices (see clv_quality.py).
+    with_clv = [x for x in all_clv if is_valid_close(x)]
 
     staked = sum(float(x.get("paper_stake_usd", 0.0)) for x in settled)
     taker_pnl = sum(float(x.get("paper_pnl_usd", 0.0)) for x in settled)
@@ -1081,6 +1086,9 @@ def _summarize_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
         "clv_count": len(clvs),
         "mean_clv_cents": round(statistics.mean(clvs), 2) if clvs else None,
         "beat_close_pct": beat_close,
+        "clv_total": len(all_clv),
+        "clv_invalid_count": len(all_clv) - len(with_clv),
+        "mean_gross_clv_cents": _safe_mean([g for g in (gross_clv_cents(x) for x in with_clv) if g is not None], 2),
     }
 
 
@@ -1541,6 +1549,11 @@ def build_dashboard_payload(
                     "disagreement_pct": c_info.get("disagreement_pct"),
                 }
 
+    try:
+        edge_evidence_data = edge_evidence(clean_trades)
+    except Exception as exc:  # evidence panel must never break the overview
+        edge_evidence_data = {"read_only": True, "overall": {}, "by_model": {}, "data_quality": {}, "error": str(exc)}
+
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "account": account_snap,
@@ -1567,6 +1580,7 @@ def build_dashboard_payload(
         "book_edge_meta": book_edge_meta,
         "live_quotes_meta": dict(_LIVE_POLLER_META),
         "market_maker": market_maker_data,
+        "edge_evidence": edge_evidence_data,
         "model_arena": arena_payload,
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
@@ -2484,6 +2498,11 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- TAB 3: MODEL TRACKING (FILTERABLE BY MODEL, SPORT, BET TYPE & DATE) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
+    <div class="card" id="ev-card">
+      <h2>Edge Evidence <span class="sub">Is the edge real? Only closes captured before kickoff count.</span> <span id="ev-pill" class="pill"></span></h2>
+      <div id="ev-banner" class="sub" style="margin-bottom:8px;"></div>
+      <div class="scroll"><table id="ev-tbl"></table></div>
+    </div>
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b style="font-size:14px;">Model Tracking</b>
@@ -5116,6 +5135,39 @@ function renderRecord(d) {
   }
 }
 
+// =========================================================================
+// EDGE EVIDENCE (READ-ONLY): HOW SURE CAN WE BE THE EDGE IS REAL?
+// =========================================================================
+function _evN(v, d, suf) { return (v === null || v === undefined || Number.isNaN(Number(v))) ? '-' : Number(v).toFixed(d === undefined ? 2 : d) + (suf || ''); }
+function _evCi(ci, d) { return (ci && ci.length === 2) ? '[' + Number(ci[0]).toFixed(d === undefined ? 2 : d) + ', ' + Number(ci[1]).toFixed(d === undefined ? 2 : d) + ']' : ''; }
+function _evVerdict(g) {
+  const c = g.verdict_code || 'NOT_MEASURABLE';
+  const cls = c === 'POSITIVE' ? 'live' : (c === 'NEGATIVE' ? 'warn' : '');
+  const label = { POSITIVE: 'Edge detected', NEGATIVE: 'Against us', INCONCLUSIVE: 'Inconclusive', NOT_MEASURABLE: 'Not measurable' }[c] || c;
+  return `<span class="pill ${cls}" title="${escHtml(g.verdict_text || '')}">${label}</span>`;
+}
+function renderEdgeEvidence() {
+  const tbl = document.getElementById('ev-tbl');
+  if (!tbl) return;
+  const ev = DATA && DATA.edge_evidence;
+  if (!ev || !ev.overall) { tbl.innerHTML = '<tbody><tr><td class="sub">Edge evidence not available.</td></tr></tbody>'; return; }
+  const dq = ev.data_quality || {};
+  const o = ev.overall || {};
+  const reasons = Object.entries(dq.close_reasons || {}).filter(([k]) => k !== 'ok').map(([k, v]) => `${v} ${k.replace(/_/g, ' ')}`).join(', ');
+  document.getElementById('ev-banner').innerHTML = `<b>${o.valid_closes ?? 0} of ${dq.with_clv_field ?? 0}</b> settled bets with a CLV have a trustworthy pre-kickoff close${reasons ? ' (excluded: ' + escHtml(reasons) + ')' : ''}. Gross CLV = closing mid minus entry price, before fees; net CLV is after the taker fee. An edge needs the 95% interval above 0 with ${(ev.thresholds || {}).min_valid_positive || 100}+ valid closes.`;
+  const pill = document.getElementById('ev-pill');
+  if (pill) { pill.textContent = o.verdict_text ? (o.verdict_code || '').replace('_', ' ') : ''; pill.className = 'pill ' + (o.verdict_code === 'POSITIVE' ? 'live' : (o.verdict_code === 'NEGATIVE' ? 'warn' : '')); }
+  const rows = [['All models', o]].concat(Object.entries(ev.by_model || {}));
+  tbl.innerHTML = `<thead><tr><th>Model</th><th class="num">Settled</th><th class="num">Valid closes</th><th class="num">Gross CLV c</th><th class="num">Net CLV c</th><th class="num">Beat close</th><th class="num">Calib z</th><th class="num">Taker ROI %</th><th>Verdict</th><th class="num">More bets needed</th></tr></thead>
+    <tbody>${rows.map(([name, g]) => `<tr><td><b>${escHtml(name)}</b></td><td class="num">${g.settled ?? 0}</td><td class="num">${g.valid_closes ?? 0}</td>
+      <td class="num">${_evN(g.gross_clv_cents)}<div class="sub">${_evCi(g.gross_clv_ci95)}</div></td>
+      <td class="num">${_evN(g.net_clv_cents)}</td>
+      <td class="num">${_evN(g.beat_close_pct, 1, '%')}<div class="sub">${_evCi(g.beat_close_ci95, 0)}</div></td>
+      <td class="num">${g.calibration_blended ? _evN(g.calibration_blended.z, 1) : '-'}</td>
+      <td class="num">${_evN(g.taker_roi_pct, 1)}<div class="sub">${_evCi(g.taker_roi_ci95, 1)}</div></td>
+      <td>${_evVerdict(g)}</td><td class="num">${g.more_valid_bets_needed === null || g.more_valid_bets_needed === undefined ? '-' : g.more_valid_bets_needed}</td></tr>`).join('')}</tbody>`;
+}
+
 function renderModelTracking() {
   const all = (DATA && DATA.graded_plays)
     ? DATA.graded_plays
@@ -5404,7 +5456,7 @@ function renderBreakdown(key) {
     <td class="num">${s.win_rate_pct??'-'}% <span class="sub">(${s.exp_win_rate_pct??'-'}%)</span></td>
     <td class="num ${cls(s.maker_roi_pct)}">${fmtPct(s.maker_roi_pct)} <span class="sub">(${fmt$(s.maker_pnl_usd)})</span></td>
     <td class="num ${cls(s.taker_roi_pct)}">${fmtPct(s.taker_roi_pct)} <span class="sub">(${fmt$(s.taker_pnl_usd)})</span></td>
-    <td class="num ${cls(s.mean_clv_cents)}">${s.mean_clv_cents!=null?(s.mean_clv_cents>=0?'+':'')+s.mean_clv_cents.toFixed(1)+'c':'-'}</td>
+    <td class="num ${cls(s.mean_clv_cents)}">${(s.mean_clv_cents!=null && (s.clv_count||0)>=10)?(s.mean_clv_cents>=0?'+':'')+s.mean_clv_cents.toFixed(1)+'c':'-'}</td>
   </tr>`).join('');
   document.getElementById('break-tbl').innerHTML = `<thead><tr><th>Bucket</th><th class="num">W&ndash;L</th><th class="num">Win% (Exp)</th><th class="num">Maker ($0 Fee)</th><th class="num">Instant Fill</th><th class="num">CLV</th></tr></thead><tbody>${rows}</tbody>`;
 }
@@ -5801,6 +5853,7 @@ async function refresh() {
   if (arCntEl) arCntEl.textContent = String((DATA.model_arena?.consensus_board || []).length);
   renderArena();
   renderRecord(DATA);
+  renderEdgeEvidence();
   runCalc();
 }
 refresh();

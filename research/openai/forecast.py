@@ -96,7 +96,15 @@ def team(row, side, ppp):
 def forecast(data, folds, out, n, window=None, purge=0, dynamic=False):
     from .dynamic import fit_dynamic
 
-    version = "possession-2" if dynamic else VERSION
+    version = "possession-3" if dynamic else VERSION
+    if purge < 0 or (window is not None and window <= purge):
+        raise ValueError("Empty training window")
+    if (
+        sha(data) != "35357de575f4c6104108b4521c9f4fded2ba54c8beaf9ccb1226feb522018438"
+        or sha(folds)
+        != "7e4a8886ef7b5366771fadb25bc08244cb72d496d5b4dab8747d61257720c4fb"
+    ):
+        raise ValueError("Expected frozen development data and folds")
     d = pd.read_csv(data, dtype={"game_id": str})
     if not d.game_date.is_monotonic_increasing or not d.game_id.is_unique:
         raise ValueError("bad keys")

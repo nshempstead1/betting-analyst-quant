@@ -45,7 +45,7 @@ def dynamic_features(d):
     x[["filter_margin", "filter_total", "filter_var", "filter_tail"]] = states(d)
     for col in ["ortg_ridge", "cur_ortg_ridge", "pace_ridge"]:
         x[col + "_sum"] = d[col + "_home"] + d[col + "_away"]
-    for col in ["net_rtg_ewma", "sos_elo", "conf_rating", "luck", "prior_win_pct"]:
+    for col in ["net_rtg_ewma", "luck", "prior_win_pct"]:
         x[col + "_diff"] = d["home_" + col] - d["away_" + col]
     x["elo_tail"] = d.elo_diff_home * d.elo_diff_home.abs() / 400
     return x

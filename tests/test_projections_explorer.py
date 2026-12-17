@@ -1,0 +1,311 @@
+import json
+import re
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pandas as pd
+
+from betting_analyst.dashboard import DASHBOARD_HTML, PWA_SERVICE_WORKER_JS
+from betting_analyst.projections_explorer import (
+    build_full_game_projections,
+    build_nfl_player_prop_projections,
+    price_custom_game_line,
+    prob_to_american_odds,
+)
+
+
+class TestProjectionsExplorer(unittest.TestCase):
+    def test_price_custom_game_line_spread_and_total(self) -> None:
+        # Away favored by 7.0 (SF 28.5 vs LAC 21.5)
+        sp_half = price_custom_game_line(
+            sport="NFL",
+            exp_away=28.5,
+            exp_home=21.5,
+            market_type="SPREAD",
+            line=-7.5,
+            margin_std=13.5,
+        )
+        self.assertEqual(sp_half["market_type"], "SPREAD")
+        self.assertEqual(sp_half["push_prob"], 0.0)
+        self.assertAlmostEqual(sp_half["away_cover_prob"] + sp_half["home_cover_prob"], 1.0, places=3)
+        self.assertLess(sp_half["away_cover_prob"], 0.50)
+
+        # Whole-number spread yields non-zero push probability
+        sp_whole = price_custom_game_line(
+            sport="NFL",
+            exp_away=28.5,
+            exp_home=21.5,
+            market_type="SPREAD",
+            line=-7.0,
+            margin_std=13.5,
+        )
+        self.assertGreater(sp_whole["push_prob"], 0.01)
+        self.assertAlmostEqual(sp_whole["away_cover_prob"], 0.50, places=2)
+
+        # Monotonicity: moving away line from -10.5 -> -3.5 increases away cover prob
+        sp_hard = price_custom_game_line(
+            sport="NFL", exp_away=28.5, exp_home=21.5, market_type="SPREAD", line=-10.5
+        )
+        sp_easy = price_custom_game_line(
+            sport="NFL", exp_away=28.5, exp_home=21.5, market_type="SPREAD", line=-3.5
+        )
+        self.assertGreater(sp_easy["away_cover_prob"], sp_hard["away_cover_prob"])
+
+        # Total: projected 50.0 vs 47.5 (over > 50%) vs 53.5 (over < 50%)
+        tot_low = price_custom_game_line(
+            sport="NFL", exp_away=28.5, exp_home=21.5, market_type="TOTAL", line=47.5
+        )
+        tot_high = price_custom_game_line(
+            sport="NFL", exp_away=28.5, exp_home=21.5, market_type="TOTAL", line=53.5
+        )
+        tot_whole = price_custom_game_line(
+            sport="NFL", exp_away=28.5, exp_home=21.5, market_type="TOTAL", line=50.0
+        )
+        self.assertGreater(tot_low["over_prob"], 0.50)
+        self.assertLess(tot_high["over_prob"], 0.50)
+        self.assertGreater(tot_whole["push_prob"], 0.01)
+        self.assertTrue(prob_to_american_odds(0.60).startswith("-"))
+        self.assertTrue(prob_to_american_odds(0.40).startswith("+"))
+
+    def test_build_full_game_projections_dedup_ws_and_arena(self) -> None:
+        future_dt = (datetime.now(timezone.utc) + timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        future_date = (datetime.now(timezone.utc) + timedelta(hours=12)).strftime("%Y-%m-%d")
+        past_dt = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        past_date = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%d")
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            snap_file = tdir / f"slate_snapshots_{future_date}.jsonl"
+            rows = [
+                # Older snapshot for same game (should be superseded)
+                {
+                    "as_of_utc": "2026-12-17T10:00:00Z",
+                    "sport": "NFL",
+                    "event_slug": "nfl-sf-lac-2026-12-17",
+                    "event_date": future_date,
+                    "start_time": future_dt,
+                    "away_team": "SF",
+                    "home_team": "LAC",
+                    "exp_away": 27.0,
+                    "exp_home": 21.0,
+                    "model_home_prob": 0.35,
+                    "pm_ml_yes_bid": 0.61,
+                    "pm_ml_yes_ask": 0.63,
+                },
+                # Newer snapshot for same game
+                {
+                    "as_of_utc": "2026-12-17T12:00:00Z",
+                    "sport": "NFL",
+                    "event_slug": "nfl-sf-lac-2026-12-17",
+                    "event_date": future_date,
+                    "start_time": future_dt,
+                    "away_team": "SF",
+                    "home_team": "LAC",
+                    "exp_away": 29.2,
+                    "exp_home": 20.4,
+                    "margin_std": 13.4,
+                    "total_std": 13.7,
+                    "model_home_prob": 0.28,
+                    "ml_market_slug": "aec-nfl-sf-lac-2026-12-17",
+                    "spread_market_slug": "asc-nfl-sf-lac-2026-12-17-sf-10pt5",
+                    "main_spread_away_line": -10.5,
+                    "total_market_slug": "atc-nfl-sf-lac-2026-12-17-50pt5",
+                    "main_total_line": 50.5,
+                    "pm_ml_yes_bid": 0.69,
+                    "pm_ml_yes_ask": 0.71,
+                },
+                # Past completed game (must be filtered out)
+                {
+                    "as_of_utc": "2026-12-15T12:00:00Z",
+                    "sport": "NBA",
+                    "event_slug": "nba-old-game",
+                    "event_date": past_date,
+                    "start_time": past_dt,
+                    "away_team": "BOS",
+                    "home_team": "LAL",
+                    "exp_away": 112.0,
+                    "exp_home": 109.0,
+                    "model_home_prob": 0.45,
+                },
+            ]
+            snap_file.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+            arena_file = tdir / "model_arena_ledger.jsonl"
+            arena_rows = [
+                {
+                    "status": "PENDING",
+                    "event_slug": "nfl-sf-lac-2026-12-17",
+                    "market_type": "ML",
+                    "provider": "ensemble_3llm",
+                    "side": "YES",
+                    "model_prob": 0.735,
+                },
+                {
+                    "status": "PENDING",
+                    "event_slug": "nfl-sf-lac-2026-12-17",
+                    "market_type": "ML",
+                    "provider": "gemini",
+                    "side": "NO",
+                    "model_prob": 0.275,
+                },
+            ]
+            arena_file.write_text("\n".join(json.dumps(r) for r in arena_rows) + "\n", encoding="utf-8")
+
+            ws_books = {
+                "aec-nfl-sf-lac-2026-12-17": {"yes_bid": 0.72, "yes_ask": 0.73},
+                "asc-nfl-sf-lac-2026-12-17-sf-10pt5": {"yes_bid": 0.48, "yes_ask": 0.50},
+            }
+
+            out = build_full_game_projections(
+                snapshots_dir=tdir,
+                arena_ledger_path=arena_file,
+                ws_live_books=ws_books,
+                include_sharp_cache=False,
+            )
+
+        self.assertEqual(out["total_games"], 1)
+        self.assertEqual(out["by_sport"], {"NFL": 1})
+        g = out["games"][0]
+        self.assertAlmostEqual(g["exp_away"], 29.2, places=2)
+        self.assertAlmostEqual(g["proj_total"], 49.6, places=2)
+        self.assertTrue(g["quote_live"])
+        self.assertEqual(g["pm_ml_yes_bid"], 0.72)
+        self.assertEqual(g["pm_ml_yes_ask"], 0.73)
+        self.assertEqual(g["main_spread_yes_bid"], 0.48)
+        self.assertIsNotNone(g["main_spread_away_prob"])
+        self.assertIsNotNone(g["main_total_over_prob"])
+        self.assertAlmostEqual(g["arena_ml_away"]["ensemble_3llm"], 0.735, places=3)
+        # Gemini NO prob 0.275 -> YES prob 0.725
+        self.assertAlmostEqual(g["arena_ml_away"]["gemini"], 0.725, places=3)
+
+    def test_build_nfl_player_prop_projections_custom_line(self) -> None:
+        rows = []
+        for wk in range(1, 9):
+            rows.append(
+                {
+                    "season": 2026,
+                    "week": wk,
+                    "team": "SF",
+                    "opponent_team": "ARI",
+                    "player_name": "George Kittle",
+                    "player_norm": "george kittle",
+                    "position": "TE",
+                    "attempts": 0.0,
+                    "completions": 0.0,
+                    "passing_yards": 0.0,
+                    "passing_tds": 0.0,
+                    "passing_interceptions": 0.0,
+                    "carries": 0.0,
+                    "rushing_yards": 0.0,
+                    "rushing_tds": 0.0,
+                    "targets": 7.0 + (wk % 3),
+                    "receptions": 5.0 + (wk % 2),
+                    "receiving_yards": 52.0 + wk * 4.0,
+                    "receiving_tds": 1.0 if wk % 2 == 0 else 0.0,
+                    "anytime_td": 1.0 if wk % 2 == 0 else 0.0,
+                    "scrimmage_yards": 52.0 + wk * 4.0,
+                    "fantasy_points_ppr": 15.0 + wk * 0.5,
+                }
+            )
+            rows.append(
+                {
+                    "season": 2026,
+                    "week": wk,
+                    "team": "LAC",
+                    "opponent_team": "KC",
+                    "player_name": "Justin Herbert",
+                    "player_norm": "justin herbert",
+                    "position": "QB",
+                    "attempts": 34.0,
+                    "completions": 23.0,
+                    "passing_yards": 240.0 + wk * 5.0,
+                    "passing_tds": 2.0,
+                    "passing_interceptions": 1.0 if wk % 3 == 0 else 0.0,
+                    "carries": 6.0,
+                    "rushing_yards": 28.0 + wk * 2.0,
+                    "rushing_tds": 0.0,
+                    "targets": 0.0,
+                    "receptions": 0.0,
+                    "receiving_yards": 0.0,
+                    "receiving_tds": 0.0,
+                    "anytime_td": 0.0,
+                    "scrimmage_yards": 28.0 + wk * 2.0,
+                    "fantasy_points_ppr": 20.0,
+                }
+            )
+        games = [
+            {
+                "sport": "NFL",
+                "event_slug": "nfl-sf-lac-2026-12-17",
+                "event_date": "2026-12-17",
+                "away_team": "SF",
+                "home_team": "LAC",
+                "matchup": "SF @ LAC",
+                "proj_total": 50.5,
+                "model_home_prob": 0.25,
+            }
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            p_cache = Path(td) / "nfl_player_weeks.csv"
+            pd.DataFrame(rows).to_csv(p_cache, index=False)
+
+            out = build_nfl_player_prop_projections(
+                games=games,
+                player_cache_path=p_cache,
+                event_slug="nfl-sf-lac-2026-12-17",
+                player_query="George Kittle",
+                custom_prop_type="REC_YDS",
+                custom_line=54.5,
+            )
+
+        self.assertEqual(out["total_players"], 1)
+        p = out["players"][0]
+        self.assertEqual(p["team"], "SF")
+        self.assertEqual(p["opp_team"], "LAC")
+        self.assertEqual(len(p["props"]), 1)
+        pr = p["props"][0]
+        self.assertEqual(pr["prop_type"], "REC_YDS")
+        self.assertAlmostEqual(pr["line"], 54.5, places=1)
+        self.assertGreater(pr["proj_mean"], 40.0)
+        self.assertGreater(pr["proj_median"], 30.0)
+        self.assertIn("skew_ratio", pr)
+        self.assertIn("right_skew_trap", pr)
+        self.assertAlmostEqual(pr["prob_over"] + pr["prob_under"], 1.0, places=3)
+
+    def test_dashboard_projections_wiring_js_syntax_and_readonly(self) -> None:
+        for token in (
+            'id="nt-proj"',
+            'id="mds-proj"',
+            'id="tab-proj"',
+            'id="pr-calc-box"',
+            'id="pr-props-calc"',
+            "/api/projections",
+            "/api/projections/line",
+            "/api/projections/nfl-props",
+        ):
+            self.assertIn(token, DASHBOARD_HTML)
+        self.assertIn("edge-pwa-v3", PWA_SERVICE_WORKER_JS)
+
+        # Verify embedded dashboard JS parses cleanly under node --check
+        scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)
+        self.assertTrue(scripts, "Expected at least one inline <script> block in DASHBOARD_HTML")
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+            tf.write("\n".join(scripts))
+            js_path = Path(tf.name)
+        try:
+            proc = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, f"Dashboard JS syntax error:\n{proc.stderr}")
+        finally:
+            js_path.unlink(missing_ok=True)
+
+        # Strictly read-only safety check on projections_explorer.py
+        src = Path("src/betting_analyst/projections_explorer.py").read_text(encoding="utf-8")
+        for forbidden in ("place_order", "cancel_order", "POLYMARKET_LIVE_TRADING", "pm_us_trade"):
+            self.assertNotIn(forbidden, src)
+
+
+if __name__ == "__main__":
+    unittest.main()

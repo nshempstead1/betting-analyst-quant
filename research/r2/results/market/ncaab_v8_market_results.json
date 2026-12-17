@@ -1,0 +1,716 @@
+{
+ "sport": "NCAAB",
+ "dev": "/opt/quant-lab-v2/data/immutable/snapshot_2026-12-15",
+ "mc_sims": 500,
+ "rows": 13471,
+ "market_join": {
+  "games": 13471,
+  "with_closing_line": 12939,
+  "coverage_pct": 96.1,
+  "raw_spread_vs_margin_corr": -0.6261,
+  "spread_sign_applied": 1.0,
+  "books": {
+   "ESPN BET": 6600,
+   "Draft Kings": 6339
+  },
+  "sources": {
+   "close": 12937,
+   "top": 2
+  },
+  "spread_vs_margin_corr_after": -0.6261,
+  "fair_prob_vs_homewin_corr": 0.4891
+ },
+ "runs": {
+  "base": {
+   "summary": {
+    "model_version": "ncaab_v8",
+    "oos_games": 7353,
+    "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 78,
+    "ml_log_loss": 0.52797,
+    "ml_brier": 0.17987,
+    "ml_ece": 0.02105,
+    "margin_mae": 9.51,
+    "total_mae": 13.809,
+    "spread_ats_ll": 0.69414,
+    "total_ou_ll": 0.69387,
+    "brier_skill_vs_market": -0.01278,
+    "market": {
+     "vegas_ml_log_loss": 0.52438,
+     "vegas_ml_brier": 0.1776,
+     "model_vs_vegas_ll_gap": 0.00359,
+     "spread_ats_n": 7041,
+     "vegas_spread_mae": 8.958,
+     "total_ou_n": 7041,
+     "vegas_total_mae": 13.291
+    },
+    "margin_pi50_cov_pct": 51.3,
+    "margin_pi90_cov_pct": 90.6,
+    "total_pi50_cov_pct": 50.1,
+    "total_pi90_cov_pct": 89.9,
+    "seconds": 58.9
+   }
+  },
+  "ctrl": {
+   "summary": {
+    "model_version": "ncaab_r2_ctrl_v1",
+    "oos_games": 7353,
+    "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 78,
+    "ml_log_loss": 0.52797,
+    "ml_brier": 0.17987,
+    "ml_ece": 0.02105,
+    "margin_mae": 9.51,
+    "total_mae": 13.809,
+    "spread_ats_ll": 0.69414,
+    "total_ou_ll": 0.69387,
+    "brier_skill_vs_market": -0.01278,
+    "market": {
+     "vegas_ml_log_loss": 0.52438,
+     "vegas_ml_brier": 0.1776,
+     "model_vs_vegas_ll_gap": 0.00359,
+     "spread_ats_n": 7041,
+     "vegas_spread_mae": 8.958,
+     "total_ou_n": 7041,
+     "vegas_total_mae": 13.291
+    },
+    "margin_pi50_cov_pct": 51.3,
+    "margin_pi90_cov_pct": 90.6,
+    "total_pi50_cov_pct": 50.1,
+    "total_pi90_cov_pct": 89.9,
+    "seconds": 58.0
+   },
+   "paired_vs_base": {
+    "n": 7353,
+    "d_logloss": 0.0,
+    "d_logloss_ci95": [
+     0.0,
+     0.0
+    ],
+    "p_logloss_better": 0.0,
+    "d_brier": 0.0,
+    "d_brier_ci95": [
+     0.0,
+     0.0
+    ],
+    "p_brier_better": 0.0
+   },
+   "families": [],
+   "columns": [],
+   "top_features": [
+    [
+     "conf_rating_diff_home",
+     0.3379
+    ],
+    [
+     "elo_diff_home",
+     0.2443
+    ],
+    [
+     "elo_prob_home",
+     0.144
+    ],
+    [
+     "away_conf_rating",
+     -0.1323
+    ],
+    [
+     "home_conf_rating",
+     0.1235
+    ],
+    [
+     "cur_adj_net_pace_margin_home",
+     0.1181
+    ],
+    [
+     "cur_ortg_ridge_net_diff",
+     0.1041
+    ],
+    [
+     "away_season_games",
+     -0.0844
+    ]
+   ]
+  },
+  "V": {
+   "summary": {
+    "model_version": "ncaab_r2_v_v1",
+    "oos_games": 7353,
+    "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 87,
+    "ml_log_loss": 0.52829,
+    "ml_brier": 0.17997,
+    "ml_ece": 0.01943,
+    "margin_mae": 9.518,
+    "total_mae": 13.855,
+    "spread_ats_ll": 0.69412,
+    "total_ou_ll": 0.69384,
+    "brier_skill_vs_market": -0.01334,
+    "market": {
+     "vegas_ml_log_loss": 0.52438,
+     "vegas_ml_brier": 0.1776,
+     "model_vs_vegas_ll_gap": 0.00391,
+     "spread_ats_n": 7041,
+     "vegas_spread_mae": 8.958,
+     "total_ou_n": 7041,
+     "vegas_total_mae": 13.291
+    },
+    "margin_pi50_cov_pct": 51.3,
+    "margin_pi90_cov_pct": 90.7,
+    "total_pi50_cov_pct": 49.9,
+    "total_pi90_cov_pct": 90.0,
+    "seconds": 65.2
+   },
+   "paired_vs_base": {
+    "n": 7353,
+    "d_logloss": 0.00032,
+    "d_logloss_ci95": [
+     -0.00049,
+     0.00112
+    ],
+    "p_logloss_better": 0.216,
+    "d_brier": 0.0001,
+    "d_brier_ci95": [
+     -0.0002,
+     0.00041
+    ],
+    "p_brier_better": 0.247
+   },
+   "families": [
+    "V"
+   ],
+   "columns": [
+    "r2_home_tot_std",
+    "r2_away_tot_std",
+    "r2_home_mar_std",
+    "r2_away_mar_std",
+    "r2_home_venue_tot_std",
+    "r2_away_venue_tot_std",
+    "r2_sigma_margin_hat",
+    "r2_sigma_total_hat",
+    "r2_margin_z_home"
+   ],
+   "top_features": [
+    [
+     "conf_rating_diff_home",
+     0.336
+    ],
+    [
+     "elo_diff_home",
+     0.2426
+    ],
+    [
+     "elo_prob_home",
+     0.1444
+    ],
+    [
+     "away_conf_rating",
+     -0.1303
+    ],
+    [
+     "home_conf_rating",
+     0.124
+    ],
+    [
+     "cur_adj_net_pace_margin_home",
+     0.1201
+    ],
+    [
+     "cur_ortg_ridge_net_diff",
+     0.1058
+    ],
+    [
+     "away_season_games",
+     -0.0844
+    ]
+   ]
+  },
+  "P": {
+   "summary": {
+    "model_version": "ncaab_r2_p_v1",
+    "oos_games": 7353,
+    "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 82,
+    "ml_log_loss": 0.52834,
+    "ml_brier": 0.18001,
+    "ml_ece": 0.0204,
+    "margin_mae": 9.523,
+    "total_mae": 13.857,
+    "spread_ats_ll": 0.69413,
+    "total_ou_ll": 0.69394,
+    "brier_skill_vs_market": -0.01357,
+    "market": {
+     "vegas_ml_log_loss": 0.52438,
+     "vegas_ml_brier": 0.1776,
+     "model_vs_vegas_ll_gap": 0.00396,
+     "spread_ats_n": 7041,
+     "vegas_spread_mae": 8.958,
+     "total_ou_n": 7041,
+     "vegas_total_mae": 13.291
+    },
+    "margin_pi50_cov_pct": 51.1,
+    "margin_pi90_cov_pct": 90.6,
+    "total_pi50_cov_pct": 49.9,
+    "total_pi90_cov_pct": 89.9,
+    "seconds": 61.7
+   },
+   "paired_vs_base": {
+    "n": 7353,
+    "d_logloss": 0.00037,
+    "d_logloss_ci95": [
+     -0.00044,
+     0.00121
+    ],
+    "p_logloss_better": 0.183,
+    "d_brier": 0.00013,
+    "d_brier_ci95": [
+     -0.00018,
+     0.00046
+    ],
+    "p_brier_better": 0.191
+   },
+   "families": [
+    "P"
+   ],
+   "columns": [
+    "r2_home_ortg_std",
+    "r2_away_ortg_std",
+    "r2_pace_x_ortg_std",
+    "r2_ortg_std_gap"
+   ],
+   "top_features": [
+    [
+     "conf_rating_diff_home",
+     0.3368
+    ],
+    [
+     "elo_diff_home",
+     0.2424
+    ],
+    [
+     "elo_prob_home",
+     0.1444
+    ],
+    [
+     "away_conf_rating",
+     -0.1317
+    ],
+    [
+     "home_conf_rating",
+     0.1232
+    ],
+    [
+     "cur_adj_net_pace_margin_home",
+     0.1185
+    ],
+    [
+     "cur_ortg_ridge_net_diff",
+     0.1046
+    ],
+    [
+     "away_season_games",
+     -0.0842
+    ]
+   ]
+  },
+  "F": {
+   "summary": {
+    "model_version": "ncaab_r2_f_v1",
+    "oos_games": 7353,
+    "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 88,
+    "ml_log_loss": 0.52796,
+    "ml_brier": 0.17986,
+    "ml_ece": 0.01906,
+    "margin_mae": 9.517,
+    "total_mae": 13.832,
+    "spread_ats_ll": 0.69415,
+    "total_ou_ll": 0.69386,
+    "brier_skill_vs_market": -0.01273,
+    "market": {
+     "vegas_ml_log_loss": 0.52438,
+     "vegas_ml_brier": 0.1776,
+     "model_vs_vegas_ll_gap": 0.00358,
+     "spread_ats_n": 7041,
+     "vegas_spread_mae": 8.958,
+     "total_ou_n": 7041,
+     "vegas_total_mae": 13.291
+    },
+    "margin_pi50_cov_pct": 51.2,
+    "margin_pi90_cov_pct": 90.5,
+    "total_pi50_cov_pct": 50.0,
+    "total_pi90_cov_pct": 90.0,
+    "seconds": 66.1
+   },
+   "paired_vs_base": {
+    "n": 7353,
+    "d_logloss": -0.0,
+    "d_logloss_ci95": [
+     -0.0008,
+     0.00079
+    ],
+    "p_logloss_better": 0.495,
+    "d_brier": -1e-05,
+    "d_brier_ci95": [
+     -0.00032,
+     0.00031
+    ],
+    "p_brier_better": 0.505
+   },
+   "families": [
+    "F"
+   ],
+   "columns": [
+    "r2_home_def_ftr",
+    "r2_away_def_ftr",
+    "r2_ftr_adv_home",
+    "r2_ftr_adv_away",
+    "r2_ftr_adv_diff",
+    "r2_ftr_adv_sum",
+    "r2_three_x_defefg_home",
+    "r2_three_x_defefg_away",
+    "r2_three_x_defefg_diff",
+    "r2_three_x_defefg_sum"
+   ],
+   "top_features": [
+    [
+     "conf_rating_diff_home",
+     0.3372
+    ],
+    [
+     "elo_diff_home",
+     0.2403
+    ],
+    [
+     "elo_prob_home",
+     0.1435
+    ],
+    [
+     "away_conf_rating",
+     -0.1293
+    ],
+    [
+     "home_conf_rating",
+     0.1259
+    ],
+    [
+     "cur_adj_net_pace_margin_home",
+     0.1184
+    ],
+    [
+     "cur_ortg_ridge_net_diff",
+     0.1047
+    ],
+    [
+     "tov_ridge_net_diff",
+     0.0885
+    ]
+   ]
+  },
+  "D": {
+   "summary": {
+    "model_version": "ncaab_r2_d_v1",
+    "oos_games": 7353,
+    "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 88,
+    "ml_log_loss": 0.52781,
+    "ml_brier": 0.17982,
+    "ml_ece": 0.0221,
+    "margin_mae": 9.509,
+    "total_mae": 13.807,
+    "spread_ats_ll": 0.69412,
+    "total_ou_ll": 0.69393,
+    "brier_skill_vs_market": -0.0125,
+    "market": {
+     "vegas_ml_log_loss": 0.52438,
+     "vegas_ml_brier": 0.1776,
+     "model_vs_vegas_ll_gap": 0.00343,
+     "spread_ats_n": 7041,
+     "vegas_spread_mae": 8.958,
+     "total_ou_n": 7041,
+     "vegas_total_mae": 13.291
+    },
+    "margin_pi50_cov_pct": 51.3,
+    "margin_pi90_cov_pct": 90.6,
+    "total_pi50_cov_pct": 50.1,
+    "total_pi90_cov_pct": 89.9,
+    "seconds": 63.7
+   },
+   "paired_vs_base": {
+    "n": 7353,
+    "d_logloss": -0.00015,
+    "d_logloss_ci95": [
+     -0.00057,
+     0.00026
+    ],
+    "p_logloss_better": 0.754,
+    "d_brier": -5e-05,
+    "d_brier_ci95": [
+     -0.00022,
+     0.00012
+    ],
+    "p_brier_better": 0.723
+   },
+   "families": [
+    "D"
+   ],
+   "columns": [
+    "r2_rest_decay_home",
+    "r2_rest_decay_away",
+    "r2_fatigue_pace_edge",
+    "r2_games7_home",
+    "r2_games7_away",
+    "r2_density_pace_edge",
+    "r2_density_pace_sum",
+    "r2_road_streak_away",
+    "r2_home_stand_home",
+    "r2_travel_pace_away"
+   ],
+   "top_features": [
+    [
+     "conf_rating_diff_home",
+     0.3325
+    ],
+    [
+     "elo_diff_home",
+     0.2417
+    ],
+    [
+     "elo_prob_home",
+     0.1418
+    ],
+    [
+     "away_conf_rating",
+     -0.126
+    ],
+    [
+     "home_conf_rating",
+     0.1255
+    ],
+    [
+     "cur_adj_net_pace_margin_home",
+     0.1218
+    ],
+    [
+     "cur_ortg_ridge_net_diff",
+     0.1075
+    ],
+    [
+     "tov_ridge_net_diff",
+     0.0868
+    ]
+   ]
+  },
+  "T": {
+   "summary": {
+    "model_version": "ncaab_r2_t_v1",
+    "oos_games": 7353,
+    "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 81,
+    "ml_log_loss": 0.52807,
+    "ml_brier": 0.17993,
+    "ml_ece": 0.02128,
+    "margin_mae": 9.51,
+    "total_mae": 13.806,
+    "spread_ats_ll": 0.6941,
+    "total_ou_ll": 0.69383,
+    "brier_skill_vs_market": -0.01312,
+    "market": {
+     "vegas_ml_log_loss": 0.52438,
+     "vegas_ml_brier": 0.1776,
+     "model_vs_vegas_ll_gap": 0.00369,
+     "spread_ats_n": 7041,
+     "vegas_spread_mae": 8.958,
+     "total_ou_n": 7041,
+     "vegas_total_mae": 13.291
+    },
+    "margin_pi50_cov_pct": 51.3,
+    "margin_pi90_cov_pct": 90.7,
+    "total_pi50_cov_pct": 50.2,
+    "total_pi90_cov_pct": 90.1,
+    "seconds": 60.7
+   },
+   "paired_vs_base": {
+    "n": 7353,
+    "d_logloss": 0.0001,
+    "d_logloss_ci95": [
+     -0.00018,
+     0.00036
+    ],
+    "p_logloss_better": 0.236,
+    "d_brier": 6e-05,
+    "d_brier_ci95": [
+     -5e-05,
+     0.00016
+    ],
+    "p_brier_better": 0.144
+   },
+   "families": [
+    "T"
+   ],
+   "columns": [
+    "r2_pace_gap_abs",
+    "r2_pace_min",
+    "r2_pace_gap_x_ortg"
+   ],
+   "top_features": [
+    [
+     "conf_rating_diff_home",
+     0.338
+    ],
+    [
+     "elo_diff_home",
+     0.2458
+    ],
+    [
+     "elo_prob_home",
+     0.1438
+    ],
+    [
+     "away_conf_rating",
+     -0.1328
+    ],
+    [
+     "home_conf_rating",
+     0.1231
+    ],
+    [
+     "cur_adj_net_pace_margin_home",
+     0.1181
+    ],
+    [
+     "cur_ortg_ridge_net_diff",
+     0.1039
+    ],
+    [
+     "away_season_games",
+     -0.0846
+    ]
+   ]
+  },
+  "all": {
+   "summary": {
+    "model_version": "ncaab_r2_all_v1",
+    "oos_games": 7353,
+    "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 114,
+    "ml_log_loss": 0.52853,
+    "ml_brier": 0.18005,
+    "ml_ece": 0.01981,
+    "margin_mae": 9.523,
+    "total_mae": 13.858,
+    "spread_ats_ll": 0.69414,
+    "total_ou_ll": 0.69386,
+    "brier_skill_vs_market": -0.0138,
+    "market": {
+     "vegas_ml_log_loss": 0.52438,
+     "vegas_ml_brier": 0.1776,
+     "model_vs_vegas_ll_gap": 0.00415,
+     "spread_ats_n": 7041,
+     "vegas_spread_mae": 8.958,
+     "total_ou_n": 7041,
+     "vegas_total_mae": 13.291
+    },
+    "margin_pi50_cov_pct": 51.5,
+    "margin_pi90_cov_pct": 90.7,
+    "total_pi50_cov_pct": 50.2,
+    "total_pi90_cov_pct": 90.1,
+    "seconds": 83.2
+   },
+   "paired_vs_base": {
+    "n": 7353,
+    "d_logloss": 0.00056,
+    "d_logloss_ci95": [
+     -0.00031,
+     0.00142
+    ],
+    "p_logloss_better": 0.1,
+    "d_brier": 0.00018,
+    "d_brier_ci95": [
+     -0.00017,
+     0.00053
+    ],
+    "p_brier_better": 0.15
+   },
+   "families": [
+    "V",
+    "P",
+    "F",
+    "D",
+    "T"
+   ],
+   "columns": [
+    "r2_home_tot_std",
+    "r2_away_tot_std",
+    "r2_home_mar_std",
+    "r2_away_mar_std",
+    "r2_home_venue_tot_std",
+    "r2_away_venue_tot_std",
+    "r2_sigma_margin_hat",
+    "r2_sigma_total_hat",
+    "r2_margin_z_home",
+    "r2_home_ortg_std",
+    "r2_away_ortg_std",
+    "r2_pace_x_ortg_std",
+    "r2_ortg_std_gap",
+    "r2_home_def_ftr",
+    "r2_away_def_ftr",
+    "r2_ftr_adv_home",
+    "r2_ftr_adv_away",
+    "r2_ftr_adv_diff",
+    "r2_ftr_adv_sum",
+    "r2_three_x_defefg_home",
+    "r2_three_x_defefg_away",
+    "r2_three_x_defefg_diff",
+    "r2_three_x_defefg_sum",
+    "r2_rest_decay_home",
+    "r2_rest_decay_away",
+    "r2_fatigue_pace_edge",
+    "r2_games7_home",
+    "r2_games7_away",
+    "r2_density_pace_edge",
+    "r2_density_pace_sum",
+    "r2_road_streak_away",
+    "r2_home_stand_home",
+    "r2_travel_pace_away",
+    "r2_pace_gap_abs",
+    "r2_pace_min",
+    "r2_pace_gap_x_ortg"
+   ],
+   "top_features": [
+    [
+     "conf_rating_diff_home",
+     0.3309
+    ],
+    [
+     "elo_diff_home",
+     0.2377
+    ],
+    [
+     "elo_prob_home",
+     0.1411
+    ],
+    [
+     "home_conf_rating",
+     0.1289
+    ],
+    [
+     "cur_adj_net_pace_margin_home",
+     0.1251
+    ],
+    [
+     "away_conf_rating",
+     -0.1212
+    ],
+    [
+     "cur_ortg_ridge_net_diff",
+     0.1108
+    ],
+    [
+     "tov_ridge_net_diff",
+     0.092
+    ]
+   ]
+  }
+ }
+}

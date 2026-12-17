@@ -1875,7 +1875,28 @@ def run_paper_snapshot(
             }
         )
 
-        # Keep at most the single best main-line candidate per (game, market_type)
+        # Play the regular main line for SPREAD & TOTAL (closest to 50c midpoint -> deepest liquidity & Pinnacle match)
+        main_line_slug_by_mtype: dict[str, tuple[float, str]] = {}
+        for m in mkts:
+            mt_check = m.get("market_type")
+            if mt_check not in {"SPREAD", "TOTAL"}:
+                continue
+            sp_c = (m["yes_ask"] - m["yes_bid"]) * 100.0
+            if sp_c > max_spread_c:
+                continue
+            mid_y = 0.5 * (m["yes_bid"] + m["yes_ask"])
+            # Prefer regular lines inside [0.38, 0.62]; only fall back to [main_min_p, main_max_p] if none exist
+            if not (main_min_p <= mid_y <= main_max_p):
+                continue
+            dist = abs(mid_y - 0.5) + (0.0 if (0.38 <= mid_y <= 0.62) else 1.0)
+            prev_ml = main_line_slug_by_mtype.get(mt_check)
+            if prev_ml is None or dist < prev_ml[0]:
+                main_line_slug_by_mtype[mt_check] = (dist, str(m.get("market_slug") or ""))
+        allowed_main_slugs = {
+            mt_k: slug_v for mt_k, (_, slug_v) in main_line_slug_by_mtype.items() if slug_v
+        }
+
+        # Keep at most the single best regular-line candidate per (game, market_type)
         best_per_game_mtype: dict[str, dict[str, Any]] = {}
 
         for m in mkts:
@@ -1885,6 +1906,10 @@ def run_paper_snapshot(
             mid_yes = 0.5 * (m["yes_bid"] + m["yes_ask"])
             mt = m["market_type"]
             line = m["line"]
+            if mt in {"SPREAD", "TOTAL"}:
+                req_slug = allowed_main_slugs.get(mt)
+                if not req_slug or str(m.get("market_slug") or "") != req_slug:
+                    continue
 
             if mt == "ML":
                 raw_yes = proj["hybrid_away_prob"]

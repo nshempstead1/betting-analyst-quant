@@ -1673,7 +1673,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v1';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v2';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -1724,6 +1724,7 @@ DASHBOARD_HTML = """<!doctype html>
   .topbar-in { max-width:1420px; margin:0 auto; padding:0 18px; height:58px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
   .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:15px; letter-spacing:-0.3px; white-space:nowrap; }
   .brand-dot { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 10px rgba(34,197,94,0.75); }
+<<<<<<< HEAD
   .nav-tabs { display:flex; gap:4px; align-items:center; min-width:0; overflow-x:auto; scrollbar-width:none; }
   .ntab { white-space:nowrap; flex-shrink:0; }
   .top-right { flex-shrink:0; }
@@ -1731,9 +1732,14 @@ DASHBOARD_HTML = """<!doctype html>
   @media (min-width:861px) and (max-width:1600px) { .nav-tabs { gap:0; } .nav-tabs .ntab { padding-left:8px; padding-right:8px; font-size:12px; } }
   @media (min-width:861px) and (max-width:1420px) { #updated-pill { display:none; } }
   .ntab { cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted); padding:7px 14px; border-radius:9px; font-size:13px; font-weight:600; transition:all .12s; white-space:nowrap; }
+=======
+  .nav-tabs { display:flex; gap:3px; align-items:center; overflow-x:auto; scrollbar-width:none; min-width:0; }
+  .nav-tabs::-webkit-scrollbar { display:none; }
+  .ntab { cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted); padding:6px 10px; border-radius:9px; font-size:12.5px; font-weight:600; transition:all .12s; white-space:nowrap; flex-shrink:0; }
+>>>>>>> d9addfd (Enforce regular main lines for spreads/totals and expose Model Arena in mobile + desktop nav)
   .ntab:hover { color:var(--txt); background:rgba(255,255,255,0.04); }
   .ntab.active { background:var(--card); border-color:var(--border); color:#fff; }
-  .top-right { display:flex; align-items:center; gap:8px; }
+  .top-right { display:flex; align-items:center; gap:8px; flex-shrink:0; }
   .bal-pill { cursor:pointer; display:inline-flex; align-items:center; gap:7px; background:var(--card); border:1px solid var(--border); color:var(--txt); padding:6px 12px; border-radius:999px; font-size:12.5px; font-weight:700; font-variant-numeric:tabular-nums; }
   .bal-pill:hover { border-color:var(--blue); }
   .pill { font-size:11.5px; padding:4px 9px; border-radius:999px; border:1px solid var(--border); color:var(--muted); background:var(--surface); white-space:nowrap; }
@@ -1914,7 +1920,7 @@ DASHBOARD_HTML = """<!doctype html>
     .cv-btns { flex-direction:column; }
     input[type=text], input[type=number], select { font-size:14px; min-height:36px; }
     .mob-nav {
-      display:grid; grid-template-columns:repeat(6, 1fr);
+      display:grid; grid-template-columns:repeat(7, 1fr);
       position:fixed; left:0; right:0; bottom:0; z-index:55;
       background:rgba(9,14,26,0.96); backdrop-filter:blur(14px);
       border-top:1px solid var(--border);
@@ -1923,7 +1929,7 @@ DASHBOARD_HTML = """<!doctype html>
     .mn-btn {
       cursor:pointer; background:transparent; border:none; color:var(--muted);
       display:flex; flex-direction:column; align-items:center; justify-content:center;
-      gap:3px; padding:4px 2px; font-size:10.5px; font-weight:700; border-radius:9px;
+      gap:3px; padding:4px 2px; font-size:10px; font-weight:700; border-radius:9px;
       -webkit-tap-highlight-color:transparent;
     }
     .mn-btn svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
@@ -1954,13 +1960,13 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="brand"><span class="brand-dot"></span>Edge Model</div>
       <nav class="nav-tabs">
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
+        <button id="nt-arena" class="ntab" onclick="showTab('arena')">Model Arena (<span id="ar-cnt">0</span>)</button>
         <button id="nt-claude" class="ntab" onclick="showTab('claude')">Claude model (<span id="cv-cnt">0</span>)</button>
         <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
         <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
         <button id="nt-trade" class="ntab" onclick="showTab('trade')">Trade (API)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Model Tracking</button>
-        <button id="nt-arena" class="ntab" onclick="showTab('arena')">Model Arena (<span id="ar-cnt">0</span>)</button>
       </nav>
     </div>
     <div class="top-right">
@@ -1985,6 +1991,7 @@ DASHBOARD_HTML = """<!doctype html>
         <div class="mob-desk-switch">
           <button id="mds-picks" class="sp-btn active" onclick="showTab('picks')">Model Plays</button>
           <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle Edge</button>
+          <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Model Arena</button>
         </div>
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
@@ -6276,11 +6283,12 @@ if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
 let _PWA_PROMPT = null;
 function _syncMobNav(t) {
   const mActive = (t === 'books') ? 'picks' : t;
-  ['picks', 'claude', 'trade', 'mm', 'account', 'record'].forEach(k => {
+  ['picks', 'arena', 'claude', 'trade', 'mm', 'account', 'record'].forEach(k => {
     document.getElementById('mn-' + k)?.classList.toggle('active', k === mActive);
   });
   document.getElementById('mds-picks')?.classList.toggle('active', t === 'picks');
   document.getElementById('mds-books')?.classList.toggle('active', t === 'books');
+  document.getElementById('mds-arena')?.classList.toggle('active', t === 'arena');
 }
 const _origShowTab = showTab;
 showTab = function(t) {
@@ -6312,6 +6320,10 @@ if (!window.__STATIC_OVERVIEW__ && 'serviceWorker' in navigator) {
   <button id="mn-picks" class="mn-btn active" onclick="showTab('picks')">
     <svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
     <span>Plays</span>
+  </button>
+  <button id="mn-arena" class="mn-btn" onclick="showTab('arena')">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+    <span>Arena</span>
   </button>
   <button id="mn-claude" class="mn-btn" onclick="showTab('claude')">
     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>

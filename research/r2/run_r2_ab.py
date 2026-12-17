@@ -25,6 +25,7 @@ import pandas as pd
 
 from betting_analyst import model_lab
 from betting_analyst.r2_features import FAMILIES, TOTAL_FAMILIES, add_r2_features
+from research.r2.market_join import attach_market
 
 
 def _capture_hybrid(fn):
@@ -78,6 +79,16 @@ def paired_bootstrap(base: dict[str, Any], chal: dict[str, Any], n_boot: int = 4
     }
 
 
+def _market_summary(mb: dict[str, Any]) -> dict[str, Any]:
+    sp, tot = mb.get("spread_ats") or {}, mb.get("total_ou") or {}
+    return {
+        "vegas_ml_log_loss": mb.get("vegas_ml_log_loss"), "vegas_ml_brier": mb.get("vegas_ml_brier"),
+        "model_vs_vegas_ll_gap": mb.get("model_vs_vegas_ll_gap"),
+        "spread_ats_n": sp.get("n_games"), "vegas_spread_mae": sp.get("vegas_spread_mae"),
+        "total_ou_n": tot.get("n_games"), "vegas_total_mae": tot.get("vegas_total_mae"),
+    }
+
+
 def summarize(res: dict[str, Any]) -> dict[str, Any]:
     hyb = res["models"]["final_ml_plus_mc_hybrid"]
     dd = res.get("distribution_diagnostics") or {}
@@ -86,6 +97,7 @@ def summarize(res: dict[str, Any]) -> dict[str, Any]:
         "ml_log_loss": hyb.get("log_loss"), "ml_brier": hyb.get("brier"), "ml_ece": hyb.get("ece"),
         "margin_mae": res.get("margin_mae"), "total_mae": res.get("total_mae"),
         "spread_ats_ll": res.get("spread_ats_ll"), "total_ou_ll": res.get("total_ou_ll"), "brier_skill_vs_market": res.get("brier_skill_vs_market"),
+        "market": _market_summary(res.get("market_benchmark") or {}),
         "margin_pi50_cov_pct": dd.get("margin_pi50_cov_pct"), "margin_pi90_cov_pct": dd.get("margin_pi90_cov_pct"),
         "total_pi50_cov_pct": dd.get("total_pi50_cov_pct"), "total_pi90_cov_pct": dd.get("total_pi90_cov_pct"),
         "seconds": res.get("_seconds"),
@@ -115,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mc-sims", type=int, default=500)
     ap.add_argument("--out", required=True)
     ap.add_argument("--skip-base", action="store_true")
+    ap.add_argument("--odds-dir", default=None, help="local dir with <sport>.jsonl closing lines (ESPN, never committed); benchmarking only")
     args = ap.parse_args(argv)
 
     if "holdout" in str(args.dev).lower():
@@ -124,9 +137,13 @@ def main(argv: list[str] | None = None) -> int:
 
     df = pd.read_csv(Path(args.dev) / f"{args.sport.lower()}_games.csv", parse_dates=["game_date"])
     df = df.sort_values(["game_date", "game_id"]).reset_index(drop=True)
+    market_info = None
+    if args.odds_dir:
+        df, market_info = attach_market(df, Path(args.odds_dir) / f"{args.sport.lower()}.jsonl")
+        print(f"[{args.sport}] market join: {json.dumps(market_info)}", flush=True)
     aug = add_r2_features(df, args.sport)
     base_cfg = model_lab.load_model_config(args.base)
-    results: dict[str, Any] = {"sport": args.sport, "dev": str(args.dev), "mc_sims": args.mc_sims, "rows": len(df), "runs": {}}
+    results: dict[str, Any] = {"sport": args.sport, "dev": str(args.dev), "mc_sims": args.mc_sims, "rows": len(df), "market_join": market_info, "runs": {}}
 
     base_res = run_one(df, base_cfg, args.mc_sims)
     results["runs"]["base"] = {"summary": summarize(base_res)}

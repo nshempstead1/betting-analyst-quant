@@ -1912,6 +1912,8 @@ DASHBOARD_HTML = """<!doctype html>
   #tab-arena,#ar-body { grid-template-columns:minmax(0,1fr) }
   #tab-arena>*,#ar-body>*,#ar-body .qbtns { min-width:0 }
   #quant-event { max-width:min(65vw,310px) }
+  #independent-table td.num { white-space:nowrap }
+  #independent-table td:first-child { min-width:160px }
   #quant-table td,#quant-table th { white-space:nowrap }
   .qbtns { display:flex; gap:5px; flex-wrap:wrap; }
 
@@ -2064,9 +2066,10 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Model Arena</button>
         </div>
         <div class="qbtns" style="align-items:center;margin-bottom:8px">
+          <button class="qbtn active" id="quick-compare" onclick="openQuantView('compare')">Compare Codex · Antigravity · Claude</button>
           <b>Quant</b>
           <button class="qbtn" id="quick-openai" onclick="openQuantView('openai')">OpenAI</button>
-          <button class="qbtn" id="quick-claude" onclick="openQuantView('claude')">Claude</button>
+          <button class="qbtn" id="quick-claude" onclick="openQuantView('claude')">Claude Quant</button>
           <button class="qbtn" id="quick-gemini" onclick="openQuantView('gemini')">Gemini</button>
           <button class="qbtn" id="quick-consensus" onclick="openQuantView('consensus')">Combined edge</button>
         </div>
@@ -2569,17 +2572,18 @@ DASHBOARD_HTML = """<!doctype html>
   <section id="tab-arena" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:14px;">Model Arena &mdash; Claude vs OpenAI vs Gemini vs 3-LLM Ensemble</b>
+        <b style="font-size:14px;">Model Arena</b>
         <span id="ar-meta-pill" class="pill live">4-Way Live</span>
       </div>
       <div class="ctrl-row">
         <div class="qbtns">
-          <button id="ar-mode-consensus" class="qbtn active" onclick="setArenaView('consensus')">Live Consensus</button>
+          <button id="ar-mode-compare" class="qbtn active" onclick="setArenaView('compare')">Compare three</button>
+          <button id="ar-mode-consensus" class="qbtn" onclick="setArenaView('consensus')">Live Consensus</button>
           <button id="ar-mode-openai" class="qbtn" onclick="setArenaView('openai')">OpenAI</button>
-          <button id="ar-mode-claude" class="qbtn" onclick="setArenaView('claude')">Claude</button>
+          <button id="ar-mode-claude" class="qbtn" onclick="setArenaView('claude')">Claude Quant</button>
           <button id="ar-mode-gemini" class="qbtn" onclick="setArenaView('gemini')">Gemini</button>
           <button id="ar-mode-incumbent" class="qbtn" onclick="setArenaView('incumbent')">Baseline rerun</button>
-          <button id="ar-original" class="qbtn" onclick="showTab('picks')">Original Model Plays ↗</button>
+          <button id="ar-original" class="qbtn" onclick="showTab('picks')">Antigravity Model Plays ↗</button>
           <button id="ar-mode-game" class="qbtn" onclick="setArenaView('game')">Game Breakdown</button>
           <button id="ar-mode-oos" class="qbtn" onclick="setArenaView('oos')">Historical OOS</button>
           <button id="ar-mode-live" class="qbtn" onclick="setArenaView('live')">Live Graded</button>
@@ -2916,6 +2920,7 @@ async function loadClaude() {
     CLAUDE = r.ok ? await r.json() : null;
   } catch (e) { CLAUDE = null; }
   renderClaude();
+  if (ARENA_VIEW==='compare' && CUR_TAB==='arena') renderArena();
 }
 
 function renderClaudeMaker() {
@@ -3366,10 +3371,72 @@ function renderQuant(body, board, key) {
     </tr></thead><tbody>${table}</tbody></table></div>`:
       '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
 }
-let ARENA_VIEW = 'consensus';
+let compareScope = 'three';
+function independentRows(data, claude, sport) {
+  const rows = new Map();
+  function put(slug,side,s,start,selection,matchup,key,prob,version,stamp,fair=null) {
+    if (!slug || !['YES','NO'].includes(side) || !Number.isFinite(prob) || prob<0 || prob>1) return;
+    if ((sport!=='ALL' && sport!==s) || Date.parse(start)<=Date.now()) return;
+    const id = [s,slug,side].join('|');
+    if (!rows.has(id)) rows.set(id,{slug,side,s,start,selection,matchup});
+    rows.get(id)[key]={prob,version,stamp,fair};
+  }
+  for (const x of data.model_arena?.consensus_board||[]) {
+    const m=x.models?.openai;
+    if (m) put(x.market_slug,x.side,x.sport,x.start_time,x.selection,x.matchup,'codex',m.prob,m.version,m.forecast_utc);
+  }
+  for (const p of [...(data.model_plays||[]),...(data.best_value_bets||[])]) {
+    put(p.market_slug,p.side,p.sport,p.start_time,p.selection,p.matchup,'original',p.raw_model_prob,
+        p.model_version,p.entry_snapshot_utc || data.model_arena?.consensus_board?.find(x=>x.market_slug===p.market_slug && x.side===p.side && x.original?.prob===p.raw_model_prob)?.original?.forecast_utc);
+  }
+  for (const [s,v] of Object.entries(claude?.sports||{})) {
+    for (const g of v.games||[]) for (const m of g.markets||[]) {
+      put(m.slug,m.side,s,g.start_utc,m.pick+(m.type==='ML'?' ML':''),g.away+' @ '+g.home,
+          'standalone',m.model,g.version||v.version,claude.generated_utc,
+          claude.market_test?.[s]?.anchor ? m.fair : null);
+    }
+  }
+  for (const x of rows.values()) {
+    const probs=[x.codex,x.original,x.standalone].filter(Boolean).map(m=>m.prob);
+    x.count=probs.length;
+    x.range=100*(Math.max(...probs)-Math.min(...probs));
+  }
+  return [...rows.values()].sort((a,b)=>b.count-a.count || b.range-a.range || a.slug.localeCompare(b.slug));
+}
+function renderIndependent(body,kpis,pill,sport) {
+  const rows=independentRows(DATA,CLAUDE,sport);
+  const full=rows.filter(x=>x.count===3).length;
+  const visible=rows.filter(x=>compareScope==='all'||x.count>=(compareScope==='three'?3:2));
+  if (pill) pill.textContent=full+' matched by all three';
+  kpis.innerHTML='';
+  const ts=t=>Number.isFinite(Date.parse(t))?new Date(t).toISOString().slice(5,16).replace('T',' '):'';
+  function cell(m,key) {
+    if (!m) return '<td class="num sub">—</td>';
+    const pct=(Math.round(m.prob*100*10)/10).toFixed(1);
+    const fair=m.fair==null?'':'<div class="sub">Adjusted '+_arFmtProb(m.fair)+'</div>';
+    return `<td class="num"><b>${pct}%</b>${fair}<div class="sub">${escHtml(m.version||'')}</div>
+      <div class="sub">${m.stamp?(key==='standalone'?'Board ':'')+ts(m.stamp):''}</div></td>`;
+  }
+  body.innerHTML=`<div class="bar-row"><b>Independent forecasts · ${visible.length} market sides</b>
+    <select id="compare-scope" aria-label="Model coverage" onchange="compareScope=this.value;renderArena()">
+      <option value="three" ${compareScope==='three'?'selected':''}>All three matched</option>
+      <option value="two" ${compareScope==='two'?'selected':''}>At least two</option>
+      <option value="all" ${compareScope==='all'?'selected':''}>All forecasts</option>
+    </select></div>
+    <div class="sub">Same contract, line and side. Codex uses OpenAI Round 1. Antigravity uses the original Model Plays list. Claude uses the standalone model before market adjustment. Times are UTC and may differ. The range is the highest minus the lowest forecast in percentage points.</div>
+    ${!CLAUDE?.sports?'<div class="warn">Standalone Claude board unavailable or loading.</div>':''}
+    ${!visible.length?'<div class="sub">No matching forecasts for this filter. Choose All forecasts to see available predictions.</div>':
+    `<div class="scroll" style="max-height:65vh"><table id="independent-table"><thead><tr><th>Market / side</th>
+      <th>Codex</th><th>Antigravity</th><th>Claude</th><th>Range</th></tr></thead>
+      <tbody>${visible.map(x=>`<tr><td><b>${escHtml(cleanSelection(x.selection||x.slug))}</b> · ${x.side}
+      <div class="sub">${escHtml(x.s)} · ${escHtml(x.matchup||'')} · ${ts(x.start)}</div></td>
+      ${cell(x.codex,'codex')}${cell(x.original,'original')}${cell(x.standalone,'standalone')}
+      <td class="num">${x.count>1?x.range.toFixed(2)+' pp':'—'}</td></tr>`).join('')}</tbody></table></div>`}`;
+}
+let ARENA_VIEW = 'compare';
 function setArenaView(v) {
   ARENA_VIEW = v || 'consensus';
-  ['consensus',...Object.keys(quantNames),'game','oos','live'].forEach(k => {
+  ['compare','consensus',...Object.keys(quantNames),'game','oos','live'].forEach(k => {
     document.getElementById('ar-mode-' + k)?.classList.toggle('active', k === ARENA_VIEW);
   });
   renderArena();
@@ -3397,6 +3464,7 @@ function renderArena() {
 
   const oos = ar.oos_leaderboard || {};
   const live = ar.live_leaderboard || {};
+  if (ARENA_VIEW==='compare') { renderIndependent(bodyEl,kpiEl,pillEl,spFilt); return; }
   const boardAll = ar.consensus_board || [];
   const board = spFilt === 'ALL' ? boardAll : boardAll.filter(x => String(x.sport || '').toUpperCase() === spFilt);
 

@@ -523,6 +523,169 @@ def retrieve_order_status(client: Any, order_id: str, audit_path: Path = DEFAULT
     return summary
 
 
+
+_TERMINAL_STATES = {"FILLED", "CANCELED", "REJECTED", "EXPIRED"}
+_PENDING_STATES = {"PENDING_NEW", "PENDING_RISK", "PENDING_REPLACE", "PENDING_CANCEL"}
+_NEEDS_TERMINAL_TIFS = {"TIME_IN_FORCE_IMMEDIATE_OR_CANCEL", "TIME_IN_FORCE_FILL_OR_KILL"}
+
+REJECT_HELP: dict[str, str] = {
+    "INSUFFICIENT_CREDIT_LIMIT": (
+        "Insufficient buying power. The exchange credit-checks the FULL quantity "
+        "(qty x limit price + fees) and counts your resting orders. Cancel resting orders or reduce the size."
+    ),
+    "PRICE_OUT_OF_BOUNDS": "Limit price outside the allowed 0.01 to 0.99 range.",
+    "INVALID_PRICE_INCREMENT": "Limit price is not a multiple of this market's tick size.",
+    "INCORRECT_QUANTITY": "Quantity is below the market minimum or not on its share increment.",
+    "NO_LIQUIDITY": "No liquidity available for this order.",
+    "EXCHANGE_CLOSED": "The exchange or this market is closed right now.",
+    "UNKNOWN_MARKET": "The exchange does not recognise this market.",
+    "INCORRECT_ORDER_TYPE": "This order type is not valid for the market.",
+}
+
+
+def _norm_state(state: Any) -> str:
+    s = str(state or "").strip().upper()
+    return s[len("ORDER_STATE_"):] if s.startswith("ORDER_STATE_") else s
+
+
+def _reject_reason_of(order: dict[str, Any]) -> str | None:
+    """Find a reject reason under whichever key the API uses (matched case-insensitively on 'reject')."""
+    for k, v in order.items():
+        if "reject" in str(k).lower() and v not in (None, "", 0):
+            s = str(v).strip()
+            return s[len("ORD_REJECT_REASON_"):] if s.upper().startswith("ORD_REJECT_REASON_") else s
+    for k in ("reason", "errorMessage"):
+        if order.get(k):
+            return str(order[k])
+    return None
+
+
+def _f(x: Any) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def classify_order_outcome(order: dict[str, Any] | None, *, tif: str = "", requested_qty: Any = None) -> dict[str, Any]:
+    """Turn an exchange order object into a plain-English outcome (pure; no I/O)."""
+    if not order:
+        return {
+            "outcome": "UNKNOWN", "severity": "warn", "terminal": False, "state": None,
+            "headline": "Could not confirm the result",
+            "detail": "No order status came back. Check My Account (open orders and recent trades) before resubmitting.",
+            "filled_qty": None, "avg_px": None, "reject_reason": None,
+        }
+    state = _norm_state(order.get("state"))
+    cum, leaves, avg = _f(order.get("cumQuantity")), order.get("leavesQuantity"), order.get("avgPx")
+    if isinstance(avg, dict):
+        avg = avg.get("value")
+    reject = _reject_reason_of(order)
+    is_ioc = "IMMEDIATE_OR_CANCEL" in tif or "FILL_OR_KILL" in tif
+    base = {"state": state, "filled_qty": cum, "avg_px": avg, "reject_reason": reject, "leaves_qty": leaves}
+    req = f" of {requested_qty}" if requested_qty not in (None, "") else ""
+
+    if state == "REJECTED":
+        help_txt = REJECT_HELP.get((reject or "").upper(), "")
+        return {**base, "outcome": "REJECTED", "severity": "bad", "terminal": True,
+                "headline": "Rejected by the exchange" + (f": {reject}" if reject else ""),
+                "detail": help_txt or "The exchange refused the order; nothing was bought. No fee is charged on rejects."}
+    if state == "FILLED":
+        return {**base, "outcome": "FILLED", "severity": "ok", "terminal": True,
+                "headline": f"Filled {cum:g}{req} contracts" + (f" at avg {avg}" if avg else ""),
+                "detail": "Fees are charged at the fill; any API taker rebate is paid daily."}
+    if state in {"CANCELED", "EXPIRED"}:
+        if cum > 0:
+            return {**base, "outcome": "PARTIAL_FILL", "severity": "warn", "terminal": True,
+                    "headline": f"Partly filled: {cum:g}{req} contracts, remainder cancelled",
+                    "detail": "Only the quantity available at your limit price traded." if is_ioc else "The order ended before filling completely."}
+        if reject:
+            help_txt = REJECT_HELP.get(reject.upper(), "")
+            return {**base, "outcome": "REJECTED", "severity": "bad", "terminal": True,
+                    "headline": f"Cancelled by the exchange: {reject}", "detail": help_txt}
+        return {**base, "outcome": "NO_FILL", "severity": "bad", "terminal": True,
+                "headline": "Not filled: nothing traded, order cancelled" if is_ioc else "Cancelled without a fill",
+                "detail": ("An IOC fills only what is available at or better than your limit at that instant. "
+                           "Likely causes: limit below the current ask, the ask size was taken first, or a buying-power / "
+                           "self-match check on the exchange side. Compare the limit with the live ask, and check for "
+                           "resting orders that tie up buying power.") if is_ioc else ""}
+    if state == "PARTIALLY_FILLED":
+        return {**base, "outcome": "PARTIAL_RESTING", "severity": "warn", "terminal": not is_ioc,
+                "headline": f"Partly filled: {cum:g}{req}, remainder resting",
+                "detail": "The unfilled part is still on the book."}
+    if state == "NEW":
+        return {**base, "outcome": "RESTING", "severity": "ok" if not is_ioc else "warn", "terminal": not is_ioc,
+                "headline": "Resting on the book, no fill yet",
+                "detail": "Maker orders pay no fee. They fill only when the queue ahead of you trades through."}
+    if state in _PENDING_STATES:
+        return {**base, "outcome": "PENDING", "severity": "warn", "terminal": False,
+                "headline": "Still pending at the exchange", "detail": "Not final yet. Check My Account shortly."}
+    return {**base, "outcome": "UNKNOWN", "severity": "warn", "terminal": False,
+            "headline": f"Unrecognised order state {state or '?'}", "detail": "Check My Account before resubmitting."}
+
+
+def resolve_order_outcome(
+    client: Any,
+    order_id: str,
+    *,
+    tif: str = "",
+    requested_qty: Any = None,
+    attempts: int = 5,
+    delay: float = 0.35,
+    sleep: Any = time.sleep,
+    audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+) -> dict[str, Any]:
+    """Poll a just-submitted order until it reaches a final outcome. READ-ONLY: never submits,
+    modifies, cancels or retries an order; only calls GET /v1/order/{id}.
+
+    The submit response returns before the exchange has finished (executions is always [] and
+    rejects such as insufficient buying power arrive afterwards), so one immediate lookup
+    often sees nothing useful. IOC/FOK orders wait for a terminal state; resting orders wait
+    until they leave PENDING_*.
+    """
+    needs_terminal = any(t in tif for t in ("IMMEDIATE_OR_CANCEL", "FILL_OR_KILL"))
+    last_order: dict[str, Any] | None = None
+    last_err: str | None = None
+    polls = 0
+    for i in range(max(1, int(attempts))):
+        polls += 1
+        try:
+            resp = client.orders.retrieve(order_id)
+            last_order = (resp.get("order") or resp) if isinstance(resp, dict) else None
+            last_err = None
+        except Exception as exc:  # noqa: BLE001 - lookup is best-effort and must never raise into the submit path
+            last_err = str(exc)
+        if last_order is not None:
+            st = _norm_state(last_order.get("state"))
+            done = (st in _TERMINAL_STATES) if needs_terminal else (st not in _PENDING_STATES and st != "")
+            if done:
+                break
+        if i < attempts - 1:
+            sleep(delay)
+    out = classify_order_outcome(last_order, tif=tif, requested_qty=requested_qty)
+    if last_order is None and last_err:
+        out["detail"] = f"{out['detail']} (lookup error: {last_err[:160]})"
+    out["order_id"] = order_id
+    out["polls"] = polls
+    out["checked_utc"] = _utc_now()
+    out["status_summary"] = {
+        "state": (last_order or {}).get("state"),
+        "cumQuantity": (last_order or {}).get("cumQuantity"),
+        "leavesQuantity": (last_order or {}).get("leavesQuantity"),
+        "avgPx": (last_order or {}).get("avgPx"),
+        **({"error": last_err} if last_err and last_order is None else {}),
+    }
+    try:
+        _append_audit(
+            {"event": "order_outcome", "order_id": order_id, "outcome": out["outcome"], "state": out.get("state"),
+             "filled_qty": out.get("filled_qty"), "reject_reason": out.get("reject_reason"), "polls": polls, "tif": tif},
+            audit_path,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
 def reconcile_market_orders(client: Any, market_slug: str) -> dict[str, Any]:
     """Read-only ambiguous-result lookup: open orders + recent trade activities for a market slug."""
     open_orders = (client.orders.list({"slugs": [market_slug]}) or {}).get("orders") or []

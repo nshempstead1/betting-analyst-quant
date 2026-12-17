@@ -5020,7 +5020,12 @@ async function submitPreviewedOrders() {
     if (!r.ok || !res.ok) { document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Error:</b> ${escHtml(res.error||r.statusText)}</div>`; return; }
     document.getElementById('om-results').innerHTML = `<div class="m-box"><b>Execution Results:</b><table><tbody>${(res.results||[]).map(x => {
       const st = x.status || {};
-      const detail = x.submitted ? `${st.state||'SUBMITTED'} • Filled ${st.cumQuantity ?? 0} • Leaves ${st.leavesQuantity ?? '-'}` : escHtml(x.reason||'');
+      const oc = x.outcome || null;
+      const ocCls = oc ? (oc.severity === 'ok' ? 'pos' : (oc.severity === 'bad' ? 'neg' : 'warn')) : '';
+      const detail = x.submitted
+        ? (oc ? `<b class="${ocCls}">${escHtml(oc.headline||'')}</b>${oc.detail ? '<div class="sub">' + escHtml(oc.detail) + '</div>' : ''}<div class="sub">${escHtml(String(oc.state||st.state||'?'))} &bull; filled ${oc.filled_qty ?? st.cumQuantity ?? 0} &bull; order ${escHtml(String(x.order_id||''))}</div>`
+                : `${st.state||'SUBMITTED'} • Filled ${st.cumQuantity ?? 0} • Leaves ${st.leavesQuantity ?? '-'}`)
+        : escHtml(x.reason||'');
       return `<tr><td><b>${escHtml(cleanSelection(x.selection||x.market_slug))}</b></td><td>${x.quantity} @ $${x.price_paid_str}</td><td><span class="badge ${x.submitted?'b-ap':'b-inj'}">${x.mode}</span></td><td class="sub">${detail}</td></tr>`;
     }).join('')}</tbody></table></div>`;
     refresh();
@@ -6259,6 +6264,7 @@ def make_handler(
                 prepare_and_preview_slate_orders,
                 read_account_snapshot,
                 request_combo_rfq_quote,
+                resolve_order_outcome,
                 retrieve_order_status,
             )
 
@@ -6674,11 +6680,17 @@ def make_handler(
                             audit_path=audit_path,
                         )
                         status_obj = None
+                        outcome_obj = None
                         if sub.get("submitted") and sub.get("order_id"):
-                            try:
-                                status_obj = retrieve_order_status(client, str(sub["order_id"]), audit_path=audit_path)
-                            except Exception as st_exc:
-                                status_obj = {"error": str(st_exc)}
+                            pay = prev.get("order_payload") or {}
+                            outcome_obj = resolve_order_outcome(
+                                client,
+                                str(sub["order_id"]),
+                                tif=str(pay.get("tif") or ""),
+                                requested_qty=pay.get("quantity"),
+                                audit_path=audit_path,
+                            )
+                            status_obj = outcome_obj.get("status_summary")
                         results.append(
                             {
                                 "market_slug": prev.get("market_slug"),
@@ -6692,6 +6704,7 @@ def make_handler(
                                 "reason": sub.get("reason") or sub.get("error"),
                                 "action_required": sub.get("action_required"),
                                 "status": status_obj,
+                                "outcome": outcome_obj,
                             }
                         )
                         if sub.get("submitted"):

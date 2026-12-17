@@ -3803,7 +3803,9 @@ function slateDeskPlays(mode) {
       }
       const askY = m.ask != null ? Number(m.ask) : null;
       const bidY = m.bid != null ? Number(m.bid) : null;
-      if (!(askY > 0 && askY < 1) || !(bidY >= 0 && bidY < 1)) continue;
+      if (!(askY > 0.02 && askY < 0.98) || !(bidY >= 0.01 && bidY < 0.98)) continue;
+      const bookSpread = askY - bidY;
+      if (!(bookSpread >= 0 && bookSpread <= 0.10)) continue; // skip dead wide-spread books (e.g. 51c/98c)
       const askN = 1.0 - bidY;
       const bidN = 1.0 - askY;
       const feeOf = px => 0.0695 * px * (1.0 - px);
@@ -3816,7 +3818,7 @@ function slateDeskPlays(mode) {
         const mkr = Math.max(0.01, c.bid);
         return { ...c, fee: feeOf(c.ask), eff, mkr, edgeBid: c.fair - mkr, edgeNow: c.fair - eff };
       });
-      const best = cands[0].edgeBid >= cands[1].edgeBid ? cands[0] : cands[1];
+      const best = cands[0].edgeNow >= cands[1].edgeNow ? cands[0] : cands[1];
       const ln = m.line != null ? Number(m.line) : null;
       let sel = '';
       if (m.market_type === 'ML') {
@@ -3863,10 +3865,11 @@ function slateDeskPlays(mode) {
         proj_display: breakdownStr,
         proj_gap: spreadPp,
         agree_count: agreeCnt,
+        lineup_check: (best.fair - best.ask) > 0.15,
         p_ag: best.ag,
         p_cl: best.cl,
         p_cx: best.cx,
-        signal_rank: (best.edgeNow >= 0.02 || (mode === 'combined' && agreeCnt === 3 && best.edgeBid >= 0.01)) ? 3 : (best.edgeBid >= 0.01 ? 2 : 0),
+        signal_rank: (best.edgeNow >= 0.02 || (mode === 'combined' && agreeCnt === 3 && best.edgeBid >= 0.02)) ? 3 : (best.edgeBid >= 0.02 ? 2 : 0),
         snapshot_utc: g.checked || fullSlate.generated || '',
         live_quote_utc: g.checked || null,
         tick: 0.01,
@@ -6126,8 +6129,8 @@ function renderBestValue() {
   const cvAuto = !CV_SCOPES[SCOPE_BY_MODE.claude];
   const cvScope = !cvAuto ? SCOPE_BY_MODE.claude : cvCount('PLAYS') ? 'PLAYS' : cvCount('EDGE') ? 'EDGE' : cvCount('PIN') ? 'PIN' : 'ALL';
   const slateEdgeVal = p => (p.raw_model_prob - (PRICE_MODE === 'bid' ? p.maker_bid_price : p.effective_cost));
-  const slateEvCnt = slateAll.filter(p => slateEdgeVal(p) >= 0.01).length;
-  const slate3Cnt = slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.005).length;
+  const slateEvCnt = slateAll.filter(p => slateEdgeVal(p) >= 0.02).length;
+  const slate3Cnt = slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.02).length;
   const scopeEl = document.getElementById('bv-scope');
   if (scopeEl && isClaude) {
     scopeEl.classList.remove('hidden');
@@ -6136,9 +6139,9 @@ function renderBestValue() {
   } else if (scopeEl && isSlateMode) {
     scopeEl.classList.remove('hidden');
     const prevS = SCOPE_BY_MODE[CUR_DESK_MODE] || 'EV';
-    scopeEl.innerHTML = `<option value="EV">+EV Plays (&ge;1% Edge) (${slateEvCnt})</option>` +
-      (isCombined ? `<option value="AGREE3">3/3 Models Agree (${slate3Cnt})</option>` : '') +
-      `<option value="ALL">All Main Lines (${slateAll.length})</option>`;
+    scopeEl.innerHTML = `<option value="EV">+EV Plays (${slateEvCnt})</option>` +
+      (isCombined ? `<option value="AGREE3">3/3 Agree (${slate3Cnt})</option>` : '') +
+      `<option value="ALL">All Main (${slateAll.length})</option>`;
     scopeEl.value = [...scopeEl.options].some(o => o.value === prevS) ? prevS : 'EV';
   } else if (scopeEl) {
     scopeEl.classList.toggle('hidden', isBooks);
@@ -6157,7 +6160,7 @@ function renderBestValue() {
     : (curScope === 'GOLD' ? trackedList.filter(p => p.signal_rank === 3) : trackedList);
   const slatePool = slateScope === 'ALL'
     ? slateAll
-    : (slateScope === 'AGREE3' ? slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.005) : slateAll.filter(p => slateEdgeVal(p) >= 0.01));
+    : (slateScope === 'AGREE3' ? slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.02) : slateAll.filter(p => slateEdgeVal(p) >= 0.02));
   const allPlays = isClaude
     ? cvAll.filter(p => CV_SCOPES[cvScope][1](p, PRICE_MODE === 'bid'))
     : (isSlateMode ? slatePool : (isBooks ? bookPool : modelPool));
@@ -6433,7 +6436,7 @@ function renderBestValue() {
       : '';
     return `<div class="pick-row ${inSlip ? 'selected' : ''}" data-slug="${escHtml(p.market_slug)}" data-side="${p.side}" onclick="showTab('trade');loadTradeBook('${escHtml(p.market_slug)}','${p.side}')">
       <div class="pk-main">
-        <div class="pk-title">${badgeHtml} <span>${escHtml(p.selection)}</span></div>
+        <div class="pk-title">${badgeHtml} <span>${escHtml(p.selection)}</span>${p.lineup_check ? ' <span class="badge b-inj" title="Model differs >15% from Polymarket ask — check injury/lineup news">Check Lineup</span>' : ''}</div>
         <div class="pk-sub">${escHtml(p.matchup)} &bull; ${escHtml(p.sport)} &bull; ${(p.event_date || '').slice(5)}${stTxt ? ' ' + escHtml(stTxt) : ''}</div>
       </div>
       <div class="pk-proj"><div class="pk-proj-main" style="font-size:12px;">${escHtml(p.proj_vs_line || '—')}</div></div>

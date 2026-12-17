@@ -22,6 +22,7 @@ import json
 import math
 import re
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -82,7 +83,7 @@ NCAAB_TEAM_ALIASES: dict[str, str] = {
     "western michigan": "Western Michigan",
     "north alabama": "North Alabama",
     "purdue fort wayne": "Purdue Fort Wayne",
-    "queens": "Queens",
+    "queens": "Queens University",
     "stephen f austin": "Stephen F. Austin",
     "stephen f. austin": "Stephen F. Austin",
     "prairie view": "Prairie View A&M",
@@ -128,7 +129,7 @@ NCAAB_TEAM_ALIASES: dict[str, str] = {
     "fresno state": "Fresno St.",
     "wichita state": "Wichita St.",
     "georgia state": "Georgia St.",
-    "appalachian state": "Appalachian St.",
+    "appalachian state": "App St.",
     "nc state": "N.C. State",
     "north carolina state": "N.C. State",
     "nm state": "New Mexico St.",
@@ -169,11 +170,50 @@ NCAAB_TEAM_ALIASES: dict[str, str] = {
     "liu": "Long Island University",
     "liu brooklyn": "Long Island University",
     "long island": "Long Island University",
+    # KenPom <-> ESPN/BartTorvik disambiguation & missing D1 aliases
+    "texas a&m corpus chris": "Texas A&M-Corpus Christi",
+    "texas a&m corpus christi": "Texas A&M-Corpus Christi",
+    "texas a&m-corpus christi": "Texas A&M-Corpus Christi",
+    "usc upstate": "South Carolina Upstate",
+    "south carolina upstate": "South Carolina Upstate",
+    "penn": "Pennsylvania",
+    "penn quakers": "Pennsylvania",
+    "pennsylvania": "Pennsylvania",
+    "albany": "UAlbany",
+    "ualbany": "UAlbany",
+    "american": "American University",
+    "american university": "American University",
+    "app st": "App St.",
+    "app state": "App St.",
+    "appalachian st": "App St.",
+    "appalachian st.": "App St.",
+    "fiu": "Florida International",
+    "florida international": "Florida International",
+    "hawaii": "Hawai'i",
+    "hawai'i": "Hawai'i",
+    "iu indy": "IU Indianapolis",
+    "iupui": "IU Indianapolis",
+    "iu indianapolis": "IU Indianapolis",
+    "loyola md": "Loyola Maryland",
+    "loyola (md)": "Loyola Maryland",
+    "loyola maryland": "Loyola Maryland",
+    "queens university": "Queens University",
+    "queens (nc)": "Queens University",
+    "san jose st": "San José St.",
+    "san jose st.": "San José St.",
+    "san jose state": "San José St.",
+    "seattle": "Seattle U",
+    "seattle u": "Seattle U",
+    "seattle university": "Seattle U",
+    "southeastern louisiana": "SE Louisiana",
+    "se louisiana": "SE Louisiana",
 }
 
 
 def _norm_key(name: str) -> str:
-    s = name.lower().strip()
+    s = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode("ascii")
+    s = s.lower().strip()
+    s = s.replace("'", "").replace("’", "")
     s = s.replace("&", "and")
     s = re.sub(r"\bstate\b", "st", s)
     s = re.sub(r"[^a-z0-9]+", " ", s).strip()
@@ -181,40 +221,52 @@ def _norm_key(name: str) -> str:
 
 
 def build_team_matcher(known_teams: Sequence[str]) -> dict[str, str]:
-    """Build normalized lookup dictionary from arbitrary sportsbook names to canonical D1 names."""
+    """Build normalized lookup dictionary from arbitrary sportsbook/KenPom names to canonical D1 names."""
     lookup: dict[str, str] = {}
     for t in known_teams:
         lookup[t.lower().strip()] = t
         lookup[_norm_key(t)] = t
+
+    known_set = set(known_teams)
+    # Register explicit aliases BEFORE dropping "st" so e.g. "Penn" -> "Pennsylvania" (not "Penn St.")
+    for alias, canon in NCAAB_TEAM_ALIASES.items():
+        target = None
+        if canon in known_set:
+            target = canon
+        elif _norm_key(canon) in lookup:
+            target = lookup[_norm_key(canon)]
+        elif _norm_key(alias) in lookup:
+            # Handle caches using the alternate spelling (e.g. "Queens" vs "Queens University", "Appalachian St." vs "App St.")
+            target = lookup[_norm_key(alias)]
+        if target is not None:
+            lookup[alias.lower().strip()] = target
+            lookup[_norm_key(alias)] = target
+            if canon not in known_set:
+                lookup.setdefault(canon.lower().strip(), target)
+                lookup.setdefault(_norm_key(canon), target)
+
+    # Secondary fallback: "Sam Houston" -> "Sam Houston St." ONLY when the base name isn't already another school
+    for t in known_teams:
         no_st = re.sub(r"\bst\b", "", _norm_key(t)).strip()
         if no_st and no_st not in lookup:
             lookup[no_st] = t
-
-    known_set = set(known_teams)
-    for alias, canon in NCAAB_TEAM_ALIASES.items():
-        if canon in known_set:
-            lookup[alias.lower().strip()] = canon
-            lookup[_norm_key(alias)] = canon
-        elif _norm_key(canon) in lookup:
-            target = lookup[_norm_key(canon)]
-            lookup[alias.lower().strip()] = target
-            lookup[_norm_key(alias)] = target
     return lookup
 
 
-def resolve_ncaab_team(raw_name: str, matcher: dict[str, str]) -> str | None:
-    """Resolve a Polymarket US / broadcast team name to the canonical D1 team name in cache."""
+def resolve_ncaab_team(raw_name: str, matcher: dict[str, str], *, allow_prefix: bool = True) -> str | None:
+    """Resolve a Polymarket US / broadcast / KenPom team name to the canonical D1 team name in cache."""
     raw_low = raw_name.lower().strip()
     if raw_low in matcher:
         return matcher[raw_low]
     nk = _norm_key(raw_name)
     if nk in matcher:
         return matcher[nk]
-    words = nk.split()
-    for cut in range(len(words) - 1, 0, -1):
-        prefix = " ".join(words[:cut])
-        if prefix in matcher:
-            return matcher[prefix]
+    if allow_prefix:
+        words = nk.split()
+        for cut in range(len(words) - 1, 0, -1):
+            prefix = " ".join(words[:cut])
+            if prefix in matcher:
+                return matcher[prefix]
     return None
 
 
@@ -1180,10 +1232,17 @@ def load_optional_kenpom_csv(
                 resolved_cols[target] = lower_map[a]
                 break
 
+    exact_matched: set[str] = set()
     for _, r in df.iterrows():
         raw_name = re.sub(r"\s+\d{1,2}$", "", str(r[team_col]).strip()).strip()
-        canon = resolve_ncaab_team(raw_name, matcher)
+        canon = resolve_ncaab_team(raw_name, matcher, allow_prefix=False)
         if not canon:
+            continue
+        is_exact = (_norm_key(raw_name) == _norm_key(canon))
+        # Never allow a secondary/alias row to clobber an already-loaded exact school match
+        if canon in exact_matched and not is_exact:
+            continue
+        if canon in out and not is_exact:
             continue
         rec: dict[str, float] = {}
         for target, src_col in resolved_cols.items():
@@ -1196,6 +1255,8 @@ def load_optional_kenpom_csv(
             rec["kp_adjem"] = round(rec["kp_adjo"] - rec["kp_adjd"], 3)
         if rec:
             out[canon] = rec
+            if is_exact:
+                exact_matched.add(canon)
 
     # Attach exact season-specific D1 league averages when a full D1 table (>=100 teams) is loaded
     # so project_kenpom_matchup never suffers from stale hardcoded baselines (e.g. 2026-27 mean 107.36 vs 106.0).

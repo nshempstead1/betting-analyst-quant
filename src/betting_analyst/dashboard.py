@@ -34,6 +34,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from betting_analyst.best_value import rank_best_value_bets, rank_pure_model_plays
+from betting_analyst.clv_quality import gross_clv_cents, is_valid_close
+from betting_analyst.edge_evidence import edge_evidence
 from betting_analyst.book_edge import (
     enrich_model_plays_with_cached_pinnacle,
     load_latest_book_edge,
@@ -1023,7 +1025,10 @@ def _trade_unit_size(trade: dict[str, Any]) -> float:
 def _summarize_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
     settled = [x for x in items if x.get("status") in {"WON", "LOST"}]
     pending = [x for x in items if x.get("status") == "PENDING"]
-    with_clv = [x for x in items if x.get("clv_cents") is not None]
+    all_clv = [x for x in items if x.get("clv_cents") is not None]
+    # Only closes captured strictly before the start count. Earlier code kept overwriting the closing quote after
+    # kickoff, so most 'closing' values were in-play/post-game prices (see clv_quality.py).
+    with_clv = [x for x in all_clv if is_valid_close(x)]
 
     staked = sum(float(x.get("paper_stake_usd", 0.0)) for x in settled)
     taker_pnl = sum(float(x.get("paper_pnl_usd", 0.0)) for x in settled)
@@ -1081,6 +1086,9 @@ def _summarize_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
         "clv_count": len(clvs),
         "mean_clv_cents": round(statistics.mean(clvs), 2) if clvs else None,
         "beat_close_pct": beat_close,
+        "clv_total": len(all_clv),
+        "clv_invalid_count": len(all_clv) - len(with_clv),
+        "mean_gross_clv_cents": _safe_mean([g for g in (gross_clv_cents(x) for x in with_clv) if g is not None], 2),
     }
 
 
@@ -1541,6 +1549,11 @@ def build_dashboard_payload(
                     "disagreement_pct": c_info.get("disagreement_pct"),
                 }
 
+    try:
+        edge_evidence_data = edge_evidence(clean_trades)
+    except Exception as exc:  # evidence panel must never break the overview
+        edge_evidence_data = {"read_only": True, "overall": {}, "by_model": {}, "data_quality": {}, "error": str(exc)}
+
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "account": account_snap,
@@ -1567,6 +1580,7 @@ def build_dashboard_payload(
         "book_edge_meta": book_edge_meta,
         "live_quotes_meta": dict(_LIVE_POLLER_META),
         "market_maker": market_maker_data,
+        "edge_evidence": edge_evidence_data,
         "model_arena": arena_payload,
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
@@ -2484,6 +2498,11 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- TAB 3: MODEL TRACKING (FILTERABLE BY MODEL, SPORT, BET TYPE & DATE) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
+    <div class="card" id="ev-card">
+      <h2>Edge Evidence <span class="sub">Is the edge real? Only closes captured before kickoff count.</span> <span id="ev-pill" class="pill"></span></h2>
+      <div id="ev-banner" class="sub" style="margin-bottom:8px;"></div>
+      <div class="scroll"><table id="ev-tbl"></table></div>
+    </div>
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b style="font-size:14px;">Model Tracking</b>
@@ -4915,15 +4934,16 @@ function renderComboQuoteModal(data, heading) {
   const quoted = data.quoted || [], unq = data.unquoted || [], armed = Boolean(data.trading_armed);
   document.getElementById('om-title').textContent = heading;
   document.getElementById('om-sub').textContent = `${quoted.length} live RFQ quote(s) • Valid ~${data.expires_in_sec||30}s • Fees: https://docs.polymarket.us/fees.md`;
-  const rows = quoted.map(q => `<tr><td><b>${escHtml(q.label||q.combo_id)}</b><div class="sub">${q.combo_id}</div></td><td class="num"><b>$${q.buy_price_str}</b></td><td class="num">${Number(q.contracts||0).toFixed(1)}</td><td class="num">$${Number(q.stake_usd||0).toFixed(2)}</td><td class="num pos"><b>$${Number(q.payout_usd||0).toFixed(2)}</b> (${Number(q.multiplier||0).toFixed(1)}x)</td></tr>`).join('');
+  const rows = quoted.map(q => `<tr><td><b>${escHtml(q.label||q.combo_id)}</b><div class="sub">${q.combo_id}</div></td><td class="num"><b>$${q.buy_price_str}</b></td><td class="num">${Number(q.contracts||0).toFixed(1)}</td><td class="num">$${Number(q.stake_usd||0).toFixed(2)}</td><td class="num pos"><b>$${Number(q.payout_usd||0).toFixed(2)}</b> (${Number(q.multiplier||0).toFixed(1)}x)</td><td class="num">${q.fee_est ? `$${Number(q.fee_est.net_usd).toFixed(2)}<div class="sub">gross $${Number(q.fee_est.gross_usd).toFixed(2)}</div>` : `<span class="sub">n/a</span>`}</td></tr>`).join('');
   const unqHtml = unq.length ? `<div class="m-box"><b class="warn">Not Quoted (${unq.length}):</b><div class="sub" style="margin-top:4px;">${unq.map(u=>`&bull; ${escHtml(u.label)}: ${escHtml(u.reason||'No MM quote')}`).join('<br/>')}</div></div>` : '';
+  const feeNote = quoted.length ? `<div class="m-box"><div class="sub"><b>Combo taker fee</b> (estimate, single fill; combos use their own fee curve, not the straight 0.0695&middot;p&middot;(1&minus;p)): $${Number(data.total_est_fee_gross_usd||0).toFixed(2)} charged at the fill, 70% API rebate paid daily &rarr; net $${Number(data.total_est_fee_net_usd||0).toFixed(2)}. ${data.combo_fee_p8_active ? 'The added p^8 combo fee term is active (since 1:00 PM ET Dec 17).' : ('A new p^8 fee term starts 1:00 PM ET Dec 17; at these prices the same combo would cost $' + Number(data.total_est_fee_after_change_gross_usd||0).toFixed(2) + ' gross / $' + Number(data.total_est_fee_after_change_net_usd||0).toFixed(2) + ' net.')} Rebate ends Dec 31, 2026. Resting as a combo maker pays 0.03&middot;p&middot;(1&minus;p) with no rebate.</div></div>` : '';
   const actHtml = !quoted.length
     ? `<div class="m-box"><b class="warn">No active Market-Maker quote returned.</b> You can still place these legs as $0-fee Straight Maker orders.</div>`
     : `<div class="m-box bar-row" style="border-color:${armed?'rgba(34,197,94,0.45)':'rgba(245,158,11,0.45)'};">
         <div><b>Total Stake: $${Number(data.total_stake_usd||0).toFixed(2)}</b> &rarr; <b class="pos">Est. Payout: $${Number(data.total_est_payout_usd||0).toFixed(2)}</b><div class="sub">${armed?'Executes ONCE (no auto-retry).':'Dry-run mode.'}</div></div>
         <button id="btn-confirm-combo" class="${armed?'btn-live':'btn-dry'}" onclick="acceptQuotedCombos()">${armed?`Confirm &amp; Accept ${quoted.length} Combo(s)`:`Simulate (${quoted.length})`}</button>
       </div>`;
-  document.getElementById('om-body').innerHTML = `${quoted.length?`<div class="scroll"><table><thead><tr><th>Combo</th><th class="num">Quote</th><th class="num">Qty</th><th class="num">Stake</th><th class="num">Payout</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}${unqHtml}${actHtml}<div id="om-results"></div>`;
+  document.getElementById('om-body').innerHTML = `${quoted.length?`<div class="scroll"><table><thead><tr><th>Combo</th><th class="num">Quote</th><th class="num">Qty</th><th class="num">Stake</th><th class="num">Payout</th><th class="num">Est. fee (net)</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}${unqHtml}${feeNote}${actHtml}<div id="om-results"></div>`;
   document.getElementById('order-modal-bg').classList.remove('hidden');
 }
 
@@ -5015,6 +5035,43 @@ async function cancelOpenOrder(orderId, marketSlug) {
   if (!r.ok || !data.ok) { alert('Cancel failed: ' + (data.error||r.statusText)); return; }
   refresh();
 }
+
+// =========================================================================
+// EDGE EVIDENCE (READ-ONLY): HOW SURE CAN WE BE THE EDGE IS REAL?
+// =========================================================================
+function _evN(v, d, suf) { return (v === null || v === undefined || Number.isNaN(Number(v))) ? '-' : Number(v).toFixed(d === undefined ? 2 : d) + (suf || ''); }
+function _evCi(ci, d) { return (ci && ci.length === 2) ? '[' + Number(ci[0]).toFixed(d === undefined ? 2 : d) + ', ' + Number(ci[1]).toFixed(d === undefined ? 2 : d) + ']' : ''; }
+function _evVerdict(g) {
+  const c = g.verdict_code || 'NOT_MEASURABLE';
+  const cls = c === 'POSITIVE' ? 'live' : (c === 'NEGATIVE' ? 'warn' : '');
+  const label = { POSITIVE: 'Edge detected', NEGATIVE: 'Against us', INCONCLUSIVE: 'Inconclusive', NOT_MEASURABLE: 'Not measurable' }[c] || c;
+  return `<span class="pill ${cls}" title="${escHtml(g.verdict_text || '')}">${label}</span>`;
+}
+function renderEdgeEvidence() {
+  const tbl = document.getElementById('ev-tbl');
+  if (!tbl) return;
+  const ev = DATA && DATA.edge_evidence;
+  if (!ev || !ev.overall) { tbl.innerHTML = '<tbody><tr><td class="sub">Edge evidence not available.</td></tr></tbody>'; return; }
+  const dq = ev.data_quality || {};
+  const o = ev.overall || {};
+  const reasons = Object.entries(dq.close_reasons || {}).filter(([k]) => k !== 'ok').map(([k, v]) => `${v} ${k.replace(/_/g, ' ')}`).join(', ');
+  document.getElementById('ev-banner').innerHTML = `<b>${o.valid_closes ?? 0} of ${dq.with_clv_field ?? 0}</b> settled bets with a CLV have a trustworthy pre-kickoff close${reasons ? ' (excluded: ' + escHtml(reasons) + ')' : ''}. Gross CLV = closing mid minus entry price, before fees; net CLV is after the taker fee. An edge needs the 95% interval above 0 with ${(ev.thresholds || {}).min_valid_positive || 100}+ valid closes.`;
+  const pill = document.getElementById('ev-pill');
+  if (pill) { pill.textContent = o.verdict_text ? (o.verdict_code || '').replace('_', ' ') : ''; pill.className = 'pill ' + (o.verdict_code === 'POSITIVE' ? 'live' : (o.verdict_code === 'NEGATIVE' ? 'warn' : '')); }
+  const rows = [['All models', o]].concat(Object.entries(ev.by_model || {}));
+  tbl.innerHTML = `<thead><tr><th>Model</th><th class="num">Settled</th><th class="num">Valid closes</th><th class="num">Gross CLV c</th><th class="num">Net CLV c</th><th class="num">Beat close</th><th class="num">Calib z</th><th class="num">Taker ROI %</th><th>Verdict</th><th class="num">More bets needed</th></tr></thead>
+    <tbody>${rows.map(([name, g]) => `<tr><td><b>${escHtml(name)}</b></td><td class="num">${g.settled ?? 0}</td><td class="num">${g.valid_closes ?? 0}</td>
+      <td class="num">${_evN(g.gross_clv_cents)}<div class="sub">${_evCi(g.gross_clv_ci95)}</div></td>
+      <td class="num">${_evN(g.net_clv_cents)}</td>
+      <td class="num">${_evN(g.beat_close_pct, 1, '%')}<div class="sub">${_evCi(g.beat_close_ci95, 0)}</div></td>
+      <td class="num">${g.calibration_blended ? _evN(g.calibration_blended.z, 1) : '-'}</td>
+      <td class="num">${_evN(g.taker_roi_pct, 1)}<div class="sub">${_evCi(g.taker_roi_ci95, 1)}</div></td>
+      <td>${_evVerdict(g)}</td><td class="num">${g.more_valid_bets_needed === null || g.more_valid_bets_needed === undefined ? '-' : g.more_valid_bets_needed}</td></tr>`).join('')}</tbody>`;
+}
+
+// Refresh the evidence card whenever the record tab is rendered (wrapper keeps the shared refresh() lines untouched).
+const _evOrigRenderRecord = renderRecord;
+renderRecord = function(d) { _evOrigRenderRecord(d); renderEdgeEvidence(); };
 
 function logit(p) { const c = Math.min(1-1e-6, Math.max(1e-6, p)); return Math.log(c/(1-c)); }
 function sigmoid(x) { return 1/(1+Math.exp(-x)); }
@@ -5403,7 +5460,7 @@ function renderBreakdown(key) {
     <td class="num">${s.win_rate_pct??'-'}% <span class="sub">(${s.exp_win_rate_pct??'-'}%)</span></td>
     <td class="num ${cls(s.maker_roi_pct)}">${fmtPct(s.maker_roi_pct)} <span class="sub">(${fmt$(s.maker_pnl_usd)})</span></td>
     <td class="num ${cls(s.taker_roi_pct)}">${fmtPct(s.taker_roi_pct)} <span class="sub">(${fmt$(s.taker_pnl_usd)})</span></td>
-    <td class="num ${cls(s.mean_clv_cents)}">${s.mean_clv_cents!=null?(s.mean_clv_cents>=0?'+':'')+s.mean_clv_cents.toFixed(1)+'c':'-'}</td>
+    <td class="num ${cls(s.mean_clv_cents)}">${(s.mean_clv_cents!=null && (s.clv_count||0)>=10)?(s.mean_clv_cents>=0?'+':'')+s.mean_clv_cents.toFixed(1)+'c':'-'}</td>
   </tr>`).join('');
   document.getElementById('break-tbl').innerHTML = `<thead><tr><th>Bucket</th><th class="num">W&ndash;L</th><th class="num">Win% (Exp)</th><th class="num">Maker ($0 Fee)</th><th class="num">Instant Fill</th><th class="num">CLV</th></tr></thead><tbody>${rows}</tbody>`;
 }
@@ -6436,6 +6493,11 @@ def make_handler(
                             "buying_power": buying_power,
                             "total_stake_usd": round(sum(float(q.get("stake_usd") or 0.0) for q in quoted), 2),
                             "total_est_payout_usd": round(sum(float(q.get("payout_usd") or 0.0) for q in quoted), 2),
+                            "total_est_fee_gross_usd": round(sum(float((q.get("fee_est") or {}).get("gross_usd") or 0.0) for q in quoted), 2),
+                            "total_est_fee_net_usd": round(sum(float((q.get("fee_est") or {}).get("net_usd") or 0.0) for q in quoted), 2),
+                            "total_est_fee_after_change_gross_usd": round(sum(float((q.get("fee_est_after_change") or {}).get("gross_usd") or 0.0) for q in quoted), 2),
+                            "total_est_fee_after_change_net_usd": round(sum(float((q.get("fee_est_after_change") or {}).get("net_usd") or 0.0) for q in quoted), 2),
+                            "combo_fee_p8_active": all(bool((q.get("fee_est") or {}).get("p8_term_active")) for q in quoted) if quoted else False,
                             "quoted": quoted,
                             "unquoted": unquoted,
                         },

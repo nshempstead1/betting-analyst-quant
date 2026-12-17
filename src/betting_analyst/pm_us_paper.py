@@ -31,6 +31,7 @@ import pandas as pd
 import requests
 from polymarket_us import PolymarketUS
 
+from betting_analyst.clv_quality import should_capture_close
 from betting_analyst.ev_scanner import TEAM_NAME_TO_ABBR, normalize_team_code
 from betting_analyst.model_lab import (
     DEFAULT_CONFIGS_DIR,
@@ -2267,6 +2268,8 @@ def capture_closing_prices(ledger_path: Path = DEFAULT_LEDGER_DIR / "ncaab_paper
     for r in records:
         if r.get("status") != "PENDING":
             continue
+        if not should_capture_close(r):
+            continue  # game already started: never overwrite the pre-start close with an in-play quote
         try:
             bb, ba, _, _ = _fetch_pm_us_bbo_and_depth(client, r["market_slug"])
             if bb is None or ba is None:
@@ -2282,6 +2285,7 @@ def capture_closing_prices(ledger_path: Path = DEFAULT_LEDGER_DIR / "ncaab_paper
             r["clv_cents"] = round(clv_cents, 2)
             r["maker_clv_cents"] = round(maker_clv_cents, 2)
             r["closing_captured_utc"] = now_utc
+            r["closing_phase"] = "PRE_START"
             updated += 1
         except Exception:
             continue

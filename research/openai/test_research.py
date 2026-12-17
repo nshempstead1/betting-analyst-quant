@@ -108,3 +108,105 @@ class TestPossessions(unittest.TestCase):
         self.assertEqual(execution(frame)["scenario_roi"], -1)
         with self.assertRaises(ValueError):
             execution(pd.concat([frame, frame]))
+
+
+class TestScenarios(unittest.TestCase):
+    def test_sports(self):
+        from .scenarios import football, hockey, nba, ncaab_context, settle_count
+
+        z = [0.0, 0.0]
+        f = football(z, [0.42, 0.41], z, z, 14, 23)
+        self.assertEqual(f.shape, (2, 1000))
+        self.assertGreaterEqual(f.min(), 0)
+        scores, shootouts = hockey(
+            [29, 31],
+            [0.08, 0.08],
+            [0.7, 0.6],
+            [0.005, 0.006],
+            [0.2, 0.17],
+            [0.81, 0.83],
+            77,
+        )
+        self.assertTrue((scores[0] != scores[1]).all())
+        self.assertTrue(shootouts.any())
+        roster = {
+            "minutes": [35] * 8,
+            "availability": [1] * 7 + [0.5],
+            "impact": np.ones(8),
+            "usage": np.ones(8),
+        }
+        result, teams = nba(roster, roster, z, 100, 13)
+        self.assertTrue((result[0] != result[1]).all())
+        for minutes, attempts, _ in teams:
+            np.testing.assert_allclose(minutes.sum(1), 240)
+            self.assertFalse(attempts[minutes == 0].any())
+        self.assertEqual(
+            settle_count(
+                6, 5, appeared=True, void_dnp=True, includes_ot=False, regulation=5
+            ),
+            "push",
+        )
+        self.assertEqual(
+            settle_count(
+                None, 5, appeared=False, void_dnp=True, includes_ot=True, regulation=0
+            ),
+            "void",
+        )
+        ts = ["2026-01-01T0" + str(i) + ":00:00Z" for i in range(3)]
+        h, a = ncaab_context(
+            Team(),
+            Team(),
+            69,
+            start=ts[2],
+            prediction=ts[1],
+            as_of=ts[0],
+            availability=[0.5, 1],
+            impact=[2, 1],
+            travel=z,
+            seed=1,
+            n=1000,
+        )
+        self.assertFalse((h == a).any())
+
+
+class TestMarket(unittest.TestCase):
+    def test_timestamp_quorum_and_residual(self):
+        from .consensus import consensus, residual
+
+        ts = ["2026-01-01T0" + str(i) + ":00:00Z" for i in range(4)]
+        quotes = pd.DataFrame(
+            {
+                "game_id": 1,
+                "market": "ML",
+                "line": None,
+                "rules": "OT",
+                "book": ["a", "b", "b"],
+                "observed": [ts[1], ts[1], ts[2]],
+                "published": ts[0],
+                "decimal_yes": [2.0, 2.0, 1.2],
+                "decimal_no": 2.0,
+            }
+        )
+        self.assertEqual(consensus(quotes, ts[3], ts[1], ts[1]), (0.5, 0.0, 2))
+        with self.assertRaises(ValueError):
+            consensus(quotes, ts[3], ts[2], ts[1])
+        day = pd.date_range("2025-01-01", periods=120, tz="UTC")
+        frame = pd.DataFrame(
+            {
+                "game_id": range(120),
+                "sport": "NCAAB",
+                "market": "ML",
+                "rules": "OT",
+                "predicted": day,
+                "cutoff": day,
+                "quoted": day,
+                "start": day + pd.Timedelta("2h"),
+                "settled": day + pd.Timedelta("6h"),
+                "forecast": 0.6,
+                "consensus": 0.51,
+                "outcome": np.arange(120) % 2,
+            }
+        )
+        obs = residual(frame)
+        self.assertTrue(obs.assisted[:100].isna().all())
+        np.testing.assert_allclose(obs.assisted[100:], 0.51)

@@ -1,0 +1,7 @@
+# Research sequence
+
+1. Freeze v3 empirical as the sports-only candidate before new observations. Obtain an independently controlled evaluation window. Record a holdout manifest hash and a single paired loss test before any review. Never use the final period for fitting or selection.
+2. Reconstruct possession counts from licensed play-by-play. Estimate regulation-only pace, offensive rebound restarts, opponent foul rates, three-point variance and endgame transitions. Require narrower intervals at matched coverage and improved CRPS. Compare simulations against empirical defaults.
+3. Align as-of opponent and venue data with timestamped rotation availability and travel. Test each addition individually with source-dropout controls. Do not infer lineup news from box scores.
+4. Cross-fit market residuals on contemporaneous consensus. Compare separate sports-only, market-only and assisted ledgers. Stratify by quote age, depth, disagreement, spread, favorite price and news time. Track closing change separately. Require identical settlement, fee, latency and liquidity assumptions.
+5. Expand the synthetic kernels after event-level reconciliation. NFL needs exact season-specific overtime and scoring transitions. NBA needs five-man overlap, substitutions and script-dependent opportunities. NHL needs verified goalie starts and special-team states. Props need rule IDs, participation and void grades by venue. No synthetic kernel is a model candidate yet.

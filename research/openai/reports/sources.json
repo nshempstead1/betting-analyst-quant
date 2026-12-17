@@ -1,0 +1,12 @@
+{
+  "version": "possession-3",
+  "dataset": "35357de575f4c6104108b4521c9f4fded2ba54c8beaf9ccb1226feb522018438",
+  "git": "cd8bbd807cbd9404ad35bf08645ae5058eec8aaa",
+  "folds": "7e4a8886ef7b5366771fadb25bc08244cb72d496d5b4dab8747d61257720c4fb",
+  "n": 1500,
+  "window": null,
+  "purge": 0,
+  "ledger": "3b5bc0864d2cbd017468acca0ccb035a1da8396ce7488ae4dadbf33ae7c0b97d",
+  "distributions": "4c58d7bc1b14703afba62ea7a2169c2b8f5fd743f95b0d6f151188daea1a6fea",
+  "closing_sha": "d2222f9e96797ef433490917ae9ffc5c625e77a69147998069903a4d7e90d672"
+}

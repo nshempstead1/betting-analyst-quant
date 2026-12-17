@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 420" role="img" aria-label="NCAAB home win calibration on 7353 development games"><rect width="540" height="420" fill="#fff"/><g font-family="sans-serif" font-size="13" fill="#183043"><text x="24" y="25" font-size="17">NCAAB • Home win reliability</text>
+<path d="M60 350H360 M60 50V350" stroke="#e1e8ec"/><text x="32" y="354">0.0</text><text x="52" y="371">0.0</text>
+<path d="M60 290H360 M120 50V350" stroke="#e1e8ec"/><text x="32" y="294">0.2</text><text x="112" y="371">0.2</text>
+<path d="M60 230H360 M180 50V350" stroke="#e1e8ec"/><text x="32" y="234">0.4</text><text x="172" y="371">0.4</text>
+<path d="M60 170H360 M240 50V350" stroke="#e1e8ec"/><text x="32" y="174">0.6</text><text x="232" y="371">0.6</text>
+<path d="M60 110H360 M300 50V350" stroke="#e1e8ec"/><text x="32" y="114">0.8</text><text x="292" y="371">0.8</text>
+<path d="M60 50H360 M360 50V350" stroke="#e1e8ec"/><text x="32" y="54">1.0</text><text x="352" y="371">1.0</text>
+<path d="M60 350L360 50" stroke="#53657a" stroke-dasharray="4,4"/><text x="145" y="400">Mean forecast</text><text transform="translate(19 255)rotate(-90)">Observed rate</text>
+<text x="390" y="95" fill="#946319">V8</text>
+<circle cx="86.1243" cy="326.9231" r="4" fill="#946319" opacity=".78"><title>V8 n=13 mean 0.087 observed 0.077</title></circle>
+<circle cx="108.6885" cy="315.3845" r="4" fill="#946319" opacity=".78"><title>V8 n=130 mean 0.162 observed 0.115</title></circle>
+<circle cx="136.0842" cy="288.686" r="4" fill="#946319" opacity=".78"><title>V8 n=274 mean 0.254 observed 0.204</title></circle>
+<circle cx="165.3612" cy="242.50459999999998" r="4" fill="#946319" opacity=".78"><title>V8 n=547 mean 0.351 observed 0.358</title></circle>
+<circle cx="195.6021" cy="218.0795" r="4" fill="#946319" opacity=".78"><title>V8 n=755 mean 0.452 observed 0.440</title></circle>
+<circle cx="225.28500000000003" cy="186.1784" r="4" fill="#946319" opacity=".78"><title>V8 n=1031 mean 0.551 observed 0.546</title></circle>
+<circle cx="255.64559999999997" cy="167.0864" r="4" fill="#946319" opacity=".78"><title>V8 n=1112 mean 0.652 observed 0.610</title></circle>
+<circle cx="285.04859999999996" cy="142.36520000000002" r="4" fill="#946319" opacity=".78"><title>V8 n=1205 mean 0.750 observed 0.692</title></circle>
+<circle cx="314.5734" cy="96.91130000000001" r="4" fill="#946319" opacity=".78"><title>V8 n=1036 mean 0.849 observed 0.844</title></circle>
+<circle cx="346.2615" cy="60.31999999999999" r="4" fill="#946319" opacity=".78"><title>V8 n=1250 mean 0.954 observed 0.966</title></circle>
+<text x="390" y="121" fill="#0060b0">Possession v3</text>
+<circle cx="78.5043" cy="336.9566" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=23 mean 0.062 observed 0.043</title></circle>
+<circle cx="108.26249999999999" cy="328.7879" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=99 mean 0.161 observed 0.071</title></circle>
+<circle cx="136.0971" cy="289.33820000000003" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=272 mean 0.254 observed 0.202</title></circle>
+<circle cx="166.0419" cy="244.373" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=622 mean 0.353 observed 0.352</title></circle>
+<circle cx="195.74550000000002" cy="209.83339999999998" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=961 mean 0.452 observed 0.467</title></circle>
+<circle cx="224.96970000000002" cy="187.619" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=1260 mean 0.550 observed 0.541</title></circle>
+<circle cx="254.8434" cy="149.0453" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=1257 mean 0.649 observed 0.670</title></circle>
+<circle cx="284.48130000000003" cy="120.45439999999999" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=1056 mean 0.748 observed 0.765</title></circle>
+<circle cx="314.51009999999997" cy="84.9185" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=799 mean 0.848 observed 0.884</title></circle>
+<circle cx="347.33279999999996" cy="55.07959999999997" r="4" fill="#0060b0" opacity=".78"><title>Possession v3 n=1004 mean 0.958 observed 0.983</title></circle>
+<text x="390" y="147" fill="#007b55">Empirical v3</text>
+<circle cx="79.0089" cy="325.6757" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=37 mean 0.063 observed 0.081</title></circle>
+<circle cx="108.2961" cy="309.5093" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=163 mean 0.161 observed 0.135</title></circle>
+<circle cx="136.61430000000001" cy="275.6882" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=327 mean 0.255 observed 0.248</title></circle>
+<circle cx="165.75990000000002" cy="238.8179" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=626 mean 0.353 observed 0.371</title></circle>
+<circle cx="195.4476" cy="206.6858" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=875 mean 0.451 observed 0.478</title></circle>
+<circle cx="225.1386" cy="190.0931" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=1075 mean 0.550 observed 0.533</title></circle>
+<circle cx="254.5476" cy="157.6376" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=1126 mean 0.648 observed 0.641</title></circle>
+<circle cx="284.3694" cy="125.2211" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=1017 mean 0.748 observed 0.749</title></circle>
+<circle cx="314.724" cy="94.9478" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=861 mean 0.849 observed 0.850</title></circle>
+<circle cx="348.4479" cy="58.426999999999964" r="4" fill="#007b55" opacity=".78"><title>Empirical v3 n=1246 mean 0.961 observed 0.972</title></circle>
+</g></svg>

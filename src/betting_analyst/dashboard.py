@@ -2992,6 +2992,8 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="scroll"><table id="tr-matrix-tbl" class="mx-tbl"></table></div>
     </div>
 
+    <div id="tr-live-strip" class="kpi-grid"></div>
+    <div id="tr-chart-banner" class="bar" style="background:rgba(20,32,51,0.7);border:1px solid var(--border);border-radius:10px;padding:7px 12px;font-size:12px;"></div>
     <div class="kpi-grid" id="kpis"></div>
 
     <div class="two-col">
@@ -7095,8 +7097,51 @@ function renderModelTracking() {
 
   renderTrackingMatrix(modF, spF);
 
-  const provLabels = { ALL_3: 'All 3 Models', gemini: 'Gemini', openai: 'OpenAI', claude: 'Claude' };
+  // Explicit 4-card Live Record Strip (zero ambiguity about who has graded plays vs 0-0)
+  const stripEl = document.getElementById('tr-live-strip');
+  if (stripEl) {
+    const agCur = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim()));
+    const agW = agCur.filter(t => t.status === 'WON').length;
+    const agL = agCur.filter(t => t.status === 'LOST').length;
+    const agVers = [...new Set(agCur.map(t => t.model_version).filter(Boolean))].sort().join(', ') || 'active';
+    const liveByP = DATA?.model_arena?.live_leaderboard?.by_provider || {};
+    const pCard = (title, key, subFallback) => {
+      const st = liveByP[key] || {};
+      const settled = Number(st.settled || 0);
+      const pending = Number(st.pending || 0);
+      const rec = settled > 0 ? `${st.wins}W&ndash;${st.losses}L` : '0W&ndash;0L';
+      const sub = settled > 0 ? `${settled} graded &bull; ${pending} live` : `${pending} live tracked &bull; ${subFallback}`;
+      return [title, rec, sub, key];
+    };
+    const cards = [
+      ['Antigravity (Gemini) Live', `${agW}W&ndash;${agL}L`, `${agCur.length} graded (${agVers})`, 'gemini'],
+      pCard('Codex (OpenAI) Live', 'openai', 'grades after finals'),
+      pCard('Claude Live', 'claude', 'grades after finals'),
+      pCard('Combined (3-Model Mesh)', 'ensemble_3llm', 'grades after finals'),
+    ];
+    stripEl.innerHTML = cards.map(([lbl, val, sub, key]) => {
+      const isAct = (modF === key) || (modF === 'ALL_3' && key === 'ensemble_3llm');
+      const clickKey = key === 'ensemble_3llm' ? 'ALL_3' : key;
+      return `<div class="kpi" style="cursor:pointer;${isAct ? 'border-color:var(--mint);background:rgba(99,230,192,0.08);' : ''}" onclick="document.getElementById('tr-model').value='${clickKey}';renderModelTracking();">
+        <div class="kpi-l">${lbl}</div>
+        <div class="kpi-v">${val}</div>
+        <div class="kpi-s">${sub}</div>
+      </div>`;
+    }).join('');
+  }
+
+  const provLabels = { ALL_3: 'All 3 Models', gemini: 'Antigravity (Gemini)', openai: 'Codex (OpenAI)', claude: 'Claude' };
   const isArenaOnlyProv = (modF === 'openai' || modF === 'claude');
+  const bannerEl = document.getElementById('tr-chart-banner');
+  if (bannerEl) {
+    if (isArenaOnlyProv) {
+      const st = (DATA?.model_arena?.live_leaderboard?.by_provider || {})[modF] || {};
+      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">${escHtml(provLabels[modF])}</b> &mdash; currently <b>${st.wins || 0}W&ndash;${st.losses || 0}L</b> live graded (${st.pending || 0} live contracts tracking; calibration &amp; return charts populate once tonight&rsquo;s games grade).</span>`;
+    } else {
+      const agVersTxt = [...new Set(all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim())).map(t => t.model_version).filter(Boolean))].sort().join(', ');
+      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity (Gemini) Live Ledger</b> (${escHtml(agVersTxt || 'current production')}) &mdash; Codex (0&ndash;0) &amp; Claude (0&ndash;0) have no settled live games yet.</span>`;
+    }
+  }
 
   const shown = isArenaOnlyProv ? [] : all.filter(t => {
     const mv = String(t.model_version || '').trim() || '(unknown)';

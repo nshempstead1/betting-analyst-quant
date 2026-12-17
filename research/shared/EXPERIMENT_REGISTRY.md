@@ -10,3 +10,5 @@ All entries use the December 15 NCAAB development export, six date-block fits, 1
 | OAI-NCAAB-04 | Same v3 predictions | Rolling market-assisted stack beats retrospective close. Unsupported. |
 
 See [evidence](../openai/RESEARCH_LOG.md) and [methods](../openai/README.md). No entries authorize deployment.
+
+OAI-NCAAB-05 through 07 cover prior rotation features, opponent-adjusted regulation efficiency, and timestamped exchange residuals. [Methods and results](../openai/market/README.md). Same development IDs. The market comparison uses matched subsets. The next priority is comprehensive publication-time availability and a forward quote test.

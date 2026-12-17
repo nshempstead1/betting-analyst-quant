@@ -47,3 +47,7 @@ After one third of dates for stacker warmup, six chronological updates scored 4,
 - Claude repository main e251db6 was readable through the connector. Its README describes NFL overrides. The matched worker configurations share the Quant Lab evaluator. No claim is made that these represent the latest standalone Claude or Antigravity systems. [Other sports](reports/archived.csv) are rechecked archived worker results only.
 - Eight seeded symmetric fixtures per simulation count yielded probability RMSE .00821, .00436 and .00245 at 1k, 10k and 100k. Observed runtime 7.74, 64.91 and 555.73 ms per game on a shared host. Eight seeds are insufficient to estimate subtle bias. For 1,500 independent draws worst-case SE is 1.29 pp.
 - [Full metrics](reports/results.csv), [weights](reports/stack_weights.csv), [correlations](reports/correlation.csv), [input hashes](reports/sources.json). Only aggregate diagnostics are published. No holdout access or live price check.
+
+## Follow-up
+
+[Possession efficiency and timestamped market tests](market/README.md) extend the original comparison. V5 improved sports-only log loss to .52031. The one-hour exchange price remained more accurate. Confirmed availability coverage remains incomplete.

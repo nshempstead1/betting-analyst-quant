@@ -1808,6 +1808,14 @@ DASHBOARD_HTML = """<!doctype html>
   .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:15px; letter-spacing:-0.3px; white-space:nowrap; }
   .brand-dot { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 10px rgba(34,197,94,0.75); }
   .nav-tabs { display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:0; }
+  .nav-more { position:relative; }
+  .nav-more-menu { position:absolute; top:calc(100% + 6px); left:0; z-index:60; display:grid; gap:2px; min-width:190px; padding:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; box-shadow:0 12px 30px rgba(0,0,0,0.5); }
+  .nav-more-menu.hidden { display:none; }
+  .nav-more-menu .ntab { text-align:left; width:100%; }
+  #pr-body .scroll { max-height:64vh !important; }
+  .cv-loading { padding:34px; text-align:center; color:var(--muted); font-size:14px; }
+  @media (min-width:1700px) { .wrap, .topbar-in, .topbar-nav-in { zoom:1.15; } }
+  @media (min-width:1900px) { .wrap, .topbar-in, .topbar-nav-in { zoom:1.25; } }
   .ntab { cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted); padding:5px 11px; border-radius:8px; font-size:12.5px; font-weight:600; transition:all .12s; white-space:nowrap; flex-shrink:0; }
   .ntab:hover { color:var(--txt); background:rgba(255,255,255,0.06); }
   .top-right .qbtn { white-space:nowrap; }
@@ -1996,7 +2004,7 @@ DASHBOARD_HTML = """<!doctype html>
     #updated-pill, #trade-mode-pill { display:none !important; }
     .wrap { padding:12px 12px calc(86px + env(safe-area-inset-bottom)); gap:12px; }
     .mob-desk-switch { display:flex; gap:6px; }
-    .mob-desk-switch .sp-btn { flex:1; text-align:center; padding:8px 10px; }
+    .mob-desk-switch .sp-btn { flex:1 1 0; min-width:0; text-align:center; padding:8px 4px; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .pick-head { display:none; }
     .pick-row { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px 10px; padding:13px 12px; }
     .pick-row > .pk-main { grid-column:1 / -1; }
@@ -2061,15 +2069,20 @@ DASHBOARD_HTML = """<!doctype html>
   <div class="topbar-nav">
     <div class="topbar-nav-in">
       <nav class="nav-tabs">
-        <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
-        <button id="nt-proj" class="ntab" onclick="showTab('proj')">Projections (<span id="pr-cnt">0</span>)</button>
-        <button id="nt-arena" class="ntab" onclick="showTab('arena')">Model Arena (<span id="ar-cnt">0</span>)</button>
-        <button id="nt-claude" class="ntab" onclick="showTab('claude')">Claude model (<span id="cv-cnt">0</span>)</button>
-        <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
-        <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
+        <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">&hellip;</span>)</button>
+        <button id="nt-claude" class="ntab" onclick="showTab('claude')">Claude model (<span id="cv-cnt">&hellip;</span>)</button>
+        <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">&hellip;</span>)</button>
         <button id="nt-trade" class="ntab" onclick="showTab('trade')">Trade (API)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Model Tracking</button>
+        <div class="nav-more" id="nav-more">
+          <button id="nt-more" class="ntab" onclick="toggleNavMore(event)">More &#9662;</button>
+          <div id="nav-more-menu" class="nav-more-menu hidden">
+        <button id="nt-proj" class="ntab" onclick="showTab('proj')">Projections (<span id="pr-cnt">0</span>)</button>
+        <button id="nt-arena" class="ntab" onclick="showTab('arena')">Model Arena (<span id="ar-cnt">0</span>)</button>
+        <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
+          </div>
+        </div>
       </nav>
     </div>
   </div>
@@ -2083,12 +2096,12 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="desk-left">
         <div class="mob-desk-switch">
           <button id="mds-picks" class="sp-btn active" onclick="showTab('picks')">Plays</button>
-          <button id="mds-proj" class="sp-btn" onclick="showTab('proj')">Projections</button>
+          <button id="mds-proj" class="sp-btn" onclick="showTab('proj')">Proj</button>
           <button id="mds-claude" class="sp-btn" onclick="showTab('claude')">Claude</button>
           <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Arena</button>
           <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle</button>
         </div>
-        <div class="qbtns" style="align-items:center;margin-bottom:8px">
+        <div class="qbtns hidden" id="quant-quick-bar" style="align-items:center;margin-bottom:8px">
           <button class="qbtn active" id="quick-compare" onclick="openQuantView('compare')">Compare Codex · Antigravity · Claude</button>
           <b>Quant</b>
           <button class="qbtn" id="quick-openai" onclick="openQuantView('openai')">OpenAI</button>
@@ -2150,7 +2163,7 @@ DASHBOARD_HTML = """<!doctype html>
             <div id="col-liq-hdr" class="sort-th r" onclick="toggleSort('liquidity')" title="Sort by market traded volume / liquidity">Liquidity <span class="s-arr" data-col="liquidity"></span></div>
             <div style="text-align:center;">Action</div>
           </div>
-          <div id="picks-list"></div>
+          <div id="picks-list"><div class="cv-loading" id="board-loading">Loading live prices and plays&hellip; this takes a few seconds.</div></div>
           <div id="show-more-bar" class="show-more-bar hidden"></div>
         </div>
 
@@ -2597,6 +2610,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <b style="font-size:14px;">Model Arena</b>
         <span id="ar-meta-pill" class="pill live">4-Way Live</span>
+        <span id="ar-old-claude-note" style="font-size:12px;color:var(--amber);">Research comparison only. &ldquo;Claude&rdquo; here is the older stand-alone model, which lost to the market in testing. The current one is the <a href="#" onclick="showTab('claude');return false;" style="color:var(--blue);">Claude model tab</a>.</span>
       </div>
       <div class="ctrl-row">
         <div class="qbtns">
@@ -2604,7 +2618,7 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="ar-mode-saved" class="qbtn" onclick="setArenaView('saved')">Saved forecasts</button>
           <button id="ar-mode-consensus" class="qbtn" onclick="setArenaView('consensus')">Live Consensus</button>
           <button id="ar-mode-openai" class="qbtn" onclick="setArenaView('openai')">OpenAI</button>
-          <button id="ar-mode-claude" class="qbtn" onclick="setArenaView('claude')">Claude Quant</button>
+          <button id="ar-mode-claude" class="qbtn hidden" onclick="setArenaView('claude')">Claude Quant</button>
           <button id="ar-mode-gemini" class="qbtn" onclick="setArenaView('gemini')">Gemini</button>
           <button id="ar-mode-incumbent" class="qbtn" onclick="setArenaView('incumbent')">Baseline rerun</button>
           <button id="ar-original" class="qbtn" onclick="showTab('picks')">Antigravity Model Plays ↗</button>
@@ -2980,6 +2994,8 @@ function showTab(t) {
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
   ['picks','proj','claude','books','mm','trade','account','record','arena'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
+    document.getElementById('nt-more')?.classList.toggle('active', ['proj','arena','mm'].includes(t));
+    document.getElementById('nav-more-menu')?.classList.add('hidden');
   });
   if (isDesk) renderBestValue();
   if (t === 'proj') loadProjections(false);
@@ -3089,6 +3105,7 @@ function cvDeskPlays() {
 const CV_SCOPES = {
   PLAYS: ['Plays', p => p.is_play],
   EDGE: ['Any edge vs Pinnacle', (p, bid) => p.anchored && p.raw_model_prob > (bid ? p.maker_bid_price : p.effective_cost)],
+  PIN: ['All NBA + college (Pinnacle-priced)', p => p.anchored],
   MODEL: ['Our model only, unproven', (p, bid) => !p.anchored && p.raw_model_prob > (bid ? p.maker_bid_price : p.effective_cost)],
   ALL: ['All markets', () => true],
 };
@@ -3403,6 +3420,11 @@ function agRender(el,ar,sport){
 
 const quantNames = {openai:'OpenAI', claude:'Claude', gemini:'Gemini', incumbent:'Baseline rerun'};
 let quantPrice = 'maker_edge', quantPositive = true, quantEvent = '';
+function toggleNavMore(ev) {
+  if (ev) ev.stopPropagation();
+  document.getElementById('nav-more-menu')?.classList.toggle('hidden');
+}
+document.addEventListener('click', ev => { if (!ev.target.closest || !ev.target.closest('#nav-more')) document.getElementById('nav-more-menu')?.classList.add('hidden'); });
 function openQuantView(key) {
   document.getElementById('ar-sport').value = 'ALL';
   quantEvent = '';
@@ -5324,8 +5346,14 @@ function toggleSlip(slug, ev, side) {
   renderBestValue();
 }
 
+// A "take now" call is only as good as the Pinnacle price behind it.
+const EXEC_MAX_AGE_MIN = 40;
+function _pinAgeMin(p) { const t = Date.parse(p.pinnacle_fetched_utc || ''); return isFinite(t) ? (Date.now() - t) / 60000 : null; }
+function _priceIsOld(p) { const a = _pinAgeMin(p); return p.source === 'book_edge' && a != null && a > EXEC_MAX_AGE_MIN; }
+function _execTag(p) { return !p.exec_tag ? '' : _priceIsOld(p) ? 'OLD PRICE' : p.exec_tag; }
+function _execWhy(p) { const a = _pinAgeMin(p); return _priceIsOld(p) ? 'The Pinnacle price behind this edge is ' + (a >= 90 ? (a / 60).toFixed(1) + ' hours' : Math.round(a) + ' minutes') + ' old. Click Scan Pinnacle before acting.' : (p.exec_reason || ''); }
 function quickPickTop(n) {
-  const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0);
+  const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p));
   SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {};
   cleanVis.slice(0, n).forEach(p => { SELECTED_SLUGS.add(p.market_slug); if (p.source === 'claude') CUSTOM_PLAYS[p.market_slug] = p; });
   autoSplitCustomStakes('ev', false);
@@ -5406,7 +5434,7 @@ function renderStraightSummaryOnly() {
     btn.disabled = !acctOk || totalStake < 0.5;
     btn.textContent = acctOk ? `Preview & Place ${selected.length} Bet${selected.length>1?'s':''} ($${totalStake.toFixed(0)}) →` : 'Connect Account to Place Bets';
   } else {
-    const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0);
+    const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p));
     sumEl.innerHTML = `<div style="color:var(--muted);">Click <b>+ Bet</b> on plays on the left, or click below to auto-size <b>$${avail.toFixed(0)}</b> ($${_getMinBetUsd()}+/play) across the top <b>${_sportName(CUR_BV_SPORT)}</b> picks.</div>`;
     btn.disabled = !acctOk || cleanVis.length === 0;
     btn.textContent = acctOk ? `Preview Top ${_sportName(CUR_BV_SPORT)} Plays ($${avail.toFixed(0)}) →` : 'Connect Account to Place Bets';
@@ -5652,7 +5680,7 @@ function renderBestValue() {
   const cvAll = isClaude ? cvDeskPlays() : [];
   const cvCount = k => cvAll.filter(p => CV_SCOPES[k][1](p, PRICE_MODE === 'bid')).length;
   const cvAuto = !CV_SCOPES[SCOPE_BY_MODE.claude];
-  const cvScope = !cvAuto ? SCOPE_BY_MODE.claude : cvCount('PLAYS') ? 'PLAYS' : cvCount('EDGE') ? 'EDGE' : 'ALL';
+  const cvScope = !cvAuto ? SCOPE_BY_MODE.claude : cvCount('PLAYS') ? 'PLAYS' : cvCount('EDGE') ? 'EDGE' : cvCount('PIN') ? 'PIN' : 'ALL';
   const scopeEl = document.getElementById('bv-scope');
   if (scopeEl && isClaude) {
     scopeEl.classList.remove('hidden');
@@ -5966,9 +5994,9 @@ function renderBestValue() {
       <div class="pk-tiny">${fillSub}</div>
     </div>`;
 
-    const execTag = p.exec_tag || '';
-    const execCls = execTag === 'TAKE NOW' ? 'b-ap' : (execTag === 'SPLIT 50/50' ? 'b-a' : (execTag === 'LOW FILL' ? 'b-inj' : 'b-sharp'));
-    const execBadge = execTag ? `<span class="badge ${execCls}" title="${escHtml(p.exec_reason||'')}">${escHtml(execTag)}</span>` : '';
+    const execTag = _execTag(p);
+    const execCls = execTag === 'TAKE NOW' ? 'b-ap' : (execTag === 'SPLIT 50/50' ? 'b-a' : (execTag === 'LOW FILL' || execTag === 'OLD PRICE' ? 'b-inj' : 'b-sharp'));
+    const execBadge = execTag ? `<span class="badge ${execCls}" title="${escHtml(_execWhy(p))}">${escHtml(execTag)}</span>` : '';
     const thinAskBadge = p.thin_ask_warning ? `<span class="badge b-inj" title="Best ask has less than $75 available">THIN ASK</span>` : '';
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
     const ac = p.arena_consensus;
@@ -6036,7 +6064,7 @@ function renderBestValue() {
   if (isClaude && cvAuto && cvScope !== 'PLAYS' && shown.length) {
     const waiting = cvAll.filter(p => p.would_play && p.stale).length;
     const why = waiting ? `<b>${waiting}</b> pick${waiting === 1 ? '' : 's'} would qualify, but the fair price is more than ${CV_MAX_AGE_MIN} minutes old.` : 'Nothing can be bought now for more than 1&cent; under the fair price after the fee.';
-    const what = cvScope === 'EDGE' ? 'Showing the closest ones instead, best first. Most only work as a resting bid.' : 'Showing every market instead, best edge first.';
+    const what = cvScope === 'EDGE' ? 'Showing the closest ones instead, best first. Most only work as a resting bid.' : cvScope === 'PIN' ? 'Showing every NBA and college market instead, closest first. None has an edge at this price.' : 'Showing every market instead, best edge first.';
     bodyHtml = `<div id="cv-noplays" style="padding:10px 14px;border-bottom:1px solid var(--border);color:var(--amber, #f59e0b);font-size:12.5px;"><b>No plays to buy right now.</b> ${why} ${what}</div>` + bodyHtml;
   }
   document.getElementById('picks-list').innerHTML = bodyHtml;
@@ -6079,7 +6107,7 @@ function openPlayModal(slug) {
   const acctOk = Boolean(DATA?.account?.connected);
   const initPx = recStyle === 'ioc' ? askPx : (recStyle === 'split' ? (0.5 * askPx + 0.5 * mkrPx) : mkrPx);
   const qty = Math.max(1, Math.floor(75 / Math.max(0.01, initPx)));
-  document.getElementById('m-badges').innerHTML = `${sigPill(p)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>${isBook ? ' <span class="badge b-sharp">ZERO MODEL</span>' : ' <span class="badge b-mod">PURE MODEL</span>'}${p.exec_tag ? ` <span class="badge ${p.exec_tag==='TAKE NOW'?'b-ap':(p.exec_tag==='SPLIT 50/50'?'b-a':(p.exec_tag==='LOW FILL'?'b-inj':'b-sharp'))}">${escHtml(p.exec_tag)}</span>` : ''}`;
+  document.getElementById('m-badges').innerHTML = `${sigPill(p)} <span class="badge b-spt">${p.sport} &bull; ${p.market_type||''}</span>${isBook ? ' <span class="badge b-sharp">ZERO MODEL</span>' : ' <span class="badge b-mod">PURE MODEL</span>'}${_execTag(p) ? ` <span class="badge ${_execTag(p)==='TAKE NOW'?'b-ap':(_execTag(p)==='SPLIT 50/50'?'b-a':(_execTag(p)==='LOW FILL'?'b-inj':'b-sharp'))}">${escHtml(_execTag(p))}</span>` : ''}`;
   document.getElementById('m-title').textContent = `${cleanSelection(p.selection)} — ${p.matchup}`;
   document.getElementById('m-sub').textContent = `Checked ${p.snapshot_utc||''} • ${p.side==='YES'?'bestAsk (YES)':'1 − bestBid (NO)'} • ${p.market_slug}`;
   const orderBox = acctOk ? `<div class="m-box" style="border-color:rgba(34,197,94,0.4);display:grid;gap:8px;">
@@ -6100,10 +6128,10 @@ function openPlayModal(slug) {
   const fairSub = isBook
     ? `${p.pinnacle_quote_str ? 'Raw Pin ' + escHtml(p.pinnacle_quote_str) : escHtml(p.book_label || 'Pinnacle')}${p.consensus_prob!=null && p.has_pinnacle ? ' • Consensus ' + (p.consensus_prob*100).toFixed(1) + '%' : ''}`
     : `${escHtml(p.model_version || 'Prediction Model')}${uncTxt}`;
-  const execBox = p.exec_tag
-    ? `<div class="m-box" style="border-color:${p.exec_tag==='TAKE NOW'?'rgba(34,197,94,0.45)':(p.exec_tag==='SPLIT 50/50'?'rgba(56,189,248,0.45)':(p.exec_tag==='LOW FILL'?'rgba(239,68,68,0.5)':'rgba(99,102,241,0.45)'))};">
-         <b>Smart Execution Advisor: <span class="${p.exec_tag==='TAKE NOW'?'pos':(p.exec_tag==='SPLIT 50/50'?'blue':(p.exec_tag==='LOW FILL'?'neg':'warn'))}">${escHtml(p.exec_tag)}</span></b>
-         <div style="color:var(--muted);margin-top:4px;">${escHtml(p.exec_reason||'')}</div>
+  const execBox = _execTag(p)
+    ? `<div class="m-box" style="border-color:${_execTag(p)==='TAKE NOW'?'rgba(34,197,94,0.45)':(_execTag(p)==='SPLIT 50/50'?'rgba(56,189,248,0.45)':(_execTag(p)==='LOW FILL'?'rgba(239,68,68,0.5)':'rgba(99,102,241,0.45)'))};">
+         <b>Smart Execution Advisor: <span class="${_execTag(p)==='TAKE NOW'?'pos':(_execTag(p)==='SPLIT 50/50'?'blue':(_execTag(p)==='LOW FILL'?'neg':'warn'))}">${escHtml(_execTag(p))}</span></b>
+         <div style="color:var(--muted);margin-top:4px;">${escHtml(_execWhy(p))}</div>
        </div>`
     : '';
   const revBox = (isBook && p.pinnacle_quote_str)
@@ -6169,7 +6197,7 @@ async function previewStraightSlip() {
     await _postCustomOrdersPreview(items, style, `Bet Slip Preview (${items.length} Bets${style==='split'?' • Split 50/50':''})`, btn);
     return;
   }
-  const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0).slice(0, BOARD_LIMIT);
+  const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p)).slice(0, BOARD_LIMIT);
   if (!cleanVis.length) return;
   if (style === 'split' || CUR_DESK_MODE === 'claude') {
     const budget = _getAvailBudget();

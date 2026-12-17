@@ -189,6 +189,19 @@ class NoMergeMarkers(unittest.TestCase):
         bad = [l for l in src.read_text().split("\n") if l.startswith("<" * 7 + " ") or l == "=" * 7 or l.startswith(">" * 7 + " ")]
         self.assertEqual(bad, [])
 
+class Cleanup(unittest.TestCase):
+    def test_page_keeps_cleanup_pieces(self):
+        from betting_analyst import dashboard
+        html = dashboard.DASHBOARD_HTML
+        for marker in ('id="nav-more-menu"', "toggleNavMore", 'id="quant-quick-bar"', "_priceIsOld", "OLD PRICE", "EXEC_MAX_AGE_MIN = 40",
+                       "PIN: ['All NBA + college (Pinnacle-priced)'", 'id="board-loading"', 'id="ar-old-claude-note"'):
+            self.assertIn(marker, html)
+        self.assertIn('class="qbtns hidden" id="quant-quick-bar"', html)
+        self.assertIn('id="ar-mode-claude" class="qbtn hidden"', html)
+        nav = html[html.index('<nav class="nav-tabs">'):html.index("</nav>")]
+        order = [nav.index('id="nt-%s"' % k) for k in ("picks", "claude", "books", "trade", "account", "record", "more", "proj", "arena", "mm")]
+        self.assertEqual(order, sorted(order))
+
 
 if __name__ == "__main__":
     unittest.main()

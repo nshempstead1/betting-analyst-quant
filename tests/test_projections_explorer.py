@@ -296,6 +296,8 @@ class TestProjectionsExplorer(unittest.TestCase):
             'id="pr-calc-box"',
             'id="pr-props-calc"',
             'id="tr-matrix-tbl"',
+            'id="tr-live-strip"',
+            'id="tr-graded-analytics"',
             'value="ALL_3"',
             'renderTrackingMatrix',
             'id="dl-combined"',
@@ -306,7 +308,7 @@ class TestProjectionsExplorer(unittest.TestCase):
             "/api/projections/nfl-props",
         ):
             self.assertIn(token, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v8", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v9", PWA_SERVICE_WORKER_JS)
 
         # Verify embedded dashboard JS parses cleanly under node --check
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)

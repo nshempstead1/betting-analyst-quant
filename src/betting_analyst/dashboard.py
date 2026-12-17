@@ -1782,7 +1782,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v8';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v9';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2993,56 +2993,59 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
 
     <div id="tr-live-strip" class="kpi-grid"></div>
-    <div id="tr-chart-banner" class="bar" style="background:rgba(20,32,51,0.7);border:1px solid var(--border);border-radius:10px;padding:7px 12px;font-size:12px;"></div>
-    <div class="kpi-grid" id="kpis"></div>
+    <div id="tr-chart-banner" class="bar" style="background:rgba(20,32,51,0.7);border:1px solid var(--border);border-radius:10px;padding:8px 13px;font-size:12.5px;"></div>
+    <div class="kpi-grid hidden" id="kpis"></div>
 
-    <div class="two-col">
-      <div class="card">
-        <h2>Calibration Chart <span id="cal-brier-pill" class="pill">Predicted vs Actual Win %</span></h2>
-        <svg id="cal-chart" class="chart" viewBox="0 0 700 240"></svg>
-      </div>
-      <div class="card">
-        <h2>Cumulative Return Curve <span style="font-size:11px;font-weight:500;"><span class="pos">&#9632; At my bid ($0)</span> &nbsp; <span class="blue">&#9632; Fill now</span></span></h2>
-        <svg id="eq-chart" class="chart" viewBox="0 0 700 240"></svg>
-      </div>
-    </div>
-
-    <div class="two-col">
-      <div class="card">
-        <h2>Results by Edge Bucket <span class="sub">Model Win % &minus; Bid Price</span></h2>
-        <div class="scroll"><table id="edge-bucket-tbl"></table></div>
-      </div>
-      <div class="card">
-        <h2>Projection Accuracy vs Final Scores <span class="sub">MAE &amp; Bias (Model &minus; Actual)</span></h2>
-        <div class="scroll"><table id="proj-acc-tbl"></table></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Graded Plays <span id="gr-summary" style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;"></span></h2>
-      <div class="scroll" style="max-height:420px;"><table id="graded-hist-tbl"></table></div>
-    </div>
-
-    <!-- Pending Queue Matching Tab 1 (Model Plays) -->
+    <!-- Pending Queue Matching Active Plays (always visible & useful on a fresh 0-0 start) -->
     <div class="card">
       <h2><span>Grading Next (<span id="pend-grade-cnt">0</span> Active Plays)</span> <span class="sub">Grades automatically after final scores</span></h2>
-      <div class="scroll" style="max-height:240px;"><table id="pending-grade-tbl"></table></div>
+      <div class="scroll" style="max-height:280px;"><table id="pending-grade-tbl"></table></div>
     </div>
 
-    <div class="two-col">
-      <div class="card">
-        <h2>Breakdown
-          <span class="qbtns">
-            <button class="qbtn active" onclick="switchBreak('by_sport_clean', this)">By Sport</button>
-            <button class="qbtn" onclick="switchBreak('by_market_clean', this)">By Bet Type</button>
-            <button class="qbtn" onclick="switchBreak('by_model_clean', this)">By Model</button>
-          </span>
-        </h2>
-        <div class="scroll"><table id="break-tbl"></table></div>
+    <!-- Graded Analytics (auto-reveals once plays settle — zero empty chart clutter on fresh 0-0 start) -->
+    <div id="tr-graded-analytics" class="hidden" style="display:grid;gap:14px;">
+      <div class="two-col">
+        <div class="card">
+          <h2>Calibration Chart <span id="cal-brier-pill" class="pill">Predicted vs Actual Win %</span></h2>
+          <svg id="cal-chart" class="chart" viewBox="0 0 700 240"></svg>
+        </div>
+        <div class="card">
+          <h2>Cumulative Return Curve <span style="font-size:11px;font-weight:500;"><span class="pos">&#9632; At my bid ($0)</span> &nbsp; <span class="blue">&#9632; Fill now</span></span></h2>
+          <svg id="eq-chart" class="chart" viewBox="0 0 700 240"></svg>
+        </div>
       </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h2>Results by Edge Bucket <span class="sub">Model Win % &minus; Bid Price</span></h2>
+          <div class="scroll"><table id="edge-bucket-tbl"></table></div>
+        </div>
+        <div class="card">
+          <h2>Projection Accuracy vs Final Scores <span class="sub">MAE &amp; Bias (Model &minus; Actual)</span></h2>
+          <div class="scroll"><table id="proj-acc-tbl"></table></div>
+        </div>
+      </div>
+
       <div class="card">
-        <h2>Model Health <span id="daemon-pill" class="pill"></span></h2>
-        <div id="recs"></div>
+        <h2>Graded Plays <span id="gr-summary" style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;"></span></h2>
+        <div class="scroll" style="max-height:420px;"><table id="graded-hist-tbl"></table></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h2>Breakdown
+            <span class="qbtns">
+              <button class="qbtn active" onclick="switchBreak('by_sport_clean', this)">By Sport</button>
+              <button class="qbtn" onclick="switchBreak('by_market_clean', this)">By Bet Type</button>
+              <button class="qbtn" onclick="switchBreak('by_model_clean', this)">By Model</button>
+            </span>
+          </h2>
+          <div class="scroll"><table id="break-tbl"></table></div>
+        </div>
+        <div class="card">
+          <h2>Model Health <span id="daemon-pill" class="pill"></span></h2>
+          <div id="recs"></div>
+        </div>
       </div>
     </div>
 
@@ -6974,6 +6977,7 @@ function renderRecord(d) {
     const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
     const latestDate = dates[0] || '';
     const activeCnt = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim())).length;
+    dtSel.classList.toggle('hidden', all.length === 0);
     dtSel.innerHTML = `<option value="CURRENT">Current Models (${activeCnt})</option>` +
       `<option value="ALL">All History (${all.length})</option>` +
       `<option value="LATEST">Latest Day${latestDate ? ' (' + latestDate + ')' : ''}</option>` +
@@ -7103,7 +7107,8 @@ function renderModelTracking() {
     const agCur = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim()));
     const agW = agCur.filter(t => t.status === 'WON').length;
     const agL = agCur.filter(t => t.status === 'LOST').length;
-    const agVers = [...new Set(agCur.map(t => t.model_version).filter(Boolean))].sort().join(', ') || 'active';
+    const agPendCnt = (DATA?.pending_plays || []).length || (DATA?.model_plays || []).length;
+    const agVers = [...new Set(agCur.map(t => t.model_version).filter(Boolean))].sort().join(', ');
     const liveByP = DATA?.model_arena?.live_leaderboard?.by_provider || {};
     const pCard = (title, key, subFallback) => {
       const st = liveByP[key] || {};
@@ -7113,8 +7118,11 @@ function renderModelTracking() {
       const sub = settled > 0 ? `${settled} graded &bull; ${pending} live` : `${pending} live tracked &bull; ${subFallback}`;
       return [title, rec, sub, key];
     };
+    const agSub = agCur.length > 0
+      ? `${agCur.length} graded (${agVers || 'active'}) &bull; ${agPendCnt} live`
+      : `${agPendCnt} live tracked &bull; fresh start Dec 17`;
     const cards = [
-      ['Antigravity (Gemini) Live', `${agW}W&ndash;${agL}L`, `${agCur.length} graded (${agVers})`, 'gemini'],
+      ['Antigravity (Gemini) Live', `${agW}W&ndash;${agL}L`, agSub, 'gemini'],
       pCard('Codex (OpenAI) Live', 'openai', 'grades after finals'),
       pCard('Claude Live', 'claude', 'grades after finals'),
       pCard('Combined (3-Model Mesh)', 'ensemble_3llm', 'grades after finals'),
@@ -7132,17 +7140,6 @@ function renderModelTracking() {
 
   const provLabels = { ALL_3: 'All 3 Models', gemini: 'Antigravity (Gemini)', openai: 'Codex (OpenAI)', claude: 'Claude' };
   const isArenaOnlyProv = (modF === 'openai' || modF === 'claude');
-  const bannerEl = document.getElementById('tr-chart-banner');
-  if (bannerEl) {
-    if (isArenaOnlyProv) {
-      const st = (DATA?.model_arena?.live_leaderboard?.by_provider || {})[modF] || {};
-      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">${escHtml(provLabels[modF])}</b> &mdash; currently <b>${st.wins || 0}W&ndash;${st.losses || 0}L</b> live graded (${st.pending || 0} live contracts tracking; calibration &amp; return charts populate once tonight&rsquo;s games grade).</span>`;
-    } else {
-      const agVersTxt = [...new Set(all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim())).map(t => t.model_version).filter(Boolean))].sort().join(', ');
-      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity (Gemini) Live Ledger</b> (${escHtml(agVersTxt || 'current production')}) &mdash; Codex (0&ndash;0) &amp; Claude (0&ndash;0) have no settled live games yet.</span>`;
-    }
-  }
-
   const shown = isArenaOnlyProv ? [] : all.filter(t => {
     const mv = String(t.model_version || '').trim() || '(unknown)';
     if (dtF === 'CURRENT' && !(t.is_active_model || activeSet.has(mv))) return false;
@@ -7156,6 +7153,24 @@ function renderModelTracking() {
     if (dtF !== 'ALL' && dtF !== 'CURRENT' && dtF !== 'LATEST' && dt !== dtF) return false;
     return true;
   });
+
+  const kpisEl = document.getElementById('kpis');
+  const analyticsEl = document.getElementById('tr-graded-analytics');
+  if (kpisEl) kpisEl.classList.toggle('hidden', !isArenaOnlyProv && shown.length === 0);
+  if (analyticsEl) analyticsEl.classList.toggle('hidden', isArenaOnlyProv || shown.length === 0);
+
+  const bannerEl = document.getElementById('tr-chart-banner');
+  if (bannerEl) {
+    if (isArenaOnlyProv) {
+      const st = (DATA?.model_arena?.live_leaderboard?.by_provider || {})[modF] || {};
+      bannerEl.innerHTML = `<span><b>Inspecting <span style="color:var(--mint);">${escHtml(provLabels[modF])}</span>:</b> OOS walk-forward benchmark &amp; live tracking below (${st.wins || 0}W&ndash;${st.losses || 0}L graded &bull; ${st.pending || 0} live contracts).</span>`;
+    } else if (shown.length === 0) {
+      bannerEl.innerHTML = `<span><b style="color:var(--mint);">Fresh Start Active (Dec 17)</b> &mdash; All 3 models + Combined start cleanly at <b>0W&ndash;0L</b> on regular main lines with strictly pre-tipoff CLV. Calibration charts, ROI curves &amp; edge buckets appear automatically as tonight&rsquo;s games go final.</span>`;
+    } else {
+      const agVersTxt = [...new Set(shown.map(t => t.model_version).filter(Boolean))].sort().join(', ');
+      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity (Gemini) Live Ledger</b> (${shown.length} graded &bull; ${escHtml(agVersTxt || 'current production')}).</span>`;
+    }
+  }
 
   const scopeParts = [
     provLabels[modF] || modF,

@@ -2283,17 +2283,36 @@ def format_paper_card(trades: Sequence[dict[str, Any]], top_n: int = 15) -> str:
     return "\n".join(lines)
 
 
+def _parse_utc_iso(ts: Any) -> datetime | None:
+    s = str(ts or "").strip()
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
 def capture_closing_prices(ledger_path: Path = DEFAULT_LEDGER_DIR / "ncaab_paper_ledger.jsonl") -> int:
-    """Refresh live Polymarket US /bbo for all PENDING paper trades to record Closing Line Value (CLV)."""
+    """Refresh live Polymarket US /bbo for pre-tipoff PENDING paper trades to record Closing Line Value (CLV)."""
     records = _load_ledger(ledger_path)
     if not records:
         print(f"No paper trades found in {ledger_path}.")
         return 0
     client = PolymarketUS()
-    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_dt = datetime.now(timezone.utc)
+    now_utc = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     updated = 0
+    skipped_started = 0
     for r in records:
         if r.get("status") != "PENDING":
+            continue
+        start_dt = _parse_utc_iso(r.get("start_time"))
+        if start_dt is not None and now_dt >= start_dt:
+            skipped_started += 1
             continue
         try:
             bb, ba, _, _ = _fetch_pm_us_bbo_and_depth(client, r["market_slug"])
@@ -2314,7 +2333,10 @@ def capture_closing_prices(ledger_path: Path = DEFAULT_LEDGER_DIR / "ncaab_paper
         except Exception:
             continue
     _save_ledger(ledger_path, records)
-    print(f"[CLV Capture] Updated closing BBO for {updated} pending paper trades ({ledger_path.name}) @ {now_utc}")
+    print(
+        f"[CLV Capture] Updated pre-tipoff closing BBO for {updated} pending trades "
+        f"(skipped {skipped_started} already started) ({ledger_path.name}) @ {now_utc}"
+    )
     return updated
 
 

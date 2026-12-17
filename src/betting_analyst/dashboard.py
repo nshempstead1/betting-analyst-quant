@@ -1276,17 +1276,29 @@ def build_dashboard_payload(
                 }
             )
 
+    from betting_analyst.pm_us_paper import DEFAULT_SPORT_CONFIGS, _parse_utc_iso
+
+    active_model_set: set[str] = {p.stem for p in DEFAULT_SPORT_CONFIGS.values()}
+    if (configs_dir / "nfl_props_v4.json").exists():
+        active_model_set.add("nfl_props_v4")
+    elif (configs_dir / "nfl_props_v3.json").exists():
+        active_model_set.add("nfl_props_v3")
+
     model_configs: list[dict[str, Any]] = []
     if configs_dir.exists():
         for cp in sorted(configs_dir.glob("*.json")):
+            if cp.name == "INCUMBENT_FREEZE.json":
+                continue
             try:
                 c = json.loads(cp.read_text(encoding="utf-8"))
                 pt = c.get("paper_trading", {})
+                mv = str(c.get("model_version", cp.stem))
                 model_configs.append(
                     {
                         "file": cp.name,
-                        "model_version": c.get("model_version", cp.stem),
+                        "model_version": mv,
                         "sport": c.get("sport", ""),
+                        "is_active": mv in active_model_set,
                         "description": c.get("description", ""),
                         "n_features": len(c.get("features", [])),
                         "market_blend_weight": pt.get("market_blend_weight"),
@@ -1297,6 +1309,7 @@ def build_dashboard_payload(
                 )
             except Exception:
                 continue
+    model_configs.sort(key=lambda x: (not bool(x.get("is_active")), str(x.get("sport") or ""), str(x.get("model_version") or "")))
 
     daemon_status: dict[str, Any] = {"running": False, "status": "NOT_STARTED_YET"}
     status_file = reports_dir / "daemon_status.json"
@@ -1486,6 +1499,20 @@ def build_dashboard_payload(
         mt = str(row.get("market_type") or row.get("prop_type") or "").upper()
         sp = str(row.get("sport") or "").upper()
         row["bet_type"] = "PROPS" if (sp == "NFL_PROPS" or mt not in {"ML", "SPREAD", "TOTAL"}) else mt
+        row["is_active_model"] = str(row.get("model_version") or "").strip() in active_model_set
+
+        # Guard against legacy post-tipoff CLV captures (in-game quotes captured after start_time)
+        start_dt = _parse_utc_iso(row.get("start_time"))
+        close_dt = _parse_utc_iso(row.get("closing_captured_utc"))
+        post_start_close = (start_dt is not None and close_dt is not None and close_dt > start_dt)
+        if post_start_close:
+            row["closing_side_price"] = None
+            row["closing_mid_prob"] = None
+            row["clv_cents"] = None
+            row["maker_clv_cents"] = None
+            row["clv_post_start_excluded"] = True
+            return row
+
         # Canonical closing price on the picked side (None if closing BBO wasn't recorded)
         cb, ca = row.get("closing_yes_bid"), row.get("closing_yes_ask")
         c_side = None
@@ -1568,6 +1595,7 @@ def build_dashboard_payload(
         "by_model_clean": by_model_clean,
         "equity_curve": eq_curve,
         "recommendations": recommendations,
+        "active_models": sorted(active_model_set),
         "model_configs": model_configs,
         "daemon_status": daemon_status,
         "best_value_bets": best_value_bets,
@@ -1683,7 +1711,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v4';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v5';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2572,7 +2600,7 @@ DASHBOARD_HTML = """<!doctype html>
         <span id="tr-scope-badge" class="pill">All Graded Plays</span>
       </div>
       <div class="ctrl-row">
-        <select id="tr-model" onchange="renderModelTracking()"><option value="ALL">All Models</option></select>
+        <select id="tr-model" onchange="renderModelTracking()"><option value="ACTIVE">Current Production</option><option value="ALL">All History</option></select>
         <select id="tr-sport" onchange="renderModelTracking()"><option value="ALL">All Sports</option><option value="NBA">NBA</option><option value="NHL">NHL</option><option value="NFL">NFL</option><option value="NFL_PROPS">NFL Props</option><option value="NCAAB">NCAAB</option></select>
         <select id="tr-btype" onchange="renderModelTracking()"><option value="ALL">All Bet Types</option><option value="ML">Moneyline (ML)</option><option value="SPREAD">Spread</option><option value="TOTAL">Total (O/U)</option><option value="PROPS">Player Props</option></select>
         <select id="tr-date" onchange="renderModelTracking()"><option value="ALL">All Dates</option><option value="LATEST">Latest Day</option></select>
@@ -5552,7 +5580,9 @@ function runCalc() {
 }
 
 function resetTrackingFilters() {
-  ['tr-model', 'tr-sport', 'tr-btype', 'tr-date'].forEach(id => {
+  const modEl = document.getElementById('tr-model');
+  if (modEl) modEl.value = ([...modEl.options].some(o => o.value === 'ACTIVE')) ? 'ACTIVE' : 'ALL';
+  ['tr-sport', 'tr-btype', 'tr-date'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = 'ALL';
   });
@@ -5563,20 +5593,45 @@ function renderRecord(d) {
   const all = (d && d.graded_plays)
     ? d.graded_plays
     : ((d && d.recent_settled) ? d.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
+  const activeSet = new Set(d?.active_models || []);
 
-  // Populate dynamic Model & Date filter options while preserving user selection across refreshes
+  // Populate clean Model & Date filter options (Active Production vs Retired Archive)
   const modSel = document.getElementById('tr-model');
   if (modSel) {
-    const prev = modSel.value || 'ALL';
+    const prev = modSel.dataset.userPicked ? (modSel.value || 'ACTIVE') : null;
     const counts = {};
+    let activeCnt = 0;
     all.forEach(t => {
       const mv = String(t.model_version || '').trim() || '(unknown)';
       counts[mv] = (counts[mv] || 0) + 1;
+      if (t.is_active_model || activeSet.has(mv)) activeCnt += 1;
     });
     const models = Object.keys(counts).sort();
-    modSel.innerHTML = `<option value="ALL">All Models (${all.length})</option>` +
-      models.map(m => `<option value="${escHtml(m)}">${escHtml(m)} (${counts[m]})</option>`).join('');
-    if ([...modSel.options].some(o => o.value === prev)) modSel.value = prev;
+    const activeModels = models.filter(m => activeSet.has(m));
+    const retiredModels = models.filter(m => !activeSet.has(m));
+
+    let html = `<option value="ACTIVE">Current Production (${activeCnt})</option>` +
+      `<option value="ALL">All History — incl. Retired (${all.length})</option>`;
+    if (activeModels.length) {
+      html += `<optgroup label="Active Production Models">` +
+        activeModels.map(m => `<option value="${escHtml(m)}">${escHtml(m)} (${counts[m]})</option>`).join('') +
+        `</optgroup>`;
+    }
+    if (retiredModels.length) {
+      html += `<optgroup label="Retired / Historical Versions (Archive)">` +
+        retiredModels.map(m => `<option value="${escHtml(m)}">${escHtml(m)} (${counts[m]})</option>`).join('') +
+        `</optgroup>`;
+    }
+    modSel.innerHTML = html;
+    if (prev && [...modSel.options].some(o => o.value === prev)) {
+      modSel.value = prev;
+    } else {
+      modSel.value = activeCnt > 0 ? 'ACTIVE' : 'ALL';
+    }
+    if (!modSel.dataset.bound) {
+      modSel.addEventListener('change', () => { modSel.dataset.userPicked = '1'; });
+      modSel.dataset.bound = '1';
+    }
   }
   const dtSel = document.getElementById('tr-date');
   if (dtSel) {
@@ -5625,8 +5680,11 @@ function renderRecord(d) {
   renderBreakdown(CUR_BREAK);
   const cfgTbl = document.getElementById('cfg-tbl');
   if (cfgTbl) {
-    cfgTbl.innerHTML = `<thead><tr><th>Model</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
-      <tbody>${(d.model_configs || []).map(x => `<tr><td><b>${x.model_version}</b></td><td>${x.sport}</td><td class="num">${x.min_ev_pct ?? '-'}%</td></tr>`).join('')}</tbody>`;
+    const allCfgs = d.model_configs || [];
+    const activeCfgs = allCfgs.filter(x => x.is_active || activeSet.has(x.model_version));
+    const shownCfgs = activeCfgs.length ? activeCfgs : allCfgs;
+    cfgTbl.innerHTML = `<thead><tr><th>Active Model</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
+      <tbody>${shownCfgs.map(x => `<tr><td><b>${escHtml(x.model_version)}</b> <span class="badge b-ap" style="font-size:9.5px;">Active</span></td><td>${escHtml(x.sport)}</td><td class="num">${x.min_ev_pct ?? '-'}%</td></tr>`).join('')}</tbody>`;
   }
 }
 
@@ -5634,8 +5692,9 @@ function renderModelTracking() {
   const all = (DATA && DATA.graded_plays)
     ? DATA.graded_plays
     : ((DATA && DATA.recent_settled) ? DATA.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
+  const activeSet = new Set(DATA?.active_models || []);
 
-  const modF = document.getElementById('tr-model')?.value || 'ALL';
+  const modF = document.getElementById('tr-model')?.value || 'ACTIVE';
   const spF = document.getElementById('tr-sport')?.value || 'ALL';
   const btF = document.getElementById('tr-btype')?.value || 'ALL';
   const dtF = document.getElementById('tr-date')?.value || 'ALL';
@@ -5644,7 +5703,8 @@ function renderModelTracking() {
 
   const shown = all.filter(t => {
     const mv = String(t.model_version || '').trim() || '(unknown)';
-    if (modF !== 'ALL' && mv !== modF) return false;
+    if (modF === 'ACTIVE' && !(t.is_active_model || activeSet.has(mv))) return false;
+    if (modF !== 'ALL' && modF !== 'ACTIVE' && mv !== modF) return false;
     const sp = String(t.sport || '').toUpperCase();
     if (spF !== 'ALL' && sp !== spF) return false;
     const bt = String(t.bet_type || (sp === 'NFL_PROPS' ? 'PROPS' : String(t.market_type || '').toUpperCase()));
@@ -5656,13 +5716,13 @@ function renderModelTracking() {
   });
 
   const scopeParts = [
-    modF !== 'ALL' ? modF : null,
+    modF === 'ACTIVE' ? 'Current Production' : (modF !== 'ALL' ? modF : null),
     spF !== 'ALL' ? spF : null,
     btF !== 'ALL' ? btF : null,
     dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : null),
   ].filter(Boolean);
   const scopeBadge = document.getElementById('tr-scope-badge');
-  if (scopeBadge) scopeBadge.textContent = `${scopeParts.length ? scopeParts.join(' • ') : 'All Graded Plays'} (${shown.length})`;
+  if (scopeBadge) scopeBadge.textContent = `${scopeParts.length ? scopeParts.join(' • ') : 'All History (incl. Retired)'} (${shown.length})`;
 
   const n = shown.length;
   const w = shown.filter(t => t.status === 'WON').length;

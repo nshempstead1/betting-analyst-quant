@@ -1,0 +1,210 @@
+"""Unit tests for the strictly read-only 4-Way Live Model Arena (Claude vs OpenAI vs Gemini vs Ensemble)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from betting_analyst.dashboard import DASHBOARD_HTML
+from betting_analyst.model_arena import (
+    build_arena_dashboard_payload,
+    build_consensus_board_from_records,
+    build_live_arena_summary,
+    compute_meta_ensemble_prob,
+    load_quant_lab_oos_leaderboard,
+)
+
+
+class TestModelArena(unittest.TestCase):
+    def test_model_arena_is_strictly_readonly(self) -> None:
+        src = Path("src/betting_analyst/model_arena.py").read_text(encoding="utf-8")
+        for forbidden in ("orders.create", "orders.cancel", "POLYMARKET_LIVE_TRADING", "execute_single_order"):
+            self.assertNotIn(forbidden, src)
+
+    def test_meta_ensemble_log_odds_and_consensus_tags(self) -> None:
+        # 3/3 LLMs all beat 45c maker price by >= 1.5c -> 3/3 CONSENSUS
+        res3 = compute_meta_ensemble_prob(
+            {"claude": 0.56, "openai": 0.58, "gemini": 0.54, "incumbent": 0.52},
+            ref_price=0.45,
+            min_edge_cents=1.5,
+        )
+        self.assertEqual(res3["agree_count"], 3)
+        self.assertEqual(res3["total_llms"], 3)
+        self.assertEqual(res3["consensus_tag"], "3/3 CONSENSUS")
+        self.assertAlmostEqual(res3["disagreement_pct"], 4.0, places=1)
+        self.assertGreater(res3["ensemble_prob"], 0.55)
+        self.assertLess(res3["ensemble_prob"], 0.57)
+
+        # Only 1/3 beats ref_price -> 1/3 SINGLE
+        res1 = compute_meta_ensemble_prob(
+            {"claude": 0.62, "openai": 0.49, "gemini": 0.48},
+            ref_price=0.50,
+            min_edge_cents=1.5,
+        )
+        self.assertEqual(res1["agree_count"], 1)
+        self.assertEqual(res1["consensus_tag"], "1/3 SINGLE")
+        self.assertAlmostEqual(res1["disagreement_pct"], 14.0, places=1)
+
+    def test_oos_leaderboard_live_summary_and_ws_consensus_overlay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            exp_p = tdir / "experiments.jsonl"
+            exp_rows = [
+                {
+                    "experiment_id": "inc-nba",
+                    "sport": "NBA",
+                    "provider": "incumbent",
+                    "version": "nba_v4",
+                    "status": "INCUMBENT_BASELINE",
+                    "dev_metrics": {"scored_count": 2918, "log_loss": 0.60102, "brier": 0.20718, "ece": 0.0191},
+                    "paired_vs_incumbent": {"delta_log_loss": 0.0, "delta_brier": 0.0},
+                },
+                {
+                    "experiment_id": "openai-nba",
+                    "sport": "NBA",
+                    "provider": "openai",
+                    "version": "openai_nba_r1_v1",
+                    "status": "CANDIDATE_BEAT_INCUMBENT",
+                    "dev_metrics": {"scored_count": 2918, "log_loss": 0.59961, "brier": 0.20664, "ece": 0.0184},
+                    "paired_vs_incumbent": {"delta_log_loss": -0.00141, "delta_brier": -0.00054},
+                },
+                {
+                    "experiment_id": "claude-nba",
+                    "sport": "NBA",
+                    "provider": "claude",
+                    "version": "claude_nba_r1_v1",
+                    "status": "CANDIDATE_BEAT_INCUMBENT",
+                    "dev_metrics": {"scored_count": 2918, "log_loss": 0.59984, "brier": 0.20674, "ece": 0.0164},
+                    "paired_vs_incumbent": {"delta_log_loss": -0.00118, "delta_brier": -0.00044},
+                },
+            ]
+            exp_p.write_text("\n".join(json.dumps(r) for r in exp_rows) + "\n", encoding="utf-8")
+
+            oos = load_quant_lab_oos_leaderboard(exp_p)
+            self.assertTrue(oos["available"])
+            self.assertEqual(oos["by_sport"]["NBA"][0]["provider"], "openai")
+            self.assertEqual(oos["provider_summary"]["openai"]["first_place_sports"], 1)
+            self.assertEqual(oos["provider_summary"]["claude"]["sports_beat_incumbent"], 1)
+
+            # Live forward graded + pending Arena ledger rows
+            ldg_p = tdir / "model_arena_ledger.jsonl"
+            ldg_rows = [
+                # Graded win for ensemble_3llm with +3c CLV & better Brier than 0.50 market
+                {
+                    "arena_id": "ensemble_3llm__past-game__YES",
+                    "provider": "ensemble_3llm",
+                    "sport": "NBA",
+                    "market_slug": "past-game",
+                    "market_type": "ML",
+                    "side": "YES",
+                    "status": "WON",
+                    "model_prob": 0.65,
+                    "entry_market_mid": 0.50,
+                    "closing_market_prob": 0.53,
+                    "clv_cents": 3.0,
+                    "paper_stake_usd": 25.0,
+                    "paper_pnl_usd": 23.0,
+                    "maker_paper_pnl_usd": 25.0,
+                },
+                # Upcoming pending game across all 3 LLMs
+                {
+                    "arena_id": "claude__aec-nba-test-2099-01-01__YES",
+                    "provider": "claude",
+                    "sport": "NBA",
+                    "event_date": "2099-01-01",
+                    "start_time": "2099-01-01T23:00:00Z",
+                    "market_slug": "aec-nba-test-2099-01-01",
+                    "market_type": "ML",
+                    "matchup": "CHI @ NYK",
+                    "side": "YES",
+                    "selection": "CHI ML (YES)",
+                    "tick": 0.01,
+                    "model_prob": 0.57,
+                    "price_paid": 0.50,
+                    "maker_bid_price": 0.49,
+                    "snapshot_utc": "2026-12-17T10:00:00Z",
+                    "status": "PENDING",
+                },
+                {
+                    "arena_id": "openai__aec-nba-test-2099-01-01__YES",
+                    "provider": "openai",
+                    "sport": "NBA",
+                    "event_date": "2099-01-01",
+                    "start_time": "2099-01-01T23:00:00Z",
+                    "market_slug": "aec-nba-test-2099-01-01",
+                    "market_type": "ML",
+                    "matchup": "CHI @ NYK",
+                    "side": "YES",
+                    "selection": "CHI ML (YES)",
+                    "tick": 0.01,
+                    "model_prob": 0.59,
+                    "price_paid": 0.50,
+                    "maker_bid_price": 0.49,
+                    "snapshot_utc": "2026-12-17T10:00:00Z",
+                    "status": "PENDING",
+                },
+                {
+                    "arena_id": "gemini__aec-nba-test-2099-01-01__YES",
+                    "provider": "gemini",
+                    "sport": "NBA",
+                    "event_date": "2099-01-01",
+                    "start_time": "2099-01-01T23:00:00Z",
+                    "market_slug": "aec-nba-test-2099-01-01",
+                    "market_type": "ML",
+                    "matchup": "CHI @ NYK",
+                    "side": "YES",
+                    "selection": "CHI ML (YES)",
+                    "tick": 0.01,
+                    "model_prob": 0.55,
+                    "price_paid": 0.50,
+                    "maker_bid_price": 0.49,
+                    "snapshot_utc": "2026-12-17T10:00:00Z",
+                    "status": "PENDING",
+                },
+            ]
+            ldg_p.write_text("\n".join(json.dumps(r) for r in ldg_rows) + "\n", encoding="utf-8")
+
+            live_sum = build_live_arena_summary(ldg_rows)
+            ens_s = live_sum["by_provider"]["ensemble_3llm"]
+            self.assertEqual(ens_s["wins"], 1)
+            self.assertGreater(ens_s["brier_skill_vs_market"], 0.0)
+            self.assertEqual(ens_s["mean_clv_cents"], 3.0)
+            self.assertEqual(ens_s["beat_close_pct"], 100.0)
+
+            ws_books = {
+                "aec-nba-test-2099-01-01": {
+                    "yes_bid": 0.47,
+                    "yes_ask": 0.48,
+                    "received_utc": "2026-12-17T14:55:00Z",
+                }
+            }
+            payload = build_arena_dashboard_payload(
+                ledger_path=ldg_p,
+                quant_lab_experiments_path=exp_p,
+                report_path=None,
+                ws_live_books=ws_books,
+            )
+            self.assertEqual(len(payload["consensus_board"]), 1)
+            c0 = payload["consensus_board"][0]
+            self.assertEqual(c0["consensus_tag"], "3/3 CONSENSUS")
+            self.assertAlmostEqual(c0["price_paid"], 0.48, places=4)
+            self.assertAlmostEqual(c0["maker_bid_price"], 0.47, places=4)
+            self.assertEqual(c0["live_quote_utc"], "2026-12-17T14:55:00Z")
+
+    def test_dashboard_html_wires_model_arena_tab_and_consensus(self) -> None:
+        for marker in (
+            'id="nt-arena"',
+            'id="tab-arena"',
+            'id="ar-kpis"',
+            'id="ar-body"',
+            "renderArena",
+            "/api/arena/scan",
+            "arena_consensus",
+        ):
+            self.assertIn(marker, DASHBOARD_HTML)
+
+
+if __name__ == "__main__":
+    unittest.main()

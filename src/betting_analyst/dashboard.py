@@ -1511,6 +1511,36 @@ def build_dashboard_payload(
         account_positions=(account_snap or {}).get("positions") if (account_snap and account_snap.get("connected")) else None,
     )
 
+    try:
+        from betting_analyst.model_arena import build_arena_dashboard_payload
+
+        arena_payload = build_arena_dashboard_payload(ws_live_books=ws_live_books)
+    except Exception:
+        arena_payload = {
+            "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "oos_leaderboard": {"available": False, "by_sport": {}, "provider_summary": {}},
+            "live_leaderboard": {"by_provider": {}, "by_provider_sport": {}, "by_provider_market": {}, "total_records": 0},
+            "consensus_board": [],
+            "consensus_by_slug": {},
+        }
+
+    cons_by_slug = arena_payload.get("consensus_by_slug") or {}
+    for coll in (best_value_bets, model_plays):
+        for b in coll:
+            slug = str(b.get("market_slug") or "")
+            c_info = cons_by_slug.get(slug)
+            if c_info and str(c_info.get("side") or "").upper() == str(b.get("side") or "").upper():
+                b["arena_consensus"] = {
+                    "consensus_tag": c_info.get("consensus_tag"),
+                    "agree_count": c_info.get("agree_count"),
+                    "total_llms": c_info.get("total_llms"),
+                    "claude_prob": c_info.get("claude_prob"),
+                    "openai_prob": c_info.get("openai_prob"),
+                    "gemini_prob": c_info.get("gemini_prob"),
+                    "ensemble_prob": c_info.get("ensemble_prob"),
+                    "disagreement_pct": c_info.get("disagreement_pct"),
+                }
+
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "account": account_snap,
@@ -1537,6 +1567,7 @@ def build_dashboard_payload(
         "book_edge_meta": book_edge_meta,
         "live_quotes_meta": dict(_LIVE_POLLER_META),
         "market_maker": market_maker_data,
+        "model_arena": arena_payload,
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
         "recent_settled": recent_settled,
@@ -1907,6 +1938,7 @@ DASHBOARD_HTML = """<!doctype html>
         <button id="nt-trade" class="ntab" onclick="showTab('trade')">Trade (API)</button>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Model Tracking</button>
+        <button id="nt-arena" class="ntab" onclick="showTab('arena')">Model Arena (<span id="ar-cnt">0</span>)</button>
       </nav>
     </div>
     <div class="top-right">
@@ -2418,6 +2450,36 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
+  <!-- TAB ARENA: 4-WAY LIVE MODEL ARENA (CLAUDE vs OPENAI vs GEMINI vs 3-LLM ENSEMBLE vs INCUMBENT) -->
+  <section id="tab-arena" class="hidden" style="display:grid;gap:14px;">
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <b style="font-size:14px;">Model Arena &mdash; Claude vs OpenAI vs Gemini vs 3-LLM Ensemble</b>
+        <span id="ar-meta-pill" class="pill live">4-Way Live</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="qbtns">
+          <button id="ar-mode-consensus" class="qbtn active" onclick="setArenaView('consensus')">Live Consensus</button>
+          <button id="ar-mode-oos" class="qbtn" onclick="setArenaView('oos')">Historical OOS</button>
+          <button id="ar-mode-live" class="qbtn" onclick="setArenaView('live')">Live Graded</button>
+        </div>
+        <select id="ar-sport" onchange="renderArena()">
+          <option value="ALL">All Sports</option>
+          <option value="NBA">NBA</option>
+          <option value="NCAAB">NCAAB</option>
+          <option value="NHL">NHL</option>
+          <option value="NFL">NFL</option>
+          <option value="NCAAF">NCAAF</option>
+        </select>
+        <button id="btn-ar-scan" class="qbtn active" onclick="triggerArenaScan()">&#8635; Run 4-Way Scan</button>
+      </div>
+    </div>
+    <div id="ar-kpis" class="kpi-grid"></div>
+    <div id="ar-body" class="card" style="display:grid;gap:10px;">
+      <div class="sub">Loading Model Arena leaderboard...</div>
+    </div>
+  </section>
+
   <!-- TAB 3: MODEL TRACKING (FILTERABLE BY MODEL, SPORT, BET TYPE & DATE) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
@@ -2694,13 +2756,240 @@ function showTab(t) {
   document.getElementById('tab-trade')?.classList.toggle('hidden', t !== 'trade');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
-  ['picks','books','mm','trade','account','record'].forEach(k => {
+  document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
+  ['picks','books','mm','trade','account','record','arena'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
   if (isDesk) renderBestValue();
   if (t === 'mm') renderMarketMaker();
+  if (t === 'arena') renderArena();
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
+}
+
+// =========================================================================
+// 4-WAY LIVE MODEL ARENA (CLAUDE vs OPENAI vs GEMINI vs 3-LLM ENSEMBLE)
+// =========================================================================
+let ARENA_VIEW = 'consensus';
+function setArenaView(v) {
+  ARENA_VIEW = v || 'consensus';
+  ['consensus','oos','live'].forEach(k => {
+    document.getElementById('ar-mode-' + k)?.classList.toggle('active', k === ARENA_VIEW);
+  });
+  renderArena();
+}
+function _arFmtPct(v, signed) {
+  if (v == null || Number.isNaN(Number(v))) return '—';
+  const n = Number(v);
+  return (signed && n >= 0 ? '+' : '') + n.toFixed(1) + '%';
+}
+function _arFmtProb(p) {
+  if (p == null || Number.isNaN(Number(p))) return '<span class="sub">—</span>';
+  return (Number(p) * 100).toFixed(1) + '%';
+}
+function renderArena() {
+  const ar = DATA?.model_arena;
+  const kpiEl = document.getElementById('ar-kpis');
+  const bodyEl = document.getElementById('ar-body');
+  const pillEl = document.getElementById('ar-meta-pill');
+  const spFilt = document.getElementById('ar-sport')?.value || 'ALL';
+  if (!kpiEl || !bodyEl) return;
+  if (!ar) {
+    bodyEl.innerHTML = '<div class="sub">No Model Arena data loaded yet. Click <b>&#8635; Run 4-Way Scan</b>.</div>';
+    return;
+  }
+
+  const oos = ar.oos_leaderboard || {};
+  const live = ar.live_leaderboard || {};
+  const boardAll = ar.consensus_board || [];
+  const board = spFilt === 'ALL' ? boardAll : boardAll.filter(x => String(x.sport || '').toUpperCase() === spFilt);
+
+  if (pillEl) {
+    const oosN = Object.values(oos.by_sport || {}).reduce((a, arr) => a + (arr[0]?.scored_count || 0), 0);
+    pillEl.textContent = `${boardAll.length} Live Consensus • ${oosN.toLocaleString()} OOS Games`;
+  }
+
+  // 5-Card Provider KPI Strip: 3-LLM Ensemble | Claude | OpenAI | Gemini | Incumbent
+  const provOrder = [
+    { key: 'ensemble_3llm', title: '3-LLM Ensemble', accent: 'var(--green)' },
+    { key: 'claude', title: 'Claude Quant', accent: 'var(--blue)' },
+    { key: 'openai', title: 'OpenAI Quant', accent: '#a78bfa' },
+    { key: 'gemini', title: 'Gemini Quant', accent: 'var(--amber)' },
+    { key: 'incumbent', title: 'Incumbent Prod', accent: 'var(--muted)' },
+  ];
+  kpiEl.innerHTML = provOrder.map(po => {
+    const lv = (live.by_provider || {})[po.key] || {};
+    const os = (oos.provider_summary || {})[po.key] || {};
+    const recTxt = lv.settled > 0 ? `${lv.wins}-${lv.losses}` : `${lv.pending || 0} pending`;
+    const clvTxt = lv.mean_clv_cents != null ? `${lv.mean_clv_cents >= 0 ? '+' : ''}${Number(lv.mean_clv_cents).toFixed(2)}¢ CLV` : 'CLV building';
+    const roiTxt = lv.maker_roi_pct != null ? `Mkr ${_arFmtPct(lv.maker_roi_pct, true)}` : (lv.settled ? '0%' : 'Awaiting grade');
+    let subLine = '';
+    if (po.key === 'ensemble_3llm') {
+      const c3 = boardAll.filter(x => Number(x.agree_count || 0) >= 3).length;
+      subLine = `${c3} 3/3 consensus • ${clvTxt}`;
+    } else if (po.key === 'incumbent') {
+      subLine = `${os.sports_covered || 0} sports baseline • ${clvTxt}`;
+    } else {
+      const dll = os.avg_delta_log_loss != null ? `ΔLL ${Number(os.avg_delta_log_loss) >= 0 ? '+' : ''}${Number(os.avg_delta_log_loss).toFixed(5)}` : 'OOS pending';
+      subLine = `Beat inc: ${os.sports_beat_incumbent || 0}/${os.sports_covered || 0} • ${dll}`;
+    }
+    return `<div class="kpi" style="border-top:2px solid ${po.accent};">
+      <div class="kpi-l">${po.title}</div>
+      <div class="kpi-v" style="font-size:19px;">${recTxt}</div>
+      <div class="kpi-s">${roiTxt} &bull; ${subLine}</div>
+    </div>`;
+  }).join('');
+
+  if (ARENA_VIEW === 'consensus') {
+    if (!board.length) {
+      bodyEl.innerHTML = `<div class="sub" style="padding:18px;text-align:center;">
+        No upcoming 4-way Arena predictions logged yet for <b>${escHtml(spFilt)}</b>. Click <b>&#8635; Run 4-Way Scan</b> above to score all upcoming Polymarket US games across Claude, OpenAI, Gemini, and the 3-LLM Ensemble.
+      </div>`;
+      return;
+    }
+    const rowsHtml = board.map(x => {
+      const tag = String(x.consensus_tag || '');
+      const tagCls = tag.includes('CONSENSUS') ? 'b-gold' : (tag.includes('MAJORITY') ? 'b-sharp' : 'b-mod');
+      const edge = x.ensemble_maker_edge_pct;
+      const edgeCls = edge != null && edge >= 0 ? 'pos' : 'neg';
+      const dis = Number(x.disagreement_pct || 0);
+      const disCls = dis >= 8 ? 'warn' : 'sub';
+      return `<tr style="cursor:pointer;" onclick="loadTradeBook('${escHtml(x.market_slug)}','${escHtml(x.side)}');showTab('trade');" title="Click to open live order book in Trade (API)">
+        <td>
+          <div style="font-weight:700;">${escHtml(cleanSelection(x.selection))}</div>
+          <div class="sub" style="font-size:11px;">${escHtml(x.matchup)} &bull; ${escHtml(x.sport)} &bull; ${escHtml(x.proj_vs_line || '')}</div>
+        </td>
+        <td><span class="badge ${tagCls}">${escHtml(tag)}</span></td>
+        <td class="num">${_arFmtProb(x.claude_prob)}</td>
+        <td class="num">${_arFmtProb(x.openai_prob)}</td>
+        <td class="num">${_arFmtProb(x.gemini_prob)}</td>
+        <td class="num"><b class="pos">${_arFmtProb(x.ensemble_prob)}</b></td>
+        <td class="num blue"><b>${(Number(x.maker_bid_price || x.price_paid || 0.5) * 100).toFixed(1)}&cent;</b></td>
+        <td class="num"><b class="${edgeCls}">${_arFmtPct(edge, true)}</b></td>
+        <td class="num ${_arFmtProb(x.pinnacle_prob).includes('—') ? 'sub' : ''}">${_arFmtProb(x.pinnacle_prob)}</td>
+        <td class="num ${disCls}">${dis.toFixed(1)}%</td>
+      </tr>`;
+    }).join('');
+    bodyEl.innerHTML = `
+      <div class="bar-row">
+        <div>
+          <b style="font-size:14px;">Live 4-Way Consensus &amp; Disagreement Board (${board.length} Plays)</b>
+          <div class="sub">All 3 LLM challengers + log-odds 3-LLM Meta-Ensemble scored on identical live Polymarket US markets. Click any row to open its live order book.</div>
+        </div>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr>
+          <th>Play / Matchup</th><th>Consensus</th><th class="num">Claude</th><th class="num">OpenAI</th><th class="num">Gemini</th><th class="num">3-LLM Ens</th><th class="num">Bid</th><th class="num">Ens Edge</th><th class="num">Pin %</th><th class="num">Spread</th>
+        </tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table></div>`;
+    return;
+  }
+
+  if (ARENA_VIEW === 'oos') {
+    const bySp = oos.by_sport || {};
+    const sportsList = spFilt === 'ALL' ? Object.keys(bySp).sort() : (bySp[spFilt] ? [spFilt] : []);
+    if (!sportsList.length) {
+      bodyEl.innerHTML = '<div class="sub">No historical OOS experiments found in Quant Lab V2 shared registry.</div>';
+      return;
+    }
+    bodyEl.innerHTML = `
+      <div>
+        <b style="font-size:14px;">Historical Walk-Forward OOS Leaderboard (Quant Lab V2 Shared Registry)</b>
+        <div class="sub">Strictly paired out-of-sample evaluation on identical frozen historical splits (lower Log-Loss, Brier &amp; ECE are better).</div>
+      </div>` + sportsList.map(sp => {
+      const items = bySp[sp] || [];
+      const trs = items.map(it => {
+        const isInc = it.provider === 'incumbent';
+        const dCls = it.delta_log_loss < 0 ? 'pos' : (it.delta_log_loss > 0 ? 'neg' : 'sub');
+        const stCls = it.status === 'CANDIDATE_BEAT_INCUMBENT' ? 'b-ap' : (isInc ? 'b-mod' : 'b-inj');
+        const medal = it.rank === 1 ? '🥇 ' : (it.rank === 2 ? '🥈 ' : (it.rank === 3 ? '🥉 ' : ''));
+        return `<tr>
+          <td><b>${medal}${escHtml(it.label)}</b> <span class="sub" style="font-size:11px;">(${escHtml(it.version)})</span></td>
+          <td class="num"><b>${Number(it.log_loss).toFixed(5)}</b></td>
+          <td class="num ${dCls}">${isInc ? 'baseline' : (it.delta_log_loss >= 0 ? '+' : '') + Number(it.delta_log_loss).toFixed(5)}</td>
+          <td class="num">${Number(it.brier).toFixed(5)}</td>
+          <td class="num ${it.delta_brier < 0 ? 'pos' : 'sub'}">${isInc ? '—' : (it.delta_brier >= 0 ? '+' : '') + Number(it.delta_brier).toFixed(5)}</td>
+          <td class="num">${Number(it.ece || 0).toFixed(4)}</td>
+          <td class="num">${it.margin_mae != null ? Number(it.margin_mae).toFixed(2) : '—'}</td>
+          <td class="num">${Number(it.scored_count || 0).toLocaleString()}</td>
+          <td><span class="badge ${stCls}">${escHtml(it.status.replace('CANDIDATE_', '').replace('_', ' '))}</span></td>
+        </tr>`;
+      }).join('');
+      return `<div style="margin-top:6px;">
+        <div style="font-weight:800;font-size:13px;margin-bottom:4px;color:var(--blue);">${escHtml(sp)} (${(items[0]?.scored_count || 0).toLocaleString()} OOS games)</div>
+        <div class="scroll"><table>
+          <thead><tr><th>Provider / Version</th><th class="num">Log-Loss</th><th class="num">&Delta; LL</th><th class="num">Brier</th><th class="num">&Delta; Brier</th><th class="num">ECE</th><th class="num">Margin MAE</th><th class="num">N</th><th>Status</th></tr></thead>
+          <tbody>${trs}</tbody>
+        </table></div>
+      </div>`;
+    }).join('');
+    return;
+  }
+
+  // ARENA_VIEW === 'live'
+  const byProv = live.by_provider || {};
+  const byProvSp = live.by_provider_sport || {};
+  const rows = provOrder.map(po => {
+    const s = spFilt === 'ALL' ? (byProv[po.key] || {}) : ((byProvSp[po.key] || {})[spFilt] || {});
+    const rec = s.settled > 0 ? `${s.wins}-${s.losses}` : '0-0';
+    const bss = s.brier_skill_vs_market != null ? `${s.brier_skill_vs_market >= 0 ? '+' : ''}${(Number(s.brier_skill_vs_market) * 100).toFixed(1)}%` : '—';
+    const clv = s.mean_clv_cents != null ? `${s.mean_clv_cents >= 0 ? '+' : ''}${Number(s.mean_clv_cents).toFixed(2)}¢` : '—';
+    return `<tr>
+      <td><b>${po.title}</b></td>
+      <td class="num">${rec} <span class="sub">(${s.pending || 0} pend)</span></td>
+      <td class="num">${_arFmtPct(s.win_rate_pct, false)}</td>
+      <td class="num sub">${_arFmtPct(s.exp_win_rate_pct, false)}</td>
+      <td class="num ${s.calibration_gap_pct >= 0 ? 'pos' : 'neg'}">${_arFmtPct(s.calibration_gap_pct, true)}</td>
+      <td class="num">${s.brier != null ? Number(s.brier).toFixed(4) : '—'}</td>
+      <td class="num ${s.brier_skill_vs_market > 0 ? 'pos' : (s.brier_skill_vs_market < 0 ? 'neg' : 'sub')}"><b>${bss}</b></td>
+      <td class="num ${s.mean_clv_cents > 0 ? 'pos' : (s.mean_clv_cents < 0 ? 'neg' : 'sub')}"><b>${clv}</b></td>
+      <td class="num">${_arFmtPct(s.beat_close_pct, false)}</td>
+      <td class="num ${s.maker_roi_pct >= 0 ? 'pos' : 'neg'}"><b>${_arFmtPct(s.maker_roi_pct, true)}</b></td>
+      <td class="num ${s.taker_roi_pct >= 0 ? 'pos' : 'neg'}">${_arFmtPct(s.taker_roi_pct, true)}</td>
+    </tr>`;
+  }).join('');
+  bodyEl.innerHTML = `
+    <div>
+      <b style="font-size:14px;">Live Forward Graded Paper Arena (${escHtml(spFilt)} &bull; ${live.total_records || 0} Logged Predictions)</b>
+      <div class="sub">Paired live Polymarket US paper bets graded nightly against final scores and closing WebSocket L2 prices. Positive <b>Brier Skill vs Market</b> &amp; <b>Mean CLV</b> prove real alpha.</div>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr>
+        <th>Provider</th><th class="num">Record</th><th class="num">Win %</th><th class="num">Exp %</th><th class="num">Cal Gap</th><th class="num">Brier</th><th class="num">Skill vs Mkt</th><th class="num">Mean CLV</th><th class="num">Beat Close</th><th class="num">Maker ROI</th><th class="num">Taker ROI</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
+}
+
+async function triggerArenaScan() {
+  if (window.__STATIC_OVERVIEW__) return;
+  const btn = document.getElementById('btn-ar-scan');
+  if (btn) { btn.disabled = true; btn.textContent = 'Scanning 4 Models...'; }
+  try {
+    const r = await fetch('/api/arena/scan', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok && r.status !== 200) {
+      alert(d.error || 'Arena scan could not start.');
+      if (btn) { btn.disabled = false; btn.innerHTML = '&#8635; Run 4-Way Scan'; }
+      return;
+    }
+    const poll = setInterval(async () => {
+      try {
+        const sr = await fetch('/api/arena/status');
+        const sd = await sr.json();
+        if (!sd.running) {
+          clearInterval(poll);
+          if (btn) { btn.disabled = false; btn.innerHTML = '&#8635; Run 4-Way Scan'; }
+          await refresh();
+          renderArena();
+        }
+      } catch (_) {}
+    }, 3000);
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = '&#8635; Run 4-Way Scan'; }
+    alert(String(err));
+  }
 }
 
 // =========================================================================
@@ -4343,9 +4632,13 @@ function renderBestValue() {
     const execBadge = execTag ? `<span class="badge ${execCls}" title="${escHtml(p.exec_reason||'')}">${escHtml(execTag)}</span>` : '';
     const thinAskBadge = p.thin_ask_warning ? `<span class="badge b-inj" title="Best ask has less than $75 available">THIN ASK</span>` : '';
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
+    const ac = p.arena_consensus;
+    const arenaBadge = (!isBooks && ac && ac.total_llms >= 2 && ac.agree_count >= 2)
+      ? `<span class="badge ${ac.agree_count >= ac.total_llms ? 'b-gold' : 'b-sharp'}" title="Claude ${ac.claude_prob!=null?(ac.claude_prob*100).toFixed(1)+'%':'—'} • OpenAI ${ac.openai_prob!=null?(ac.openai_prob*100).toFixed(1)+'%':'—'} • Gemini ${ac.gemini_prob!=null?(ac.gemini_prob*100).toFixed(1)+'%':'—'} (Ens ${ac.ensemble_prob!=null?(ac.ensemble_prob*100).toFixed(1)+'%':'—'})">${ac.agree_count}/${ac.total_llms} LLMs</span>`
+      : '';
     const extraTag = isBooks
       ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${thinAskBadge}`
-      : `${execBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
+      : `${execBadge} ${arenaBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
 
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
@@ -4475,9 +4768,15 @@ function openPlayModal(slug) {
   const projBox = (!isBook && (p.proj_display || p.proj_score))
     ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Model Projection vs Line:</b> <span class="pos" style="font-weight:800;margin-left:4px;">${escHtml(p.proj_display || p.proj_score)}</span>${p.proj_score ? ` <span style="color:var(--muted);">&bull; Sim ${escHtml(p.proj_score)}</span>` : ''}</div>`
     : '';
+  const acm = p.arena_consensus;
+  const arenaBox = (!isBook && acm && acm.total_llms > 0)
+    ? `<div class="m-box" style="border-color:rgba(167,139,250,0.4);"><b>3-LLM Arena Consensus (${escHtml(acm.consensus_tag || '')}):</b>
+       <div style="color:var(--muted);margin-top:4px;">Claude <b>${acm.claude_prob!=null?(Number(acm.claude_prob)*100).toFixed(1)+'%':'—'}</b> &bull; OpenAI <b>${acm.openai_prob!=null?(Number(acm.openai_prob)*100).toFixed(1)+'%':'—'}</b> &bull; Gemini <b>${acm.gemini_prob!=null?(Number(acm.gemini_prob)*100).toFixed(1)+'%':'—'}</b> &rarr; 3-LLM Ensemble <b class="pos">${acm.ensemble_prob!=null?(Number(acm.ensemble_prob)*100).toFixed(1)+'%':'—'}</b> &bull; Disagreement <b>${Number(acm.disagreement_pct||0).toFixed(1)}%</b></div></div>`
+    : '';
   document.getElementById('m-body').innerHTML = `
     ${execBox}
     ${projBox}
+    ${arenaBox}
     <div class="m-box"><b>${isBook ? 'Pinnacle vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}</div></div>
     ${revBox}
     ${pinBox}
@@ -5495,6 +5794,9 @@ async function refresh() {
   renderAccount(DATA.account);
   renderBestValue();
   renderMarketMaker();
+  const arCntEl = document.getElementById('ar-cnt');
+  if (arCntEl) arCntEl.textContent = String((DATA.model_arena?.consensus_board || []).length);
+  renderArena();
   renderRecord(DATA);
   runCalc();
 }
@@ -5582,11 +5884,13 @@ def make_handler(
     refresh_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     book_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     mm_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
+    arena_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     PREVIEW_TTL_SECONDS = 120.0
     COMBO_TTL_SECONDS = 30.0
     REFRESH_COOLDOWN_SECONDS = 60.0
     BOOK_SCAN_COOLDOWN_SECONDS = 25.0
     MM_SCAN_COOLDOWN_SECONDS = 45.0
+    ARENA_SCAN_COOLDOWN_SECONDS = 60.0
 
     def _run_readonly_snapshot_bg() -> None:
         import subprocess
@@ -5646,6 +5950,22 @@ def make_handler(
             mm_scan_state["running"] = False
             mm_scan_state["last_finished_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             mm_scan_state["last_error"] = err
+
+    def _run_arena_scan_bg() -> None:
+        err: str | None = None
+        try:
+            from betting_analyst.model_arena import run_arena_snapshot
+
+            run_arena_snapshot(
+                ledger_path=ledger_dir / "model_arena_ledger.jsonl",
+                report_path=reports_dir / "model_arena_latest.json",
+            )
+        except Exception as exc:
+            err = str(exc)
+        with refresh_lock:
+            arena_scan_state["running"] = False
+            arena_scan_state["last_finished_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            arena_scan_state["last_error"] = err
 
     def _get_client() -> Any:
         if client_factory is not None:
@@ -5773,6 +6093,10 @@ def make_handler(
                 with refresh_lock:
                     st = dict(mm_scan_state)
                 self._send_json(200, {"ok": True, **st})
+            elif parsed.path == "/api/arena/status":
+                with refresh_lock:
+                    st = dict(arena_scan_state)
+                self._send_json(200, {"ok": True, **st})
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -5830,6 +6154,24 @@ def make_handler(
                     mm_scan_state["last_started_ts"] = now_ts
                     mm_scan_state["last_error"] = None
                 threading.Thread(target=_run_mm_scan_bg, daemon=True).start()
+                self._send_json(200, {"ok": True, "status": "started"})
+                return
+
+            if parsed.path == "/api/arena/scan":
+                now_ts = time.time()
+                with refresh_lock:
+                    if arena_scan_state["running"]:
+                        self._send_json(200, {"ok": True, "status": "running"})
+                        return
+                    elapsed = now_ts - float(arena_scan_state.get("last_started_ts") or 0.0)
+                    if elapsed < ARENA_SCAN_COOLDOWN_SECONDS:
+                        rem = max(1, int(ARENA_SCAN_COOLDOWN_SECONDS - elapsed))
+                        self._send_json(429, {"ok": False, "error": f"Arena scan cooldown active ({rem}s).", "cooldown_sec": rem})
+                        return
+                    arena_scan_state["running"] = True
+                    arena_scan_state["last_started_ts"] = now_ts
+                    arena_scan_state["last_error"] = None
+                threading.Thread(target=_run_arena_scan_bg, daemon=True).start()
                 self._send_json(200, {"ok": True, "status": "started"})
                 return
 

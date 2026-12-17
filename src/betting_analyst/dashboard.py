@@ -4915,15 +4915,16 @@ function renderComboQuoteModal(data, heading) {
   const quoted = data.quoted || [], unq = data.unquoted || [], armed = Boolean(data.trading_armed);
   document.getElementById('om-title').textContent = heading;
   document.getElementById('om-sub').textContent = `${quoted.length} live RFQ quote(s) • Valid ~${data.expires_in_sec||30}s • Fees: https://docs.polymarket.us/fees.md`;
-  const rows = quoted.map(q => `<tr><td><b>${escHtml(q.label||q.combo_id)}</b><div class="sub">${q.combo_id}</div></td><td class="num"><b>$${q.buy_price_str}</b></td><td class="num">${Number(q.contracts||0).toFixed(1)}</td><td class="num">$${Number(q.stake_usd||0).toFixed(2)}</td><td class="num pos"><b>$${Number(q.payout_usd||0).toFixed(2)}</b> (${Number(q.multiplier||0).toFixed(1)}x)</td></tr>`).join('');
+  const rows = quoted.map(q => `<tr><td><b>${escHtml(q.label||q.combo_id)}</b><div class="sub">${q.combo_id}</div></td><td class="num"><b>$${q.buy_price_str}</b></td><td class="num">${Number(q.contracts||0).toFixed(1)}</td><td class="num">$${Number(q.stake_usd||0).toFixed(2)}</td><td class="num pos"><b>$${Number(q.payout_usd||0).toFixed(2)}</b> (${Number(q.multiplier||0).toFixed(1)}x)</td><td class="num">${q.fee_est ? `$${Number(q.fee_est.net_usd).toFixed(2)}<div class="sub">gross $${Number(q.fee_est.gross_usd).toFixed(2)}</div>` : `<span class="sub">n/a</span>`}</td></tr>`).join('');
   const unqHtml = unq.length ? `<div class="m-box"><b class="warn">Not Quoted (${unq.length}):</b><div class="sub" style="margin-top:4px;">${unq.map(u=>`&bull; ${escHtml(u.label)}: ${escHtml(u.reason||'No MM quote')}`).join('<br/>')}</div></div>` : '';
+  const feeNote = quoted.length ? `<div class="m-box"><div class="sub"><b>Combo taker fee</b> (estimate, single fill; combos use their own fee curve, not the straight 0.0695&middot;p&middot;(1&minus;p)): $${Number(data.total_est_fee_gross_usd||0).toFixed(2)} charged at the fill, 70% API rebate paid daily &rarr; net $${Number(data.total_est_fee_net_usd||0).toFixed(2)}. ${data.combo_fee_p8_active ? 'The added p^8 combo fee term is active (since 1:00 PM ET Dec 17).' : ('A new p^8 fee term starts 1:00 PM ET Dec 17; at these prices the same combo would cost $' + Number(data.total_est_fee_after_change_gross_usd||0).toFixed(2) + ' gross / $' + Number(data.total_est_fee_after_change_net_usd||0).toFixed(2) + ' net.')} Rebate ends Dec 31, 2026. Resting as a combo maker pays 0.03&middot;p&middot;(1&minus;p) with no rebate.</div></div>` : '';
   const actHtml = !quoted.length
     ? `<div class="m-box"><b class="warn">No active Market-Maker quote returned.</b> You can still place these legs as $0-fee Straight Maker orders.</div>`
     : `<div class="m-box bar-row" style="border-color:${armed?'rgba(34,197,94,0.45)':'rgba(245,158,11,0.45)'};">
         <div><b>Total Stake: $${Number(data.total_stake_usd||0).toFixed(2)}</b> &rarr; <b class="pos">Est. Payout: $${Number(data.total_est_payout_usd||0).toFixed(2)}</b><div class="sub">${armed?'Executes ONCE (no auto-retry).':'Dry-run mode.'}</div></div>
         <button id="btn-confirm-combo" class="${armed?'btn-live':'btn-dry'}" onclick="acceptQuotedCombos()">${armed?`Confirm &amp; Accept ${quoted.length} Combo(s)`:`Simulate (${quoted.length})`}</button>
       </div>`;
-  document.getElementById('om-body').innerHTML = `${quoted.length?`<div class="scroll"><table><thead><tr><th>Combo</th><th class="num">Quote</th><th class="num">Qty</th><th class="num">Stake</th><th class="num">Payout</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}${unqHtml}${actHtml}<div id="om-results"></div>`;
+  document.getElementById('om-body').innerHTML = `${quoted.length?`<div class="scroll"><table><thead><tr><th>Combo</th><th class="num">Quote</th><th class="num">Qty</th><th class="num">Stake</th><th class="num">Payout</th><th class="num">Est. fee (net)</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}${unqHtml}${feeNote}${actHtml}<div id="om-results"></div>`;
   document.getElementById('order-modal-bg').classList.remove('hidden');
 }
 
@@ -5000,7 +5001,12 @@ async function submitPreviewedOrders() {
     if (!r.ok || !res.ok) { document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Error:</b> ${escHtml(res.error||r.statusText)}</div>`; return; }
     document.getElementById('om-results').innerHTML = `<div class="m-box"><b>Execution Results:</b><table><tbody>${(res.results||[]).map(x => {
       const st = x.status || {};
-      const detail = x.submitted ? `${st.state||'SUBMITTED'} • Filled ${st.cumQuantity ?? 0} • Leaves ${st.leavesQuantity ?? '-'}` : escHtml(x.reason||'');
+      const oc = x.outcome || null;
+      const ocCls = oc ? (oc.severity === 'ok' ? 'pos' : (oc.severity === 'bad' ? 'neg' : 'warn')) : '';
+      const detail = x.submitted
+        ? (oc ? `<b class="${ocCls}">${escHtml(oc.headline||'')}</b>${oc.detail ? '<div class="sub">' + escHtml(oc.detail) + '</div>' : ''}<div class="sub">${escHtml(String(oc.state||st.state||'?'))} &bull; filled ${oc.filled_qty ?? st.cumQuantity ?? 0} &bull; order ${escHtml(String(x.order_id||''))}</div>`
+                : `${st.state||'SUBMITTED'} • Filled ${st.cumQuantity ?? 0} • Leaves ${st.leavesQuantity ?? '-'}`)
+        : escHtml(x.reason||'');
       return `<tr><td><b>${escHtml(cleanSelection(x.selection||x.market_slug))}</b></td><td>${x.quantity} @ $${x.price_paid_str}</td><td><span class="badge ${x.submitted?'b-ap':'b-inj'}">${x.mode}</span></td><td class="sub">${detail}</td></tr>`;
     }).join('')}</tbody></table></div>`;
     refresh();
@@ -6202,6 +6208,7 @@ def make_handler(
                 prepare_and_preview_slate_orders,
                 read_account_snapshot,
                 request_combo_rfq_quote,
+                resolve_order_outcome,
                 retrieve_order_status,
             )
 
@@ -6436,6 +6443,11 @@ def make_handler(
                             "buying_power": buying_power,
                             "total_stake_usd": round(sum(float(q.get("stake_usd") or 0.0) for q in quoted), 2),
                             "total_est_payout_usd": round(sum(float(q.get("payout_usd") or 0.0) for q in quoted), 2),
+                            "total_est_fee_gross_usd": round(sum(float((q.get("fee_est") or {}).get("gross_usd") or 0.0) for q in quoted), 2),
+                            "total_est_fee_net_usd": round(sum(float((q.get("fee_est") or {}).get("net_usd") or 0.0) for q in quoted), 2),
+                            "total_est_fee_after_change_gross_usd": round(sum(float((q.get("fee_est_after_change") or {}).get("gross_usd") or 0.0) for q in quoted), 2),
+                            "total_est_fee_after_change_net_usd": round(sum(float((q.get("fee_est_after_change") or {}).get("net_usd") or 0.0) for q in quoted), 2),
+                            "combo_fee_p8_active": all(bool((q.get("fee_est") or {}).get("p8_term_active")) for q in quoted) if quoted else False,
                             "quoted": quoted,
                             "unquoted": unquoted,
                         },
@@ -6612,11 +6624,17 @@ def make_handler(
                             audit_path=audit_path,
                         )
                         status_obj = None
+                        outcome_obj = None
                         if sub.get("submitted") and sub.get("order_id"):
-                            try:
-                                status_obj = retrieve_order_status(client, str(sub["order_id"]), audit_path=audit_path)
-                            except Exception as st_exc:
-                                status_obj = {"error": str(st_exc)}
+                            pay = prev.get("order_payload") or {}
+                            outcome_obj = resolve_order_outcome(
+                                client,
+                                str(sub["order_id"]),
+                                tif=str(pay.get("tif") or ""),
+                                requested_qty=pay.get("quantity"),
+                                audit_path=audit_path,
+                            )
+                            status_obj = outcome_obj.get("status_summary")
                         results.append(
                             {
                                 "market_slug": prev.get("market_slug"),
@@ -6630,6 +6648,7 @@ def make_handler(
                                 "reason": sub.get("reason") or sub.get("error"),
                                 "action_required": sub.get("action_required"),
                                 "status": status_obj,
+                                "outcome": outcome_obj,
                             }
                         )
                         if sub.get("submitted"):

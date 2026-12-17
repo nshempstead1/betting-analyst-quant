@@ -1061,7 +1061,9 @@ class TestMarketMakerEngine(unittest.TestCase):
             "previewClaudeOrder",
             "sortTable",
             "openRow",
-            "mn-claude",
+            "mn-positions",
+            "nt-claude",
+            "gmBook",
         ]:
             self.assertIn(marker, DASHBOARD_HTML, f"Missing marker in DASHBOARD_HTML: {marker}")
 

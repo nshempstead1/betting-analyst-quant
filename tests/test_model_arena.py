@@ -18,6 +18,20 @@ from betting_analyst.model_arena import (
 
 
 class TestModelArena(unittest.TestCase):
+    def test_games_home_and_archive_navigation(self):
+        for prefix in ("nt-", "mn-"):
+            for tab in ("games", "proj", "positions", "results", "account"):
+                self.assertIn(f'id="{prefix}{tab}"', DASHBOARD_HTML)
+        self.assertIn("let CUR_TAB = 'games';", DASHBOARD_HTML)
+        self.assertIn('<section id="tab-picks" class="hidden">', DASHBOARD_HTML)
+        self.assertNotIn("arenaBadge", DASHBOARD_HTML)
+        self.assertNotIn('id="quick-gemini"', DASHBOARD_HTML)
+        for selector in ("ar-mode-gemini", "ar-mode-incumbent", "ar-mode-saved"):
+            self.assertIn('id="'+selector+'"', DASHBOARD_HTML.split('id="tab-arena"')[1].split('</section>')[0])
+        self.assertIn("goTo('positions', 'acct-ord-tbl')", DASHBOARD_HTML)
+        self.assertIn("loadTradeBook(slug,side)", DASHBOARD_HTML)
+        self.assertIn("gmMain(g)", DASHBOARD_HTML)
+
     def test_original_forecast_exact_contract_and_side(self):
         row = dict(market_slug="test", side="NO", incumbent_prob=.5851)
         board = [row, dict(row, side="YES"), dict(row, market_slug="alternate")]
@@ -231,7 +245,8 @@ class TestModelArena(unittest.TestCase):
             'id="ar-body"',
             "renderArena",
             "/api/arena/scan",
-            "arena_consensus",
+            "Research Archive",
+            "ar-mode-consensus",
         ):
             self.assertIn(marker, DASHBOARD_HTML)
 

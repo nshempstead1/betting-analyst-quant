@@ -1808,10 +1808,6 @@ DASHBOARD_HTML = """<!doctype html>
   .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:15px; letter-spacing:-0.3px; white-space:nowrap; }
   .brand-dot { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 10px rgba(34,197,94,0.75); }
   .nav-tabs { display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:0; }
-  .nav-more { position:relative; }
-  .nav-more-menu { position:absolute; top:calc(100% + 6px); left:0; z-index:60; display:grid; gap:2px; min-width:190px; padding:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; box-shadow:0 12px 30px rgba(0,0,0,0.5); }
-  .nav-more-menu.hidden { display:none; }
-  .nav-more-menu .ntab { text-align:left; width:100%; }
   #pr-body .scroll { max-height:64vh !important; }
   .cv-loading { padding:34px; text-align:center; color:var(--muted); font-size:14px; }
   @media (min-width:1700px) { .wrap, .topbar-in, .topbar-nav-in { zoom:1.15; } }
@@ -1925,20 +1921,6 @@ DASHBOARD_HTML = """<!doctype html>
   #tab-arena,#ar-body { grid-template-columns:minmax(0,1fr) }
   #tab-arena>*,#ar-body>*,#ar-body .qbtns { min-width:0 }
   #quant-event { max-width:min(65vw,310px) }
-  .sl-game {border:1px solid var(--border);border-radius:12px;padding:12px;min-width:0}
-  .sl-open {display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;text-align:left;cursor:pointer;color:inherit;background:transparent;font:inherit;border:0;padding:0}
-  .sl-open:hover b {color:var(--blue)}
-  .sl-game small {font-size:11px;color:var(--muted);display:block;margin-top:3px}
-  .sl-row {display:grid;grid-template-columns:minmax(160px,2.6fr) repeat(5,minmax(0,1fr));align-items:center;gap:4px;text-align:right;font-variant-numeric:tabular-nums;padding:9px 0;border-top:1px solid var(--border);font-size:13px}
-  .sl-row span:first-child {text-align:left}
-  .sl-head {font-size:11px;color:var(--muted);margin-top:9px}
-  @media(max-width:800px){
-    .sl-row {grid-template-columns:1fr 1.25fr 1fr 1fr 1.18fr;font-size:11px}
-    .sl-pick {grid-column:1/-1;font-size:13px}
-    .sl-head {font-size:10px}
-    .sl-head span:first-child {display:none}
-    .sl-game {padding:8px}
-  }
   #independent-table td.num { white-space:nowrap }
   #independent-table td:first-child { min-width:160px }
   #quant-table td,#quant-table th { white-space:nowrap }
@@ -2047,68 +2029,256 @@ DASHBOARD_HTML = """<!doctype html>
   .rw-tgt-row input { padding:4px 6px; font-size:12px; font-weight:700; width:100%; }
   .rw-btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   .rw-flash { box-shadow:0 0 0 2px var(--green), 0 0 18px rgba(16,185,129,0.4) !important; }
+  /* Primary navigation and comparison board */
+  :root {--mint:#63e6c0;--sheet:#111b2a;--rule:#263447;--ink:#eaf1f9;--soft:#a7b8ca;--navh:64px;--fixture:minmax(252px,1.22fr)}
+  html {scroll-padding-top:calc(var(--navh) + 12px)}
+  body {background:#0a101b;color:var(--ink)}
+  button,summary,select {cursor:pointer}
+  button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible {outline:2px solid var(--mint);outline-offset:2px}
+  .topbar {background:#0e1624;border-bottom:1px solid var(--rule)}
+  .topbar-in {height:var(--navh);gap:24px}
+  .brand {border:none;background:none;padding:0;color:white;font-size:23px;letter-spacing:-1px;gap:8px}
+  .brand svg {color:var(--mint)}
+  .nav-tabs {margin-right:auto;height:100%;gap:6px;flex-wrap:nowrap}
+  .nav-tabs .ntab {height:100%;display:flex;align-items:center;border:0;border-bottom:3px solid transparent;padding:3px 13px 0;border-radius:0;font-size:14px;color:var(--soft)}
+  .nav-tabs .ntab.active {background:none;border-color:var(--mint);color:var(--mint)}
+  .top-right {gap:12px}
+  #edge-menu {position:relative}
+  #edge-menu summary {list-style:none;color:#c6d6e8;display:grid;place-items:center;width:40px;height:40px;border-radius:9px}
+  #edge-menu summary::-webkit-details-marker {display:none}
+  #edge-menu summary:hover,#edge-menu[open] summary {background:#233347}
+  #edge-links {position:absolute;right:0;top:46px;width:min(286px,90vw);padding:10px;background:#142034;border:1px solid #344760;border-radius:12px;box-shadow:0 14px 40px #0009;display:grid;max-height:70vh;overflow:auto}
+  #edge-links small {color:var(--soft);padding:8px 12px;text-transform:uppercase;letter-spacing:1.4px;font-size:11px}
+  #edge-links button,#desk-links button,.gm-btn {background:none;text-align:left;color:white;font-size:14px;font-weight:600;border:0;border-radius:8px;padding:12px}
+  #edge-links button:hover,#desk-links button:hover,.gm-btn:hover {background:#243752;color:var(--mint)}
+  #edge-links .pill {margin:5px 12px;width:fit-content}
+  #desk-links {display:flex;flex-wrap:wrap;border-bottom:1px solid var(--rule)}
+  .wrap {grid-template-columns:minmax(0,1fr);padding-top:22px}
+  .wrap>*,.desk-grid>*,.two-col>*,.ctrl-row,.bar>* {min-width:0}
+  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-results,#tab-positions {grid-template-columns:minmax(0,1fr)}
+  #tab-results,#tab-positions {display:grid;gap:18px}
+  .gm-btn {border:1px solid var(--rule);background:var(--sheet)}
+  .wrap h1 {font-size:29px;font-weight:700;letter-spacing:-1px;line-height:1.2;margin:0}
+  #gm-count {font-size:15px;letter-spacing:0;vertical-align:middle;padding:4px 10px;border-radius:8px;background:#1d2b40;color:#c8d5e6}
+  .gm-title,.gm-controls,.gm-inputs,.gm-right,.gm-types,#gm-sports,.gm-switch {display:flex;align-items:center;gap:10px}
+  .gm-title,.gm-controls {justify-content:space-between;flex-wrap:wrap}
+  .gm-controls {margin:16px 0}
+  #gm-tools[hidden],#gm-detail[hidden] {display:none}
+  #tab-games {font-variant-numeric:tabular-nums;min-width:0}
+  #tab-games button,#tab-games select,#tab-games input {font-family:inherit}
+  #tab-games select,.gm-search {display:flex;align-items:center;gap:9px;background:var(--sheet);border:1px solid #314057;border-radius:9px;color:#dde7f5;height:40px;padding:0 11px;font-size:14px}
+  .gm-search {color:var(--soft)}
+  .gm-search input {width:190px;min-width:0;padding:0;border:0;font-size:14px;color:white;background:none}
+  .gm-search input::placeholder {color:var(--soft)}
+  .gm-search:focus-within {border-color:var(--mint)}
+  #gm-sports,.gm-types {gap:5px}
+  #gm-sports button,.gm-types button,.gm-switch button {border:none;background:none;color:#afc0d3;padding:0 16px;min-height:39px;border-radius:8px;font-size:14px;font-weight:600}
+  #gm-sports button:hover,.gm-types button:hover {background:#1a283b;color:white}
+  #gm-sports button[aria-pressed=true],.gm-types button[aria-pressed=true] {background:var(--mint);color:#0c2822}
+  .gm-switch {background:#111b2a;padding:3px;border:1px solid var(--rule);border-radius:10px;gap:0}
+  .gm-switch button {min-height:32px;border-radius:6px;color:var(--soft)}
+  .gm-switch button[aria-pressed=true] {background:#2c405b;color:#fff}
+  #gm-message:not(:empty) {padding:12px 0;color:#f8cc80}
+  #gm-board {background:var(--sheet);border-radius:13px;border:1px solid var(--rule);--columns:minmax(102px,1.16fr) .72fr .85fr 1.05fr .86fr 1.1fr .84fr 76px}
+  .gm-columns,.gm-row {display:grid;grid-template-columns:minmax(248px,25%) minmax(0,1fr)}
+  .gm-columns,.gm-head {background:#192638;font-size:13px;color:#b6c6d9;font-weight:600}
+  .gm-columns,.gm-single>.gm-head {position:sticky;top:var(--navh);z-index:4;border-radius:12px 12px 0 0}
+  .gm-columns>span {padding:12px 18px}
+  .gm-head,.gm-line {display:grid;grid-template-columns:var(--columns);align-items:center;text-align:right;padding-right:12px}
+  .gm-head {min-height:43px;border-top-right-radius:12px}
+  .gm-head small {font-weight:400;font-size:12px}
+  .gm-lines .gm-head {display:none}
+  .gm-row,.gm-single .gm-line {border-top:1px solid #324055}
+  .gm-row:hover {background:#152337}
+  .gm-open {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;border:0;border-right:1px solid var(--rule);background:none;padding:11px 16px;color:white}
+  .gm-open:hover,.gm-line:hover {background:#1a2a40}
+  .gm-meta,.gm-bottom {font-size:12px;color:var(--soft);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .league {color:#79c6ff;font-size:12px;letter-spacing:.5px}
+  .l-NFL {color:#b9a5ff}.l-NHL {color:#68ddde}.l-NCAAB {color:#ffbd84}
+  .gm-team {font-size:15px;line-height:1.35}
+  .gm-team span {color:#c2cfe0}
+  .gm-bottom b,.gm-back {color:var(--mint)}
+  .gm-lines {display:grid;grid-auto-rows:1fr}
+  .gm-line {font-size:15px;min-height:49px}
+  .gm-line+.gm-line {border-top:1px solid var(--rule)}
+  .gm-line>span:first-child,.gm-head>span:first-child {text-align:left;padding-left:16px}
+  .gm-market {font-weight:600}
+  .gm-price {color:#c3d1df}
+  .gm-avg {color:#91cdff}
+  .gm-gap.up {color:var(--mint)}.gm-gap.down {color:#f3a2a0}
+  .gm-book {background:#1a2c41;color:#d5e7fb;border:1px solid #344961;border-radius:8px;font-weight:600;font-size:13px;min-height:33px;padding:0 11px}
+  .gm-book:hover {border-color:var(--mint);color:var(--mint)}
+  .gm-note,.gm-empty {color:var(--soft);font-size:14px;padding:18px 0;max-width:850px}
+  .gm-empty {padding:24px}
+  .gm-back {padding:0;background:none;border:0;min-height:38px;margin:0 0 8px;font-size:15px;font-weight:600}
+  .gm-single {--columns:2.1fr .75fr .9fr 1fr .9fr 1.1fr .84fr 85px}
+  @media(max-width:1120px){
+    .nav-tabs .ntab {font-size:13px;padding:3px 7px 0}
+    .topbar-in,.top-right {gap:9px}
+    .gm-head,.gm-line {padding-right:8px}
+    .gm-line {font-size:14px}.gm-head {font-size:12px}
+    #gm-board {--columns:95px .78fr .85fr 1.18fr .9fr 1.15fr .88fr 66px}
+    .gm-open {padding:10px}
+    .gm-columns,.gm-row {grid-template-columns:22% minmax(0,1fr)}
+    .gm-line>span:first-child,.gm-head>span:first-child {padding-left:10px}
+  }
+  @media(max-width:960px){#hdr-bal-btn {display:none}}
+  @media(max-width:860px){
+    :root {--navh:54px}
+    .topbar-in {height:var(--navh)}.brand {font-size:21px}
+    #trade-mode-pill:not(.hidden) {display:inline-flex!important}
+    #hdr-bal-btn:not(.hidden) {display:flex;padding:5px 8px}
+    #hdr-bal-btn span:first-child {display:none}
+    #mob-nav {grid-template-columns:repeat(5,minmax(0,1fr))}
+    #mob-nav .mn-btn {font-size:11px;min-height:46px}
+    #mob-nav .mn-btn.active {background:#15322f;color:var(--mint)}
+    .wrap {padding:16px 12px calc(86px + env(safe-area-inset-bottom))}
+    .wrap h1 {font-size:24px}
+    .gm-inputs,.gm-right {width:100%;justify-content:space-between}
+    .gm-search {flex:1;min-width:0}
+    .gm-search input {width:100%;font-size:16px}
+    .gm-controls {margin:10px 0}
+    #gm-sports {width:100%;justify-content:space-between;gap:2px}
+    #gm-sports button,.gm-types button {flex:1;padding:0 8px;font-size:13px;min-height:40px}
+    .gm-switch button {min-height:34px}
+    .gm-columns {display:none}
+    #gm-board {background:none;border:none}
+    .gm-row,.gm-single {display:block;background:var(--sheet);border:1px solid var(--rule);margin-bottom:12px;border-radius:13px}
+    .gm-open {border:none;width:100%;padding:12px 13px;gap:4px;border-radius:12px 12px 0 0}
+    .gm-team {font-size:16px}
+    .gm-bottom {width:100%;justify-content:space-between}
+    .gm-bottom b {font-size:14px}
+    .gm-lines {display:block}
+    .gm-head,.gm-lines .gm-head {display:none}
+    .gm-line {display:grid;grid-template-columns:.92fr 1.21fr 1fr 1.18fr .85fr;grid-template-rows:auto auto;gap:8px 2px;padding:9px 12px 13px;border-top:1px solid var(--rule);text-align:center;font-size:14px}
+    .gm-line>span:first-child {grid-column:1/3;padding:0;font-size:15px;overflow-wrap:anywhere}
+    .gm-price {grid-column:3/5;text-align:right;padding-right:8px}
+    .gm-price:before {content:'Ask ';color:var(--soft);font-size:12px}
+    .gm-action {grid-column:5;grid-row:1;text-align:right}
+    .gm-book {min-height:38px;padding:0 9px}
+    .gm-line>:nth-child(3),.gm-line>:nth-child(4),.gm-line>:nth-child(5),.gm-avg,.gm-gap {grid-row:2}
+    .gm-line>:nth-child(3):before {content:'Codex'}
+    .gm-line>:nth-child(4):before {content:'Antigravity'}
+    .gm-line>:nth-child(5):before {content:'Claude'}
+    .gm-avg:before {content:'Combined'}
+    .gm-gap:before {content:'Edge pp'}
+    .gm-line>:nth-child(n+3):before {display:block;font-weight:500;color:#adbed2;font-size:12px;margin-bottom:3px}
+    .gm-line>:nth-child(3) {text-align:left}
+    .gm-gap {text-align:right}
+    .gm-types {width:100%}
+    #gm-detail .gm-switch {width:100%}
+    #gm-detail .gm-switch button {flex:1}
+    .desk-grid,.two-col,.desk-left {grid-template-columns:minmax(0,1fr)}
+    .slip-panel,.ctrl-row,.bar,.card,.qbtns {min-width:0;max-width:100%}
+    .ctrl-row input,.ctrl-row select,.bar input,.bar select {max-width:100%}
+    .slip-tabs {flex-wrap:wrap}
+    #desk-links button {font-size:13px;padding:8px}
+  }
+  @media(max-width:370px){
+    #hdr-bal-btn:not(.hidden) {display:none}
+    .gm-line {padding:9px 6px;font-size:13px}
+    .gm-line>:nth-child(n+3):before {font-size:10px}
+    #gm-sports button {padding:0 4px}
+    #mob-nav .mn-btn {font-size:10px}
+  }
+
 </style>
 </head>
 <body>
 
-<!-- 2-ROW STICKY TOP BAR (ZERO CLIPPED TABS) -->
+
 <header class="topbar">
   <div class="topbar-in">
-    <div class="brand"><span class="brand-dot"></span>Edge Model</div>
+    <button class="brand" onclick="showTab('games')" aria-label="Edge home"><svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><path d="M6 3h21l-4 6H2zm-2 9h17l-4 5H1zm1 8h20l-4 6H1z"/></svg>Edge</button>
+    <nav class="nav-tabs" aria-label="Main"><button id="nt-games" class="ntab active" onclick="showTab('games')"><span>Games</span></button>
+<button id="nt-proj" class="ntab " onclick="showTab('proj')"><span>Projections</span></button>
+<button id="nt-positions" class="ntab " onclick="showTab('positions')"><span>Positions</span></button>
+<button id="nt-results" class="ntab " onclick="showTab('results')"><span>Results</span></button>
+<button id="nt-account" class="ntab " onclick="showTab('account')"><span>Account</span></button>
+</nav>
     <div class="top-right">
-      <button id="btn-install-pwa" class="qbtn active hidden" onclick="installPwaApp()" title="Install Edge Model as an app on your device">+ Install App</button>
-      <button id="btn-refresh-scan" class="qbtn" onclick="triggerRefreshScan()" title="Run live read-only scan across all 4 sports + NFL props + sportsbooks">&#8635; Refresh</button>
       <span id="trade-mode-pill" class="pill hidden">DRY-RUN</span>
       <button id="hdr-bal-btn" class="bal-pill hidden" onclick="showTab('account')">
         <span style="color:var(--muted);font-weight:500;">Avail</span>
         <span id="hdr-bal-val" class="pos">$0.00</span>
       </button>
-      <span id="updated-pill" class="pill">Live</span>
-    </div>
-  </div>
-  <div class="topbar-nav">
-    <div class="topbar-nav-in">
-      <nav class="nav-tabs">
-        <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">&hellip;</span>)</button>
-        <button id="nt-claude" class="ntab" onclick="showTab('claude')">Claude model (<span id="cv-cnt">&hellip;</span>)</button>
-        <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">&hellip;</span>)</button>
-        <button id="nt-trade" class="ntab" onclick="showTab('trade')">Trade (API)</button>
-        <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
-        <button id="nt-record" class="ntab" onclick="showTab('record')">Model Tracking</button>
-        <div class="nav-more" id="nav-more">
-          <button id="nt-more" class="ntab" onclick="toggleNavMore(event)">More &#9662;</button>
-          <div id="nav-more-menu" class="nav-more-menu hidden">
-        <button id="nt-proj" class="ntab" onclick="showTab('proj')">Projections (<span id="pr-cnt">0</span>)</button>
-        <button id="nt-arena" class="ntab" onclick="showTab('arena')">Model Arena (<span id="ar-cnt">0</span>)</button>
-        <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
-          </div>
+      <details id="edge-menu">
+        <summary aria-label="More tools"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></summary>
+        <div id="edge-links">
+          <small>Trading tools</small>
+          <button id="nt-trade" onclick="showTab('trade')">Order book &amp; ticket</button>
+          <button id="nt-picks" onclick="showTab('picks')">Model plays &amp; bet slip</button>
+          <button id="nt-books" onclick="showTab('books')">Pinnacle Edge</button>
+          <button id="nt-mm" onclick="showTab('mm')">Market maker</button>
+          <small>Research</small>
+          <button id="nt-arena" onclick="showTab('arena')">Research Archive</button>
+          <button id="btn-refresh-scan" onclick="triggerRefreshScan()">Refresh model plays</button>
+          <button id="btn-install-pwa" class="hidden" onclick="installPwaApp()">Install Edge</button>
+          <span id="updated-pill" class="pill">Live</span>
         </div>
-      </nav>
+      </details>
+      <div hidden><span id="bv-cnt"></span><span id="pr-cnt"></span><span id="ar-cnt"></span><span id="mm-cnt"></span><span id="be-cnt"></span><span id="cv-cnt"></span><span id="acct-pos-cnt"></span></div>
     </div>
   </div>
 </header>
 
 <div class="wrap">
+<section id="tab-games">
+  <div id="gm-tools">
+    <div class="gm-title"><h1>Games <span id="gm-count"></span></h1>
+      <div class="gm-inputs">
+        <label class="gm-search"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="gm-find" type="search" placeholder="Find a team" aria-label="Find a team" oninput="drawGames()"></label>
+        <select id="gm-date" aria-label="Game date" onchange="drawGames()"><option value="">All dates</option></select>
+      </div>
+    </div>
+    <div class="gm-controls">
+      <div id="gm-sports" role="group" aria-label="Sport"></div>
+      <div class="gm-right"><select id="gm-sort" aria-label="Sort games" onchange="drawGames()"><option value="time">Start time</option><option value="edge">Highest edge</option></select>
+      <div id="gm-toggle"></div></div>
+    </div>
+  </div>
+  <div id="gm-detail" hidden></div>
+  <div id="gm-message" role="status">Loading games…</div>
+  <div id="gm-board"></div>
+  <details class="gm-note"><summary>How prices and forecasts work</summary>
+    <p>Codex, Antigravity and standalone Claude each forecast the same lines before filtering plays. The combined forecast is their simple average. New runs can differ from saved forecasts. A missing model leaves the average blank.</p>
+    <p>Price is the snapshot ask. Edge is the combined probability minus that ask, in percentage points before fees. A dash means unavailable. The book shows current prices before preview. An asterisk marks the spread or total priced closest to even when the feed has no main-line label.</p>
+    <p>Times use your device’s time zone. The board refreshes about every 10 minutes. Spreads and totals exclude pushes.</p>
+  </details>
+</section>
+<section id="tab-results" class="hidden">
+  <div class="bar-row"><h1>Results</h1><button class="gm-btn" onclick="showTab('arena')">Research Archive ↗</button></div>
+  <h2>Matched forecasts</h2><div id="gm-scores"></div>
+  <p class="gm-note">The Brier score measures probability error. Lower is better. Only the last complete forecast before each game counts. Ties and pushes are excluded.</p>
+</section>
+<section id="tab-positions" class="hidden">
+  <div class="bar-row"><h1>Positions</h1><div class="gm-right"><button class="gm-btn" onclick="showTab('picks')">Bet slip</button><button class="gm-btn" onclick="showTab('trade')">Order book</button></div></div>
+  <p class="connection-msg" hidden>Account disconnected</p>
+      <div id="positions-grid" class="two-col">
+      <div class="card">
+        <h2>Open Positions <span id="acct-pill" class="pill live"></span></h2>
+        <div class="scroll"><table id="acct-pos-tbl"></table></div>
+      </div>
+      <div class="card">
+        <h2>Open Resting Orders</h2>
+        <div class="scroll"><table id="acct-ord-tbl"></table></div>
+      </div>
+    </div>
+
+</section>
+<nav id="desk-links" class="hidden" aria-label="Trading tools">
+  <button onclick="showTab('games')">‹ Games</button>
+  <button onclick="showTab('picks')">Model plays &amp; slip</button>
+  <button onclick="showTab('trade')">Order book</button>
+  <button onclick="showTab('books')">Pinnacle</button>
+  <button onclick="showTab('mm')">Market maker</button>
+</nav>
+
   <!-- TAB 1 & 2: TRADING DESK (UNIFIED MODEL PLAYS OR PINNACLE EDGE BOOK SCANNER + SHARED BET SLIP) -->
-  <section id="tab-picks">
+  <section id="tab-picks" class="hidden">
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
-        <div class="mob-desk-switch">
-          <button id="mds-picks" class="sp-btn active" onclick="showTab('picks')">Plays</button>
-          <button id="mds-proj" class="sp-btn" onclick="showTab('proj')">Proj</button>
-          <button id="mds-claude" class="sp-btn" onclick="showTab('claude')">Claude</button>
-          <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Arena</button>
-          <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle</button>
-        </div>
-        <div class="qbtns hidden" id="quant-quick-bar" style="align-items:center;margin-bottom:8px">
-          <button class="qbtn active" id="quick-compare" onclick="openQuantView('compare')">Compare Codex · Antigravity · Claude</button>
-          <b>Quant</b>
-          <button class="qbtn" id="quick-openai" onclick="openQuantView('openai')">OpenAI</button>
-          <button class="qbtn" id="quick-claude" onclick="openQuantView('claude')">Claude Quant</button>
-          <button class="qbtn" id="quick-gemini" onclick="openQuantView('gemini')">Gemini</button>
-          <button class="qbtn" id="quick-consensus" onclick="openQuantView('consensus')">Combined edge</button>
-        </div>
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2434,6 +2604,7 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
 
     <!-- RESET QUEUE & LOW-ASK WATCH STRIP (HUMAN-CONFIRMED PREFILL ONLY) -->
+    <details id="watch-tools"><summary>Reset queue &amp; low-ask watch</summary>
     <div id="rw-panel" class="card" style="display:grid;gap:10px;border-color:rgba(56,189,248,0.35);">
       <div class="bar-row" style="gap:8px;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2465,17 +2636,14 @@ DASHBOARD_HTML = """<!doctype html>
       </div>
     </div>
 
+    </details>
     <div class="desk-grid">
       <!-- LEFT: UNIVERSAL MARKET FINDER + LIVE ORDER BOOK -->
       <div class="desk-left">
         <div class="card" style="display:grid;gap:10px;">
           <div class="bar-row">
-            <b style="font-size:14px;">1. Find Any Market (Games, Spreads, Totals, Props, Futures)</b>
-            <div class="qbtns">
-              <button class="qbtn active" onclick="loadTradeBook('aec-nfl-chi-buf-2026-12-19', 'YES')">Bears ML (Sat)</button>
-              <button class="qbtn" onclick="loadTradeBook('tec-nfl-champ-2027-02-14-w-chibea', 'YES')">Bears Super Bowl</button>
-              <button class="qbtn" onclick="loadTradeBook('tec-nfl-nfcchamp-2027-01-31-w-chi', 'YES')">Bears NFC Champ</button>
-            </div>
+            <b>Find a market</b>
+            <button class="gm-btn" onclick="document.querySelector('#tab-trade .slip-panel').scrollIntoView()">Go to ticket ↓</button>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <input id="trd-q" type="text" placeholder="Search Bears, Bills, Super Bowl, NBA, NHL, props, or paste exact slug..." style="flex:1;min-width:220px;" onkeydown="if(event.key==='Enter') searchTradeMarkets()"/>
@@ -2489,14 +2657,14 @@ DASHBOARD_HTML = """<!doctype html>
             <button class="btn-primary" style="padding:7px 14px;" onclick="searchTradeMarkets()">Search</button>
           </div>
           <div id="trd-search-res" class="scroll" style="max-height:220px;display:grid;gap:6px;">
-            <div class="sub">Click a quick preset above (e.g. <b>Bears ML (Sat)</b>) or search any team, player, future, or market slug.</div>
+            <div class="sub">Search by team, player, future or market slug.</div>
           </div>
         </div>
 
         <div class="card" style="display:grid;gap:10px;">
           <div class="bar-row">
             <div>
-              <b id="trd-book-title" style="font-size:14px;">2. Live Order Book Depth</b>
+              <b id="trd-book-title" style="font-size:14px;">Live order book</b>
               <div id="trd-book-sub" class="sub">Select a market above to inspect live bids, asks, queue ahead, and tick size.</div>
             </div>
             <button id="btn-trd-refresh" class="qbtn hidden" onclick="refreshTradeBook()">&#8635; Refresh Book</button>
@@ -2587,17 +2755,7 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- TAB 2: MY ACCOUNT (REAL POSITIONS, OPEN ORDERS & RECENT FILLS) -->
   <section id="tab-account" class="hidden" style="display:grid;gap:14px;">
-    <div id="acct-kpis" class="kpi-grid"></div>
-    <div class="two-col">
-      <div class="card">
-        <h2>Open Positions <span id="acct-pill" class="pill live"></span></h2>
-        <div class="scroll"><table id="acct-pos-tbl"></table></div>
-      </div>
-      <div class="card">
-        <h2>Open Resting Orders</h2>
-        <div class="scroll"><table id="acct-ord-tbl"></table></div>
-      </div>
-    </div>
+    <h1>Account</h1><div class="connection-msg" hidden>Account disconnected</div><div id="acct-kpis" class="kpi-grid"></div>
     <div class="card">
       <h2>Recent Executed Bets <span class="sub">Real Polymarket US fills (last 30d)</span></h2>
       <div class="scroll" style="max-height:320px;"><table id="acct-trades-tbl"></table></div>
@@ -2608,15 +2766,16 @@ DASHBOARD_HTML = """<!doctype html>
   <section id="tab-arena" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:14px;">Model Arena</b>
+        <b style="font-size:14px;">Research Archive</b>
         <span id="ar-meta-pill" class="pill live">4-Way Live</span>
-        <span id="ar-old-claude-note" style="font-size:12px;color:var(--amber);">Research comparison only. &ldquo;Claude&rdquo; here is the older stand-alone model, which lost to the market in testing. The current one is the <a href="#" onclick="showTab('claude');return false;" style="color:var(--blue);">Claude model tab</a>.</span>
+        <span id="ar-old-claude-note" class="sub">Legacy consensus uses OpenAI, Claude Quant and Gemini. Games uses Codex, Antigravity and standalone Claude before market adjustment. See Claude desk for the adjusted version.</span>
       </div>
       <div class="ctrl-row">
         <div class="qbtns">
-          <button id="ar-mode-compare" class="qbtn active" onclick="setArenaView('compare')">Compare three</button>
+          <button id="nt-record" class="qbtn" onclick="showTab('record')">Legacy tracking</button>
+          <button id="nt-claude" class="qbtn" onclick="showTab('claude')">Claude desk</button>
           <button id="ar-mode-saved" class="qbtn" onclick="setArenaView('saved')">Saved forecasts</button>
-          <button id="ar-mode-consensus" class="qbtn" onclick="setArenaView('consensus')">Live Consensus</button>
+          <button id="ar-mode-consensus" class="qbtn active" onclick="setArenaView('consensus')">Legacy consensus</button>
           <button id="ar-mode-openai" class="qbtn" onclick="setArenaView('openai')">OpenAI</button>
           <button id="ar-mode-claude" class="qbtn hidden" onclick="setArenaView('claude')">Claude Quant</button>
           <button id="ar-mode-gemini" class="qbtn" onclick="setArenaView('gemini')">Gemini</button>
@@ -2712,9 +2871,10 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- TAB 3: MODEL TRACKING (FILTERABLE BY MODEL, SPORT, BET TYPE & DATE) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
+    <div><button class="gm-btn" onclick="showTab('arena')">‹ Research Archive</button></div>
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:14px;">Model Tracking</b>
+        <b style="font-size:14px;">Historical Model Tracking</b>
         <span id="tr-scope-badge" class="pill">All Graded Plays</span>
       </div>
       <div class="ctrl-row">
@@ -2837,7 +2997,7 @@ DASHBOARD_HTML = """<!doctype html>
 
 <script>
 let DATA = null;
-let CUR_TAB = 'picks';
+let CUR_TAB = 'games';
 let CUR_DESK_MODE = 'model'; // 'model' (pure prediction model) | 'books' (raw sportsbook vs Polymarket) | 'claude' (Claude board)
 const SCOPE_BY_MODE = { model: 'ALL', claude: 'AUTO' };
 function setBvScope(v) { SCOPE_BY_MODE[CUR_DESK_MODE === 'claude' ? 'claude' : 'model'] = v; renderBestValue(); }
@@ -2977,7 +3137,13 @@ const sigPill = p => {
 };
 
 function showTab(t) {
+  document.getElementById('edge-menu').open=false;
+  if (t==='games' && CUR_TAB==='games' && slateGame) slateGame='';
   CUR_TAB = t;
+  for(const k of ['games','positions','results']) document.getElementById('tab-'+k).classList.toggle('hidden',t!==k);
+  if(t==='games') drawGames();
+  if(t==='results') drawResults();
+  document.getElementById('desk-links').classList.toggle('hidden',!['picks','books','claude','trade','mm'].includes(t));
   const isDesk = (t === 'picks' || t === 'books' || t === 'claude');
   if (isDesk) {
     CUR_DESK_MODE = (t === 'books') ? 'books' : (t === 'claude' ? 'claude' : 'model');
@@ -2992,16 +3158,15 @@ function showTab(t) {
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
-  ['picks','proj','claude','books','mm','trade','account','record','arena'].forEach(k => {
+  ['games','positions','results','picks','proj','claude','books','mm','trade','account','record','arena'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
-    document.getElementById('nt-more')?.classList.toggle('active', ['proj','arena','mm'].includes(t));
-    document.getElementById('nav-more-menu')?.classList.add('hidden');
   });
   if (isDesk) renderBestValue();
   if (t === 'proj') loadProjections(false);
   if (t === 'mm') renderMarketMaker();
   if (t === 'claude') renderClaude();
   if (t === 'arena') renderArena();
+  window.scrollTo(0,0);
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
 }
@@ -3420,17 +3585,6 @@ function agRender(el,ar,sport){
 
 const quantNames = {openai:'OpenAI', claude:'Claude', gemini:'Gemini', incumbent:'Baseline rerun'};
 let quantPrice = 'maker_edge', quantPositive = true, quantEvent = '';
-function toggleNavMore(ev) {
-  if (ev) ev.stopPropagation();
-  document.getElementById('nav-more-menu')?.classList.toggle('hidden');
-}
-document.addEventListener('click', ev => { if (!ev.target.closest || !ev.target.closest('#nav-more')) document.getElementById('nav-more-menu')?.classList.add('hidden'); });
-function openQuantView(key) {
-  document.getElementById('ar-sport').value = 'ALL';
-  quantEvent = '';
-  setArenaView(key);
-  showTab('arena');
-}
 function originalCell(x) {
   const o = x.original;
   if (o?.prob == null) return '<td class="num sub" title="No identical market and side in Model Plays">—</td>';
@@ -3489,7 +3643,12 @@ function renderQuant(body, board, key) {
 }
 let fullSlate=null, slateSide=1, slateGame='', slateLoading=false, slateFailed=false;
 async function loadSlate() {
-  if (slateLoading || window.__STATIC_OVERVIEW__) return;
+  if (window.__STATIC_OVERVIEW__) {
+    if (CUR_TAB==='games') showTab('picks');
+    gm('message').textContent='The live slate is unavailable in a static export.';
+    return;
+  }
+  if(slateLoading) return;
   slateLoading=true;
   try {
     const response=await fetch('/api/comparison',{cache:'no-store'});
@@ -3501,72 +3660,122 @@ async function loadSlate() {
   } catch { slateFailed=true; }
   finally {
     slateLoading=false;
-    if (ARENA_VIEW==='compare' && CUR_TAB==='arena') renderArena();
+    if (CUR_TAB==='games') drawGames();
+    if (CUR_TAB==='results') drawResults();
   }
 }
-function showSlateGame(slug) {
+let gmSport='ALL', gmKind='main', gmScroll=0;
+const gm=id=>document.getElementById('gm-'+id);
+const gmDay=t=>new Date(t).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+const gmTime=t=>new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+function gmSide(v){slateSide=v;drawGames();}
+function gmOpen(slug){
+  if(slug) gmScroll=window.scrollY;
   slateGame=slug;
-  renderArena();
-  document.getElementById('ar-body').scrollIntoView({block:'start'});
+  gmKind='main';
+  drawGames();
+  window.scrollTo(0,slug?0:gmScroll);
 }
-function slateLine(g,m) {
-  const away=slateSide===1, total=m.market_type==='TOTAL';
-  const team=total?(away?'Over':'Under'):(away?g.away:g.home);
-  const value=total?m.line:m.line*slateSide;
-  const name=m.market_type==='ML'?'ML':(value>0 && !total?'+':'')+value;
-  const probs=['codex','original','claude'].map(k=>{
-    const p=m.probabilities[k];
-    return p==null?null:away?p:1-p;
-  });
-  const mean=probs.every(p=>p!=null)?probs.reduce((s,p)=>s+p,0)/3:null;
-  const bid=m.bid==null?null:away?m.bid:1-m.ask;
-  const ask=m.ask==null?null:away?m.ask:1-m.bid;
-  const cents=p=>p==null?'—':(100*p).toFixed(1)+'¢';
-  const delta=mean==null || ask==null?null:100*(mean-ask);
-  const tag=m.main==='inferred'?'*':'';
-  return `<div class="sl-row" data-kind="${m.market_type}">
-    <span class="sl-pick"><b>${escHtml(team)} ${name}${tag}</b><small>${m.main?'':'Alt · '}${m.market_type==='ML'?'Moneyline':total?'Total':'Spread'} · bid ${cents(bid)} / ask ${cents(ask)}</small></span>
-    ${probs.map(p=>'<span>'+_arFmtProb(p)+'</span>').join('')}
-    <span class="blue"><b>${_arFmtProb(mean)}</b></span>
-    <span>${delta==null?'—':(delta>0?'+':'')+delta.toFixed(1)+' pp'}</span></div>`;
+function gmBook(slug,side){
+  if(!agValid(slug)||!['YES','NO'].includes(side))return;
+  showTab('trade');
+  loadTradeBook(slug,side);
 }
-function renderSlate(body,kpis,pill,sport) {
-  kpis.innerHTML='';
-  const clock=t=>new Date(t).toISOString().slice(5,16).replace('T',' ');
-  const games=(fullSlate?.games||[]).filter(g=>agValid(g.slug)&&(sport==='ALL'||sport===g.sport)&&Date.parse(g.start)>Date.now())
-    .sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-  const chosen=games.find(g=>g.slug===slateGame);
-  if (!chosen) slateGame='';
-  pill.textContent=games.length+' upcoming games';
-  const header=`<div class="sl-row sl-head"><span>Selection</span><span>Codex</span><span>Antigravity</span><span>Claude</span><span>Mean</span><span>vs ask</span></div>`;
-  const list=(chosen?[chosen]:games).map(g=>{
-    const lines=g.markets.filter(m=>chosen || (m.main && m.market_type!=='TOTAL'))
-      .sort((a,b)=>a.market_type.localeCompare(b.market_type)||a.line-b.line);
-    const old=Date.now()-Date.parse(g.checked)>15*60000;
-    const title=`${escHtml(g.away)} @ ${escHtml(g.home)}`;
-    const absent=['ML','SPREAD'].filter(t=>!g.markets.some(m=>m.main && m.market_type===t));
-    const sub=`${escHtml(g.sport)} · ${clock(g.start)} UTC · <span class="${old?'warn':'sub'}">${old?'Stale · ':''}quoted ${clock(g.checked)} UTC</span>${absent.length?' · No main '+absent.join(' / ').toLowerCase():''}`;
-    const versions=['codex','original','claude'].map(k=>escHtml(g.versions[k]||'Unavailable')).join(' · ');
-    return `<article class="sl-game">
-      ${chosen?`<b>${title}</b><div class="sub">${sub}<br>${versions}</div>`:
-        `<button class="sl-open" onclick="showSlateGame('${g.slug}')"><span><b>${title}</b><small>${sub}</small></span><b class="blue">All lines ›</b></button>`}
-      ${header}${lines.map(m=>slateLine(g,m)).join('')||'<div class="sub">No standard line available</div>'}
-    </article>`;
-  }).join('');
-  body.innerHTML=`<div class="bar-row"><b>${chosen?'All game lines':'Moneylines & main spreads'}</b>
-    <div class="qbtns">${chosen?'<button class="qbtn" id="sl-back" onclick="showSlateGame()">‹ All games</button>':''}
-    <button class="qbtn ${slateSide===1?'active':''}" id="sl-away" onclick="slateSide=1;renderArena()">Away / Over</button>
-    <button class="qbtn ${slateSide===-1?'active':''}" id="sl-home" onclick="slateSide=-1;renderArena()">Home / Under</button></div></div>
-    <div class="sub">Fresh runs before play filters. Click a game for all lines. The original model is rerun on this slate, so saved picks may differ. Mean gives each one equal weight. The gap uses the snapshot ask before fees, in percentage points. * Main line inferred from prices closest to even. All times UTC.</div>
-    ${slateFailed?'<div class="warn">Could not refresh the comparison. Check snapshot times.</div>':''}
-    ${fullSlate?.errors?.length?'<div class="warn">Partial coverage · '+fullSlate.errors.length+' scan issues. Missing probabilities are shown as dashes.</div>':''}
-    <details id="sl-results"><summary>Matched results · ${(fullSlate?.scores||[]).reduce((n,r)=>n+r.n,0)} graded markets</summary>
-      <div class="sub">Brier score by sport and market, lower is better. Uses the last complete forecast before start for each main line. Ties and pushes are excluded. Results begin with this comparison.</div>
-      ${fullSlate?.scores?.length?`<div class="scroll"><table><thead><tr><th>Sport</th><th>Market</th><th>Count</th><th>Codex</th><th>Antigravity</th><th>Claude</th></tr></thead>
-        <tbody>${fullSlate.scores.map(r=>`<tr><td>${escHtml(r.sport)}</td><td>${escHtml(r.kind)}</td><td>${r.n}</td>${r.brier.map(b=>'<td>'+b.toFixed(5)+'</td>').join('')}</tr>`).join('')}</tbody></table></div>`:'Awaiting final scores.'}
-    </details>
-    ${list || '<div class="sub">'+(fullSlate?'No upcoming games for this sport.':slateFailed?'Comparison unavailable.':'Loading comparison…')+'</div>'}`;
+function gmPrice(m){
+  const yes=slateSide===1;
+  const ps=['codex','original','claude'].map(k=>m.probabilities[k]).map(p=>Number.isFinite(p)?(yes?p:1-p):null);
+  const avg=ps.includes(null)?null:ps.reduce((a,b)=>a+b,0)/3;
+  const ask=m.ask==null||m.bid==null?null:yes?m.ask:1-m.bid;
+  const edge=ask==null||avg==null?null:Math.round((avg-ask)*1000)/10;
+  return {ps,avg,ask,edge};
 }
+function gmLine(g,m,detail){
+  const {ps,avg,ask,edge}=gmPrice(m);
+  const total=m.market_type==='TOTAL', ml=m.market_type==='ML', yes=slateSide===1;
+  const value=m.line*slateSide;
+  const line=ml?'Moneyline':total?(yes?'Over ':'Under ')+m.line:(value>0?'+':'')+value;
+  const label=line+(m.main==='inferred'?'*':'');
+  const side=yes?'YES':'NO';
+  const team=total?'':yes?g.away:g.home;
+  const accessible=escHtml((team+' '+label).trim());
+  const pct=p=>p==null?'—':(p*100).toFixed(1)+'%';
+  const button=agValid(m.slug)&&!window.__STATIC_OVERVIEW__?
+    `<button class="gm-book" aria-label="Open order book for ${accessible}" onclick="gmBook('${m.slug}','${side}')">Book</button>`:'';
+  return `<div class="gm-line">
+    <span class="gm-market">${detail&&!total?escHtml(team)+' ':''}${escHtml(label)}</span>
+    <span class="gm-price">${ask==null?'—':(ask*100).toFixed(1)+'¢'}</span>
+    ${ps.map(p=>'<span>'+pct(p)+'</span>').join('')}
+    <strong class="gm-avg">${pct(avg)}</strong>
+    <strong class="gm-gap ${edge>0?'up':edge<0?'down':''}">${edge==null?'—':(edge>0?'+':'')+edge.toFixed(1)}</strong>
+    <span class="gm-action">${button}</span></div>`;
+}
+function gmHeader(){
+  return '<div class="gm-head"><span>Market</span><span>Ask</span><span>Codex</span><span>Antigravity</span><span>Claude</span><span>Combined</span><span>Edge <small>pp</small></span><span></span></div>';
+}
+function gmAge(g){
+  const age=Math.max(0,Math.floor((Date.now()-Date.parse(g.checked))/60000));
+  return `<span class="${age>=15?'warn':''}">Quotes ${age>=15?'stale · ':''}${age}m ago</span>`;
+}
+function gmMain(g){return ['ML','SPREAD'].map(t=>g.markets.find(m=>m.market_type===t&&m.main)).filter(Boolean);}
+function gmRow(g){
+  const yes=slateSide===1;
+  const lines=gmMain(g);
+  return `<article class="gm-row">
+    <button class="gm-open" onclick="gmOpen('${g.slug}')" aria-label="All lines for ${escHtml(g.away+' at '+g.home)}">
+      <span class="gm-meta"><b class="league l-${escHtml(g.sport)}">${escHtml(g.sport)}</b> ${gmDay(g.start)} · ${gmTime(g.start)}</span>
+      <span class="gm-team"><b>${escHtml(yes?g.away:g.home)}</b> <span>${yes?'@':'vs'} ${escHtml(yes?g.home:g.away)}</span></span>
+      <span class="gm-bottom">${gmAge(g)} <b>All lines ›</b></span>
+    </button>
+    <div class="gm-lines">${gmHeader()}${lines.map(m=>gmLine(g,m,false)).join('')||'<div class="gm-empty">No main line</div>'}</div></article>`;
+}
+function gmSwitch(total=false){
+  return `<div class="gm-switch"><button onclick="gmSide(1)" aria-pressed="${slateSide===1}">${total?'Over':'Away'}</button><button onclick="gmSide(-1)" aria-pressed="${slateSide===-1}">${total?'Under':'Home'}</button></div>`;
+}
+function gmShowDetail(g){
+  const kind=gmKind;
+  const types=[['main','Main lines'],['spread','Spreads'],['total','Totals']];
+  const lines=kind==='main'?gmMain(g):g.markets.filter(m=>m.market_type===kind.toUpperCase())
+    .sort((a,b)=>Number(!!b.main)-Number(!!a.main)||(a.line-b.line)*(kind==='total'?1:slateSide));
+  gm('detail').innerHTML=`<button class="gm-back" onclick="gmOpen('')">‹ All games</button>
+    <div class="gm-title"><h1>${escHtml(g.away)} @ ${escHtml(g.home)}</h1>
+      <span class="gm-meta">${escHtml(g.sport)} · ${gmDay(g.start)} · ${gmTime(g.start)} · ${gmAge(g)}</span></div>
+    <div class="gm-controls"><div class="gm-types">${types.map(([k,label])=>`<button aria-pressed="${k===kind}" onclick="gmKind='${k}';drawGames();window.scrollTo(0,0)">${label}</button>`).join('')}</div>${gmSwitch(kind==='total')}</div>`;
+  gm('board').innerHTML=`<div class="gm-single">${gmHeader()}${lines.map(m=>gmLine(g,m,true)).join('')||'<div class="gm-empty">No lines available for this market.</div>'}</div>`;
+}
+function drawGames(){
+  const games=(fullSlate?.games||[]).filter(g=>agValid(g.slug)&&Date.parse(g.start)>Date.now()).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  const selected=games.find(g=>g.slug===slateGame);
+  gm('tools').hidden=!!selected;
+  gm('detail').hidden=!selected;
+  gm('message').textContent=slateFailed?'Refresh failed. Check quote times.':!fullSlate?'Loading games…':fullSlate.errors?.length?'Partial coverage. Missing forecasts appear as dashes.':'';
+  if(selected){gmShowDetail(selected);return;}
+  slateGame='';
+  const days=[...new Set(games.map(g=>gmDay(g.start)))];
+  const date=gm('date'), prev=date.value;
+  date.innerHTML='<option value="">All dates</option>'+days.map(d=>'<option>'+escHtml(d)+'</option>').join('');
+  if(days.includes(prev))date.value=prev;
+  const query=gm('find').value.trim().toLowerCase();
+  const visible=games.filter(g=>(!date.value||gmDay(g.start)===date.value)&&
+    (gmSport==='ALL'||gmSport===g.sport)&&[g.away,g.home,g.slug,...(g.teams||[])].join(' ').toLowerCase().includes(query));
+  if(gm('sort').value==='edge'){
+    const best=g=>Math.max(-1000,...gmMain(g).map(m=>gmPrice(m).edge??-1000));
+    visible.sort((a,b)=>best(b)-best(a));
+  }
+  gm('count').textContent=visible.length;
+  gm('sports').innerHTML=['ALL','NFL','NBA','NHL','NCAAB'].map(s=>`<button aria-pressed="${s===gmSport}" onclick="gmSport='${s}';drawGames()">${s==='ALL'?'All':s}</button>`).join('');
+  gm('toggle').innerHTML=gmSwitch();
+  gm('board').innerHTML=visible.length?`<div class="gm-columns"><span>Game · ${slateSide===1?'Away':'Home'} side</span>${gmHeader()}</div>`+visible.map(gmRow).join(''):
+    fullSlate?'<div class="gm-empty">No upcoming games match these filters. <button class="gm-btn" onclick="gmReset()">Reset filters</button></div>':'';
+}
+function gmReset(){gmSport='ALL';gm('date').value='';gm('find').value='';drawGames();}
+function drawResults(){
+  const scores=fullSlate?.scores||[];
+  gm('scores').innerHTML=scores.length?`<div class="scroll"><table><thead><tr><th>Sport</th><th>Market</th><th>Count</th><th>Codex</th><th>Antigravity</th><th>Claude</th></tr></thead>
+    <tbody>${scores.map(r=>`<tr><td>${escHtml(r.sport)}</td><td>${escHtml(r.kind)}</td><td>${r.n}</td>${r.brier.map(b=>'<td>'+b.toFixed(5)+'</td>').join('')}</tr>`).join('')}</tbody></table></div>`:
+    '<div class="gm-empty">'+(slateFailed?'Results unavailable.':'Waiting for final scores. Matched moneylines and spreads will appear here.')+'</div>';
+}
+document.addEventListener('click',e=>{if(!e.target.closest('#edge-menu'))document.getElementById('edge-menu').open=false;});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('edge-menu').open=false;});
 let compareScope = 'three';
 function independentRows(data, claude, sport) {
   const rows = new Map();
@@ -3629,10 +3838,10 @@ function renderIndependent(body,kpis,pill,sport) {
       ${cell(x.codex,'codex')}${cell(x.original,'original')}${cell(x.standalone,'standalone')}
       <td class="num">${x.count>1?x.range.toFixed(2)+' pp':'—'}</td></tr>`).join('')}</tbody></table></div>`}`;
 }
-let ARENA_VIEW = 'compare';
+let ARENA_VIEW = 'consensus';
 function setArenaView(v) {
   ARENA_VIEW = v || 'consensus';
-  ['compare','saved','consensus',...Object.keys(quantNames),'game','oos','live'].forEach(k => {
+  ['saved','consensus',...Object.keys(quantNames),'game','oos','live'].forEach(k => {
     document.getElementById('ar-mode-' + k)?.classList.toggle('active', k === ARENA_VIEW);
   });
   renderArena();
@@ -3660,8 +3869,7 @@ function renderArena() {
 
   const oos = ar.oos_leaderboard || {};
   const live = ar.live_leaderboard || {};
-  document.getElementById('btn-ar-scan').hidden=ARENA_VIEW==='compare';
-  if (ARENA_VIEW==='compare') { renderSlate(bodyEl,kpiEl,pillEl,spFilt); return; }
+
   if (ARENA_VIEW==='saved') { renderIndependent(bodyEl,kpiEl,pillEl,spFilt); return; }
   const boardAll = ar.consensus_board || [];
   const board = spFilt === 'ALL' ? boardAll : boardAll.filter(x => String(x.sport || '').toUpperCase() === spFilt);
@@ -4656,11 +4864,7 @@ function initTradeTab() {
   _syncTradeBpPill();
   loadResetWatch(false);
   _rwScheduleTimers();
-  if (!TRD_BOOK && !window.__STATIC_OVERVIEW__) {
-    loadTradeBook('aec-nfl-chi-buf-2026-12-19', 'YES');
-  } else {
-    recalcTradeTicket();
-  }
+  recalcTradeTicket();
 }
 
 async function searchTradeMarkets() {
@@ -4713,7 +4917,8 @@ let TRD_REQ = 0;  // only the latest book request may fill the ticket
 async function loadTradeBook(slug, side) {
   if (window.__STATIC_OVERVIEW__ || !slug) return;
   const req = ++TRD_REQ;
-  if (TRD_BOOK && TRD_BOOK.market_slug !== slug) TRD_BOOK = null;  // never leave another market's ticket ready to preview
+  TRD_BOOK = null;  // Invalidate the old quote before changing side or market.
+  recalcTradeTicket();
   TRD_SIDE = (side === 'NO') ? 'NO' : 'YES';
   const titleEl = document.getElementById('trd-book-title');
   const subEl = document.getElementById('trd-book-sub');
@@ -5221,7 +5426,7 @@ function renderAccount(acct) {
   const tradePill = document.getElementById('trade-mode-pill');
   const armed = Boolean(DATA && DATA.trading_armed);
   if (!acct) {
-    navBtn.classList.add('hidden');
+    navBtn.classList.remove('hidden');
     balBtn.classList.add('hidden');
     tradePill.classList.add('hidden');
     return;
@@ -5999,13 +6204,9 @@ function renderBestValue() {
     const execBadge = execTag ? `<span class="badge ${execCls}" title="${escHtml(_execWhy(p))}">${escHtml(execTag)}</span>` : '';
     const thinAskBadge = p.thin_ask_warning ? `<span class="badge b-inj" title="Best ask has less than $75 available">THIN ASK</span>` : '';
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
-    const ac = p.arena_consensus;
-    const arenaBadge = (!isBooks && ac && ac.total_llms >= 2 && ac.agree_count >= 2)
-      ? `<span class="badge ${ac.agree_count >= ac.total_llms ? 'b-gold' : 'b-sharp'}" title="Claude ${ac.claude_prob!=null?(ac.claude_prob*100).toFixed(1)+'%':'—'} • OpenAI ${ac.openai_prob!=null?(ac.openai_prob*100).toFixed(1)+'%':'—'} • Gemini ${ac.gemini_prob!=null?(ac.gemini_prob*100).toFixed(1)+'%':'—'} (Ens ${ac.ensemble_prob!=null?(ac.ensemble_prob*100).toFixed(1)+'%':'—'})">${ac.agree_count}/${ac.total_llms} LLMs</span>`
-      : '';
     const extraTag = isBooks
       ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${thinAskBadge}`
-      : `${execBadge} ${arenaBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
+      : `${execBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event, '${p.side}')">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
 
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
@@ -6149,15 +6350,9 @@ function openPlayModal(slug) {
   const projBox = (!isBook && (p.proj_display || p.proj_score))
     ? `<div class="m-box" style="border-color:rgba(56,189,248,0.35);"><b>Model Projection vs Line:</b> <span class="pos" style="font-weight:800;margin-left:4px;">${escHtml(p.proj_display || p.proj_score)}</span>${p.proj_score ? ` <span style="color:var(--muted);">&bull; Sim ${escHtml(p.proj_score)}</span>` : ''}</div>`
     : '';
-  const acm = p.arena_consensus;
-  const arenaBox = (!isBook && acm && acm.total_llms > 0)
-    ? `<div class="m-box" style="border-color:rgba(167,139,250,0.4);"><b>3-LLM Arena Consensus (${escHtml(acm.consensus_tag || '')}):</b>
-       <div style="color:var(--muted);margin-top:4px;">Claude <b>${acm.claude_prob!=null?(Number(acm.claude_prob)*100).toFixed(1)+'%':'—'}</b> &bull; OpenAI <b>${acm.openai_prob!=null?(Number(acm.openai_prob)*100).toFixed(1)+'%':'—'}</b> &bull; Gemini <b>${acm.gemini_prob!=null?(Number(acm.gemini_prob)*100).toFixed(1)+'%':'—'}</b> &rarr; 3-LLM Ensemble <b class="pos">${acm.ensemble_prob!=null?(Number(acm.ensemble_prob)*100).toFixed(1)+'%':'—'}</b> &bull; Disagreement <b>${Number(acm.disagreement_pct||0).toFixed(1)}%</b></div></div>`
-    : '';
   document.getElementById('m-body').innerHTML = `
     ${execBox}
     ${projBox}
-    ${arenaBox}
     <div class="m-box"><b>${isBook ? 'Pinnacle vs. Polymarket Edge (No Model):' : 'Pure Model Edge Math:'}</b><div style="color:var(--muted);margin-top:4px;">${escHtml(p.reason||'')}</div></div>
     ${revBox}
     ${pinBox}
@@ -7216,8 +7411,8 @@ _sortWatch.observe(document.body, { childList: true, subtree: true });
 
 const KPI_INFO = {
   'Buying Power': ['Cash you can spend on new orders right now.', 'Open the trade ticket', () => showTab('trade')],
-  'Total Cash': ['All cash in the account, including money held for open orders.', 'See open positions', () => goTo('account', 'acct-pos-tbl')],
-  'Resting Orders': ['Money held by bids that have not filled yet.', 'See open orders', () => goTo('account', 'acct-ord-tbl')],
+  'Total Cash': ['All cash in the account, including money held for open orders.', 'See open positions', () => goTo('positions', 'acct-pos-tbl')],
+  'Resting Orders': ['Money held by bids that have not filled yet.', 'See open orders', () => goTo('positions', 'acct-ord-tbl')],
   'Fee Tier': ['Your estimated app fee level, based on how much you traded as a taker in the last 30 days.', 'See recent trades', () => goTo('account', 'acct-trades-tbl')],
   'Record vs Expected Win Rate': ['Wins and losses next to the win rate the model predicted. Actual below expected means the model was too confident.', 'See every graded play', () => goTo('record', 'graded-hist-tbl')],
   'ROI (At My Bid / Fill Now)': ['Profit as a share of money bet on paper. The bid number assumes every bid filled, which is optimistic.', 'See every graded play', () => goTo('record', 'graded-hist-tbl')],
@@ -7303,13 +7498,14 @@ async function refresh() {
   const ds = DATA.daemon_status || {};
   if (dp) { dp.textContent = ds.status || 'Active'; dp.className = 'pill ' + (ds.status==='IDLE_WAITING'||ds.status==='RUNNING'?'live':''); }
   renderAccount(DATA.account);
+  document.querySelectorAll('.connection-msg').forEach(el=>el.hidden=!!DATA.account?.connected);
   renderBestValue();
   renderMarketMaker();
   const arCntEl = document.getElementById('ar-cnt');
   if (arCntEl) arCntEl.textContent = String((DATA.model_arena?.consensus_board || []).length);
   const prCntEl = document.getElementById('pr-cnt');
   if (prCntEl && DATA.projections_count != null) prCntEl.textContent = String(DATA.projections_count);
-  renderArena();
+  if (CUR_TAB==='arena') renderArena();
   renderRecord(DATA);
   runCalc();
   loadClaude();
@@ -7321,21 +7517,14 @@ if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
 // PWA Service Worker & Install Prompt + Mobile Bottom Nav Sync
 let _PWA_PROMPT = null;
 function _syncMobNav(t) {
-  const mActive = (t === 'books' || t === 'proj') ? 'picks' : t;
-  ['picks', 'arena', 'claude', 'trade', 'mm', 'account', 'record'].forEach(k => {
-    document.getElementById('mn-' + k)?.classList.toggle('active', k === mActive);
-  });
-  document.getElementById('mds-picks')?.classList.toggle('active', t === 'picks');
-  document.getElementById('mds-proj')?.classList.toggle('active', t === 'proj');
-  document.getElementById('mds-books')?.classList.toggle('active', t === 'books');
-  document.getElementById('mds-arena')?.classList.toggle('active', t === 'arena');
-  document.getElementById('mds-claude')?.classList.toggle('active', t === 'claude');
+  for(const k of ['games','proj','positions','results','account'])
+    document.getElementById('mn-'+k)?.classList.toggle('active',k===t);
 }
 const _origShowTab = showTab;
 showTab = function(t) {
   _origShowTab(t);
   _syncMobNav(t);
-  if (window.innerWidth <= 860) window.scrollTo({ top: 0, behavior: 'smooth' });
+
 };
 _syncMobNav(CUR_TAB || 'picks');
 
@@ -7358,34 +7547,11 @@ if (!window.__STATIC_OVERVIEW__ && 'serviceWorker' in navigator) {
 
 <!-- MOBILE NATIVE-STYLE BOTTOM TAB BAR (visible <= 860px) -->
 <nav id="mob-nav" class="mob-nav" aria-label="Mobile Navigation">
-  <button id="mn-picks" class="mn-btn active" onclick="showTab('picks')">
-    <svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
-    <span>Plays</span>
-  </button>
-  <button id="mn-arena" class="mn-btn" onclick="showTab('arena')">
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
-    <span>Arena</span>
-  </button>
-  <button id="mn-claude" class="mn-btn" onclick="showTab('claude')">
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>
-    <span>Claude</span>
-  </button>
-  <button id="mn-trade" class="mn-btn" onclick="showTab('trade')">
-    <svg viewBox="0 0 24 24"><path d="M7 10l5-5 5 5"/><path d="M17 14l-5 5-5-5"/></svg>
-    <span>Trade</span>
-  </button>
-  <button id="mn-mm" class="mn-btn" onclick="showTab('mm')">
-    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="8" width="7" height="12" rx="1"/></svg>
-    <span>Maker</span>
-  </button>
-  <button id="mn-account" class="mn-btn" onclick="showTab('account')">
-    <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
-    <span>Account</span>
-  </button>
-  <button id="mn-record" class="mn-btn" onclick="showTab('record')">
-    <svg viewBox="0 0 24 24"><path d="M4 19h16"/><path d="M7 15v-4"/><path d="M12 15V7"/><path d="M17 15v-6"/></svg>
-    <span>Track</span>
-  </button>
+<button id="mn-games" class="mn-btn active" onclick="showTab('games')"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M8 2v4 M16 2v4 M8 14h2 M14 14h2"/></svg><span>Games</span></button>
+<button id="mn-proj" class="mn-btn " onclick="showTab('proj')"><svg viewBox="0 0 24 24"><path d="M3 19h18 M4 15l5-6 4 4 7-9 M15 4h5v5"/></svg><span>Projections</span></button>
+<button id="mn-positions" class="mn-btn " onclick="showTab('positions')"><svg viewBox="0 0 24 24"><path d="M3 7h18v14H3z M9 7V4h6v3 M3 12h18 M10 12v2h4v-2"/></svg><span>Positions</span></button>
+<button id="mn-results" class="mn-btn " onclick="showTab('results')"><svg viewBox="0 0 24 24"><path d="M4 20h16 M6 16v-5 M12 16V4 M18 16V8"/></svg><span>Results</span></button>
+<button id="mn-account" class="mn-btn " onclick="showTab('account')"><svg viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 8 0 0 1 16 0"/></svg><span>Account</span></button>
 </nav>
 </body>
 </html>

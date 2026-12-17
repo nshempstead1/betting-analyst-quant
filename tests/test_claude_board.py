@@ -167,7 +167,7 @@ class LiveBoard(unittest.TestCase):
     def test_page_draws_claude_picks_on_the_shared_board(self) -> None:
         from betting_analyst.dashboard import DASHBOARD_HTML
 
-        for marker in ("cvDeskPlays", "_renderClaudeRow", "claudeToSlip", "setBvScope", "mds-claude", "cv-noplays", "claude: 'AUTO'", "CUR_DESK_MODE === 'claude'"):
+        for marker in ("cvDeskPlays", "_renderClaudeRow", "claudeToSlip", "setBvScope", "nt-claude", "cv-noplays", "claude: 'AUTO'", "CUR_DESK_MODE === 'claude'"):
             self.assertIn(marker, DASHBOARD_HTML)
         for gone in ('id="cv-plays"', 'id="cv-tbl"'):
             self.assertNotIn(gone, DASHBOARD_HTML)
@@ -193,13 +193,13 @@ class Cleanup(unittest.TestCase):
     def test_page_keeps_cleanup_pieces(self):
         from betting_analyst import dashboard
         html = dashboard.DASHBOARD_HTML
-        for marker in ('id="nav-more-menu"', "toggleNavMore", 'id="quant-quick-bar"', "_priceIsOld", "OLD PRICE", "EXEC_MAX_AGE_MIN = 40",
+        for marker in ('id="edge-menu"', "gmOpen", "Research Archive", "_priceIsOld", "OLD PRICE", "EXEC_MAX_AGE_MIN = 40",
                        "PIN: ['All NBA + college (Pinnacle-priced)'", 'id="board-loading"', 'id="ar-old-claude-note"'):
             self.assertIn(marker, html)
-        self.assertIn('class="qbtns hidden" id="quant-quick-bar"', html)
+        self.assertNotIn('id="quant-quick-bar"', html)
         self.assertIn('id="ar-mode-claude" class="qbtn hidden"', html)
-        nav = html[html.index('<nav class="nav-tabs">'):html.index("</nav>")]
-        order = [nav.index('id="nt-%s"' % k) for k in ("picks", "claude", "books", "trade", "account", "record", "more", "proj", "arena", "mm")]
+        nav = html[html.index('<nav class="nav-tabs"'):html.index("</nav>")]
+        order = [nav.index('id="nt-%s"' % k) for k in ("games", "proj", "positions", "results", "account")]
         self.assertEqual(order, sorted(order))
 
 

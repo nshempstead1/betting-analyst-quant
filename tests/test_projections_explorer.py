@@ -289,9 +289,9 @@ class TestProjectionsExplorer(unittest.TestCase):
 
     def test_dashboard_projections_wiring_js_syntax_and_readonly(self) -> None:
         for token in (
-            'class="topbar-nav"',
+            'class="nav-tabs"',
             'id="nt-proj"',
-            'id="mds-proj"',
+            'id="mn-proj"',
             'id="tab-proj"',
             'id="pr-calc-box"',
             'id="pr-props-calc"',

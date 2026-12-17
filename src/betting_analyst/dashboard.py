@@ -1912,6 +1912,20 @@ DASHBOARD_HTML = """<!doctype html>
   #tab-arena,#ar-body { grid-template-columns:minmax(0,1fr) }
   #tab-arena>*,#ar-body>*,#ar-body .qbtns { min-width:0 }
   #quant-event { max-width:min(65vw,310px) }
+  .sl-game {border:1px solid var(--border);border-radius:12px;padding:12px;min-width:0}
+  .sl-open {display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;text-align:left;cursor:pointer;color:inherit;background:transparent;font:inherit;border:0;padding:0}
+  .sl-open:hover b {color:var(--blue)}
+  .sl-game small {font-size:11px;color:var(--muted);display:block;margin-top:3px}
+  .sl-row {display:grid;grid-template-columns:minmax(160px,2.6fr) repeat(5,minmax(0,1fr));align-items:center;gap:4px;text-align:right;font-variant-numeric:tabular-nums;padding:9px 0;border-top:1px solid var(--border);font-size:13px}
+  .sl-row span:first-child {text-align:left}
+  .sl-head {font-size:11px;color:var(--muted);margin-top:9px}
+  @media(max-width:800px){
+    .sl-row {grid-template-columns:1fr 1.25fr 1fr 1fr 1.18fr;font-size:11px}
+    .sl-pick {grid-column:1/-1;font-size:13px}
+    .sl-head {font-size:10px}
+    .sl-head span:first-child {display:none}
+    .sl-game {padding:8px}
+  }
   #independent-table td.num { white-space:nowrap }
   #independent-table td:first-child { min-width:160px }
   #quant-table td,#quant-table th { white-space:nowrap }
@@ -2578,6 +2592,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="ctrl-row">
         <div class="qbtns">
           <button id="ar-mode-compare" class="qbtn active" onclick="setArenaView('compare')">Compare three</button>
+          <button id="ar-mode-saved" class="qbtn" onclick="setArenaView('saved')">Saved forecasts</button>
           <button id="ar-mode-consensus" class="qbtn" onclick="setArenaView('consensus')">Live Consensus</button>
           <button id="ar-mode-openai" class="qbtn" onclick="setArenaView('openai')">OpenAI</button>
           <button id="ar-mode-claude" class="qbtn" onclick="setArenaView('claude')">Claude Quant</button>
@@ -2920,7 +2935,7 @@ async function loadClaude() {
     CLAUDE = r.ok ? await r.json() : null;
   } catch (e) { CLAUDE = null; }
   renderClaude();
-  if (ARENA_VIEW==='compare' && CUR_TAB==='arena') renderArena();
+  if (ARENA_VIEW==='saved' && CUR_TAB==='arena') renderArena();
 }
 
 function renderClaudeMaker() {
@@ -3364,12 +3379,92 @@ function renderQuant(body, board, key) {
       <label><input type="checkbox" id="quant-matched" ${quantMatched?'checked':''} onchange="quantMatched=this.checked;renderArena()"> Model Plays matches only</label>
       <label><input type="checkbox" id="quant-positive" ${quantPositive?'checked':''} onchange="quantPositive=this.checked;renderArena()"> Positive only</label>
     </div></div>
-    <div class="sub">${key==='incumbent'?'The baseline reruns the model separately with up to 2,500 simulations and a different seed. Its forecast can differ from the original.':'Ranked by '+name+' alone.'} Original Model % comes directly from Model Plays for the same market and side. A dash means no matching play. Edge is forecast probability minus price in percentage points (pp). Proposed bids may never fill. Ask edge includes the estimated taker fee. Combined uses the same price basis. Check the current book before acting.</div>
+    <div class="sub">${key==='incumbent'?'The baseline reruns the model separately with its own forecast time and seed. Its forecast can differ from the original.':'Ranked by '+name+' alone.'} Original Model % comes directly from Model Plays for the same market and side. A dash means no matching play. Edge is forecast probability minus price in percentage points (pp). Proposed bids may never fill. Ask edge includes the estimated taker fee. Combined uses the same price basis. Check the current book before acting.</div>
     ${rows.length?`<div class="scroll" style="max-height:65vh"><table id="quant-table"><thead><tr>
       <th>Selection</th><th>${name} %</th><th>Original Model %</th><th>${maker?'Bid':'Ask + fee'} edge ↓</th><th>Proposed bid</th><th>Ask</th>
       <th>${maker?'Ask + fee':'Bid'} edge</th><th>Combined edge</th><th>Projection / model</th><th>Quote UTC</th><th>Forecast UTC</th>
     </tr></thead><tbody>${table}</tbody></table></div>`:
       '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
+}
+let fullSlate=null, slateSide=1, slateGame='', slateLoading=false, slateFailed=false;
+async function loadSlate() {
+  if (slateLoading || window.__STATIC_OVERVIEW__) return;
+  slateLoading=true;
+  try {
+    const response=await fetch('/api/comparison',{cache:'no-store'});
+    if (!response.ok) throw Error();
+    const data=await response.json();
+    if (!Array.isArray(data.games)) throw Error();
+    fullSlate=data;
+    slateFailed=false;
+  } catch { slateFailed=true; }
+  finally {
+    slateLoading=false;
+    if (ARENA_VIEW==='compare' && CUR_TAB==='arena') renderArena();
+  }
+}
+function showSlateGame(slug) {
+  slateGame=slug;
+  renderArena();
+  document.getElementById('ar-body').scrollIntoView({block:'start'});
+}
+function slateLine(g,m) {
+  const away=slateSide===1, total=m.market_type==='TOTAL';
+  const team=total?(away?'Over':'Under'):(away?g.away:g.home);
+  const value=total?m.line:m.line*slateSide;
+  const name=m.market_type==='ML'?'ML':(value>0 && !total?'+':'')+value;
+  const probs=['codex','original','claude'].map(k=>{
+    const p=m.probabilities[k];
+    return p==null?null:away?p:1-p;
+  });
+  const mean=probs.every(p=>p!=null)?probs.reduce((s,p)=>s+p,0)/3:null;
+  const bid=m.bid==null?null:away?m.bid:1-m.ask;
+  const ask=m.ask==null?null:away?m.ask:1-m.bid;
+  const cents=p=>p==null?'—':(100*p).toFixed(1)+'¢';
+  const delta=mean==null || ask==null?null:100*(mean-ask);
+  const tag=m.main==='inferred'?'*':'';
+  return `<div class="sl-row" data-kind="${m.market_type}">
+    <span class="sl-pick"><b>${escHtml(team)} ${name}${tag}</b><small>${m.main?'':'Alt · '}${m.market_type==='ML'?'Moneyline':total?'Total':'Spread'} · bid ${cents(bid)} / ask ${cents(ask)}</small></span>
+    ${probs.map(p=>'<span>'+_arFmtProb(p)+'</span>').join('')}
+    <span class="blue"><b>${_arFmtProb(mean)}</b></span>
+    <span>${delta==null?'—':(delta>0?'+':'')+delta.toFixed(1)+' pp'}</span></div>`;
+}
+function renderSlate(body,kpis,pill,sport) {
+  kpis.innerHTML='';
+  const clock=t=>new Date(t).toISOString().slice(5,16).replace('T',' ');
+  const games=(fullSlate?.games||[]).filter(g=>agValid(g.slug)&&(sport==='ALL'||sport===g.sport)&&Date.parse(g.start)>Date.now())
+    .sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  const chosen=games.find(g=>g.slug===slateGame);
+  if (!chosen) slateGame='';
+  pill.textContent=games.length+' upcoming games';
+  const header=`<div class="sl-row sl-head"><span>Selection</span><span>Codex</span><span>Antigravity</span><span>Claude</span><span>Mean</span><span>vs ask</span></div>`;
+  const list=(chosen?[chosen]:games).map(g=>{
+    const lines=g.markets.filter(m=>chosen || (m.main && m.market_type!=='TOTAL'))
+      .sort((a,b)=>a.market_type.localeCompare(b.market_type)||a.line-b.line);
+    const old=Date.now()-Date.parse(g.checked)>15*60000;
+    const title=`${escHtml(g.away)} @ ${escHtml(g.home)}`;
+    const absent=['ML','SPREAD'].filter(t=>!g.markets.some(m=>m.main && m.market_type===t));
+    const sub=`${escHtml(g.sport)} · ${clock(g.start)} UTC · <span class="${old?'warn':'sub'}">${old?'Stale · ':''}quoted ${clock(g.checked)} UTC</span>${absent.length?' · No main '+absent.join(' / ').toLowerCase():''}`;
+    const versions=['codex','original','claude'].map(k=>escHtml(g.versions[k]||'Unavailable')).join(' · ');
+    return `<article class="sl-game">
+      ${chosen?`<b>${title}</b><div class="sub">${sub}<br>${versions}</div>`:
+        `<button class="sl-open" onclick="showSlateGame('${g.slug}')"><span><b>${title}</b><small>${sub}</small></span><b class="blue">All lines ›</b></button>`}
+      ${header}${lines.map(m=>slateLine(g,m)).join('')||'<div class="sub">No standard line available</div>'}
+    </article>`;
+  }).join('');
+  body.innerHTML=`<div class="bar-row"><b>${chosen?'All game lines':'Moneylines & main spreads'}</b>
+    <div class="qbtns">${chosen?'<button class="qbtn" id="sl-back" onclick="showSlateGame()">‹ All games</button>':''}
+    <button class="qbtn ${slateSide===1?'active':''}" id="sl-away" onclick="slateSide=1;renderArena()">Away / Over</button>
+    <button class="qbtn ${slateSide===-1?'active':''}" id="sl-home" onclick="slateSide=-1;renderArena()">Home / Under</button></div></div>
+    <div class="sub">Fresh runs before play filters. Click a game for all lines. The original model is rerun on this slate, so saved picks may differ. Mean gives each one equal weight. The gap uses the snapshot ask before fees, in percentage points. * Main line inferred from prices closest to even. All times UTC.</div>
+    ${slateFailed?'<div class="warn">Could not refresh the comparison. Check snapshot times.</div>':''}
+    ${fullSlate?.errors?.length?'<div class="warn">Partial coverage · '+fullSlate.errors.length+' scan issues. Missing probabilities are shown as dashes.</div>':''}
+    <details id="sl-results"><summary>Matched results · ${(fullSlate?.scores||[]).reduce((n,r)=>n+r.n,0)} graded markets</summary>
+      <div class="sub">Brier score by sport and market, lower is better. Uses the last complete forecast before start for each main line. Ties and pushes are excluded. Results begin with this comparison.</div>
+      ${fullSlate?.scores?.length?`<div class="scroll"><table><thead><tr><th>Sport</th><th>Market</th><th>Count</th><th>Codex</th><th>Antigravity</th><th>Claude</th></tr></thead>
+        <tbody>${fullSlate.scores.map(r=>`<tr><td>${escHtml(r.sport)}</td><td>${escHtml(r.kind)}</td><td>${r.n}</td>${r.brier.map(b=>'<td>'+b.toFixed(5)+'</td>').join('')}</tr>`).join('')}</tbody></table></div>`:'Awaiting final scores.'}
+    </details>
+    ${list || '<div class="sub">'+(fullSlate?'No upcoming games for this sport.':slateFailed?'Comparison unavailable.':'Loading comparison…')+'</div>'}`;
 }
 let compareScope = 'three';
 function independentRows(data, claude, sport) {
@@ -3436,7 +3531,7 @@ function renderIndependent(body,kpis,pill,sport) {
 let ARENA_VIEW = 'compare';
 function setArenaView(v) {
   ARENA_VIEW = v || 'consensus';
-  ['compare','consensus',...Object.keys(quantNames),'game','oos','live'].forEach(k => {
+  ['compare','saved','consensus',...Object.keys(quantNames),'game','oos','live'].forEach(k => {
     document.getElementById('ar-mode-' + k)?.classList.toggle('active', k === ARENA_VIEW);
   });
   renderArena();
@@ -3464,7 +3559,9 @@ function renderArena() {
 
   const oos = ar.oos_leaderboard || {};
   const live = ar.live_leaderboard || {};
-  if (ARENA_VIEW==='compare') { renderIndependent(bodyEl,kpiEl,pillEl,spFilt); return; }
+  document.getElementById('btn-ar-scan').hidden=ARENA_VIEW==='compare';
+  if (ARENA_VIEW==='compare') { renderSlate(bodyEl,kpiEl,pillEl,spFilt); return; }
+  if (ARENA_VIEW==='saved') { renderIndependent(bodyEl,kpiEl,pillEl,spFilt); return; }
   const boardAll = ar.consensus_board || [];
   const board = spFilt === 'ALL' ? boardAll : boardAll.filter(x => String(x.sport || '').toUpperCase() === spFilt);
 
@@ -6668,6 +6765,7 @@ async function refresh() {
   renderRecord(DATA);
   runCalc();
   loadClaude();
+  loadSlate();
 }
 refresh();
 if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
@@ -6934,6 +7032,13 @@ def make_handler(
                     include_account=include_account,
                 )
                 self._send_json(200, payload)
+            elif parsed.path == "/api/comparison":
+                try:
+                    snapshot = json.loads(Path("/var/lib/edge-comparison/latest.json").read_text())
+                except (OSError, ValueError):
+                    self._send_json(503, {"ok": False})
+                else:
+                    self._send_json(200, snapshot)
             elif parsed.path == "/api/claude-v1":
                 board = reports_dir / "claude_v1_board.json"
                 try:

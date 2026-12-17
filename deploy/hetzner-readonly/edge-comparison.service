@@ -1,0 +1,25 @@
+[Unit]
+Description=Edge public three-model slate comparison
+After=network-online.target
+
+[Service]
+Type=oneshot
+StateDirectory=edge-comparison
+StateDirectoryMode=0700
+UMask=0077
+WorkingDirectory=/opt/betting-analyst-quant
+ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin HOME=/var/lib/edge-comparison PYTHONPATH=.:src POLYMARKET_LIVE_TRADING=0 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONWARNINGS=ignore::FutureWarning /opt/betting-analyst-quant/.venv/bin/python -B -m betting_analyst.comparison
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=/root/quant-lab-claude-env/lines
+InaccessiblePaths=-/opt/betting-analyst-quant/.env -/opt/betting-analyst-quant/data/mm -/opt/betting-analyst-quant/data/paper_trades -/opt/quant-lab-v2/home
+PrivateTmp=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+Nice=15
+CPUQuota=100%
+MemoryMax=1500M
+TasksMax=64
+TimeoutStartSec=12min

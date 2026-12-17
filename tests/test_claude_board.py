@@ -194,7 +194,7 @@ class Cleanup(unittest.TestCase):
         from betting_analyst import dashboard
         html = dashboard.DASHBOARD_HTML
         for marker in ('id="edge-menu"', "gmOpen", "Research Archive", "_priceIsOld", "OLD PRICE", "EXEC_MAX_AGE_MIN = 40",
-                       "PIN: ['All NBA + college (Pinnacle-priced)'", 'id="board-loading"', 'id="ar-old-claude-note"'):
+                       "PIN: ['All NBA + college (Pinnacle-priced)'", "OWN: ['Model picks", "function cvDeskPlays(own = false)", "PIN DISAGREES", "NO PIN LINE", 'id="board-loading"', 'id="ar-old-claude-note"'):
             self.assertIn(marker, html)
         self.assertNotIn('id="quant-quick-bar"', html)
         self.assertIn('id="ar-mode-claude" class="qbtn hidden"', html)

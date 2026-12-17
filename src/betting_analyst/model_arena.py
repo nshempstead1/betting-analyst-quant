@@ -27,6 +27,8 @@ from betting_analyst.pm_us_paper import (
     DEFAULT_TAKER_FEE_THETA,
     SPORT_CACHE_FILES,
     _build_latest_sport_state,
+    _compute_schedule_fatigue,
+    _extract_event_teams,
     _load_ledger,
     _load_score_lookup,
     _lookup_game_result,
@@ -34,11 +36,13 @@ from betting_analyst.pm_us_paper import (
     _save_ledger,
     fetch_live_pm_us_events,
     load_live_sharp_consensus,
+    parse_pm_us_event_markets,
     polymarket_us_fee_adj_ev_pct,
+    resolve_pm_us_team,
 )
 from betting_analyst.pregame_intel import build_auto_game_override, load_pregame_intel
 from betting_analyst.sharp_consensus import lookup_sharp_market_prob
-from betting_analyst.ncaab_data import build_team_matcher, fetch_and_cache_ncaab, resolve_ncaab_team
+from betting_analyst.ncaab_data import build_team_matcher, fetch_and_cache_ncaab
 from betting_analyst.stage3_ingest import (
     DEFAULT_CACHE_DIR,
     fetch_and_cache_nba,
@@ -578,24 +582,48 @@ def run_arena_snapshot(
                 if pr in LLM_PROVIDERS and ll and float(ll) > 0:
                     llm_weights[pr] = 1.0 / float(ll)
 
+            ref_state = next(iter(fitted.values()))[2]
             for ev_idx, ev in enumerate(events):
-                mkts = ev.get("markets") or []
+                teams = _extract_event_teams(ev)
+                if not teams:
+                    continue
+                away_c = resolve_pm_us_team(sp, teams[0], known_teams, ncaab_matcher=ncaab_matcher)
+                home_c = resolve_pm_us_team(sp, teams[1], known_teams, ncaab_matcher=ncaab_matcher)
+                if not away_c or not home_c or away_c == home_c:
+                    continue
+                mkts = parse_pm_us_event_markets(ev, sp, away_c, home_c)
                 if not mkts:
                     continue
-                away_raw, home_raw = ev.get("away_team") or "", ev.get("home_team") or ""
-                if sp == "NCAAB":
-                    away_c = resolve_ncaab_team(away_raw, ncaab_matcher) if ncaab_matcher else away_raw
-                    home_c = resolve_ncaab_team(home_raw, ncaab_matcher) if ncaab_matcher else home_raw
-                else:
-                    away_c, home_c = away_raw, home_raw
-                if not away_c or not home_c or away_c not in known_teams or home_c not in known_teams:
-                    continue
 
-                is_neutral = bool(ev.get("neutralSite") or ev.get("isNeutralSite"))
+                ev_txt = " ".join(
+                    str(ev.get(k) or "") for k in ("title", "description", "slug", "subtitle")
+                ).lower()
+                is_neutral = bool(
+                    ev.get("neutralSite")
+                    or ev.get("isNeutralSite")
+                    or any(
+                        kw in ev_txt
+                        for kw in (
+                            "neutral site", "neutral court", "invitational", "classic",
+                            "tournament", "championship", "london", "munich", "madrid",
+                            "mexico city", "super bowl",
+                        )
+                    )
+                )
                 sp_home_lines = sorted({-float(m["line"]) for m in mkts if m["market_type"] == "SPREAD" and m.get("line") is not None})
                 tot_lines = sorted({float(m["line"]) for m in mkts if m["market_type"] == "TOTAL" and m.get("line") is not None})
+                ev_dt_ts = pd.Timestamp(mkts[0]["event_date"])
+                h_rest_est, _, _, _ = _compute_schedule_fatigue(ref_state["recent_dates"].get(home_c, []), ev_dt_ts)
+                a_rest_est, _, _, _ = _compute_schedule_fatigue(ref_state["recent_dates"].get(away_c, []), ev_dt_ts)
                 game_ov = build_auto_game_override(
-                    sport=sp, away=away_c, home=home_c, intel=pregame_intel, manual_override=None
+                    sport=sp,
+                    away_team=away_c,
+                    home_team=home_c,
+                    game_start_utc=mkts[0].get("start_time"),
+                    home_rest=float(h_rest_est),
+                    away_rest=float(a_rest_est),
+                    intel=pregame_intel,
+                    manual_override=None,
                 ) or None
 
                 # Project this game with every fitted provider
@@ -632,7 +660,7 @@ def run_arena_snapshot(
                     if mt not in {"ML", "SPREAD", "TOTAL"}:
                         continue
                     yb, ya = float(m.get("yes_bid") or 0.0), float(m.get("yes_ask") or 0.0)
-                    if not (0.02 <= yb < ya <= 0.98) or (ya - yb) * 100.0 > 6.0:
+                    if not (0.02 <= yb < ya <= 0.98) or (ya - yb) * 100.0 > 8.0:
                         continue
                     mid = 0.5 * (yb + ya)
                     prev_m = best_main_by_mtype.get(mt)

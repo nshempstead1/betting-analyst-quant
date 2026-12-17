@@ -1782,7 +1782,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v9';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v10';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -3110,7 +3110,7 @@ DASHBOARD_HTML = """<!doctype html>
 let DATA = null;
 let CUR_TAB = 'picks';
 let CUR_DESK_MODE = 'model'; // 'model' (Antigravity) | 'combined' (1/3 equal mesh) | 'codex' (Codex) | 'claude' (Claude) | 'books' (Pinnacle)
-const SCOPE_BY_MODE = { model: 'ALL', claude: 'AUTO', combined: 'EV', codex: 'EV' };
+const SCOPE_BY_MODE = { model: 'EV', claude: 'AUTO', combined: 'EV', codex: 'EV' };
 function setBvScope(v) { SCOPE_BY_MODE[CUR_DESK_MODE] = v; renderBestValue(); }
 let CUR_BREAK = 'by_sport_clean';
 let CUR_BV_SPORT = 'ALL';
@@ -3781,7 +3781,14 @@ async function loadSlate() {
     slateLoading=false;
     if (CUR_TAB==='games') drawGames();
     if (CUR_TAB==='results') drawResults();
-    if (CUR_TAB==='combined' || CUR_TAB==='codex') renderBestValue();
+    if (CUR_TAB==='picks' || CUR_TAB==='combined' || CUR_TAB==='codex') renderBestValue();
+    else if (DATA && fullSlate && Array.isArray(fullSlate.games)) {
+      const bvEl = document.getElementById('bv-cnt');
+      if (bvEl) {
+        const agEv = slateDeskPlays('model').filter(p => (p.raw_model_prob - (PRICE_MODE === 'bid' ? p.maker_bid_price : p.effective_cost)) >= 0.02).length;
+        bvEl.textContent = agEv;
+      }
+    }
   }
 }
 
@@ -3802,6 +3809,9 @@ function slateDeskPlays(mode) {
       if (mode === 'combined') {
         if (pCx == null || pAg == null || pCl == null) continue;
         pYes = (pCx + pAg + pCl) / 3.0;
+      } else if (mode === 'model') {
+        if (pAg == null) continue;
+        pYes = pAg;
       } else {
         if (pCx == null) continue;
         pYes = pCx;
@@ -3839,9 +3849,14 @@ function slateDeskPlays(mode) {
       const indProbs = [best.ag, best.cl, best.cx].filter(v => v != null);
       const agreeCnt = indProbs.filter(v => v > refPx).length;
       const spreadPp = indProbs.length >= 2 ? (Math.max(...indProbs) - Math.min(...indProbs)) * 100.0 : null;
-      const breakdownStr = mode === 'combined'
-        ? `AG ${(best.ag*100).toFixed(0)}% · CL ${(best.cl*100).toFixed(0)}% · CX ${(best.cx*100).toFixed(0)}%`
-        : `${best.ag != null ? 'AG ' + (best.ag*100).toFixed(0) + '%' : ''}${best.ag != null && best.cl != null ? ' · ' : ''}${best.cl != null ? 'CL ' + (best.cl*100).toFixed(0) + '%' : ''}`;
+      let breakdownStr = '';
+      if (mode === 'combined') {
+        breakdownStr = `AG ${(best.ag*100).toFixed(0)}% · CL ${(best.cl*100).toFixed(0)}% · CX ${(best.cx*100).toFixed(0)}%`;
+      } else if (mode === 'model') {
+        breakdownStr = `${best.cx != null ? 'CX ' + (best.cx*100).toFixed(0) + '%' : ''}${best.cx != null && best.cl != null ? ' · ' : ''}${best.cl != null ? 'CL ' + (best.cl*100).toFixed(0) + '%' : ''}`;
+      } else {
+        breakdownStr = `${best.ag != null ? 'AG ' + (best.ag*100).toFixed(0) + '%' : ''}${best.ag != null && best.cl != null ? ' · ' : ''}${best.cl != null ? 'CL ' + (best.cl*100).toFixed(0) + '%' : ''}`;
+      }
       out.push({
         source: mode,
         market_slug: m.slug,
@@ -3878,7 +3893,7 @@ function slateDeskPlays(mode) {
         snapshot_utc: g.checked || fullSlate.generated || '',
         live_quote_utc: g.checked || null,
         tick: 0.01,
-        model_version: mode === 'combined' ? 'mesh_3models_equal' : 'codex',
+        model_version: mode === 'combined' ? 'mesh_3models_equal' : (mode === 'model' ? 'antigravity' : 'codex'),
       });
     }
   }
@@ -6119,15 +6134,13 @@ function renderBestValue() {
   const bookListRaw = DATA.book_edge_plays || [];
   const pinOnlyBooks = bookListRaw.filter(p => Boolean(p.has_pinnacle));
   const pinCount = pinOnlyBooks.length || bookListRaw.length;
-  document.getElementById('bv-cnt').textContent = trackedList.length;
-  const beCnt = document.getElementById('be-cnt');
-  if (beCnt) beCnt.textContent = pinCount;
-
+  const hasLiveSlate = Boolean(fullSlate && Array.isArray(fullSlate.games) && fullSlate.games.length);
   const isBooks = CUR_DESK_MODE === 'books';
   const isClaude = CUR_DESK_MODE === 'claude';
   const isCombined = CUR_DESK_MODE === 'combined';
   const isCodex = CUR_DESK_MODE === 'codex';
-  const isSlateMode = (isCombined || isCodex);
+  const isAntigravity = CUR_DESK_MODE === 'model';
+  const isSlateMode = (isCombined || isCodex || (isAntigravity && hasLiveSlate));
   const cvAll = isClaude ? cvDeskPlays() : [];
   const slateAll = isSlateMode ? slateDeskPlays(CUR_DESK_MODE) : [];
   const cvCount = k => cvAll.filter(p => CV_SCOPES[k][1](p, PRICE_MODE === 'bid')).length;
@@ -6136,6 +6149,12 @@ function renderBestValue() {
   const slateEdgeVal = p => (p.raw_model_prob - (PRICE_MODE === 'bid' ? p.maker_bid_price : p.effective_cost));
   const slateEvCnt = slateAll.filter(p => slateEdgeVal(p) >= 0.02).length;
   const slate3Cnt = slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.02).length;
+  const agNavCnt = hasLiveSlate
+    ? (isAntigravity ? slateEvCnt : slateDeskPlays('model').filter(p => slateEdgeVal(p) >= 0.02).length)
+    : trackedList.length;
+  document.getElementById('bv-cnt').textContent = agNavCnt;
+  const beCnt = document.getElementById('be-cnt');
+  if (beCnt) beCnt.textContent = pinCount;
   const scopeEl = document.getElementById('bv-scope');
   if (scopeEl && isClaude) {
     scopeEl.classList.remove('hidden');
@@ -6201,6 +6220,17 @@ function renderBestValue() {
     _setSortHdr(edgeHdr, 'edge', showBid ? 'Edge (at my bid)' : 'Edge (fill now)');
     _setSortHdr(pinHdr, 'pin_edge', 'Spread (pp)');
     _setSortHdr(liqHdr, 'liquidity', 'Consensus');
+  } else if (isAntigravity && isSlateMode) {
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Antigravity (Gemini)</b> &mdash; Independent Antigravity win % on regular main lines vs <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + net API fee)'}</b>. Click any row to open the live book.`;
+    if (scanBtn) scanBtn.classList.add('hidden');
+    if (bestBtn) bestBtn.classList.add('hidden');
+    _setSortHdr(titleHdr, 'start', `Play / Start (${allPlays.length})`);
+    _setSortHdr(projHdr, 'proj_gap', 'Other Models');
+    _setSortHdr(pxHdr, 'price', showBid ? 'At my bid' : 'Fill now');
+    _setSortHdr(fairHdr, 'fair', 'Antigravity %');
+    _setSortHdr(edgeHdr, 'edge', showBid ? 'Edge (at my bid)' : 'Edge (fill now)');
+    _setSortHdr(pinHdr, 'pin_edge', 'Codex');
+    _setSortHdr(liqHdr, 'liquidity', 'Claude');
   } else if (isCodex) {
     if (bannerTxt) bannerTxt.innerHTML = `<b>Codex (OpenAI)</b> &mdash; Independent Codex win % vs <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + net API fee)'}</b>. Click any row to open the live book.`;
     if (scanBtn) scanBtn.classList.add('hidden');
@@ -6334,6 +6364,15 @@ function renderBestValue() {
       return { fairP, execPx, fairDisp, pxDisp, edgeDisp, pinRaw, pinDisp, pinEdgeDisp: p.max_price != null ? _r1(p.max_price * 100) : null,
         liqVal: secDisp != null ? _r1(secDisp - pxDisp) : null, secDisp, evPct: execPx > 0 ? 100 * (fairP - execPx) / execPx : null, projGap, startKey };
     }
+    if (isSlateMode) {
+      const slCol6 = isCombined
+        ? projGap
+        : (isAntigravity ? (p.p_cx != null ? _r1(p.p_cx * 100) : null) : (p.p_ag != null ? _r1(p.p_ag * 100) : null));
+      const slCol7 = isCombined
+        ? (p.agree_count != null ? Number(p.agree_count) : null)
+        : (p.p_cl != null ? _r1(p.p_cl * 100) : null);
+      return { fairP, execPx, fairDisp, pxDisp, edgeDisp, pinRaw, pinDisp, pinEdgeDisp: slCol6, liqVal: slCol7, projGap, startKey };
+    }
     return { fairP, execPx, fairDisp, pxDisp, edgeDisp, pinRaw, pinDisp, pinEdgeDisp, liqVal, projGap, startKey };
   };
 
@@ -6428,10 +6467,14 @@ function renderBestValue() {
       ? (p.agree_count === 3
           ? `<span class="badge b-ap">3/3 Agree</span>`
           : (p.agree_count === 2 ? `<span class="badge b-sharp">2/3 Agree</span>` : `<span class="badge b-mod">1/3 Mesh</span>`))
-      : (m.edgeDisp >= 3 ? `<span class="badge b-gold">&#9733; Codex +EV</span>` : `<span class="badge b-sharp">Codex</span>`);
+      : (isAntigravity
+          ? (m.edgeDisp >= 3 ? `<span class="badge b-gold">&#9733; Antigravity +EV</span>` : `<span class="badge b-ap">Antigravity</span>`)
+          : (m.edgeDisp >= 3 ? `<span class="badge b-gold">&#9733; Codex +EV</span>` : `<span class="badge b-sharp">Codex</span>`));
     const col6Html = isCombined
       ? `<div class="pk-cell" title="Max minus min model probability across Antigravity, Claude, and Codex"><div class="pk-big ${p.proj_gap != null && p.proj_gap > 10 ? 'warn' : ''}">${p.proj_gap != null ? p.proj_gap.toFixed(1) + 'pp' : '&mdash;'}</div><div class="pk-tiny">spread</div></div>`
-      : `<div class="pk-cell"><div class="pk-big">${p.p_ag != null ? (p.p_ag * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Antigravity</div></div>`;
+      : (isAntigravity
+          ? `<div class="pk-cell"><div class="pk-big">${p.p_cx != null ? (p.p_cx * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Codex</div></div>`
+          : `<div class="pk-cell"><div class="pk-big">${p.p_ag != null ? (p.p_ag * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Antigravity</div></div>`);
     const col7Html = isCombined
       ? `<div class="pk-cell"><div style="font-size:12.5px;font-weight:700;color:${p.agree_count===3?'var(--mint)':'#e2e8f0'};">${p.agree_count}/3 +EV</div><div class="pk-tiny">equal 1/3</div></div>`
       : `<div class="pk-cell"><div style="font-size:12.5px;font-weight:700;color:#e2e8f0;">${p.p_cl != null ? (p.p_cl * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Claude</div></div>`;
@@ -6446,7 +6489,7 @@ function renderBestValue() {
       </div>
       <div class="pk-proj"><div class="pk-proj-main" style="font-size:12px;">${escHtml(p.proj_vs_line || '—')}</div></div>
       <div class="pk-cell"><div class="pk-big blue">${m.pxDisp.toFixed(1)}&cent;</div>${freshSub}</div>
-      <div class="pk-cell"><div class="pk-big">${m.fairDisp.toFixed(1)}%</div><div class="pk-tiny">${isCombined ? '1/3 mesh' : 'Codex'}</div></div>
+      <div class="pk-cell"><div class="pk-big">${m.fairDisp.toFixed(1)}%</div><div class="pk-tiny">${isCombined ? '1/3 mesh' : (isAntigravity ? 'Antigravity' : 'Codex')}</div></div>
       <div class="pk-cell"><div class="pk-big ${m.edgeDisp >= 0 ? 'pos' : 'neg'}">${m.edgeDisp >= 0 ? '+' : ''}${m.edgeDisp.toFixed(1)}%</div></div>
       ${col6Html}
       ${col7Html}

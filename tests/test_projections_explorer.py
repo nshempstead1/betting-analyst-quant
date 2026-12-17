@@ -303,12 +303,14 @@ class TestProjectionsExplorer(unittest.TestCase):
             'id="dl-combined"',
             'id="dl-codex"',
             'slateDeskPlays',
+            'Antigravity +EV',
+            'Antigravity %',
             "/api/projections",
             "/api/projections/line",
             "/api/projections/nfl-props",
         ):
             self.assertIn(token, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v9", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v10", PWA_SERVICE_WORKER_JS)
 
         # Verify embedded dashboard JS parses cleanly under node --check
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)

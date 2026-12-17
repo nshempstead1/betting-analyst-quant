@@ -777,6 +777,69 @@ class OfficialNbaInjuryAdapter(BaseProviderAdapter):
         # Official NBA URL convention: Injury-Report_YYYY-MM-DD_05PM.pdf
         return f"https://ak-static.cms.nba.com/referee/injury/Injury-Report_{report_date[:10]}_{hour_label_et}.pdf"
 
+    @classmethod
+    def parse_injury_report_text(
+        cls,
+        raw_text: str,
+        *,
+        report_date: str,
+        published_ts: datetime,
+        season: int = 2027,
+        quality_flags: Sequence[str] = (),
+    ) -> list[dict[str, Any]]:
+        """Parse extracted text lines from an official NBA timestamped injury PDF into `injuries` rows."""
+        now_utc = datetime.now(timezone.utc)
+        rows: list[dict[str, Any]] = []
+        status_re = re.compile(
+            r"^(?P<player>[A-Za-zÀ-ÿ'’.\- ]+?,\s*[A-Za-zÀ-ÿ'’.\- ]+?)\s+"
+            r"(?P<status>Out|Doubtful|Questionable|Probable|Available)\b\s*(?P<reason>.*)$"
+        )
+        matchup_re = re.compile(r"\b([A-Z]{2,3})@([A-Z]{2,3})\b")
+        cur_game_id: str | None = None
+        cur_team: str | None = None
+        ev_ts = ensure_utc(f"{report_date[:10]}T23:30:00Z")
+        assert ev_ts is not None
+
+        for raw_line in raw_text.splitlines():
+            line = " ".join(raw_line.split()).strip()
+            if not line or line.startswith("Injury Report:") or line.startswith("Game Date"):
+                continue
+            m_match = matchup_re.search(line)
+            if m_match:
+                away_t, home_t = m_match.group(1), m_match.group(2)
+                cur_game_id = make_game_id("NBA", report_date[:10], away_t, home_t)
+                cur_team = home_t
+            m_st = status_re.search(line)
+            if m_st and cur_team:
+                parts = [p.strip() for p in m_st.group("player").split(",", 1)]
+                pname = f"{parts[1]} {parts[0]}".strip() if len(parts) == 2 else m_st.group("player").strip()
+                st_u = m_st.group("status").upper()
+                reason = m_st.group("reason").strip() or None
+                rows.append(
+                    {
+                        "record_id": make_record_id("injuries", "NBA", cur_game_id or report_date, cur_team, pname, published_ts.isoformat()),
+                        "sport": "NBA",
+                        "season": season,
+                        "source": cls.spec.provider_id,
+                        "event_ts": ev_ts,
+                        "published_ts": published_ts,
+                        "ingested_ts": now_utc,
+                        "available_at_ts": published_ts,
+                        "data_version": "v1",
+                        "quality_flags": list(quality_flags),
+                        "game_id": cur_game_id,
+                        "team_id": make_team_id("NBA", cur_team),
+                        "player_id": make_player_id("NBA", pname),
+                        "player_name": pname,
+                        "position": None,
+                        "status": st_u,
+                        "reason": reason,
+                        "report_type": "official_nba_pdf",
+                        "practice_status": None,
+                    }
+                )
+        return rows
+
     def fetch_offline_fixture(self, *, season: int = 2027, **_: Any) -> AdapterResult:
         now_utc = datetime.now(timezone.utc)
         ev_ts = ensure_utc("2026-12-18T02:00:00Z")
@@ -813,17 +876,41 @@ class OfficialNbaInjuryAdapter(BaseProviderAdapter):
             raw_payloads=[("nba_injury_report_fixture", rows)],
         )
 
-    def fetch_live(self, *, report_date: str = "", hour_label_et: str = "05PM", **_: Any) -> AdapterResult:
+    def fetch_live(self, *, report_date: str = "", hour_label_et: str = "05PM", season: int = 2027, **_: Any) -> AdapterResult:
+        import io
+
         rdate = report_date[:10] if report_date else datetime.now(timezone.utc).strftime("%Y-%m-%d")
         url = self.build_report_url(rdate, hour_label_et)
-        resp = requests.get(url, timeout=self.timeout_seconds)
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=self.timeout_seconds)
         resp.raise_for_status()
-        # PDF parsing requires optional pypdf/pdfplumber; return clean warning if PDF parser absent
+        # Convert ET hour label (e.g. 01PM -> 18:00Z, 05PM -> 22:00Z, 08PM -> 01:00Z+1) conservatively
+        hr_map = {"01PM": "18:30:00Z", "05PM": "22:30:00Z", "08PM": "23:59:00Z"}
+        pub_ts = ensure_utc(f"{rdate}T{hr_map.get(hour_label_et.upper(), '22:30:00Z')}")
+        assert pub_ts is not None
+        warnings: list[str] = []
+        raw_text = ""
+        try:
+            import pdfplumber
+
+            with pdfplumber.open(io.BytesIO(resp.content)) as pdf:
+                raw_text = "\n".join((pg.extract_text() or "") for pg in pdf.pages)
+        except Exception as exc:
+            warnings.append(f"PDF parse unavailable ({exc}); fetched {len(resp.content)} bytes from {url}")
+            return AdapterResult(provider_id=self.spec.provider_id, mode="live", records_by_table={"injuries": []}, warnings=warnings)
+
+        rows = self.parse_injury_report_text(
+            raw_text,
+            report_date=rdate,
+            published_ts=pub_ts,
+            season=season,
+            quality_flags=[f"official_nba_{hour_label_et.lower()}_et"],
+        )
         return AdapterResult(
             provider_id=self.spec.provider_id,
             mode="live",
-            records_by_table={"injuries": []},
-            warnings=[f"Fetched official NBA PDF ({len(resp.content)} bytes) from {url}; install pdfplumber/pypdf to parse rows."],
+            records_by_table={"injuries": rows},
+            raw_payloads=[(f"nba_injury_pdf_{rdate}_{hour_label_et}", {"url": url, "rows": len(rows), "chars": len(raw_text)})],
+            warnings=warnings,
         )
 
 

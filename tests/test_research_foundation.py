@@ -513,6 +513,103 @@ class TestResearchFoundation(unittest.TestCase):
             self.assertGreater(float(blended.iloc[0]["calibrated_prob"]), 0.65)
             self.assertLess(float(blended.iloc[0]["calibrated_prob"]), 0.67)
 
+    def test_zero_cost_pinnacle_tape_importer_and_nba_pdf_parser(self) -> None:
+        import json
+        from research.shared.adapters import OfficialNbaInjuryAdapter
+        from research.shared.collect_free_data import (
+            import_pinnacle_forward_tape_dir,
+            parse_pinnacle_arcadia_snapshot,
+        )
+
+        # 1. Official NBA PDF text parser
+        sample_pdf_text = (
+            "Injury Report: 12/17/26 05:30 PM\n"
+            "Game Date Game Time Matchup Team Player Name Current Status Reason\n"
+            "12/17/2026 09:00 (ET) ATL@DEN Denver Nuggets\n"
+            "Young, Trae Questionable Injury/Illness - Right Achilles; Tendinitis\n"
+            "Gordon, Aaron Out Injury/Illness - Right Calf; Strain\n"
+        )
+        pub = datetime(2026, 12, 17, 22, 30, tzinfo=timezone.utc)
+        inj_rows = OfficialNbaInjuryAdapter.parse_injury_report_text(
+            sample_pdf_text, report_date="2026-12-17", published_ts=pub, season=2027
+        )
+        self.assertEqual(len(inj_rows), 2)
+        self.assertEqual(inj_rows[0]["player_name"], "Trae Young")
+        self.assertEqual(inj_rows[0]["status"], "QUESTIONABLE")
+        self.assertEqual(inj_rows[1]["player_name"], "Aaron Gordon")
+        self.assertEqual(inj_rows[1]["status"], "OUT")
+
+        # 2. Pinnacle Direct Arcadia forward-tape importer ($0 cost) + strict pregame guard + idempotency
+        snap = {
+            "sport": "NCAAB",
+            "fetched_utc": "2026-12-17T18:00:00Z",
+            "matchups": [
+                {
+                    "id": 1001,
+                    "type": "matchup",
+                    "startTime": "2026-12-18T00:00:00Z",
+                    "participants": [
+                        {"alignment": "away", "name": "North Carolina"},
+                        {"alignment": "home", "name": "Duke"},
+                    ],
+                },
+                {
+                    "id": 1002,
+                    "type": "matchup",
+                    "startTime": "2026-12-17T17:00:00Z",  # Already started -> MUST BE REJECTED!
+                    "participants": [
+                        {"alignment": "away", "name": "Kansas"},
+                        {"alignment": "home", "name": "Baylor"},
+                    ],
+                },
+            ],
+            "markets": [
+                {
+                    "matchupId": 1001,
+                    "period": 0,
+                    "isAlternate": False,
+                    "status": "open",
+                    "type": "moneyline",
+                    "prices": [{"designation": "home", "price": -180}, {"designation": "away", "price": 155}],
+                },
+                {
+                    "matchupId": 1001,
+                    "period": 0,
+                    "isAlternate": False,
+                    "status": "open",
+                    "type": "spread",
+                    "prices": [
+                        {"designation": "home", "points": -4.5, "price": -108},
+                        {"designation": "away", "points": 4.5, "price": -108},
+                    ],
+                },
+                {
+                    "matchupId": 1002,  # Already started -> MUST BE REJECTED!
+                    "period": 0,
+                    "isAlternate": False,
+                    "status": "open",
+                    "type": "moneyline",
+                    "prices": [{"designation": "home", "price": -110}, {"designation": "away", "price": -110}],
+                },
+            ],
+        }
+        parsed = parse_pinnacle_arcadia_snapshot(snap)
+        self.assertEqual(len(parsed), 2)
+        self.assertTrue(all(r["bookmaker"] == "pinnacle" for r in parsed))
+        self.assertTrue(all("duke" in r["game_id"] for r in parsed))
+
+        with tempfile.TemporaryDirectory() as td:
+            troot = Path(td)
+            tape = troot / "tape" / "2026-12-17"
+            tape.mkdir(parents=True)
+            (tape / "pinnacle_direct_ncaab__180000Z.json").write_text(json.dumps(snap), encoding="utf-8")
+            db = ResearchDatabase(troot / "lake")
+            r1 = import_pinnacle_forward_tape_dir(db, troot / "tape")
+            r2 = import_pinnacle_forward_tape_dir(db, troot / "tape")
+            self.assertEqual(r1["written"], 2)
+            self.assertEqual(r2["written"], 0)
+            self.assertEqual(r2["status"], "up_to_date")
+
     def test_strict_readonly_safety_no_trading_or_secrets_in_new_modules(self) -> None:
         forbidden = (
             "POLYMARKET_LIVE_TRADING",

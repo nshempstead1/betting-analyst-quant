@@ -384,6 +384,10 @@ def _default_props_for_pos(pos: str) -> list[tuple[str, float]]:
     return []
 
 
+_NFL_PROPS_CACHE: dict[tuple[str, float, str], tuple[float, dict[str, Any]]] = {}
+_NFL_PROPS_CACHE_TTL_SEC = 300.0
+
+
 def build_nfl_player_prop_projections(
     *,
     games: Sequence[dict[str, Any]] | None = None,
@@ -395,10 +399,25 @@ def build_nfl_player_prop_projections(
     custom_line: float | None = None,
 ) -> dict[str, Any]:
     """Project ALL active NFL players on upcoming games (or price ANY custom player + prop + line)."""
-    if not Path(player_cache_path).exists():
+    p_cache = Path(player_cache_path)
+    if not p_cache.exists():
         return {"generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "players": [], "games": []}
 
-    df = fetch_and_cache_nfl_player_weeks(cache_path=player_cache_path, force_refresh=False)
+    nfl_games = [g for g in (games or []) if str(g.get("sport") or "").upper() == "NFL"]
+    nfl_games.sort(key=lambda g: (str(g.get("start_time") or g.get("event_date") or "9999"), str(g.get("event_slug") or "")))
+    if event_slug:
+        nfl_games = [g for g in nfl_games if str(g.get("event_slug") or "") == event_slug]
+
+    now_ts = datetime.now(timezone.utc).timestamp()
+    cache_key: tuple[str, float, str] | None = None
+    if not player_query and not custom_prop_type and custom_line is None:
+        games_sig = ",".join(str(g.get("event_slug") or "") for g in nfl_games[:8])
+        cache_key = (str(event_slug or ""), float(p_cache.stat().st_mtime), games_sig)
+        hit = _NFL_PROPS_CACHE.get(cache_key)
+        if hit and (now_ts - hit[0]) <= _NFL_PROPS_CACHE_TTL_SEC:
+            return hit[1]
+
+    df = fetch_and_cache_nfl_player_weeks(cache_path=p_cache, force_refresh=False)
     cfg_p = Path(config_path) if Path(config_path).exists() else (DEFAULT_CONFIGS_DIR / "nfl_props_v3.json")
     proj_cfg = load_model_config(cfg_p).get("projection", {})
     pos_m, team_m = compute_position_defense_multipliers(
@@ -422,21 +441,17 @@ def build_nfl_player_prop_projections(
     except Exception:
         pass
 
-    nfl_games = [g for g in (games or []) if str(g.get("sport") or "").upper() == "NFL"]
-    if event_slug:
-        nfl_games = [g for g in nfl_games if str(g.get("event_slug") or "") == event_slug]
-
     cur_s = int(df["season"].max())
     df_cur = df[df["season"] == cur_s]
     max_wk = int(df_cur["week"].max()) if not df_cur.empty else 1
     env_scale = float(proj_cfg.get("game_total_scale_strength", 0.45))
     script_scale = float(proj_cfg.get("spread_script_strength", 0.18))
 
-    # Build team -> game context map
+    # Build team -> SOONEST upcoming game context map (never overwrite tonight's game with next week)
     game_by_team: dict[str, dict[str, Any]] = {}
     for g in nfl_games:
-        game_by_team[str(g["away_team"]).upper()] = g
-        game_by_team[str(g["home_team"]).upper()] = g
+        game_by_team.setdefault(str(g["away_team"]).upper(), g)
+        game_by_team.setdefault(str(g["home_team"]).upper(), g)
 
     q_norm = normalize_player_name(player_query) if player_query else ""
     out_rows: list[dict[str, Any]] = []
@@ -591,10 +606,13 @@ def build_nfl_player_prop_projections(
             )
 
     out_rows.sort(key=lambda r: (str(r.get("event_date") or "9999"), str(r.get("matchup") or ""), -float(r.get("avg_usage") or 0.0)))
-    return {
+    payload = {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model_version": str(cfg_p.stem),
         "total_players": len(out_rows),
         "games": [{"event_slug": g["event_slug"], "matchup": g["matchup"], "event_date": g["event_date"]} for g in nfl_games],
         "players": out_rows,
     }
+    if cache_key is not None:
+        _NFL_PROPS_CACHE[cache_key] = (now_ts, payload)
+    return payload

@@ -1683,7 +1683,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v3';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v4';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -1729,15 +1729,16 @@ DASHBOARD_HTML = """<!doctype html>
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif; background:var(--bg); color:var(--txt); line-height:1.45; font-size:14px; -webkit-font-smoothing:antialiased; }
 
-  /* Slim 58px Sticky Top Bar */
-  .topbar { position:sticky; top:0; z-index:40; background:rgba(9,14,26,0.92); backdrop-filter:blur(10px); border-bottom:1px solid var(--border); }
-  .topbar-in { max-width:1420px; margin:0 auto; padding:0 18px; height:58px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  /* Clean 2-Row Sticky Top Bar (zero clipped tabs at any desktop width) */
+  .topbar { position:sticky; top:0; z-index:40; background:rgba(9,14,26,0.95); backdrop-filter:blur(10px); border-bottom:1px solid var(--border); }
+  .topbar-in { max-width:1420px; margin:0 auto; padding:0 18px; height:46px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  .topbar-nav { border-top:1px solid rgba(30,41,59,0.65); background:rgba(15,23,42,0.55); }
+  .topbar-nav-in { max-width:1420px; margin:0 auto; padding:5px 18px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
   .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:15px; letter-spacing:-0.3px; white-space:nowrap; }
   .brand-dot { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 10px rgba(34,197,94,0.75); }
-  .nav-tabs { display:flex; gap:3px; align-items:center; overflow-x:auto; scrollbar-width:none; min-width:0; }
-  .nav-tabs::-webkit-scrollbar { display:none; }
-  .ntab { cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted); padding:6px 10px; border-radius:9px; font-size:12.5px; font-weight:600; transition:all .12s; white-space:nowrap; flex-shrink:0; }
-  .ntab:hover { color:var(--txt); background:rgba(255,255,255,0.04); }
+  .nav-tabs { display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-width:0; }
+  .ntab { cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted); padding:5px 11px; border-radius:8px; font-size:12.5px; font-weight:600; transition:all .12s; white-space:nowrap; flex-shrink:0; }
+  .ntab:hover { color:var(--txt); background:rgba(255,255,255,0.06); }
   .ntab.active { background:var(--card); border-color:var(--border); color:#fff; }
   .top-right { display:flex; align-items:center; gap:8px; flex-shrink:0; }
   .bal-pill { cursor:pointer; display:inline-flex; align-items:center; gap:7px; background:var(--card); border:1px solid var(--border); color:var(--txt); padding:6px 12px; border-radius:999px; font-size:12.5px; font-weight:700; font-variant-numeric:tabular-nums; }
@@ -1817,7 +1818,7 @@ DASHBOARD_HTML = """<!doctype html>
   .show-more-bar { padding:11px 16px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; font-size:12.5px; color:var(--muted); background:rgba(255,255,255,0.02); border-top:1px solid var(--border-soft); }
 
   /* Sticky Right Bet Slip */
-  .slip-panel { position:sticky; top:74px; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; display:grid; gap:11px; max-height:calc(100vh - 90px); overflow-y:auto; }
+  .slip-panel { position:sticky; top:98px; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; display:grid; gap:11px; max-height:calc(100vh - 114px); overflow-y:auto; }
   @media (max-width:1080px) { .slip-panel { position:static; max-height:none; } }
   .slip-tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; background:var(--bg); padding:4px; border-radius:10px; border:1px solid var(--border-soft); }
   .slip-tab { cursor:pointer; background:transparent; border:none; color:var(--muted); padding:6px 4px; border-radius:7px; font-size:11.5px; font-weight:700; text-align:center; white-space:nowrap; }
@@ -1889,7 +1890,7 @@ DASHBOARD_HTML = """<!doctype html>
   @media (max-width:860px) {
     .topbar { padding-top:env(safe-area-inset-top); }
     .topbar-in { padding:0 12px; height:52px; gap:8px; }
-    .nav-tabs { display:none; }
+    .topbar-nav, .nav-tabs { display:none; }
     #updated-pill, #trade-mode-pill { display:none !important; }
     .wrap { padding:12px 12px calc(86px + env(safe-area-inset-bottom)); gap:12px; }
     .mob-desk-switch { display:flex; gap:6px; }
@@ -1937,11 +1938,23 @@ DASHBOARD_HTML = """<!doctype html>
 </head>
 <body>
 
-<!-- SLIM 58px TOP BAR -->
+<!-- 2-ROW STICKY TOP BAR (ZERO CLIPPED TABS) -->
 <header class="topbar">
   <div class="topbar-in">
-    <div style="display:flex;align-items:center;gap:18px;min-width:0;">
-      <div class="brand"><span class="brand-dot"></span>Edge Model</div>
+    <div class="brand"><span class="brand-dot"></span>Edge Model</div>
+    <div class="top-right">
+      <button id="btn-install-pwa" class="qbtn active hidden" onclick="installPwaApp()" title="Install Edge Model as an app on your device">+ Install App</button>
+      <button id="btn-refresh-scan" class="qbtn" onclick="triggerRefreshScan()" title="Run live read-only scan across all 4 sports + NFL props + sportsbooks">&#8635; Refresh</button>
+      <span id="trade-mode-pill" class="pill hidden">DRY-RUN</span>
+      <button id="hdr-bal-btn" class="bal-pill hidden" onclick="showTab('account')">
+        <span style="color:var(--muted);font-weight:500;">Avail</span>
+        <span id="hdr-bal-val" class="pos">$0.00</span>
+      </button>
+      <span id="updated-pill" class="pill">Live</span>
+    </div>
+  </div>
+  <div class="topbar-nav">
+    <div class="topbar-nav-in">
       <nav class="nav-tabs">
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
         <button id="nt-proj" class="ntab" onclick="showTab('proj')">Projections (<span id="pr-cnt">0</span>)</button>
@@ -1952,16 +1965,6 @@ DASHBOARD_HTML = """<!doctype html>
         <button id="nt-account" class="ntab hidden" onclick="showTab('account')">My Account (<span id="acct-pos-cnt">0</span>)</button>
         <button id="nt-record" class="ntab" onclick="showTab('record')">Model Tracking</button>
       </nav>
-    </div>
-    <div class="top-right">
-      <button id="btn-install-pwa" class="qbtn active hidden" onclick="installPwaApp()" title="Install Edge Model as an app on your device">+ Install App</button>
-      <button id="btn-refresh-scan" class="qbtn" onclick="triggerRefreshScan()" title="Run live read-only scan across all 4 sports + NFL props + sportsbooks">&#8635; Refresh</button>
-      <span id="trade-mode-pill" class="pill hidden">DRY-RUN</span>
-      <button id="hdr-bal-btn" class="bal-pill hidden" onclick="showTab('account')">
-        <span style="color:var(--muted);font-weight:500;">Avail</span>
-        <span id="hdr-bal-val" class="pos">$0.00</span>
-      </button>
-      <span id="updated-pill" class="pill">Live</span>
     </div>
   </div>
 </header>
@@ -3122,13 +3125,18 @@ async function loadProjections(force) {
       dtSel.innerHTML = '<option value="ALL">All Days</option>' + dates.map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
       if (dates.includes(prevV)) dtSel.value = prevV;
     }
-    // Populate NFL game dropdown for Props sub-view
+    // Populate NFL game dropdown for Props sub-view (default to soonest upcoming NFL game for instant load)
     const nflSel = document.getElementById('pr-nfl-game');
     if (nflSel) {
       const prevG = nflSel.value || '';
       const nflGs = (PROJ_DATA.games || []).filter(g => g.sport === 'NFL');
       nflSel.innerHTML = '<option value="">All Upcoming NFL Games</option>' + nflGs.map(g => `<option value="${escHtml(g.event_slug)}">${escHtml(g.event_date)} &bull; ${escHtml(g.matchup)}</option>`).join('');
-      if (prevG) nflSel.value = prevG;
+      if (prevG) {
+        nflSel.value = prevG;
+      } else if (nflGs.length && !nflSel.dataset.inited) {
+        nflSel.value = nflGs[0].event_slug;
+        nflSel.dataset.inited = '1';
+      }
     }
     renderProjections();
   } catch (err) {

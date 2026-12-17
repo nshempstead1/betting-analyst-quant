@@ -1782,7 +1782,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v6';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v7';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2098,6 +2098,17 @@ DASHBOARD_HTML = """<!doctype html>
   .sub-pills button {background:transparent;border:0;color:var(--soft);font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:7px;transition:all .12s}
   .sub-pills button:hover {color:#fff;background:rgba(255,255,255,0.05)}
   .sub-pills button.active {background:var(--mint);color:#0c2822;font-weight:700}
+  .mx-tbl {width:100%;border-collapse:separate;border-spacing:6px}
+  .mx-tbl th {text-align:left;padding:6px 10px;font-size:11.5px;color:var(--soft);text-transform:uppercase;letter-spacing:.6px;border:0}
+  .mx-tbl td {padding:0;border:0;vertical-align:top}
+  .mx-sport {font-weight:800;font-size:13px;padding:10px 10px !important;white-space:nowrap;cursor:pointer;border-radius:8px}
+  .mx-sport:hover {background:rgba(255,255,255,0.04);color:var(--mint)}
+  .mx-cell {width:100%;text-align:left;background:rgba(10,16,27,0.65);border:1px solid var(--rule);border-radius:10px;padding:9px 11px;color:var(--ink);display:grid;gap:3px;transition:all .12s}
+  .mx-cell:hover {border-color:rgba(99,230,192,0.6);background:#16253b}
+  .mx-cell.active {border-color:var(--mint);background:rgba(99,230,192,0.12);box-shadow:0 0 0 1px rgba(99,230,192,0.3)}
+  .mx-top {display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+  .mx-sub {font-size:11px;color:var(--soft);font-variant-numeric:tabular-nums}
+  .mx-crown {font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(99,230,192,0.18);color:var(--mint);border:1px solid rgba(99,230,192,0.45)}
   .wrap {grid-template-columns:minmax(0,1fr);padding-top:18px}
   .wrap>*,.desk-grid>*,.two-col>*,.ctrl-row,.bar>* {min-width:0}
   #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-results,#tab-positions {grid-template-columns:minmax(0,1fr)}
@@ -2950,14 +2961,34 @@ DASHBOARD_HTML = """<!doctype html>
       </div>
     </div>
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 14px;">
-      <span class="sub" style="font-size:12px;">Filter graded performance by production version, sport, bet type, or day:</span>
+      <span class="sub" style="font-size:12px;">3 AI Models &times; 5 Sports (15 models) &mdash; click any matrix cell or filter directly:</span>
       <div class="ctrl-row">
-        <select id="tr-model" onchange="renderModelTracking()"><option value="ACTIVE">Current Production</option><option value="ALL">All History</option></select>
-        <select id="tr-sport" onchange="renderModelTracking()"><option value="ALL">All Sports</option><option value="NBA">NBA</option><option value="NHL">NHL</option><option value="NFL">NFL</option><option value="NFL_PROPS">NFL Props</option><option value="NCAAB">NCAAB</option></select>
+        <select id="tr-model" onchange="renderModelTracking()">
+          <option value="ALL_3">All 3 Models</option>
+          <option value="gemini">Gemini</option>
+          <option value="openai">OpenAI</option>
+          <option value="claude">Claude</option>
+        </select>
+        <select id="tr-sport" onchange="renderModelTracking()">
+          <option value="ALL">All 5 Sports</option>
+          <option value="NFL">NFL</option>
+          <option value="NBA">NBA</option>
+          <option value="NHL">NHL</option>
+          <option value="NCAAB">NCAAB</option>
+          <option value="NCAAF">NCAAF</option>
+        </select>
         <select id="tr-btype" onchange="renderModelTracking()"><option value="ALL">All Bet Types</option><option value="ML">Moneyline (ML)</option><option value="SPREAD">Spread</option><option value="TOTAL">Total (O/U)</option><option value="PROPS">Player Props</option></select>
-        <select id="tr-date" onchange="renderModelTracking()"><option value="ALL">All Dates</option><option value="LATEST">Latest Day</option></select>
+        <select id="tr-date" onchange="renderModelTracking()"><option value="CURRENT">Current Models</option><option value="ALL">All History</option><option value="LATEST">Latest Day</option></select>
         <button class="qbtn" onclick="resetTrackingFilters()">Reset</button>
       </div>
+    </div>
+
+    <div id="tr-matrix-card" class="card" style="padding:12px 14px;">
+      <div class="bar-row" style="margin-bottom:6px;">
+        <h2 style="margin:0;">3 Models &times; 5 Sports Matrix <span class="pill live">15 Models</span></h2>
+        <span class="sub" style="font-size:11.5px;">Walk-forward OOS Log-Loss / Brier + Live tracking count &bull; Click any cell to inspect</span>
+      </div>
+      <div class="scroll"><table id="tr-matrix-tbl" class="mx-tbl"></table></div>
     </div>
 
     <div class="kpi-grid" id="kpis"></div>
@@ -6702,13 +6733,34 @@ function runCalc() {
     `<div>Book Scanner Edge: <b class="${bkTkr>=0?'pos':'neg'}">${fmtPct(bkTkr)}</b> Taker &bull; <b class="${bkMkr>=0?'pos':'neg'}">${fmtPct(bkMkr)}</b> Maker ($0)</div>`;
 }
 
+const TR_PROVIDERS = [
+  { key: 'gemini', label: 'Gemini' },
+  { key: 'openai', label: 'OpenAI' },
+  { key: 'claude', label: 'Claude' },
+];
+const TR_SPORTS = ['NFL', 'NBA', 'NHL', 'NCAAB', 'NCAAF'];
+
+function pickMatrixCell(prov, sport) {
+  const modEl = document.getElementById('tr-model');
+  const spEl = document.getElementById('tr-sport');
+  if (modEl && prov) {
+    modEl.value = (modEl.value === prov && (!sport || spEl?.value === sport)) ? 'ALL_3' : prov;
+  }
+  if (spEl && sport) {
+    spEl.value = (spEl.value === sport && (!prov || modEl?.value === 'ALL_3')) ? 'ALL' : sport;
+  }
+  renderModelTracking();
+}
+
 function resetTrackingFilters() {
   const modEl = document.getElementById('tr-model');
-  if (modEl) modEl.value = ([...modEl.options].some(o => o.value === 'ACTIVE')) ? 'ACTIVE' : 'ALL';
-  ['tr-sport', 'tr-btype', 'tr-date'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = 'ALL';
-  });
+  if (modEl) modEl.value = 'ALL_3';
+  const spEl = document.getElementById('tr-sport');
+  if (spEl) spEl.value = 'ALL';
+  const btEl = document.getElementById('tr-btype');
+  if (btEl) btEl.value = 'ALL';
+  const dtEl = document.getElementById('tr-date');
+  if (dtEl) dtEl.value = 'CURRENT';
   renderModelTracking();
 }
 
@@ -6718,53 +6770,29 @@ function renderRecord(d) {
     : ((d && d.recent_settled) ? d.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
   const activeSet = new Set(d?.active_models || []);
 
-  // Populate clean Model & Date filter options (Active Production vs Retired Archive)
+  // Keep #tr-model strictly to the 3 AI Model Families (+ All 3) — zero raw config version spam
   const modSel = document.getElementById('tr-model');
-  if (modSel) {
-    const prev = modSel.dataset.userPicked ? (modSel.value || 'ACTIVE') : null;
-    const counts = {};
-    let activeCnt = 0;
-    all.forEach(t => {
-      const mv = String(t.model_version || '').trim() || '(unknown)';
-      counts[mv] = (counts[mv] || 0) + 1;
-      if (t.is_active_model || activeSet.has(mv)) activeCnt += 1;
-    });
-    const models = Object.keys(counts).sort();
-    const activeModels = models.filter(m => activeSet.has(m));
-    const retiredModels = models.filter(m => !activeSet.has(m));
+  if (modSel && !modSel.value) modSel.value = 'ALL_3';
 
-    let html = `<option value="ACTIVE">Current Production (${activeCnt})</option>` +
-      `<option value="ALL">All History — incl. Retired (${all.length})</option>`;
-    if (activeModels.length) {
-      html += `<optgroup label="Active Production Models">` +
-        activeModels.map(m => `<option value="${escHtml(m)}">${escHtml(m)} (${counts[m]})</option>`).join('') +
-        `</optgroup>`;
-    }
-    if (retiredModels.length) {
-      html += `<optgroup label="Retired / Historical Versions (Archive)">` +
-        retiredModels.map(m => `<option value="${escHtml(m)}">${escHtml(m)} (${counts[m]})</option>`).join('') +
-        `</optgroup>`;
-    }
-    modSel.innerHTML = html;
-    if (prev && [...modSel.options].some(o => o.value === prev)) {
-      modSel.value = prev;
-    } else {
-      modSel.value = activeCnt > 0 ? 'ACTIVE' : 'ALL';
-    }
-    if (!modSel.dataset.bound) {
-      modSel.addEventListener('change', () => { modSel.dataset.userPicked = '1'; });
-      modSel.dataset.bound = '1';
-    }
-  }
   const dtSel = document.getElementById('tr-date');
   if (dtSel) {
-    const prev = dtSel.value || 'ALL';
+    const prev = dtSel.dataset.userPicked ? (dtSel.value || 'CURRENT') : null;
     const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
     const latestDate = dates[0] || '';
-    dtSel.innerHTML = `<option value="ALL">All Dates (${dates.length})</option>` +
+    const activeCnt = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim())).length;
+    dtSel.innerHTML = `<option value="CURRENT">Current Models (${activeCnt})</option>` +
+      `<option value="ALL">All History (${all.length})</option>` +
       `<option value="LATEST">Latest Day${latestDate ? ' (' + latestDate + ')' : ''}</option>` +
       dates.map(dt => `<option value="${dt}">${dt}</option>`).join('');
-    if ([...dtSel.options].some(o => o.value === prev)) dtSel.value = prev;
+    if (prev && [...dtSel.options].some(o => o.value === prev)) {
+      dtSel.value = prev;
+    } else {
+      dtSel.value = activeCnt > 0 ? 'CURRENT' : 'ALL';
+    }
+    if (!dtSel.dataset.bound) {
+      dtSel.addEventListener('change', () => { dtSel.dataset.userPicked = '1'; });
+      dtSel.dataset.bound = '1';
+    }
   }
 
   document.getElementById('recs').innerHTML = (d.recommendations || []).map(r =>
@@ -6806,9 +6834,58 @@ function renderRecord(d) {
     const allCfgs = d.model_configs || [];
     const activeCfgs = allCfgs.filter(x => x.is_active || activeSet.has(x.model_version));
     const shownCfgs = activeCfgs.length ? activeCfgs : allCfgs;
-    cfgTbl.innerHTML = `<thead><tr><th>Active Model</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
+    cfgTbl.innerHTML = `<thead><tr><th>Active Config</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
       <tbody>${shownCfgs.map(x => `<tr><td><b>${escHtml(x.model_version)}</b> <span class="badge b-ap" style="font-size:9.5px;">Active</span></td><td>${escHtml(x.sport)}</td><td class="num">${x.min_ev_pct ?? '-'}%</td></tr>`).join('')}</tbody>`;
   }
+}
+
+function renderTrackingMatrix(modF, spF) {
+  const tbl = document.getElementById('tr-matrix-tbl');
+  if (!tbl) return;
+  const oosBySport = DATA?.model_arena?.oos_leaderboard?.by_sport || {};
+  const liveByProvSport = DATA?.model_arena?.live_leaderboard?.by_provider_sport || {};
+
+  const headCells = TR_PROVIDERS.map(p =>
+    `<th style="cursor:pointer;" onclick="pickMatrixCell('${p.key}', null)" title="Filter to ${p.label} across all 5 sports">${p.label}${modF === p.key ? ' <span class="mx-crown">Selected</span>' : ''}</th>`
+  ).join('');
+
+  const bodyRows = TR_SPORTS.map(sp => {
+    const oosRows = (oosBySport[sp] || []).filter(r => ['gemini', 'openai', 'claude'].includes(String(r.provider || '').toLowerCase()));
+    const byProv = {};
+    oosRows.forEach(r => { byProv[String(r.provider || '').toLowerCase()] = r; });
+    const bestLL = oosRows.length ? Math.min(...oosRows.map(r => Number(r.log_loss ?? 99))) : null;
+
+    const cells = TR_PROVIDERS.map(p => {
+      const r = byProv[p.key];
+      const live = (liveByProvSport[p.key] || {})[sp] || {};
+      const ll = (r && r.log_loss != null) ? Number(r.log_loss) : null;
+      const br = (r && r.brier != null) ? Number(r.brier) : null;
+      const isLead = (ll != null && bestLL != null && Math.abs(ll - bestLL) < 1e-6);
+      const isSel = (modF === p.key && (spF === sp || spF === 'ALL')) || (modF === 'ALL_3' && spF === sp);
+      const liveTxt = live.settled > 0
+        ? `${live.wins}W–${live.losses}L live`
+        : (live.pending > 0 ? `${live.pending} live tracked` : (sp === 'NCAAF' ? 'OOS ready' : 'Awaiting slate'));
+      const clvTxt = (live.clv_count > 0 && live.mean_clv_cents != null)
+        ? ` &bull; CLV ${live.mean_clv_cents >= 0 ? '+' : ''}${Number(live.mean_clv_cents).toFixed(2)}c`
+        : '';
+      return `<td>
+        <button class="mx-cell${isSel ? ' active' : ''}" onclick="pickMatrixCell('${p.key}','${sp}')" title="Filter Tracking to ${p.label} ${sp}">
+          <div class="mx-top">
+            <span>${ll != null ? 'LL ' + ll.toFixed(4) : '—'}</span>
+            ${isLead ? '<span class="mx-crown">#1</span>' : ''}
+          </div>
+          <div class="mx-sub">${br != null ? 'Brier ' + br.toFixed(4) : 'OOS pending'} &bull; ${liveTxt}${clvTxt}</div>
+        </button>
+      </td>`;
+    }).join('');
+
+    return `<tr>
+      <td class="mx-sport" onclick="pickMatrixCell(null,'${sp}')" title="Filter all 3 models to ${sp}">${sp}${spF === sp ? ' <span class="mx-crown">On</span>' : ''}</td>
+      ${cells}
+    </tr>`;
+  }).join('');
+
+  tbl.innerHTML = `<thead><tr><th style="width:92px;">Sport (5)</th>${headCells}</tr></thead><tbody>${bodyRows}</tbody>`;
 }
 
 function renderModelTracking() {
@@ -6817,35 +6894,66 @@ function renderModelTracking() {
     : ((DATA && DATA.recent_settled) ? DATA.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
   const activeSet = new Set(DATA?.active_models || []);
 
-  const modF = document.getElementById('tr-model')?.value || 'ACTIVE';
+  const modF = document.getElementById('tr-model')?.value || 'ALL_3';
   const spF = document.getElementById('tr-sport')?.value || 'ALL';
   const btF = document.getElementById('tr-btype')?.value || 'ALL';
-  const dtF = document.getElementById('tr-date')?.value || 'ALL';
+  const dtF = document.getElementById('tr-date')?.value || 'CURRENT';
   const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
   const latestDate = dates[0] || '';
 
-  const shown = all.filter(t => {
+  renderTrackingMatrix(modF, spF);
+
+  const provLabels = { ALL_3: 'All 3 Models', gemini: 'Gemini', openai: 'OpenAI', claude: 'Claude' };
+  const isArenaOnlyProv = (modF === 'openai' || modF === 'claude');
+
+  const shown = isArenaOnlyProv ? [] : all.filter(t => {
     const mv = String(t.model_version || '').trim() || '(unknown)';
-    if (modF === 'ACTIVE' && !(t.is_active_model || activeSet.has(mv))) return false;
-    if (modF !== 'ALL' && modF !== 'ACTIVE' && mv !== modF) return false;
-    const sp = String(t.sport || '').toUpperCase();
-    if (spF !== 'ALL' && sp !== spF) return false;
-    const bt = String(t.bet_type || (sp === 'NFL_PROPS' ? 'PROPS' : String(t.market_type || '').toUpperCase()));
+    if (dtF === 'CURRENT' && !(t.is_active_model || activeSet.has(mv))) return false;
+    const rawSp = String(t.sport || '').toUpperCase();
+    const normSp = (rawSp === 'NFL_PROPS') ? 'NFL' : rawSp;
+    if (spF !== 'ALL' && normSp !== spF) return false;
+    const bt = String(t.bet_type || (rawSp === 'NFL_PROPS' ? 'PROPS' : String(t.market_type || '').toUpperCase()));
     if (btF !== 'ALL' && bt !== btF) return false;
     const dt = String(t.event_date || '').slice(0, 10);
     if (dtF === 'LATEST' && latestDate && dt !== latestDate) return false;
-    if (dtF !== 'ALL' && dtF !== 'LATEST' && dt !== dtF) return false;
+    if (dtF !== 'ALL' && dtF !== 'CURRENT' && dtF !== 'LATEST' && dt !== dtF) return false;
     return true;
   });
 
   const scopeParts = [
-    modF === 'ACTIVE' ? 'Current Production' : (modF !== 'ALL' ? modF : null),
-    spF !== 'ALL' ? spF : null,
+    provLabels[modF] || modF,
+    spF !== 'ALL' ? spF : '5 Sports',
     btF !== 'ALL' ? btF : null,
-    dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : null),
+    dtF === 'CURRENT' ? 'Current Models' : (dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : 'All History')),
   ].filter(Boolean);
   const scopeBadge = document.getElementById('tr-scope-badge');
-  if (scopeBadge) scopeBadge.textContent = `${scopeParts.length ? scopeParts.join(' • ') : 'All History (incl. Retired)'} (${shown.length})`;
+
+  if (isArenaOnlyProv) {
+    const liveByP = DATA?.model_arena?.live_leaderboard?.by_provider?.[modF] || {};
+    const liveByPS = (DATA?.model_arena?.live_leaderboard?.by_provider_sport?.[modF] || {})[spF] || null;
+    const liveStat = (spF !== 'ALL' && liveByPS) ? liveByPS : liveByP;
+    const oosBySport = DATA?.model_arena?.oos_leaderboard?.by_sport || {};
+    const oosSports = spF !== 'ALL' ? [spF] : TR_SPORTS;
+    const oosHits = oosSports.map(s => (oosBySport[s] || []).find(r => String(r.provider || '').toLowerCase() === modF)).filter(Boolean);
+    const avgLL = oosHits.length ? (oosHits.reduce((a, r) => a + Number(r.log_loss), 0) / oosHits.length) : null;
+    const avgBr = oosHits.length ? (oosHits.reduce((a, r) => a + Number(r.brier), 0) / oosHits.length) : null;
+    const wins1 = oosSports.filter(s => {
+      const rs = (oosBySport[s] || []).filter(r => ['gemini', 'openai', 'claude'].includes(String(r.provider || '').toLowerCase()));
+      if (!rs.length) return false;
+      const best = Math.min(...rs.map(r => Number(r.log_loss ?? 99)));
+      const mine = rs.find(r => String(r.provider || '').toLowerCase() === modF);
+      return mine && Math.abs(Number(mine.log_loss) - best) < 1e-6;
+    }).length;
+    if (scopeBadge) scopeBadge.textContent = `${scopeParts.join(' • ')} (${liveStat.settled || 0} graded / ${liveStat.pending || 0} live)`;
+    document.getElementById('kpis').innerHTML = [
+      ['OOS Log-Loss (Walk-Forward)', avgLL != null ? avgLL.toFixed(4) : '&mdash;', `${oosHits.length}/${oosSports.length} sport(s) verified &bull; #1 in ${wins1}/${oosSports.length}`],
+      ['OOS Brier Score', avgBr != null ? avgBr.toFixed(4) : '&mdash;', 'Lower is better (walk-forward out-of-sample)'],
+      ['Live Graded Record', (liveStat.settled || 0) > 0 ? `${liveStat.wins}W&ndash;${liveStat.losses}L` : `0 graded`, `${liveStat.pending || 0} live upcoming contracts tracked`],
+      ['Live Closing Line Value', liveStat.mean_clv_cents != null ? `<span class="${cls(liveStat.mean_clv_cents)}">${liveStat.mean_clv_cents >= 0 ? '+' : ''}${Number(liveStat.mean_clv_cents).toFixed(2)}c</span>` : '&mdash;', liveStat.beat_close_pct != null ? `Beat close ${Number(liveStat.beat_close_pct).toFixed(1)}% (${liveStat.clv_count || 0} contracts)` : 'Awaiting live quotes'],
+    ].map(([lbl, v, s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+  } else {
+    if (scopeBadge) scopeBadge.textContent = `${scopeParts.join(' • ')} (${shown.length} graded)`;
+  }
 
   const n = shown.length;
   const w = shown.filter(t => t.status === 'WON').length;
@@ -6884,14 +6992,16 @@ function renderModelTracking() {
   const mMae = marginErrs.length ? (marginErrs.reduce((a, v) => a + Math.abs(v), 0) / marginErrs.length) : null;
   const tMae = totalErrs.length ? (totalErrs.reduce((a, v) => a + Math.abs(v), 0) / totalErrs.length) : null;
 
-  // 1. Dynamic KPI Strip
-  const wrDeltaHtml = wrDelta != null ? ` (<span class="${wrDelta >= 0 ? 'pos' : 'neg'}">${wrDelta >= 0 ? '+' : ''}${wrDelta.toFixed(1)}%</span>)` : '';
-  document.getElementById('kpis').innerHTML = [
-    ['Record vs Expected Win Rate', n ? `${w}W&ndash;${l}L` : '&mdash;', n ? `${wrPct.toFixed(1)}% actual vs ${expWrPct != null ? expWrPct.toFixed(1) + '%' : '—'} exp${wrDeltaHtml}` : 'No plays in filter'],
-    ['ROI (At My Bid / Fill Now)', mRoi != null ? `<span class="${cls(mRoi)}">${fmtPct(mRoi)}</span>` : '&mdash;', mRoi != null ? `Bid ${fmt$(mPnl)} &bull; Fill now <span class="${cls(tRoi)}">${fmtPct(tRoi)}</span> (${fmt$(tPnl)})` : 'No staked plays'],
-    ['Closing Line Value (CLV)', meanClv != null ? `<span class="${cls(meanClv)}">${meanClv >= 0 ? '+' : ''}${meanClv.toFixed(2)}c</span>` : '&mdash;', clvRows.length ? `Beat close ${beatClose.toFixed(0)}% across ${clvRows.length}/${n} plays` : 'No closing lines saved in filter'],
-    ['Projection Accuracy (MAE)', mMae != null ? `${mMae.toFixed(1)} <span style="font-size:13px;color:var(--muted);">pts</span>` : '&mdash;', mMae != null ? `Margin MAE ${mMae.toFixed(1)} &bull; Total MAE ${tMae.toFixed(1)} (${marginErrs.length} games)` : 'No final game scores in filter'],
-  ].map(([lbl, v, s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+  // 1. Dynamic KPI Strip (when All 3 or Gemini selected)
+  if (!isArenaOnlyProv) {
+    const wrDeltaHtml = wrDelta != null ? ` (<span class="${wrDelta >= 0 ? 'pos' : 'neg'}">${wrDelta >= 0 ? '+' : ''}${wrDelta.toFixed(1)}%</span>)` : '';
+    document.getElementById('kpis').innerHTML = [
+      ['Record vs Expected Win Rate', n ? `${w}W&ndash;${l}L` : '&mdash;', n ? `${wrPct.toFixed(1)}% actual vs ${expWrPct != null ? expWrPct.toFixed(1) + '%' : '—'} exp${wrDeltaHtml}` : 'No plays in filter'],
+      ['ROI (At My Bid / Fill Now)', mRoi != null ? `<span class="${cls(mRoi)}">${fmtPct(mRoi)}</span>` : '&mdash;', mRoi != null ? `Bid ${fmt$(mPnl)} &bull; Fill now <span class="${cls(tRoi)}">${fmtPct(tRoi)}</span> (${fmt$(tPnl)})` : 'No staked plays'],
+      ['Closing Line Value (CLV)', meanClv != null ? `<span class="${cls(meanClv)}">${meanClv >= 0 ? '+' : ''}${meanClv.toFixed(2)}c</span>` : '&mdash;', clvRows.length ? `Beat close ${beatClose.toFixed(0)}% across ${clvRows.length}/${n} plays` : 'No pre-tipoff closing lines saved yet'],
+      ['Projection Accuracy (MAE)', mMae != null ? `${mMae.toFixed(1)} <span style="font-size:13px;color:var(--muted);">pts</span>` : '&mdash;', mMae != null ? `Margin MAE ${mMae.toFixed(1)} &bull; Total MAE ${tMae.toFixed(1)} (${marginErrs.length} games)` : 'No final game scores in filter'],
+    ].map(([lbl, v, s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
+  }
 
   // 2. Calibration Chart SVG (Predicted Win % vs Actual Win %)
   const calSvg = document.getElementById('cal-chart');

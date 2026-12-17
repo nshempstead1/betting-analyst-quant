@@ -182,6 +182,13 @@ class LiveBoard(unittest.TestCase):
         now = datetime(2026, 12, 16, 20, 0, tzinfo=timezone.utc)
         self.assertNotIn("claude_v1", decide_due_jobs({"last_claude_v1_epoch": now.timestamp() - 60}, now))
 
+class NoMergeMarkers(unittest.TestCase):
+    def test_dashboard_source_has_no_merge_markers(self):
+        import pathlib
+        src = pathlib.Path(__file__).resolve().parents[1] / "src" / "betting_analyst" / "dashboard.py"
+        bad = [l for l in src.read_text().split("\n") if l.startswith("<" * 7 + " ") or l == "=" * 7 or l.startswith(">" * 7 + " ")]
+        self.assertEqual(bad, [])
+
 
 if __name__ == "__main__":
     unittest.main()

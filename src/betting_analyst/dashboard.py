@@ -1776,7 +1776,6 @@ DASHBOARD_HTML = """<!doctype html>
   .topbar-in { max-width:1420px; margin:0 auto; padding:0 18px; height:58px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
   .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:15px; letter-spacing:-0.3px; white-space:nowrap; }
   .brand-dot { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 10px rgba(34,197,94,0.75); }
-<<<<<<< HEAD
   .nav-tabs { display:flex; gap:4px; align-items:center; min-width:0; overflow-x:auto; scrollbar-width:none; }
   .ntab { white-space:nowrap; flex-shrink:0; }
   .top-right { flex-shrink:0; }
@@ -1784,11 +1783,9 @@ DASHBOARD_HTML = """<!doctype html>
   @media (min-width:861px) and (max-width:1600px) { .nav-tabs { gap:0; } .nav-tabs .ntab { padding-left:8px; padding-right:8px; font-size:12px; } }
   @media (min-width:861px) and (max-width:1420px) { #updated-pill { display:none; } }
   .ntab { cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted); padding:7px 14px; border-radius:9px; font-size:13px; font-weight:600; transition:all .12s; white-space:nowrap; }
-=======
   .nav-tabs { display:flex; gap:3px; align-items:center; overflow-x:auto; scrollbar-width:none; min-width:0; }
   .nav-tabs::-webkit-scrollbar { display:none; }
   .ntab { cursor:pointer; background:transparent; border:1px solid transparent; color:var(--muted); padding:6px 10px; border-radius:9px; font-size:12.5px; font-weight:600; transition:all .12s; white-space:nowrap; flex-shrink:0; }
->>>>>>> d9addfd (Enforce regular main lines for spreads/totals and expose Model Arena in mobile + desktop nav)
   .ntab:hover { color:var(--txt); background:rgba(255,255,255,0.04); }
   .ntab.active { background:var(--card); border-color:var(--border); color:#fff; }
   .top-right { display:flex; align-items:center; gap:8px; flex-shrink:0; }

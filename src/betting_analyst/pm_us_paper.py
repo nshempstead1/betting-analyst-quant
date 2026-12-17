@@ -1843,8 +1843,43 @@ def run_paper_snapshot(
         sim = proj["simulation"]
         drivers_txt = ", ".join(f"{d['feature']}({d['logit_contribution_home']:+.2f})" for d in proj["drivers"][:3])
 
-        # Immutable point-in-time archive row for EVERY matched game (prevents selection bias in future audits)
+        # Play the regular main line for SPREAD & TOTAL (closest to 50c midpoint -> deepest liquidity & Pinnacle match)
+        main_line_by_mtype: dict[str, tuple[float, dict[str, Any]]] = {}
+        for m in mkts:
+            mt_check = m.get("market_type")
+            if mt_check not in {"SPREAD", "TOTAL"}:
+                continue
+            sp_c = (m["yes_ask"] - m["yes_bid"]) * 100.0
+            if sp_c > max_spread_c:
+                continue
+            mid_y = 0.5 * (m["yes_bid"] + m["yes_ask"])
+            if not (main_min_p <= mid_y <= main_max_p):
+                continue
+            dist = abs(mid_y - 0.5) + (0.0 if (0.38 <= mid_y <= 0.62) else 1.0)
+            prev_ml = main_line_by_mtype.get(mt_check)
+            if prev_ml is None or dist < prev_ml[0]:
+                main_line_by_mtype[mt_check] = (dist, m)
+        allowed_main_slugs = {
+            mt_k: str(mkt_v.get("market_slug") or "")
+            for mt_k, (_, mkt_v) in main_line_by_mtype.items()
+            if mkt_v.get("market_slug")
+        }
+
+        # Immutable point-in-time archive row for EVERY matched game (powers Full Projections Explorer + unbiased audits)
         ml_mkt = next((m for m in mkts if m["market_type"] == "ML"), None)
+        sp_mkt = main_line_by_mtype["SPREAD"][1] if "SPREAD" in main_line_by_mtype else None
+        tot_mkt = main_line_by_mtype["TOTAL"][1] if "TOTAL" in main_line_by_mtype else None
+        sp_away_prob = None
+        if sp_mkt and sp_mkt.get("line") is not None:
+            sp_info_a = (sim.get("spreads") or {}).get(f"{-float(sp_mkt['line']):+.1f}")
+            if sp_info_a:
+                sp_away_prob = round(float(sp_info_a["away_cover_no_push"]), 4)
+        tot_over_prob = None
+        if tot_mkt and tot_mkt.get("line") is not None:
+            tot_info_a = (sim.get("totals") or {}).get(f"{float(tot_mkt['line']):.1f}")
+            if tot_info_a:
+                tot_over_prob = round(float(tot_info_a["over_no_push"]), 4)
+
         ml_sharp = (
             lookup_sharp_market_prob(
                 sharp_map, away_c, home_c, market_type="ML", side="NO", line=None, yes_is_home=False, event_date=mkts[0]["event_date"]
@@ -1868,33 +1903,26 @@ def run_paper_snapshot(
                 "pillar_probs": proj.get("pillar_probs"),
                 "exp_home": proj["exp_home"],
                 "exp_away": proj["exp_away"],
+                "margin_std": round(float(getattr(ens, "margin_std", 0.0) or 0.0), 3) or None,
+                "total_std": round(float(getattr(ens, "total_std", 0.0) or 0.0), 3) or None,
+                "ml_market_slug": ml_mkt["market_slug"] if ml_mkt else None,
                 "pm_ml_yes_bid": ml_mkt["yes_bid"] if ml_mkt else None,
                 "pm_ml_yes_ask": ml_mkt["yes_ask"] if ml_mkt else None,
                 "sharp_home_prob": round(float(ml_sharp["sharp_prob"]), 4) if ml_sharp else None,
+                "spread_market_slug": sp_mkt["market_slug"] if sp_mkt else None,
+                "main_spread_away_line": sp_mkt["line"] if sp_mkt else None,
+                "main_spread_yes_bid": sp_mkt["yes_bid"] if sp_mkt else None,
+                "main_spread_yes_ask": sp_mkt["yes_ask"] if sp_mkt else None,
+                "main_spread_away_prob": sp_away_prob,
+                "total_market_slug": tot_mkt["market_slug"] if tot_mkt else None,
+                "main_total_line": tot_mkt["line"] if tot_mkt else None,
+                "main_total_yes_bid": tot_mkt["yes_bid"] if tot_mkt else None,
+                "main_total_yes_ask": tot_mkt["yes_ask"] if tot_mkt else None,
+                "main_total_over_prob": tot_over_prob,
+                "drivers_summary": drivers_txt,
                 "pregame_notes": proj.get("override_notes", ""),
             }
         )
-
-        # Play the regular main line for SPREAD & TOTAL (closest to 50c midpoint -> deepest liquidity & Pinnacle match)
-        main_line_slug_by_mtype: dict[str, tuple[float, str]] = {}
-        for m in mkts:
-            mt_check = m.get("market_type")
-            if mt_check not in {"SPREAD", "TOTAL"}:
-                continue
-            sp_c = (m["yes_ask"] - m["yes_bid"]) * 100.0
-            if sp_c > max_spread_c:
-                continue
-            mid_y = 0.5 * (m["yes_bid"] + m["yes_ask"])
-            # Prefer regular lines inside [0.38, 0.62]; only fall back to [main_min_p, main_max_p] if none exist
-            if not (main_min_p <= mid_y <= main_max_p):
-                continue
-            dist = abs(mid_y - 0.5) + (0.0 if (0.38 <= mid_y <= 0.62) else 1.0)
-            prev_ml = main_line_slug_by_mtype.get(mt_check)
-            if prev_ml is None or dist < prev_ml[0]:
-                main_line_slug_by_mtype[mt_check] = (dist, str(m.get("market_slug") or ""))
-        allowed_main_slugs = {
-            mt_k: slug_v for mt_k, (_, slug_v) in main_line_slug_by_mtype.items() if slug_v
-        }
 
         # Keep at most the single best regular-line candidate per (game, market_type)
         best_per_game_mtype: dict[str, dict[str, Any]] = {}

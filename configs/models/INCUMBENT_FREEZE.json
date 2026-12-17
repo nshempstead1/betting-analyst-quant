@@ -1,8 +1,8 @@
 {
   "schema_version": "quant_lab_v2.incumbent_freeze.v1",
-  "frozen_utc": "2026-12-17T18:49:08Z",
-  "base_commit_sha": "d9addfdef07c4bdd5587730ecb7b04b7cef1c297",
-  "verified_deployed_server_sha": "d9addfdef07c4bdd5587730ecb7b04b7cef1c297",
+  "frozen_utc": "2026-12-17T20:44:45Z",
+  "base_commit_sha": "1fbe06b732b3604153449de17aa791a653fa082d",
+  "verified_deployed_server_sha": "1fbe06b732b3604153449de17aa791a653fa082d",
   "verified_deployed_host": "seeker-02",
   "policy": {
     "immutable_incumbents": true,
@@ -216,7 +216,7 @@
     }
   },
   "serving_module_hashes": {
-    "src/betting_analyst/pm_us_paper.py": "aa6406891c2f99a58c4a2e84d28e6cd48c9c30ec893fd55f2a83d6075f6372ba",
+    "src/betting_analyst/pm_us_paper.py": "f582f3a7985e338d46885492d1b7d10a60ca7a74d8083f6fe487fcb96e848fb9",
     "src/betting_analyst/pm_us_props.py": "bfffac264b91af5c0c0e580ff40a46b0f5ea2222fa5d0d60a0d7dfff5fa971b6",
     "src/betting_analyst/best_value.py": "afdb2f1534388776900eb3d0b9dd860923467ed82001b50ebb0ba9344fd98502",
     "src/betting_analyst/model_lab.py": "0cae6263c85ae81b42547cdb175832ff310cdb2d108eb46350412a3269a29c21"

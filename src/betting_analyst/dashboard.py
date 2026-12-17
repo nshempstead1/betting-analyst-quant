@@ -1009,6 +1009,15 @@ def _safe_mean(vals: list[float], ndigits: int = 4) -> float | None:
     return round(statistics.mean(vals), ndigits) if vals else None
 
 
+def _count_upcoming_slate_projections() -> int:
+    try:
+        from betting_analyst.projections_explorer import build_full_game_projections
+
+        return int(build_full_game_projections(include_sharp_cache=False).get("total_games") or 0)
+    except Exception:
+        return 0
+
+
 def _trade_unit_size(trade: dict[str, Any]) -> float:
     """Assign canonical unit size (0.0u / 0.5u / 1.0u / 1.5u) from tier & Kelly sizing."""
     tier = str(trade.get("confidence_tier") or "")
@@ -1568,6 +1577,7 @@ def build_dashboard_payload(
         "live_quotes_meta": dict(_LIVE_POLLER_META),
         "market_maker": market_maker_data,
         "model_arena": arena_payload,
+        "projections_count": _count_upcoming_slate_projections(),
         "quarantined_plays": quarantined_plays,
         "pending_plays": pending_plays[:60],
         "recent_settled": recent_settled,
@@ -1673,7 +1683,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v2';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v3';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -1934,6 +1944,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="brand"><span class="brand-dot"></span>Edge Model</div>
       <nav class="nav-tabs">
         <button id="nt-picks" class="ntab active" onclick="showTab('picks')">Model Plays (<span id="bv-cnt">0</span>)</button>
+        <button id="nt-proj" class="ntab" onclick="showTab('proj')">Projections (<span id="pr-cnt">0</span>)</button>
         <button id="nt-arena" class="ntab" onclick="showTab('arena')">Model Arena (<span id="ar-cnt">0</span>)</button>
         <button id="nt-books" class="ntab" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
         <button id="nt-mm" class="ntab" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
@@ -1962,9 +1973,10 @@ DASHBOARD_HTML = """<!doctype html>
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
         <div class="mob-desk-switch">
-          <button id="mds-picks" class="sp-btn active" onclick="showTab('picks')">Model Plays</button>
-          <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle Edge</button>
-          <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Model Arena</button>
+          <button id="mds-picks" class="sp-btn active" onclick="showTab('picks')">Plays</button>
+          <button id="mds-proj" class="sp-btn" onclick="showTab('proj')">Projections</button>
+          <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Arena</button>
+          <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle</button>
         </div>
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
@@ -2482,6 +2494,73 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
+  <!-- TAB PROJECTIONS: FULL SLATE MODEL PROJECTIONS & ANY-LINE CALCULATOR (ALL GAMES + NFL PLAYER PROPS) -->
+  <section id="tab-proj" class="hidden" style="display:grid;gap:14px;">
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <b style="font-size:14px;">Full Model Projections &amp; Any-Line Explorer</b>
+        <span id="pr-meta-pill" class="pill live">Loading slate...</span>
+      </div>
+      <div class="ctrl-row">
+        <div class="qbtns">
+          <button id="pr-mode-games" class="qbtn active" onclick="setProjView('games')">All Games</button>
+          <button id="pr-mode-props" class="qbtn" onclick="setProjView('props')">NFL Player Props</button>
+        </div>
+        <select id="pr-sport" onchange="renderProjections()">
+          <option value="ALL">All Sports</option>
+          <option value="NFL">NFL</option>
+          <option value="NBA">NBA</option>
+          <option value="NHL">NHL</option>
+          <option value="NCAAB">NCAAB</option>
+        </select>
+        <select id="pr-date" onchange="renderProjections()">
+          <option value="ALL">All Days</option>
+        </select>
+        <select id="pr-nfl-game" class="hidden" onchange="loadNflPropsProjections(true)">
+          <option value="">All Upcoming NFL Games</option>
+        </select>
+        <input id="pr-search" type="text" placeholder="Search team or player..." oninput="renderProjections()" style="width:170px;"/>
+        <button class="qbtn" onclick="reloadProjections()">&#8635; Reload</button>
+      </div>
+    </div>
+
+    <!-- INLINE ANY-LINE GAME CALCULATOR (opens when clicking any game row) -->
+    <div id="pr-calc-box" class="card hidden" style="border-color:rgba(56,189,248,0.45);display:grid;gap:12px;"></div>
+
+    <!-- INLINE ANY-LINE NFL PLAYER PROP CALCULATOR (shown in NFL Player Props mode) -->
+    <div id="pr-props-calc" class="card hidden" style="border-color:rgba(56,189,248,0.45);display:grid;gap:10px;">
+      <div class="bar-row" style="margin:0;">
+        <div>
+          <b style="font-size:13.5px;">Price Any Custom NFL Player Prop Line</b>
+          <div class="sub">Enter any active player, prop type, and custom yardage/catch/TD line to see exact upgraded model probability, Mean vs. Parametric Median, and live ESPN injury modifiers.</div>
+        </div>
+      </div>
+      <div class="ctrl-row" style="gap:8px;flex-wrap:wrap;">
+        <input id="pr-cp-player" type="text" placeholder="Player (e.g. George Kittle, Justin Herbert)..." style="min-width:210px;flex:1;"/>
+        <select id="pr-cp-type">
+          <option value="REC_YDS">Receiving Yards (REC_YDS)</option>
+          <option value="RUSH_YDS">Rushing Yards (RUSH_YDS)</option>
+          <option value="PASS_YDS">Passing Yards (PASS_YDS)</option>
+          <option value="REC">Receptions (REC)</option>
+          <option value="ANYTIME_TD">Anytime TD (ANYTIME_TD)</option>
+          <option value="RUSH_ATT">Rush Attempts (RUSH_ATT)</option>
+          <option value="PASS_COMP">Pass Completions (PASS_COMP)</option>
+          <option value="PASS_TD">Pass TDs (PASS_TD)</option>
+          <option value="INT">Interceptions (INT)</option>
+          <option value="SCRIM_YDS">Scrimmage Yards (SCRIM_YDS)</option>
+          <option value="PPR_FPTS">PPR Fantasy Pts (PPR_FPTS)</option>
+        </select>
+        <input id="pr-cp-line" type="number" step="0.5" value="54.5" style="width:92px;" placeholder="Line"/>
+        <button class="qbtn active" onclick="calcCustomNflProp()">Calculate Line</button>
+      </div>
+      <div id="pr-cp-out" class="sub"></div>
+    </div>
+
+    <div id="pr-body" class="card" style="display:grid;gap:10px;">
+      <div class="sub">Loading full model projections across NFL, NBA, NHL, and NCAAB...</div>
+    </div>
+  </section>
+
   <!-- TAB 3: MODEL TRACKING (FILTERABLE BY MODEL, SPORT, BET TYPE & DATE) -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
@@ -2754,15 +2833,17 @@ function showTab(t) {
     document.getElementById('btn-best-only')?.classList.remove('active');
   }
   document.getElementById('tab-picks')?.classList.toggle('hidden', !isDesk);
+  document.getElementById('tab-proj')?.classList.toggle('hidden', t !== 'proj');
   document.getElementById('tab-mm')?.classList.toggle('hidden', t !== 'mm');
   document.getElementById('tab-trade')?.classList.toggle('hidden', t !== 'trade');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
-  ['picks','books','mm','trade','account','record','arena'].forEach(k => {
+  ['picks','proj','books','mm','trade','account','record','arena'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
   });
   if (isDesk) renderBestValue();
+  if (t === 'proj') loadProjections(false);
   if (t === 'mm') renderMarketMaker();
   if (t === 'arena') renderArena();
   if (t === 'trade') initTradeTab();
@@ -2992,6 +3073,432 @@ async function triggerArenaScan() {
     if (btn) { btn.disabled = false; btn.innerHTML = '&#8635; Run 4-Way Scan'; }
     alert(String(err));
   }
+}
+
+// =========================================================================
+// FULL MODEL PROJECTIONS & ANY-LINE EXPLORER (ALL GAMES + NFL PLAYER PROPS)
+// =========================================================================
+let PROJ_VIEW = 'games';
+let PROJ_DATA = null;
+let PROJ_PROPS_DATA = null;
+let PROJ_SELECTED_SLUG = null;
+
+function setProjView(v) {
+  PROJ_VIEW = v || 'games';
+  document.getElementById('pr-mode-games')?.classList.toggle('active', PROJ_VIEW === 'games');
+  document.getElementById('pr-mode-props')?.classList.toggle('active', PROJ_VIEW === 'props');
+  document.getElementById('pr-sport')?.classList.toggle('hidden', PROJ_VIEW !== 'games');
+  document.getElementById('pr-date')?.classList.toggle('hidden', PROJ_VIEW !== 'games');
+  document.getElementById('pr-nfl-game')?.classList.toggle('hidden', PROJ_VIEW !== 'props');
+  document.getElementById('pr-props-calc')?.classList.toggle('hidden', PROJ_VIEW !== 'props');
+  if (PROJ_VIEW !== 'games') {
+    document.getElementById('pr-calc-box')?.classList.add('hidden');
+  }
+  if (PROJ_VIEW === 'props') {
+    loadNflPropsProjections(false);
+  } else {
+    renderProjections();
+  }
+}
+
+async function loadProjections(force) {
+  if (window.__STATIC_OVERVIEW__) return;
+  if (PROJ_DATA && !force) {
+    renderProjections();
+    return;
+  }
+  const bodyEl = document.getElementById('pr-body');
+  if (bodyEl && !PROJ_DATA) bodyEl.innerHTML = '<div class="sub" style="padding:14px;">Loading full upcoming slate projections...</div>';
+  try {
+    const r = await fetch('/api/projections');
+    PROJ_DATA = await r.json();
+    const prCnt = document.getElementById('pr-cnt');
+    if (prCnt) prCnt.textContent = String(PROJ_DATA.total_games || 0);
+    // Populate date dropdown
+    const dtSel = document.getElementById('pr-date');
+    if (dtSel) {
+      const prevV = dtSel.value || 'ALL';
+      const dates = [...new Set((PROJ_DATA.games || []).map(g => g.event_date).filter(Boolean))].sort();
+      dtSel.innerHTML = '<option value="ALL">All Days</option>' + dates.map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
+      if (dates.includes(prevV)) dtSel.value = prevV;
+    }
+    // Populate NFL game dropdown for Props sub-view
+    const nflSel = document.getElementById('pr-nfl-game');
+    if (nflSel) {
+      const prevG = nflSel.value || '';
+      const nflGs = (PROJ_DATA.games || []).filter(g => g.sport === 'NFL');
+      nflSel.innerHTML = '<option value="">All Upcoming NFL Games</option>' + nflGs.map(g => `<option value="${escHtml(g.event_slug)}">${escHtml(g.event_date)} &bull; ${escHtml(g.matchup)}</option>`).join('');
+      if (prevG) nflSel.value = prevG;
+    }
+    renderProjections();
+  } catch (err) {
+    if (bodyEl) bodyEl.innerHTML = `<div class="sub neg">Failed to load projections: ${escHtml(String(err))}</div>`;
+  }
+}
+
+async function reloadProjections() {
+  if (PROJ_VIEW === 'props') {
+    await loadNflPropsProjections(true);
+  } else {
+    await loadProjections(true);
+  }
+}
+
+function _prFmtTime(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16);
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  } catch (_) { return String(iso).slice(0, 16); }
+}
+
+function _prFmtSpread(away, home, awayMargin) {
+  const m = Number(awayMargin || 0);
+  if (Math.abs(m) < 0.05) return 'PK';
+  return m > 0 ? `${away} -${m.toFixed(1)}` : `${home} -${Math.abs(m).toFixed(1)}`;
+}
+
+function renderProjections() {
+  if (PROJ_VIEW === 'props') {
+    renderNflPropsProjections();
+    return;
+  }
+  const bodyEl = document.getElementById('pr-body');
+  const pillEl = document.getElementById('pr-meta-pill');
+  if (!bodyEl) return;
+  if (!PROJ_DATA || !(PROJ_DATA.games || []).length) {
+    bodyEl.innerHTML = '<div class="sub" style="padding:14px;">No upcoming full-slate game projections loaded yet. Click <b>&#8635; Reload</b>.</div>';
+    return;
+  }
+  const spFilt = document.getElementById('pr-sport')?.value || 'ALL';
+  const dtFilt = document.getElementById('pr-date')?.value || 'ALL';
+  const q = String(document.getElementById('pr-search')?.value || '').trim().toLowerCase();
+
+  let list = PROJ_DATA.games || [];
+  if (spFilt !== 'ALL') list = list.filter(g => g.sport === spFilt);
+  if (dtFilt !== 'ALL') list = list.filter(g => g.event_date === dtFilt);
+  if (q) {
+    list = list.filter(g =>
+      String(g.matchup || '').toLowerCase().includes(q)
+      || String(g.event_slug || '').toLowerCase().includes(q)
+      || String(g.sport || '').toLowerCase().includes(q)
+    );
+  }
+
+  if (pillEl) {
+    const byS = PROJ_DATA.by_sport || {};
+    const parts = Object.entries(byS).sort().map(([k, v]) => `${k} ${v}`).join(' • ');
+    pillEl.textContent = `${list.length}/${PROJ_DATA.total_games || 0} Games (${parts})`;
+  }
+
+  if (!list.length) {
+    bodyEl.innerHTML = '<div class="sub" style="padding:16px;text-align:center;">No games match those filters.</div>';
+    return;
+  }
+
+  const rowsHtml = list.map(g => {
+    const awayFav = Number(g.model_away_prob) >= 0.5;
+    const pmMl = (g.pm_ml_yes_bid != null && g.pm_ml_yes_ask != null)
+      ? `${(g.pm_ml_yes_bid * 100).toFixed(1)}&cent; / ${(g.pm_ml_yes_ask * 100).toFixed(1)}&cent;`
+      : '<span class="sub">—</span>';
+    const pinTxt = g.sharp_away_prob != null
+      ? `${(g.sharp_away_prob * 100).toFixed(1)}% / ${(g.sharp_home_prob * 100).toFixed(1)}%`
+      : '<span class="sub">—</span>';
+    const ensA = g.arena_ml_away?.ensemble_3llm;
+    const ensTxt = ensA != null
+      ? `<b class="pos">${(ensA * 100).toFixed(1)}%</b> / ${((1 - ensA) * 100).toFixed(1)}%`
+      : '<span class="sub">—</span>';
+    const spTxt = g.main_spread_away_line != null
+      ? `${escHtml(g.away_team)} ${Number(g.main_spread_away_line) >= 0 ? '+' : ''}${Number(g.main_spread_away_line).toFixed(1)} (${g.main_spread_away_prob != null ? (g.main_spread_away_prob * 100).toFixed(1) + '%' : '—'})`
+      : '<span class="sub">—</span>';
+    const totTxt = g.main_total_line != null
+      ? `O/U ${Number(g.main_total_line).toFixed(1)} (${g.main_total_over_prob != null ? 'O ' + (g.main_total_over_prob * 100).toFixed(1) + '%' : '—'})`
+      : '<span class="sub">—</span>';
+    const selCls = (g.event_slug === PROJ_SELECTED_SLUG) ? ' style="background:rgba(56,189,248,0.10);cursor:pointer;"' : ' style="cursor:pointer;"';
+    return `<tr${selCls} onclick="openGameLineCalc('${escHtml(g.event_slug)}')" title="Click to project ANY custom spread or total line for this game">
+      <td>
+        <div style="font-weight:700;">${escHtml(g.matchup)}</div>
+        <div class="sub" style="font-size:11px;"><span class="badge b-mod" style="font-size:10px;padding:1px 5px;">${escHtml(g.sport)}</span> ${_prFmtTime(g.start_time)}${g.pregame_notes ? ' &bull; ' + escHtml(g.pregame_notes).slice(0, 48) : ''}</div>
+      </td>
+      <td class="num"><b>${Number(g.exp_away).toFixed(1)} &ndash; ${Number(g.exp_home).toFixed(1)}</b><div class="sub" style="font-size:11px;">Tot ${Number(g.proj_total).toFixed(1)}</div></td>
+      <td class="num"><b>${escHtml(_prFmtSpread(g.away_team, g.home_team, g.proj_margin_away))}</b><div class="sub" style="font-size:11px;">${spTxt}</div></td>
+      <td class="num">${totTxt}</td>
+      <td class="num"><b class="${awayFav ? 'pos' : ''}">${(Number(g.model_away_prob) * 100).toFixed(1)}%</b> / <b class="${!awayFav ? 'pos' : ''}">${(Number(g.model_home_prob) * 100).toFixed(1)}%</b></td>
+      <td class="num blue">${pmMl}${g.quote_live ? '<div class="sub" style="font-size:10px;color:var(--green);">Live WS</div>' : ''}</td>
+      <td class="num">${pinTxt}</td>
+      <td class="num">${ensTxt}</td>
+      <td><button class="qbtn active" style="padding:4px 8px;font-size:11px;" onclick="event.stopPropagation();openGameLineCalc('${escHtml(g.event_slug)}')">Any Line</button></td>
+    </tr>`;
+  }).join('');
+
+  bodyEl.innerHTML = `
+    <div class="bar-row" style="margin:0;">
+      <div>
+        <b style="font-size:14px;">All Upcoming Model Projections (${list.length} Games)</b>
+        <div class="sub">Every matched game across NFL, NBA, NHL, and NCAAB (not filtered to +EV). Click any row to test <b>any custom spread or total line</b>. ML columns show <b>Away / Home</b>.</div>
+      </div>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr>
+        <th>Matchup / Start</th><th class="num">Proj Score</th><th class="num">Proj / Main Spread</th><th class="num">Main Total</th><th class="num">Model ML (A/H)</th><th class="num">PM Away ML</th><th class="num">Pinnacle (A/H)</th><th class="num">3-LLM Ens (A/H)</th><th>Custom</th>
+      </tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table></div>`;
+}
+
+function openGameLineCalc(eventSlug) {
+  const g = (PROJ_DATA?.games || []).find(x => x.event_slug === eventSlug);
+  const box = document.getElementById('pr-calc-box');
+  if (!g || !box) return;
+  PROJ_SELECTED_SLUG = eventSlug;
+  box.classList.remove('hidden');
+
+  const defSp = g.main_spread_away_line != null ? Number(g.main_spread_away_line) : (Math.round(-Number(g.proj_margin_away) * 2) / 2);
+  const defTot = g.main_total_line != null ? Number(g.main_total_line) : (Math.round(Number(g.proj_total) * 2) / 2);
+  const pp = g.pillar_probs || {};
+  const pillarTxt = ['elo','linear','xgb','mc']
+    .filter(k => pp[k] != null)
+    .map(k => `${k.toUpperCase()}: ${((1 - Number(pp[k])) * 100).toFixed(1)}% / ${(Number(pp[k]) * 100).toFixed(1)}%`)
+    .join(' &bull; ');
+  const am = g.arena_ml_away || {};
+  const llmTxt = ['claude','openai','gemini','ensemble_3llm']
+    .filter(k => am[k] != null)
+    .map(k => `${k === 'ensemble_3llm' ? '3-LLM Ens' : k.toUpperCase()}: ${(Number(am[k]) * 100).toFixed(1)}% ${escHtml(g.away_team)}`)
+    .join(' &bull; ');
+
+  box.innerHTML = `
+    <div class="bar-row" style="margin:0;">
+      <div>
+        <b style="font-size:15px;">${escHtml(g.matchup)}</b>
+        <span class="badge b-mod" style="margin-left:6px;">${escHtml(g.sport)}</span>
+        <span class="sub" style="margin-left:8px;">Proj Score: <b>${escHtml(g.away_team)} ${Number(g.exp_away).toFixed(1)} &ndash; ${escHtml(g.home_team)} ${Number(g.exp_home).toFixed(1)}</b> (Total <b>${Number(g.proj_total).toFixed(1)}</b>, &sigma;<sub>m</sub>=${g.margin_std}, &sigma;<sub>t</sub>=${g.total_std})</span>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        ${g.ml_market_slug ? `<button class="qbtn" onclick="loadTradeBook('${escHtml(g.ml_market_slug)}','YES');showTab('trade');">Open ML Book</button>` : ''}
+        ${g.spread_market_slug ? `<button class="qbtn" onclick="loadTradeBook('${escHtml(g.spread_market_slug)}','YES');showTab('trade');">Open Spread Book</button>` : ''}
+        ${g.total_market_slug ? `<button class="qbtn" onclick="loadTradeBook('${escHtml(g.total_market_slug)}','YES');showTab('trade');">Open Total Book</button>` : ''}
+        <button class="qbtn" onclick="document.getElementById('pr-calc-box').classList.add('hidden');PROJ_SELECTED_SLUG=null;">&times; Close</button>
+      </div>
+    </div>
+    <div class="sub" style="font-size:11.5px;">
+      <b>4 Pillars (Away/Home):</b> ${pillarTxt || '—'}
+      ${llmTxt ? `<br/><b>3-LLM Arena ML:</b> ${llmTxt}` : ''}
+      ${g.drivers_summary ? `<br/><b>Top Drivers:</b> ${escHtml(g.drivers_summary)}` : ''}
+      ${g.pregame_notes ? `<br/><b>Pregame Notes:</b> ${escHtml(g.pregame_notes)}` : ''}
+    </div>
+    <div class="two-col" style="gap:12px;">
+      <div style="background:rgba(15,23,42,0.55);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <b>Custom Spread (${escHtml(g.away_team)} Line)</b>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <button class="qbtn" style="padding:3px 7px;" onclick="stepCustomLine('SPREAD',-1)">-1</button>
+            <button class="qbtn" style="padding:3px 7px;" onclick="stepCustomLine('SPREAD',-0.5)">-0.5</button>
+            <input id="pr-sp-in" type="number" step="0.5" value="${defSp}" style="width:76px;text-align:center;font-weight:700;" oninput="calcCustomGameLine('SPREAD')"/>
+            <button class="qbtn" style="padding:3px 7px;" onclick="stepCustomLine('SPREAD',0.5)">+0.5</button>
+            <button class="qbtn" style="padding:3px 7px;" onclick="stepCustomLine('SPREAD',1)">+1</button>
+          </div>
+        </div>
+        <div id="pr-sp-out" class="sub">Calculating...</div>
+      </div>
+      <div style="background:rgba(15,23,42,0.55);border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:grid;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <b>Custom Total (Over / Under)</b>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <button class="qbtn" style="padding:3px 7px;" onclick="stepCustomLine('TOTAL',-1)">-1</button>
+            <button class="qbtn" style="padding:3px 7px;" onclick="stepCustomLine('TOTAL',-0.5)">-0.5</button>
+            <input id="pr-tot-in" type="number" step="0.5" value="${defTot}" style="width:76px;text-align:center;font-weight:700;" oninput="calcCustomGameLine('TOTAL')"/>
+            <button class="qbtn" style="padding:3px 7px;" onclick="stepCustomLine('TOTAL',0.5)">+0.5</button>
+            <button class="qbtn" style="padding:3px 7px;" onclick="stepCustomLine('TOTAL',1)">+1</button>
+          </div>
+        </div>
+        <div id="pr-tot-out" class="sub">Calculating...</div>
+      </div>
+    </div>`;
+
+  calcCustomGameLine('SPREAD');
+  calcCustomGameLine('TOTAL');
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  renderProjections();
+}
+
+function stepCustomLine(mt, delta) {
+  const el = document.getElementById(mt === 'SPREAD' ? 'pr-sp-in' : 'pr-tot-in');
+  if (!el) return;
+  const cur = Number(el.value || 0);
+  el.value = (cur + delta).toFixed(1);
+  calcCustomGameLine(mt);
+}
+
+async function calcCustomGameLine(mt) {
+  const g = (PROJ_DATA?.games || []).find(x => x.event_slug === PROJ_SELECTED_SLUG);
+  const el = document.getElementById(mt === 'SPREAD' ? 'pr-sp-in' : 'pr-tot-in');
+  const outEl = document.getElementById(mt === 'SPREAD' ? 'pr-sp-out' : 'pr-tot-out');
+  if (!g || !el || !outEl) return;
+  const ln = Number(el.value);
+  if (Number.isNaN(ln)) return;
+  try {
+    const qs = new URLSearchParams({
+      event_slug: g.event_slug,
+      market_type: mt,
+      line: String(ln),
+    });
+    const r = await fetch('/api/projections/line?' + qs.toString());
+    const d = await r.json();
+    if (!d.ok) {
+      outEl.innerHTML = `<span class="neg">${escHtml(d.error || 'Error')}</span>`;
+      return;
+    }
+    if (mt === 'SPREAD') {
+      const aLn = (d.away_line >= 0 ? '+' : '') + Number(d.away_line).toFixed(1);
+      const hLn = (d.home_line >= 0 ? '+' : '') + Number(d.home_line).toFixed(1);
+      const pushTxt = d.push_prob > 0.001 ? ` &bull; Push ${(d.push_prob * 100).toFixed(1)}%` : '';
+      outEl.innerHTML = `
+        <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;">
+          <span><b>${escHtml(g.away_team)} ${aLn}:</b> <b class="${d.away_cover_prob >= 0.5 ? 'pos' : ''}">${(d.away_cover_prob * 100).toFixed(1)}%</b> (${d.away_fair_cents.toFixed(1)}&cent; / ${escHtml(d.away_fair_odds)})</span>
+          <span><b>${escHtml(g.home_team)} ${hLn}:</b> <b class="${d.home_cover_prob >= 0.5 ? 'pos' : ''}">${(d.home_cover_prob * 100).toFixed(1)}%</b> (${d.home_fair_cents.toFixed(1)}&cent; / ${escHtml(d.home_fair_odds)})</span>
+        </div>
+        <div class="sub" style="font-size:11px;margin-top:4px;">Model projected margin: ${escHtml(_prFmtSpread(g.away_team, g.home_team, d.proj_away_margin))}${pushTxt}</div>`;
+    } else {
+      const pushTxt = d.push_prob > 0.001 ? ` &bull; Push ${(d.push_prob * 100).toFixed(1)}%` : '';
+      outEl.innerHTML = `
+        <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;">
+          <span><b>Over ${Number(d.total_line).toFixed(1)}:</b> <b class="${d.over_prob >= 0.5 ? 'pos' : ''}">${(d.over_prob * 100).toFixed(1)}%</b> (${d.over_fair_cents.toFixed(1)}&cent; / ${escHtml(d.over_fair_odds)})</span>
+          <span><b>Under ${Number(d.total_line).toFixed(1)}:</b> <b class="${d.under_prob >= 0.5 ? 'pos' : ''}">${(d.under_prob * 100).toFixed(1)}%</b> (${d.under_fair_cents.toFixed(1)}&cent; / ${escHtml(d.under_fair_odds)})</span>
+        </div>
+        <div class="sub" style="font-size:11px;margin-top:4px;">Model projected total: <b>${Number(d.proj_total).toFixed(1)}</b> (gap ${(Number(d.proj_total) - Number(d.total_line)) >= 0 ? '+' : ''}${(Number(d.proj_total) - Number(d.total_line)).toFixed(1)})${pushTxt}</div>`;
+    }
+  } catch (err) {
+    outEl.innerHTML = `<span class="neg">${escHtml(String(err))}</span>`;
+  }
+}
+
+async function loadNflPropsProjections(force) {
+  if (window.__STATIC_OVERVIEW__) return;
+  const evSlug = document.getElementById('pr-nfl-game')?.value || '';
+  if (PROJ_PROPS_DATA && !force && (PROJ_PROPS_DATA._evSlug || '') === evSlug) {
+    renderNflPropsProjections();
+    return;
+  }
+  const bodyEl = document.getElementById('pr-body');
+  if (bodyEl) bodyEl.innerHTML = '<div class="sub" style="padding:14px;">Loading upgraded NFL player prop projections (Mean, Median, Skew, Live ESPN Injuries)...</div>';
+  try {
+    const qs = new URLSearchParams();
+    if (evSlug) qs.set('event_slug', evSlug);
+    const r = await fetch('/api/projections/nfl-props' + (qs.toString() ? '?' + qs.toString() : ''));
+    PROJ_PROPS_DATA = await r.json();
+    PROJ_PROPS_DATA._evSlug = evSlug;
+    renderNflPropsProjections();
+  } catch (err) {
+    if (bodyEl) bodyEl.innerHTML = `<div class="sub neg">Failed to load NFL player props: ${escHtml(String(err))}</div>`;
+  }
+}
+
+function prefillCustomNflProp(name, ptype, line) {
+  const pe = document.getElementById('pr-cp-player');
+  const te = document.getElementById('pr-cp-type');
+  const le = document.getElementById('pr-cp-line');
+  if (pe) pe.value = name;
+  if (te) te.value = ptype;
+  if (le) le.value = String(line);
+  calcCustomNflProp();
+  document.getElementById('pr-props-calc')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+async function calcCustomNflProp() {
+  const player = String(document.getElementById('pr-cp-player')?.value || '').trim();
+  const ptype = String(document.getElementById('pr-cp-type')?.value || 'REC_YDS');
+  const line = Number(document.getElementById('pr-cp-line')?.value);
+  const outEl = document.getElementById('pr-cp-out');
+  if (!outEl) return;
+  if (!player || Number.isNaN(line)) {
+    outEl.innerHTML = '<span class="warn">Enter a player name and line (e.g. George Kittle, REC_YDS, 54.5).</span>';
+    return;
+  }
+  outEl.innerHTML = 'Calculating upgraded projection...';
+  try {
+    const qs = new URLSearchParams({ player, prop_type: ptype, line: String(line) });
+    const evSlug = document.getElementById('pr-nfl-game')?.value || '';
+    if (evSlug) qs.set('event_slug', evSlug);
+    const r = await fetch('/api/projections/nfl-props?' + qs.toString());
+    const d = await r.json();
+    const players = d.players || [];
+    if (!players.length) {
+      outEl.innerHTML = `<span class="warn">No matching active NFL player found for "${escHtml(player)}".</span>`;
+      return;
+    }
+    outEl.innerHTML = players.slice(0, 4).map(pl => {
+      const pr = (pl.props || [])[0];
+      if (!pr) return '';
+      const skewBadge = pr.right_skew_trap
+        ? '<span class="badge b-inj" style="margin-left:6px;">Right-Skew Trap</span>'
+        : (pr.skew_ratio >= 1.15 ? `<span class="badge b-mod" style="margin-left:6px;">Skew ${pr.skew_ratio}x</span>` : '');
+      const notesTxt = (pr.notes || []).length ? `<div class="sub" style="font-size:11px;margin-top:3px;"><b>Live Modifiers:</b> ${escHtml(pr.notes.join(' • '))}</div>` : '';
+      return `<div style="background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:9px;padding:9px 11px;margin-top:6px;">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;">
+          <span><b>${escHtml(pl.player_name)}</b> (${escHtml(pl.position)}, ${escHtml(pl.team)} vs ${escHtml(pl.opp_team || '—')}) &mdash; <b>${escHtml(pr.prop_type)} &ge; ${pr.line}</b>${pl.injury_status ? ` <span class="badge b-inj">${escHtml(pl.injury_status)}</span>` : ''}${skewBadge}</span>
+          <span>Over: <b class="${pr.prob_over >= 0.5 ? 'pos' : ''}">${(pr.prob_over * 100).toFixed(1)}%</b> (${pr.over_fair_cents.toFixed(1)}&cent; / ${escHtml(pr.over_fair_odds)}) &bull; Under: <b>${(pr.prob_under * 100).toFixed(1)}%</b> (${pr.under_fair_cents.toFixed(1)}&cent;)</span>
+        </div>
+        <div class="sub" style="font-size:11.5px;margin-top:4px;">
+          Proj Mean: <b>${pr.proj_mean}</b> &bull; Parametric Median: <b>${pr.proj_median}</b> &bull; Opp Def: ${pr.opp_mult}x &bull; Script/Env: ${pr.env_mult}x &bull; Inj Mult: ${pr.inj_mult}x &bull; Last 4: [${(pr.recent_last4 || []).join(', ')}]
+        </div>${notesTxt}
+      </div>`;
+    }).join('');
+  } catch (err) {
+    outEl.innerHTML = `<span class="neg">${escHtml(String(err))}</span>`;
+  }
+}
+
+function renderNflPropsProjections() {
+  const bodyEl = document.getElementById('pr-body');
+  const pillEl = document.getElementById('pr-meta-pill');
+  if (!bodyEl) return;
+  const d = PROJ_PROPS_DATA;
+  if (!d || !(d.players || []).length) {
+    bodyEl.innerHTML = '<div class="sub" style="padding:14px;">No NFL player projections loaded.</div>';
+    return;
+  }
+  const q = String(document.getElementById('pr-search')?.value || '').trim().toLowerCase();
+  let list = d.players || [];
+  if (q) {
+    list = list.filter(pl =>
+      String(pl.player_name || '').toLowerCase().includes(q)
+      || String(pl.team || '').toLowerCase().includes(q)
+      || String(pl.matchup || '').toLowerCase().includes(q)
+      || String(pl.position || '').toLowerCase().includes(q)
+    );
+  }
+  if (pillEl) pillEl.textContent = `${list.length} NFL Players (${d.model_version || 'nfl_props_v4'})`;
+
+  const rowsHtml = list.slice(0, 120).map(pl => {
+    const pCards = (pl.props || []).map(pr => {
+      const trap = pr.right_skew_trap ? ' <span class="badge b-inj" style="font-size:9.5px;">Skew</span>' : '';
+      return `<button class="qbtn" style="padding:3px 7px;font-size:11px;margin:2px;" onclick="prefillCustomNflProp('${escHtml(pl.player_name)}','${escHtml(pr.prop_type)}',${pr.line})" title="Click to test custom lines for ${escHtml(pl.player_name)} ${escHtml(pr.prop_type)}">
+        <b>${escHtml(pr.prop_type)}</b> ${pr.proj_mean} <span class="sub">(Med ${pr.proj_median})</span> &bull; &ge;${pr.line}: <b class="${pr.prob_over >= 0.5 ? 'pos' : ''}">${(pr.prob_over * 100).toFixed(0)}%</b>${trap}
+      </button>`;
+    }).join('');
+    const allNotes = [...new Set((pl.props || []).flatMap(pr => pr.notes || []))];
+    return `<tr>
+      <td>
+        <div style="font-weight:700;">${escHtml(pl.player_name)} <span class="badge b-mod" style="font-size:10px;padding:1px 5px;">${escHtml(pl.position)}</span>${pl.injury_status ? ` <span class="badge b-inj" style="font-size:10px;padding:1px 5px;">${escHtml(pl.injury_status)}</span>` : ''}</div>
+        <div class="sub" style="font-size:11px;">${escHtml(pl.team)} &bull; ${escHtml(pl.matchup)} (${escHtml(pl.event_date || '')})</div>
+      </td>
+      <td>${pCards}</td>
+      <td class="sub" style="font-size:11px;">${allNotes.length ? escHtml(allNotes.join(' • ')) : '—'}</td>
+    </tr>`;
+  }).join('');
+
+  bodyEl.innerHTML = `
+    <div class="bar-row" style="margin:0;">
+      <div>
+        <b style="font-size:14px;">All Upcoming NFL Player Projections (${list.length} Players)</b>
+        <div class="sub">Powered by <b>${escHtml(d.model_version || 'nfl_props_v4')}</b> (live ESPN defense/teammate injuries + OC regimes + QB scramble script + Mean/Median skew). Click any prop chip to price a custom line above.</div>
+      </div>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Player / Matchup</th><th>Projected Props (Mean / Median &amp; Ref Line %)</th><th>Live Injury &amp; Regime Modifiers</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table></div>`;
 }
 
 // =========================================================================
@@ -5798,6 +6305,8 @@ async function refresh() {
   renderMarketMaker();
   const arCntEl = document.getElementById('ar-cnt');
   if (arCntEl) arCntEl.textContent = String((DATA.model_arena?.consensus_board || []).length);
+  const prCntEl = document.getElementById('pr-cnt');
+  if (prCntEl && DATA.projections_count != null) prCntEl.textContent = String(DATA.projections_count);
   renderArena();
   renderRecord(DATA);
   runCalc();
@@ -5808,11 +6317,12 @@ if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
 // PWA Service Worker & Install Prompt + Mobile Bottom Nav Sync
 let _PWA_PROMPT = null;
 function _syncMobNav(t) {
-  const mActive = (t === 'books') ? 'picks' : t;
+  const mActive = (t === 'books' || t === 'proj') ? 'picks' : t;
   ['picks', 'arena', 'trade', 'mm', 'account', 'record'].forEach(k => {
     document.getElementById('mn-' + k)?.classList.toggle('active', k === mActive);
   });
   document.getElementById('mds-picks')?.classList.toggle('active', t === 'picks');
+  document.getElementById('mds-proj')?.classList.toggle('active', t === 'proj');
   document.getElementById('mds-books')?.classList.toggle('active', t === 'books');
   document.getElementById('mds-arena')?.classList.toggle('active', t === 'arena');
 }
@@ -6104,6 +6614,78 @@ def make_handler(
                 with refresh_lock:
                     st = dict(arena_scan_state)
                 self._send_json(200, {"ok": True, **st})
+            elif parsed.path == "/api/projections":
+                try:
+                    from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
+                    from betting_analyst.projections_explorer import build_full_game_projections
+
+                    ws_books, _ = load_fresh_ws_books(max_age_seconds=600.0)
+                    res = build_full_game_projections(
+                        arena_ledger_path=ledger_dir / "model_arena_ledger.jsonl",
+                        ws_live_books=ws_books,
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/projections/line":
+                qs = parse_qs(parsed.query)
+                ev_slug = (qs.get("event_slug") or [""])[0].strip()
+                mtype = (qs.get("market_type") or ["SPREAD"])[0].strip().upper()
+                raw_ln = (qs.get("line") or [""])[0].strip()
+                try:
+                    ln_val = float(raw_ln)
+                    from betting_analyst.projections_explorer import (
+                        build_full_game_projections,
+                        price_custom_game_line,
+                    )
+
+                    proj_all = build_full_game_projections(
+                        arena_ledger_path=ledger_dir / "model_arena_ledger.jsonl",
+                        include_sharp_cache=False,
+                    )
+                    game = next((g for g in (proj_all.get("games") or []) if g.get("event_slug") == ev_slug), None)
+                    if not game:
+                        self._send_json(404, {"ok": False, "error": f"Game not found in projections: {ev_slug}"})
+                    else:
+                        priced = price_custom_game_line(
+                            sport=game["sport"],
+                            exp_away=float(game["exp_away"]),
+                            exp_home=float(game["exp_home"]),
+                            market_type=mtype,
+                            line=ln_val,
+                            margin_std=game.get("margin_std"),
+                            total_std=game.get("total_std"),
+                        )
+                        self._send_json(200, {"ok": True, "event_slug": ev_slug, **priced})
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/projections/nfl-props":
+                qs = parse_qs(parsed.query)
+                ev_slug = (qs.get("event_slug") or [""])[0].strip() or None
+                player_q = (qs.get("player") or [""])[0].strip() or None
+                ptype_q = (qs.get("prop_type") or [""])[0].strip().upper() or None
+                raw_ln = (qs.get("line") or [""])[0].strip()
+                ln_val = float(raw_ln) if raw_ln else None
+                try:
+                    from betting_analyst.projections_explorer import (
+                        build_full_game_projections,
+                        build_nfl_player_prop_projections,
+                    )
+
+                    proj_all = build_full_game_projections(
+                        arena_ledger_path=ledger_dir / "model_arena_ledger.jsonl",
+                        include_sharp_cache=False,
+                    )
+                    res = build_nfl_player_prop_projections(
+                        games=proj_all.get("games") or [],
+                        event_slug=ev_slug,
+                        player_query=player_q,
+                        custom_prop_type=ptype_q,
+                        custom_line=ln_val,
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
             else:
                 self.send_response(404)
                 self.end_headers()

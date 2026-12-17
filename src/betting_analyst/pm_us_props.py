@@ -358,6 +358,147 @@ def detect_inverted_prop_rungs(props: Sequence[dict[str, Any]]) -> list[dict[str
     return inversions
 
 
+DEFAULT_PROP_REGIMES_PATH = Path("configs/overrides/nfl_prop_regimes.json")
+
+
+def load_nfl_prop_regimes(path: Path = DEFAULT_PROP_REGIMES_PATH) -> dict[str, dict[str, Any]]:
+    """Load optional team-level OC/QB regime-change overrides (e.g. mid-season playcaller swap)."""
+    p = Path(path)
+    if not p.exists():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            return {str(k).upper(): dict(v) for k, v in raw.items() if isinstance(v, dict)}
+    except Exception:
+        pass
+    return {}
+
+
+def compute_live_prop_injury_modifiers(
+    raw_inj_by_team: dict[str, list[dict[str, Any]]] | None,
+    df_players: pd.DataFrame,
+    *,
+    player_team: str,
+    opp_team: str,
+    player_pos: str,
+    player_norm: str,
+    prop_type: str,
+    max_boost: float = 1.14,
+    min_mult: float = 0.92,
+) -> tuple[float, list[str]]:
+    """Compute position-specific defensive injury & teammate-absence multipliers from ESPN NFL injury reports.
+
+    Examples:
+      - Opponent CB OUT (e.g. Deommodore Lenoir) -> boosts opposing WR receiving & QB passing props.
+      - Opponent LB/S OUT (e.g. Daiyan Henley) -> boosts opposing TE receiving/TD & mild RB boost.
+      - High-usage teammate WR/RB OUT (e.g. Kimani Vidal / Evans / Deebo) -> redistributes volume to active teammates.
+    """
+    if not raw_inj_by_team:
+        return 1.0, []
+
+    p_team = str(player_team or "").upper()
+    o_team = str(opp_team or "").upper()
+    p_pos = str(player_pos or "").upper()
+    ptype = str(prop_type or "").upper()
+    if ptype == "INT":
+        return 1.0, []
+
+    mult = 1.0
+    notes: list[str] = []
+
+    # 1. Opponent defensive absences (fresh Out/Doubtful, or IR only if newly placed this week to avoid double-counting stale IR)
+    opp_injs = raw_inj_by_team.get(o_team) or []
+    opp_cbs_out: list[str] = []
+    opp_lbs_s_out: list[str] = []
+    opp_dl_out: list[str] = []
+    for item in opp_injs:
+        mp = float(item.get("miss_prob", 0.0))
+        if mp < 0.70:
+            continue
+        st_low = str(item.get("status") or "").strip().lower()
+        cmt_low = str(item.get("comment") or "").strip().lower()
+        if "injured reserve" in st_low or st_low == "ir":
+            if not any(tok in cmt_low for tok in ("placed", "this week", "monday", "tuesday", "wednesday", "thursday")):
+                continue
+        dpos = str(item.get("pos") or "").upper()
+        dname = str(item.get("name") or "").strip()
+        if dpos in {"CB", "DB"}:
+            opp_cbs_out.append(dname)
+        elif dpos in {"LB", "ILB", "OLB", "MLB", "S", "SS", "FS"}:
+            opp_lbs_s_out.append(dname)
+        elif dpos in {"DE", "DT", "DL", "NT", "EDGE"}:
+            opp_dl_out.append(dname)
+
+    if opp_cbs_out:
+        n_cb = min(2, len(opp_cbs_out))
+        if p_pos == "WR" and ptype in {"REC", "REC_YDS", "ANYTIME_TD", "SCRIM_YDS", "PPR_FPTS"}:
+            boost = min(0.08, 0.045 * n_cb)
+            mult *= 1.0 + boost
+            notes.append(f"Opp CB OUT ({', '.join(opp_cbs_out[:2])} +{boost*100:.1f}%)")
+        elif p_pos == "QB" and ptype in {"PASS_YDS", "PASS_COMP", "PASS_TD", "PPR_FPTS"}:
+            boost = min(0.06, 0.03 * n_cb)
+            mult *= 1.0 + boost
+            notes.append(f"Opp CB OUT ({', '.join(opp_cbs_out[:2])} +{boost*100:.1f}%)")
+
+    if opp_lbs_s_out:
+        n_lb = min(2, len(opp_lbs_s_out))
+        if p_pos == "TE" and ptype in {"REC", "REC_YDS", "ANYTIME_TD", "SCRIM_YDS", "PPR_FPTS"}:
+            boost = min(0.09, 0.05 * n_lb)
+            mult *= 1.0 + boost
+            notes.append(f"Opp LB/S OUT ({', '.join(opp_lbs_s_out[:2])} +{boost*100:.1f}%)")
+        elif p_pos == "RB" and ptype in {"RUSH_YDS", "RUSH_ATT", "REC", "REC_YDS", "SCRIM_YDS", "PPR_FPTS"}:
+            boost = min(0.05, 0.025 * n_lb)
+            mult *= 1.0 + boost
+            notes.append(f"Opp LB/S OUT ({', '.join(opp_lbs_s_out[:2])} +{boost*100:.1f}%)")
+
+    if opp_dl_out:
+        n_dl = min(2, len(opp_dl_out))
+        if p_pos == "RB" and ptype in {"RUSH_YDS", "RUSH_ATT", "SCRIM_YDS"}:
+            boost = min(0.05, 0.025 * n_dl)
+            mult *= 1.0 + boost
+            notes.append(f"Opp DL OUT ({', '.join(opp_dl_out[:2])} +{boost*100:.1f}%)")
+
+    # 2. High-usage teammate offensive absences (usage-weighted volume funnel, miss_prob >= 0.70)
+    team_injs = raw_inj_by_team.get(p_team) or []
+    if team_injs and not df_players.empty:
+        cur_season = int(df_players["season"].max())
+        t_df = df_players[(df_players["season"] == cur_season) & (df_players["team"] == p_team)]
+        for item in team_injs:
+            mp = float(item.get("miss_prob", 0.0))
+            if mp < 0.70:
+                continue
+            tname = normalize_player_name(item.get("name", ""))
+            if not tname or tname == player_norm:
+                continue
+            tpos = str(item.get("pos") or "").upper()
+            if tpos not in {"WR", "TE", "RB"}:
+                continue
+            sub_t = t_df[t_df["player_norm"] == tname].sort_values("week").tail(6)
+            if sub_t.empty:
+                continue
+            avg_tgts = float(sub_t["targets"].mean()) if "targets" in sub_t.columns else 0.0
+            avg_carries = float(sub_t["carries"].mean()) if "carries" in sub_t.columns else 0.0
+
+            if tpos in {"WR", "TE"} and avg_tgts >= 5.0:
+                if p_pos in {"WR", "TE"} and ptype in {"REC", "REC_YDS", "ANYTIME_TD", "SCRIM_YDS", "PPR_FPTS"}:
+                    boost = min(0.08, 0.011 * avg_tgts)
+                    mult *= 1.0 + boost
+                    notes.append(f"Tm {tpos} OUT ({item.get('name')} +{boost*100:.1f}%)")
+            elif tpos == "RB" and avg_carries >= 7.0:
+                if p_pos == "RB" and ptype in {"RUSH_YDS", "RUSH_ATT", "SCRIM_YDS", "ANYTIME_TD", "PPR_FPTS"}:
+                    boost = min(0.10, 0.008 * avg_carries)
+                    mult *= 1.0 + boost
+                    notes.append(f"Tm RB OUT ({item.get('name')} +{boost*100:.1f}%)")
+                elif p_pos == "QB" and ptype in {"RUSH_YDS", "RUSH_ATT", "PASS_ATT", "PASS_YDS"}:
+                    boost = 0.03
+                    mult *= 1.0 + boost
+                    notes.append(f"Tm RB OUT ({item.get('name')} +3.0%)")
+
+    mult = round(float(np.clip(mult, min_mult, max_boost)), 4)
+    return mult, notes[:3]
+
+
 def project_player_prop_prob(
     player_df: pd.DataFrame,
     stat_col: str,
@@ -366,14 +507,23 @@ def project_player_prop_prob(
     opp_multiplier: float = 1.0,
     proj_cfg: dict[str, Any] | None = None,
     game_env_multiplier: float = 1.0,
+    injury_context_multiplier: float = 1.0,
+    regime_override_decay: float | None = None,
 ) -> dict[str, Any] | None:
-    """Fit recency-weighted parametric distribution for a player's stat and return P(stat >= line)."""
+    """Fit recency-weighted parametric distribution for a player's stat and return P(stat >= line).
+
+    Includes automatic regime-shift recency acceleration (for mid-season OC/role shifts) and
+    parametric median + right-skew trap diagnostics (`proj_median`, `skew_ratio`, `right_skew_trap`).
+    """
     cfg = proj_cfg or {}
     min_games = int(cfg.get("min_games_required", 3))
     decay = float(cfg.get("recent_decay", 0.68))
     emp_w = float(cfg.get("empirical_anchor_weight", 0.15))
     tail_damp = float(cfg.get("tail_shrinkage_toward_half", 0.0))
     min_avg_usage = float(cfg.get("min_recent_usage", 0.0))
+    regime_shift_enabled = bool(cfg.get("regime_shift_enabled", False))
+    regime_shift_z = float(cfg.get("regime_shift_z_threshold", 1.15))
+    regime_shift_decay = float(cfg.get("regime_shift_decay", 0.58))
 
     if player_df.empty:
         return None
@@ -398,16 +548,33 @@ def project_player_prop_prob(
 
     vals = work[stat_col].to_numpy(dtype=np.float64)
     n = len(vals)
+
+    # Regime-change recency acceleration: explicit team OC/QB override OR statistical usage/stat shift
+    regime_shifted = False
+    eff_decay = decay
+    if regime_override_decay is not None:
+        eff_decay = min(eff_decay, float(regime_override_decay))
+        regime_shifted = True
+    elif regime_shift_enabled and n >= 6:
+        early = vals[:-3]
+        recent3 = vals[-3:]
+        early_std = float(np.std(early))
+        if early_std > 1e-3:
+            z_shift = abs(float(np.mean(recent3)) - float(np.mean(early))) / early_std
+            if z_shift >= regime_shift_z:
+                eff_decay = min(eff_decay, regime_shift_decay)
+                regime_shifted = True
+
     # Exponential recency weights (most recent game has weight 1.0)
     ages = np.arange(n - 1, -1, -1, dtype=np.float64)
-    w = np.power(decay, ages)
+    w = np.power(eff_decay, ages)
     w /= w.sum()
 
     w_mean = float(np.sum(w * vals))
     w_var = float(np.sum(w * (vals - w_mean) ** 2))
     # Effective sample bias correction
     w_std = math.sqrt(max(0.0, w_var))
-    eff_mult = float(np.clip(opp_multiplier * game_env_multiplier, 0.78, 1.28))
+    eff_mult = float(np.clip(opp_multiplier * game_env_multiplier * injury_context_multiplier, 0.75, 1.32))
     adj_mean = max(0.01, w_mean * eff_mult)
     adj_std = w_std * eff_mult
 
@@ -421,6 +588,7 @@ def project_player_prop_prob(
         shape = 1.0 / (cv ** 2)
         scale = adj_mean / shape
         p_param = float(scipy_gamma.sf(max(0.0, line - 0.5), a=shape, scale=scale))
+        proj_median = float(scipy_gamma.ppf(0.5, a=shape, scale=scale))
     elif dist_family == "yardage":
         # Zero-inflated Gamma captures NFL WR/TE/RB right-skew + occasional 0-yard games
         pos_mask = vals > 0.5
@@ -439,6 +607,11 @@ def project_player_prop_prob(
         shape = 1.0 / (cv ** 2)
         scale = pos_mean / shape
         p_param = (1.0 - p_zero) * float(scipy_gamma.sf(max(0.0, line - 0.5), a=shape, scale=scale))
+        if p_zero >= 0.5:
+            proj_median = 0.0
+        else:
+            cond_q = (0.5 - p_zero) / max(1e-6, 1.0 - p_zero)
+            proj_median = float(scipy_gamma.ppf(cond_q, a=shape, scale=scale))
     else:
         # Discrete counts: Negative Binomial when overdispersed, else Poisson
         k_thresh = max(1, int(math.ceil(line)))
@@ -448,23 +621,39 @@ def project_player_prop_prob(
             r_nb = float(np.clip(r_nb, 0.5, 40.0))
             p_nb = r_nb / (r_nb + adj_mean)
             p_param = float(scipy_nbinom.sf(k_thresh - 1, r_nb, p_nb))
+            proj_median = float(scipy_nbinom.ppf(0.5, r_nb, p_nb))
         else:
             p_param = float(scipy_poisson.sf(k_thresh - 1, adj_mean))
+            proj_median = float(scipy_poisson.ppf(0.5, adj_mean))
 
     # Mildly anchor small-sample parametric tails with recency-weighted empirical hit rate
     raw_prob = float(np.clip((1.0 - emp_w) * p_param + emp_w * emp_hit, 0.015, 0.985))
-    # Optional logit temperature damping (curbs small-sample tail overconfidence in v2)
+    # Optional logit temperature damping (curbs small-sample tail overconfidence in v2+)
     if tail_damp > 0.0:
         logit_p = math.log(raw_prob / (1.0 - raw_prob))
         damped_logit = logit_p * (1.0 - min(0.5, tail_damp))
         raw_prob = float(np.clip(1.0 / (1.0 + math.exp(-damped_logit)), 0.02, 0.98))
 
+    # Right-skew trap diagnostic (e.g. backup RB mean 34.5 > 29.5 line while median is 24.0 < 29.5)
+    skew_ratio = round(adj_mean / max(1.0, proj_median), 3) if proj_median > 0 else round(adj_mean, 3)
+    right_skew_trap = bool(
+        dist_family == "yardage"
+        and adj_mean >= line
+        and proj_median < line - 1.0
+        and skew_ratio >= 1.14
+    )
+
     return {
         "prob_yes": round(raw_prob, 5),
         "proj_mean": round(adj_mean, 2),
+        "proj_median": round(proj_median, 2),
+        "skew_ratio": skew_ratio,
+        "right_skew_trap": right_skew_trap,
+        "regime_shifted": regime_shifted,
         "w_mean_raw": round(w_mean, 2),
         "opp_mult": round(opp_multiplier, 3),
         "game_env_mult": round(game_env_multiplier, 3),
+        "inj_ctx_mult": round(injury_context_multiplier, 3),
         "n_games": int(n),
         "emp_hit_rate": round(emp_hit, 4),
         "recent_last4": recent_last4,
@@ -577,19 +766,24 @@ def run_nfl_props_snapshot(
     known_nfl = set(df_players["team"].dropna().astype(str).unique())
     sharp_props, sharp_src = load_live_sharp_nfl_props()
 
-    # Wire live ESPN NFL injury reports so OUT/IR/Doubtful players are never recommended
+    # Wire live ESPN NFL injury reports for both player exclusions AND defense/teammate funnel modifiers
+    raw_inj: dict[str, list[dict[str, Any]]] = {}
     inj_by_player: dict[str, dict[str, Any]] = {}
     try:
         from betting_analyst.pregame_intel import _fetch_espn_injuries_cached
 
-        raw_inj = _fetch_espn_injuries_cached("NFL")
-        for _tc, plist in (raw_inj or {}).items():
+        raw_inj = _fetch_espn_injuries_cached("NFL") or {}
+        for _tc, plist in raw_inj.items():
             for item in plist:
                 pnorm = normalize_player_name(item.get("name", ""))
                 if pnorm:
                     inj_by_player[pnorm] = item
     except Exception:
+        raw_inj = {}
         inj_by_player = {}
+
+    prop_regimes = load_nfl_prop_regimes()
+    use_inj_ctx = bool(proj_cfg.get("use_live_injury_modifiers", True))
 
     client = PolymarketUS()  # Keyless public client ONLY
     events: list[dict[str, Any]] = []
@@ -626,7 +820,7 @@ def run_nfl_props_snapshot(
         model_nfl_env = {}
 
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(f"\n[Polymarket US NFL Props] Model={model_ver} | Loaded {len(events)} NFL events | SharpProps={sharp_src} | ESPNInj={len(inj_by_player)} | ModelEnvs={len(model_nfl_env)} @ {now_utc}")
+    print(f"\n[Polymarket US NFL Props] Model={model_ver} | Loaded {len(events)} NFL events | SharpProps={sharp_src} | ESPNInj={len(inj_by_player)} | Regimes={len(prop_regimes)} | ModelEnvs={len(model_nfl_env)} @ {now_utc}")
 
     candidates: list[dict[str, Any]] = []
     all_inversions: list[dict[str, Any]] = []
@@ -702,17 +896,42 @@ def run_nfl_props_snapshot(
                 opp_m = pos_opp_mults.get((opp_team, player_pos, p["stat_col"]), opp_mults.get((opp_team, p["stat_col"]), 1.0))
             else:
                 opp_m = opp_mults.get((opp_team, p["stat_col"]), 1.0)
-            # Combine game-total environment with mild team-script adjustment (favorites rush more, underdogs pass more)
+            # Combine game-total environment with position-aware team-script adjustment:
+            # RBs rush MORE when leading (+wp_delta), whereas QBs scramble & pass MORE when trailing (-wp_delta).
             prop_env = 1.0 if p["prop_type"] == "INT" else game_env_m
             if ev_home_wp is not None and spread_script_strength > 0.0 and p["prop_type"] != "INT":
                 team_wp = ev_home_wp if player_team == home_c else (1.0 - ev_home_wp)
                 wp_delta = team_wp - 0.50  # +favorite, -underdog
                 if p["prop_type"] in {"RUSH_YDS", "RUSH_ATT"}:
-                    prop_env *= float(np.clip(1.0 + spread_script_strength * wp_delta, 0.92, 1.08))
+                    if player_pos == "QB":
+                        prop_env *= float(np.clip(1.0 - 0.65 * spread_script_strength * wp_delta, 0.93, 1.09))
+                    else:
+                        prop_env *= float(np.clip(1.0 + spread_script_strength * wp_delta, 0.92, 1.08))
                 elif p["prop_type"] in {"PASS_YDS", "PASS_ATT", "PASS_COMP", "REC", "REC_YDS"}:
                     prop_env *= float(np.clip(1.0 - 0.5 * spread_script_strength * wp_delta, 0.94, 1.06))
                 elif p["prop_type"] in {"ANYTIME_TD", "PASS_TD", "PPR_FPTS"}:
                     prop_env *= float(np.clip(1.0 + 0.6 * spread_script_strength * wp_delta, 0.94, 1.06))
+
+            # Position-specific ESPN defensive injury & teammate-out modifiers
+            inj_ctx_m, ctx_notes = (
+                compute_live_prop_injury_modifiers(
+                    raw_inj,
+                    df_players,
+                    player_team=player_team,
+                    opp_team=opp_team,
+                    player_pos=player_pos,
+                    player_norm=p["player_norm"],
+                    prop_type=p["prop_type"],
+                )
+                if use_inj_ctx
+                else (1.0, [])
+            )
+            # Optional team-level OC/QB regime-change override (e.g. mid-season playcaller swap)
+            reg_info = prop_regimes.get(player_team) or {}
+            reg_decay = float(reg_info["recent_decay"]) if reg_info.get("recent_decay") is not None else None
+            if reg_info.get("note"):
+                ctx_notes.append(f"Regime: {reg_info['note']}")
+
             proj = project_player_prop_prob(
                 p_sub,
                 stat_col=p["stat_col"],
@@ -721,6 +940,8 @@ def run_nfl_props_snapshot(
                 opp_multiplier=opp_m,
                 proj_cfg=proj_cfg,
                 game_env_multiplier=prop_env,
+                injury_context_multiplier=inj_ctx_m,
+                regime_override_decay=reg_decay,
             )
             if proj is None:
                 continue
@@ -773,10 +994,29 @@ def run_nfl_props_snapshot(
 
                 sel_lbl = f"{p['player_raw']} {p['prop_type']} {'>=' if side == 'YES' else '<'}{p['line']:g} ({side})"
                 inj_mp = float(inj_rec.get("miss_prob", 0.0)) if inj_rec else 0.0
-                inj_note = f"{inj_rec.get('status', 'Q')}: {inj_rec.get('comment', '')}".strip(": ") if (inj_rec and inj_mp >= 0.15) else ""
-                # Sample-size & injury uncertainty (higher when fewer games or Questionable)
+                note_parts: list[str] = []
+                if inj_rec and inj_mp >= 0.15:
+                    note_parts.append(f"{inj_rec.get('status', 'Q')}: {inj_rec.get('comment', '')}".strip(": "))
+                if ctx_notes:
+                    note_parts.extend(ctx_notes)
+                if proj.get("right_skew_trap") and side == "YES":
+                    note_parts.append(f"Right-skew (Mean {proj['proj_mean']:.1f} > Med {proj['proj_median']:.1f})")
+                inj_note = " | ".join(x for x in note_parts if x)
+
+                # Sample-size, injury & regime-shift uncertainty
                 n_g = max(1, int(proj["n_games"]))
-                prop_unc = round(float(np.clip(0.08 / math.sqrt(n_g) + (0.04 if inj_mp >= 0.15 else 0.0), 0.015, 0.12)), 4)
+                prop_unc = round(
+                    float(
+                        np.clip(
+                            0.08 / math.sqrt(n_g)
+                            + (0.04 if inj_mp >= 0.15 else 0.0)
+                            + (0.03 if proj.get("regime_shifted") else 0.0),
+                            0.015,
+                            0.14,
+                        )
+                    ),
+                    4,
+                )
                 cand = {
                     "trade_id": f"{model_ver}__{p['market_slug']}__{side}",
                     "model_version": model_ver,
@@ -818,8 +1058,13 @@ def run_nfl_props_snapshot(
                     "edge_cents": round(edge_c, 2),
                     "fee_adj_ev_pct": round(ev_pct, 2),
                     "proj_mean": proj["proj_mean"],
+                    "proj_median": proj["proj_median"],
+                    "skew_ratio": proj["skew_ratio"],
+                    "right_skew_trap": proj["right_skew_trap"],
+                    "regime_shifted": proj["regime_shifted"],
                     "opp_mult": proj["opp_mult"],
                     "game_env_mult": proj["game_env_mult"],
+                    "inj_ctx_mult": proj["inj_ctx_mult"],
                     "n_games": proj["n_games"],
                     "recent_last4": proj["recent_last4"],
                     "confidence_tier": tier,
@@ -974,9 +1219,11 @@ def format_props_card(trades: Sequence[dict[str, Any]], top_n: int = 15) -> str:
             f"{t['fee_adj_ev_pct']:>+6.2f}% ${t['paper_stake_usd']:>6.2f}"
         )
         dep = f"BookTop3: ${t['top3_book_depth_usd']:,.0f}" if t.get("top3_book_depth_usd") is not None else "Book: n/a"
+        med_s = f"/Med={t['proj_median']:.1f}" if t.get("proj_median") is not None else ""
+        ctx_s = f" | Ctx: {t['pregame_notes']}" if t.get("pregame_notes") else ""
         lines.append(
-            f"   -> {t['player_team']} vs {t['opp_team']} | ProjAvg={t['proj_mean']:.1f} (OppMult={t['opp_mult']:.2f}x, Last4={t['recent_last4']}) | "
-            f"Raw={t['raw_model_prob']*100:.1f}% vs Mid={t['market_mid_prob']*100:.1f}% | MakerEV={t['maker_ev_pct']:+.1f}% | {dep}"
+            f"   -> {t['player_team']} vs {t['opp_team']} | ProjAvg={t['proj_mean']:.1f}{med_s} (OppMult={t['opp_mult']:.2f}x, Last4={t['recent_last4']}) | "
+            f"Raw={t['raw_model_prob']*100:.1f}% vs Mid={t['market_mid_prob']*100:.1f}% | MakerEV={t['maker_ev_pct']:+.1f}% | {dep}{ctx_s}"
         )
     return "\n".join(lines)
 

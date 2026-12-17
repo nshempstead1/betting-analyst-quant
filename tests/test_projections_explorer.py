@@ -447,6 +447,82 @@ class TestProjectionsExplorer(unittest.TestCase):
             self.assertFalse(by_id["s_retired_pre_clv"]["is_active_model"])
             self.assertEqual(by_id["s_retired_pre_clv"]["clv_cents"], 3.5)
 
+    def test_kenpom_csv_no_collision_and_full_aliases(self) -> None:
+        from betting_analyst.ncaab_data import (
+            build_team_matcher,
+            load_optional_kenpom_csv,
+            resolve_ncaab_team,
+        )
+
+        known = [
+            "Texas A&M",
+            "Texas A&M-Corpus Christi",
+            "USC",
+            "South Carolina Upstate",
+            "Pennsylvania",
+            "Penn St.",
+            "App St.",
+            "Florida International",
+            "Hawai'i",
+            "San José St.",
+            "Queens University",
+            "Loyola Maryland",
+            "Seattle U",
+            "SE Louisiana",
+            "UAlbany",
+            "American University",
+            "IU Indianapolis",
+            "Duke",
+        ]
+        rows = [
+            ("Texas A&M", 119.12, 95.75, 76.81, 23.38),
+            ("Texas A&M Corpus Chris", 103.39, 106.91, 68.91, -3.53),
+            ("USC", 118.00, 94.36, 70.00, 23.64),
+            ("USC Upstate", 95.00, 112.81, 69.00, -17.81),
+            ("Penn", 104.00, 103.28, 68.00, 0.72),
+            ("Penn St.", 110.00, 103.98, 69.00, 6.02),
+            ("Appalachian St.", 105.00, 103.56, 66.00, 1.44),
+            ("FIU", 101.00, 106.10, 70.00, -5.10),
+            ("Hawaii", 104.00, 104.06, 67.00, -0.06),
+            ("San Jose St.", 105.00, 104.50, 65.00, 0.50),
+            ("Queens", 103.00, 106.36, 72.00, -3.36),
+            ("Loyola MD", 94.00, 113.45, 67.00, -19.45),
+            ("Seattle", 109.00, 100.66, 67.00, 8.34),
+            ("Southeastern Louisiana", 99.00, 109.40, 68.00, -10.40),
+            ("Albany", 92.00, 113.41, 69.00, -21.41),
+            ("American", 103.00, 104.46, 64.00, -1.46),
+            ("IU Indy", 97.00, 106.74, 70.00, -9.74),
+            # Unknown non-D1 school starting with "Duke" must NOT overwrite Duke
+            ("Duke Prep Academy", 80.00, 120.00, 65.00, -40.00),
+            ("Duke", 122.00, 92.00, 68.00, 30.00),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            kp_csv = Path(td) / "kenpom_ratings.csv"
+            lines = ["TeamName,AdjOE,AdjDE,AdjTempo,AdjEM"] + [
+                f"{n},{o},{d},{t},{em}" for n, o, d, t, em in rows
+            ]
+            kp_csv.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            kp = load_optional_kenpom_csv(kp_csv, known)
+
+        self.assertAlmostEqual(kp["Texas A&M"]["kp_adjem"], 23.38, places=2)
+        self.assertAlmostEqual(kp["Texas A&M-Corpus Christi"]["kp_adjem"], -3.53, places=2)
+        self.assertAlmostEqual(kp["USC"]["kp_adjem"], 23.64, places=2)
+        self.assertAlmostEqual(kp["South Carolina Upstate"]["kp_adjem"], -17.81, places=2)
+        self.assertAlmostEqual(kp["Pennsylvania"]["kp_adjem"], 0.72, places=2)
+        self.assertAlmostEqual(kp["Penn St."]["kp_adjem"], 6.02, places=2)
+        self.assertAlmostEqual(kp["Duke"]["kp_adjem"], 30.00, places=2)
+        for team in (
+            "App St.", "Florida International", "Hawai'i", "San José St.",
+            "Queens University", "Loyola Maryland", "Seattle U", "SE Louisiana",
+            "UAlbany", "American University", "IU Indianapolis",
+        ):
+            self.assertIn(team, kp, f"Missing expected KenPom mapping for {team}")
+
+        # Mascot prefix resolution still works for broadcast/Polymarket names
+        matcher = build_team_matcher(known)
+        self.assertEqual(resolve_ncaab_team("Duke Blue Devils", matcher), "Duke")
+        self.assertEqual(resolve_ncaab_team("Texas A&M Aggies", matcher), "Texas A&M")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -67,6 +67,25 @@ win-probability / margin / total models bit-identical (base ML log loss unchange
   (cover/over log loss at or slightly above a coin flip), in every variant tested.
 - None of the new feature families changes any market metric by more than ~0.0004 (cover/over log loss) or ~0.001 (Brier skill).
 
+## Does the model know anything the closing line does not? (the long-term-edge test)
+
+Full tables: [`MARKET_INFO.md`](MARKET_INFO.md). Blend weight and scale factor are chosen on the first half of the out-of-sample period and
+scored on the second half (paired bootstrap), so a positive result cannot come from selection. Validated on synthetic worlds with known answers
+(`tests/test_r2_market_info.py`): it reports "nothing" when the model is noise around an informed market and finds the information when it is real.
+
+- **Moneyline blend** (`logit(p) = a*logit(model) + (1-a)*logit(close)`): the first half chose a = 0.05 for `nba_v6` and a = 0.00 for `nba_v4`, `ncaab_v8`
+  and `ncaab_v6`, i.e. the closing line gets all the weight. Held-out, the blend is no better than the close alone (NBA +0.0003 [-0.0002, +0.0008]),
+  while the model alone is worse than the close by +0.024 (NBA) and +0.019 (NCAAB), intervals well above zero.
+- **Margin and total** (`close + k*(model - close)`): k is between -0.11 and +0.01 for margin in every model and the held-out MAE is unchanged to the second decimal; for NBA totals the best adjustment improves MAE by 0.02 points
+  with an interval that includes zero.
+- **Where the gap sits:** it is significantly positive in *every* segment (favourite strength, home/away side, total line, back-to-backs, rotation-impact
+  proxy, history length), not concentrated in one fixable niche. NBA games with a high missing-player proxy are only modestly worse than low-impact ones
+  (+0.0255 vs +0.0177, overlapping intervals); back-to-backs show no difference (+0.0221 vs +0.0221). NCAAB is worse on neutral sites (+0.0367 vs +0.0226)
+  and for teams with a short history in the dataset (+0.0396). NB: "history length" counts prior games over every season in the dataset, not progress within a season.
+
+Conclusion: on these data the live models carry no demonstrated information beyond the closing line, and the shortfall is broad. A long-term edge would have to come
+from something the market does not price (or prices late), which has to be shown on the held-out/forward data with the same test before it is believed.
+
 ## Variance-scaling tail test (the "asymmetric variance for tail calibration" idea, tested directly)
 
 Using the base model's own OOS predictions, each game's uncertainty was rescaled by its pregame scoring-variance estimate

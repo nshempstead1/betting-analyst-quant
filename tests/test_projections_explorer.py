@@ -295,12 +295,15 @@ class TestProjectionsExplorer(unittest.TestCase):
             'id="tab-proj"',
             'id="pr-calc-box"',
             'id="pr-props-calc"',
+            'value="ACTIVE"',
+            "Active Production Models",
+            "Retired / Historical Versions",
             "/api/projections",
             "/api/projections/line",
             "/api/projections/nfl-props",
         ):
             self.assertIn(token, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v4", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v5", PWA_SERVICE_WORKER_JS)
 
         # Verify embedded dashboard JS parses cleanly under node --check
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)
@@ -318,6 +321,124 @@ class TestProjectionsExplorer(unittest.TestCase):
         src = Path("src/betting_analyst/projections_explorer.py").read_text(encoding="utf-8")
         for forbidden in ("place_order", "cancel_order", "POLYMARKET_LIVE_TRADING", "pm_us_trade"):
             self.assertNotIn(forbidden, src)
+
+    def test_active_model_grouping_and_post_start_clv_guard(self) -> None:
+        from unittest.mock import patch
+        from betting_analyst.dashboard import build_dashboard_payload
+        from betting_analyst.pm_us_paper import capture_closing_prices
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            ledgers = tdir / "ledgers"
+            ledgers.mkdir()
+            reports = tdir / "reports"
+            reports.mkdir()
+            bot_state = tdir / "bot_state"
+            bot_state.mkdir()
+
+            # 1) Pre-tipoff CLV capture skips already-started games
+            started_time = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            future_time = (datetime.now(timezone.utc) + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            ldg_file = ledgers / "ncaab_paper_ledger.jsonl"
+            pending_rows = [
+                {
+                    "trade_id": "t_started",
+                    "status": "PENDING",
+                    "market_slug": "tsc-started",
+                    "side": "YES",
+                    "price_paid": 0.50,
+                    "effective_cost": 0.51,
+                    "start_time": started_time,
+                    "closing_yes_bid": 0.49,
+                    "closing_yes_ask": 0.51,
+                },
+                {
+                    "trade_id": "t_future",
+                    "status": "PENDING",
+                    "market_slug": "tsc-future",
+                    "side": "YES",
+                    "price_paid": 0.50,
+                    "effective_cost": 0.51,
+                    "start_time": future_time,
+                },
+            ]
+            ldg_file.write_text("\n".join(json.dumps(r) for r in pending_rows) + "\n", encoding="utf-8")
+            with patch("betting_analyst.pm_us_paper.PolymarketUS", return_value=object()), patch(
+                "betting_analyst.pm_us_paper._fetch_pm_us_bbo_and_depth",
+                return_value=(0.55, 0.57, 1000.0, {}),
+            ):
+                n_upd = capture_closing_prices(ldg_file)
+            self.assertEqual(n_upd, 1)
+            after = [json.loads(ln) for ln in ldg_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(after[0]["closing_yes_bid"], 0.49)  # untouched (already started)
+            self.assertEqual(after[1]["closing_yes_bid"], 0.55)  # updated (pre-tipoff)
+
+            # 2) Dashboard payload tags active vs retired models and excludes legacy post-start CLV
+            settled_rows = [
+                {
+                    "trade_id": "s_active_post_clv",
+                    "model_version": "ncaab_v8",
+                    "sport": "NCAAB",
+                    "event_date": "2026-12-16",
+                    "start_time": "2026-12-17T00:00:00Z",
+                    "closing_captured_utc": "2026-12-17T01:12:04Z",
+                    "market_slug": "tsc-post-start",
+                    "market_type": "TOTAL",
+                    "side": "NO",
+                    "price_paid": 0.49,
+                    "effective_cost": 0.507,
+                    "maker_bid_price": 0.48,
+                    "closing_yes_bid": 0.90,
+                    "closing_yes_ask": 0.98,
+                    "clv_cents": -44.74,
+                    "maker_clv_cents": -42.0,
+                    "status": "LOST",
+                    "confidence_tier": "A (Solid)",
+                    "paper_stake_usd": 10.0,
+                    "paper_pnl_usd": -10.0,
+                    "maker_paper_pnl_usd": -10.0,
+                },
+                {
+                    "trade_id": "s_retired_pre_clv",
+                    "model_version": "ncaab_v2",
+                    "sport": "NCAAB",
+                    "event_date": "2026-12-09",
+                    "start_time": "2026-12-10T01:00:00Z",
+                    "closing_captured_utc": "2026-12-10T00:30:00Z",
+                    "market_slug": "tsc-pre-start",
+                    "market_type": "TOTAL",
+                    "side": "YES",
+                    "price_paid": 0.48,
+                    "effective_cost": 0.495,
+                    "maker_bid_price": 0.47,
+                    "closing_yes_bid": 0.52,
+                    "closing_yes_ask": 0.54,
+                    "clv_cents": 3.5,
+                    "maker_clv_cents": 6.0,
+                    "status": "WON",
+                    "confidence_tier": "A (Solid)",
+                    "paper_stake_usd": 10.0,
+                    "paper_pnl_usd": 10.2,
+                    "maker_paper_pnl_usd": 11.2,
+                },
+            ]
+            ldg_file.write_text("\n".join(json.dumps(r) for r in settled_rows) + "\n", encoding="utf-8")
+            payload = build_dashboard_payload(
+                ledger_dir=ledgers,
+                reports_dir=reports,
+                bot_state_dir=bot_state,
+                configs_dir=Path("configs/models"),
+                include_account=False,
+            )
+            self.assertIn("ncaab_v8", payload["active_models"])
+            self.assertNotIn("ncaab_v2", payload["active_models"])
+            by_id = {g["trade_id"]: g for g in payload["graded_plays"]}
+            self.assertTrue(by_id["s_active_post_clv"]["is_active_model"])
+            self.assertTrue(by_id["s_active_post_clv"]["clv_post_start_excluded"])
+            self.assertIsNone(by_id["s_active_post_clv"]["clv_cents"])
+            self.assertIsNone(by_id["s_active_post_clv"]["closing_side_price"])
+            self.assertFalse(by_id["s_retired_pre_clv"]["is_active_model"])
+            self.assertEqual(by_id["s_retired_pre_clv"]["clv_cents"], 3.5)
 
 
 if __name__ == "__main__":

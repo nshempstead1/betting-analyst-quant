@@ -1890,6 +1890,10 @@ DASHBOARD_HTML = """<!doctype html>
   .m-box { background:var(--card); border:1px solid var(--border-soft); border-radius:10px; padding:10px 11px; font-size:12px; }
   .m-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .bar-row { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  #tab-arena,#ar-body { grid-template-columns:minmax(0,1fr) }
+  #tab-arena>*,#ar-body>*,#ar-body .qbtns { min-width:0 }
+  #quant-event { max-width:min(65vw,310px) }
+  #quant-table td,#quant-table th { white-space:nowrap }
   .qbtns { display:flex; gap:5px; flex-wrap:wrap; }
 
   .btn-primary { background:var(--green); color:#052e16; border:none; border-radius:10px; padding:10px 14px; font-weight:800; font-size:13px; cursor:pointer; transition:filter .12s; }
@@ -2039,6 +2043,13 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="mds-claude" class="sp-btn" onclick="showTab('claude')">Claude</button>
           <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle Edge</button>
           <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Model Arena</button>
+        </div>
+        <div class="qbtns" style="align-items:center;margin-bottom:8px">
+          <b>Quant</b>
+          <button class="qbtn" id="quick-openai" onclick="openQuantView('openai')">OpenAI</button>
+          <button class="qbtn" id="quick-claude" onclick="openQuantView('claude')">Claude</button>
+          <button class="qbtn" id="quick-gemini" onclick="openQuantView('gemini')">Gemini</button>
+          <button class="qbtn" id="quick-consensus" onclick="openQuantView('consensus')">Combined edge</button>
         </div>
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
@@ -2545,6 +2556,10 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="ctrl-row">
         <div class="qbtns">
           <button id="ar-mode-consensus" class="qbtn active" onclick="setArenaView('consensus')">Live Consensus</button>
+          <button id="ar-mode-openai" class="qbtn" onclick="setArenaView('openai')">OpenAI</button>
+          <button id="ar-mode-claude" class="qbtn" onclick="setArenaView('claude')">Claude</button>
+          <button id="ar-mode-gemini" class="qbtn" onclick="setArenaView('gemini')">Gemini</button>
+          <button id="ar-mode-incumbent" class="qbtn" onclick="setArenaView('incumbent')">Incumbent</button>
           <button id="ar-mode-game" class="qbtn" onclick="setArenaView('game')">Game Breakdown</button>
           <button id="ar-mode-oos" class="qbtn" onclick="setArenaView('oos')">Historical OOS</button>
           <button id="ar-mode-live" class="qbtn" onclick="setArenaView('live')">Live Graded</button>
@@ -3267,10 +3282,64 @@ function agRender(el,ar,sport){
   const filter=document.getElementById('ag-filter'); if(filter){filter.value=agSearch;agProps();}
 }
 
+const quantNames = {openai:'OpenAI', claude:'Claude', gemini:'Gemini', incumbent:'Incumbent'};
+let quantPrice = 'maker_edge', quantPositive = true, quantEvent = '';
+function openQuantView(key) {
+  document.getElementById('ar-sport').value = 'ALL';
+  quantEvent = '';
+  setArenaView(key);
+  showTab('arena');
+}
+function renderQuant(body, board, key) {
+  const name = quantNames[key];
+  const scored = board.filter(x => x.models?.[key]);
+  const events = new Map(scored.map(x => [x.event_slug, x.matchup + ' · ' + x.event_date]));
+  if (!events.has(quantEvent)) quantEvent = '';
+  const options = [...events].sort((a,b)=>a[1].localeCompare(b[1])).map(([slug,label])=>
+    `<option value="${escHtml(slug)}" ${slug===quantEvent?'selected':''}>${escHtml(label)}</option>`).join('');
+  const gap = x => x.models[key][quantPrice];
+  const universe = scored.filter(x => !quantEvent || x.event_slug===quantEvent);
+  const rows = universe.filter(x => !quantPositive || gap(x)>0).sort((a,b)=>gap(b)-gap(a));
+  const maker = quantPrice==='maker_edge';
+  const pp = v => v==null?'—':`<b class="${v>0?'pos':v<0?'neg':'sub'}">${v>0?'+':''}${v.toFixed(2)} pp</b>`;
+  const utc = t => Number.isFinite(Date.parse(t)) ? new Date(t).toISOString().slice(5,19).replace('T',' ') : '—';
+  const table = rows.map(x=>{
+    const m=x.models[key], t=x.live_quote_utc;
+    const fresh=Date.now()-Date.parse(t)<=300000;
+    const book=agValid(x.market_slug) && ['YES','NO'].includes(x.side)
+      ? `<button class="qbtn" onclick="showTab('trade');loadTradeBook('${x.market_slug}','${x.side}')">Book · ${x.side}</button>` : '';
+    return `<tr>
+      <td><b>${escHtml(cleanSelection(x.selection))}</b> ${book}
+        <div class="sub">${escHtml(x.sport)} · ${escHtml(x.matchup)} · ${escHtml(x.event_date)}</div></td>
+      <td class="num">${_arFmtProb(m.prob)}</td>
+      <td class="num">${pp(gap(x))}</td>
+      <td class="num">${(100*x.maker_bid_price).toFixed(1)}¢</td>
+      <td class="num">${(100*x.price_paid).toFixed(1)}¢</td>
+      <td class="num">${pp(maker?m.taker_edge:m.maker_edge)}</td>
+      <td class="num">${pp(maker?x.ensemble_maker_edge_pct:x.ensemble_taker_edge_pct)}</td>
+      <td>${escHtml(m.projection||'—')}<div class="sub">${escHtml(m.version||'—')}</div></td>
+      <td>${utc(t)}<div class="${fresh?'sub':'warn'}">${fresh?'':'Stale · '}${escHtml(x.quote_source)}</div></td>
+      <td>${utc(m.forecast_utc)}</td></tr>`;
+  }).join('');
+  body.innerHTML = `<div class="bar-row"><b>${name} Quant · ${rows.length} of ${universe.length} scored sides</b>
+    <div class="qbtns">
+      <select id="quant-event" aria-label="Matchup" onchange="quantEvent=this.value;renderArena()"><option value="">All matchups</option>${options}</select>
+      <select id="quant-price" aria-label="Rank by edge" onchange="quantPrice=this.value;renderArena()">
+        <option value="maker_edge" ${maker?'selected':''}>Proposed bid</option>
+        <option value="taker_edge" ${maker?'':'selected'}>Ask + fee</option></select>
+      <label><input type="checkbox" id="quant-positive" ${quantPositive?'checked':''} onchange="quantPositive=this.checked;renderArena()"> Positive only</label>
+    </div></div>
+    <div class="sub">Ranked by ${name} alone. Edge is forecast probability minus price in percentage points (pp). Proposed bids may never fill. Ask edge includes the estimated taker fee. Combined uses the same price basis. Check the current book before acting.</div>
+    ${rows.length?`<div class="scroll" style="max-height:65vh"><table id="quant-table"><thead><tr>
+      <th>Selection</th><th>${name} %</th><th>${maker?'Bid':'Ask + fee'} edge ↓</th><th>Proposed bid</th><th>Ask</th>
+      <th>${maker?'Ask + fee':'Bid'} edge</th><th>Combined edge</th><th>Projection / model</th><th>Quote UTC</th><th>Forecast UTC</th>
+    </tr></thead><tbody>${table}</tbody></table></div>`:
+      '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
+}
 let ARENA_VIEW = 'consensus';
 function setArenaView(v) {
   ARENA_VIEW = v || 'consensus';
-  ['consensus','game','oos','live'].forEach(k => {
+  ['consensus',...Object.keys(quantNames),'game','oos','live'].forEach(k => {
     document.getElementById('ar-mode-' + k)?.classList.toggle('active', k === ARENA_VIEW);
   });
   renderArena();
@@ -3337,6 +3406,7 @@ function renderArena() {
     </div>`;
   }).join('');
 
+  if (quantNames[ARENA_VIEW]) { renderQuant(bodyEl,board,ARENA_VIEW);return; }
   if (ARENA_VIEW === 'game') { agRender(bodyEl,ar,spFilt);return; }
   if (ARENA_VIEW === 'consensus') {
     if (!board.length) {

@@ -18,6 +18,23 @@ from betting_analyst.model_arena import (
 
 
 class TestModelArena(unittest.TestCase):
+    def test_individual_no_side_latest_scan_and_missing_provider(self):
+        row = dict(status="PENDING", market_slug="test", side="NO", event_date="2099-01-01",
+                   start_time="2099-01-01T23:00:00Z", snapshot_utc="2026-12-17T11:00:00Z",
+                   closing_captured_utc="2026-12-17T12:00:00Z", closing_yes_bid=.45,
+                   closing_yes_ask=.49, provider="openai", model_prob=.57)
+        ws = {"test": dict(received_utc="2026-12-17T11:59:00Z", yes_bid=.42, yes_ask=.43)}
+        board, _ = build_consensus_board_from_records(
+            [row, dict(row, provider="gemini", model_prob=.50)], ws_live_books=ws)
+        x, = board
+        self.assertEqual((x["maker_bid_price"], x["price_paid"]), (.52, .55))
+        self.assertEqual(x["live_quote_utc"], row["closing_captured_utc"])
+        self.assertEqual(x["models"]["openai"]["forecast_utc"], row["snapshot_utc"])
+        self.assertEqual(x["models"]["openai"]["maker_edge"], 5)
+        self.assertLess(x["models"]["openai"]["taker_edge"], 2)
+        self.assertEqual(x["models"]["gemini"]["maker_edge"], -2)
+        self.assertNotIn("claude", x["models"])
+
     def test_model_arena_is_strictly_readonly(self) -> None:
         src = Path("src/betting_analyst/model_arena.py").read_text(encoding="utf-8")
         for forbidden in ("orders.create", "orders.cancel", "POLYMARKET_LIVE_TRADING", "execute_single_order"):

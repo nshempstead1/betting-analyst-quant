@@ -399,6 +399,41 @@ def build_live_arena_summary(records: Sequence[dict[str, Any]]) -> dict[str, Any
     }
 
 
+def _arena_price(ref, records, side, ws):
+    """Align maker and taker prices to one side and the timestamp of the same book."""
+    def epoch(stamp):
+        try:
+            return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+        except (ValueError, OverflowError, OSError):
+            return 0
+
+    ask = float(ref.get("price_paid") or 0)
+    maker = float(ref.get("maker_bid_price") or 0)
+    tick = float(ref.get("tick") or 0.01)
+    stamp = str(ref.get("snapshot_utc") or "")
+    source = "Entry"
+    candidates = [(r.get("closing_captured_utc"), r.get("closing_yes_bid"),
+                   r.get("closing_yes_ask"), "Scan") for r in records]
+    if isinstance(ws, dict):
+        candidates.append((ws.get("received_utc") or ws.get("ts_utc"),
+                           ws.get("yes_bid"), ws.get("yes_ask"), "Live book"))
+    for at, bid, offer, label in candidates:
+        if not epoch(at) or epoch(at) < epoch(stamp):
+            continue
+        try:
+            bid, offer = float(bid), float(offer)
+        except (TypeError, ValueError):
+            continue
+        if not 0.01 <= bid < offer <= 0.99:
+            continue
+        if side == "NO":
+            bid, offer = round(1 - offer, 4), round(1 - bid, 4)
+        ask = offer
+        maker = round(bid + tick, 4) if bid + tick < ask - 1e-6 else round(bid, 4)
+        stamp, source = str(at), label
+    return maker, ask, stamp, source
+
+
 def build_consensus_board_from_records(
     records: Sequence[dict[str, Any]],
     *,
@@ -412,7 +447,7 @@ def build_consensus_board_from_records(
         slug = str(r.get("market_slug") or "")
         side = str(r.get("side") or "YES").upper()
         prov = str(r.get("provider") or "")
-        if not slug or not prov:
+        if not slug or not prov or side not in ("YES", "NO"):
             continue
         grouped.setdefault((slug, side), {})[prov] = r
 
@@ -421,29 +456,19 @@ def build_consensus_board_from_records(
 
     for (slug, side), pmap in grouped.items():
         ref = pmap.get("ensemble_3llm") or pmap.get("claude") or pmap.get("openai") or pmap.get("gemini") or next(iter(pmap.values()))
-        ask = float(ref.get("price_paid") or 0.5)
-        mkr = float(ref.get("maker_bid_price") or ask)
-        tk = float(ref.get("tick") or 0.01)
-        q_ts = str(ref.get("closing_captured_utc") or ref.get("snapshot_utc") or "")
-
-        # Overlay freshest WebSocket L2 price if available
-        ws = (ws_live_books or {}).get(slug)
-        if isinstance(ws, dict):
-            yb, ya = ws.get("yes_bid"), ws.get("yes_ask")
-            wts = str(ws.get("received_utc") or ws.get("ts_utc") or "")
-            if yb is not None and ya is not None and 0.01 <= float(yb) < float(ya) <= 0.99 and wts >= q_ts:
-                if side == "YES":
-                    sb, ask = float(yb), float(ya)
-                else:
-                    sb, ask = round(1.0 - float(ya), 4), round(1.0 - float(yb), 4)
-                mkr = round(sb + tk, 4) if (sb + tk) < (ask - 1e-6) else round(sb, 4)
-                q_ts = wts
+        mkr, ask, q_ts, source = _arena_price(ref, pmap.values(), side, (ws_live_books or {}).get(slug))
+        if not 0 < mkr < ask < 1:
+            continue
 
         prov_probs: dict[str, float] = {}
         for p_key in ARENA_PROVIDERS:
             rec = pmap.get(p_key)
             if rec is not None and rec.get("model_prob") is not None:
-                prov_probs[p_key] = round(float(rec["model_prob"]), 4)
+                prob = float(rec["model_prob"])
+                if 0 <= prob <= 1:
+                    prov_probs[p_key] = round(prob, 4)
+        if not prov_probs:
+            continue
 
         meta = compute_meta_ensemble_prob(prov_probs, ref_price=mkr, min_edge_cents=1.5)
         ens_p = meta["ensemble_prob"]
@@ -468,6 +493,18 @@ def build_consensus_board_from_records(
             "price_paid": round(ask, 4),
             "maker_bid_price": round(mkr, 4),
             "live_quote_utc": q_ts,
+            "quote_source": source,
+            "models": {
+                key: {
+                    "prob": prob,
+                    "maker_edge": round((prob - mkr) * 100, 2),
+                    "taker_edge": round((prob - ask - fee_c) * 100, 2),
+                    "projection": pmap[key].get("proj_vs_line"),
+                    "forecast_utc": pmap[key].get("snapshot_utc"),
+                    "version": pmap[key].get("model_version"),
+                }
+                for key, prob in prov_probs.items()
+            },
             "pinnacle_prob": ref.get("sharp_prob"),
             "proj_vs_line": ref.get("proj_vs_line"),
             "proj_gap": ref.get("proj_gap"),
@@ -981,7 +1018,7 @@ def build_arena_dashboard_payload(
         "generated_utc": _utc_now(),
         "oos_leaderboard": oos,
         "live_leaderboard": live_lb,
-        "consensus_board": consensus_board[:80],
+        "consensus_board": consensus_board,
         "consensus_by_slug": consensus_by_slug,
         "providers_active": providers_active or {},
     }

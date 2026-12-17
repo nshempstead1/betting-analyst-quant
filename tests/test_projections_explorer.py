@@ -303,7 +303,7 @@ class TestProjectionsExplorer(unittest.TestCase):
             "/api/projections/nfl-props",
         ):
             self.assertIn(token, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v5", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v6", PWA_SERVICE_WORKER_JS)
 
         # Verify embedded dashboard JS parses cleanly under node --check
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)

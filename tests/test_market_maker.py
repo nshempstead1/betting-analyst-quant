@@ -1061,7 +1061,7 @@ class TestMarketMakerEngine(unittest.TestCase):
             "previewClaudeOrder",
             "sortTable",
             "openRow",
-            "mn-positions",
+            "mn-trade",
             "nt-claude",
             "gmBook",
         ]:

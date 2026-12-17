@@ -1782,7 +1782,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v5';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v6';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2055,36 +2055,55 @@ DASHBOARD_HTML = """<!doctype html>
   .rw-tgt-row input { padding:4px 6px; font-size:12px; font-weight:700; width:100%; }
   .rw-btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   .rw-flash { box-shadow:0 0 0 2px var(--green), 0 0 18px rgba(16,185,129,0.4) !important; }
-  /* Primary navigation and comparison board */
-  :root {--mint:#63e6c0;--sheet:#111b2a;--rule:#263447;--ink:#eaf1f9;--soft:#a7b8ca;--navh:64px;--fixture:minmax(252px,1.22fr)}
+  /* Unified Edge Trading Terminal Theme (consistent palette across Plays, Games, Projections, Trade, Tracking, Account) */
+  :root {
+    --mint:#63e6c0;--sheet:#111b2a;--rule:#263447;--ink:#eaf1f9;--soft:#a7b8ca;--navh:60px;--fixture:minmax(252px,1.22fr);
+    --bg:#0a101b;--surface:#111b2a;--card:#142033;--border:#263447;--border-soft:#1d2b40;--txt:#eaf1f9;--muted:#9fb1c6;--accent:#10b981;
+  }
   html {scroll-padding-top:calc(var(--navh) + 12px)}
-  body {background:#0a101b;color:var(--ink)}
+  body {background:var(--bg);color:var(--ink)}
   button,summary,select {cursor:pointer}
   button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible {outline:2px solid var(--mint);outline-offset:2px}
-  .topbar {background:#0e1624;border-bottom:1px solid var(--rule)}
-  .topbar-in {height:var(--navh);gap:24px}
-  .brand {border:none;background:none;padding:0;color:white;font-size:23px;letter-spacing:-1px;gap:8px}
+  .topbar {background:rgba(14,22,36,0.96);border-bottom:1px solid var(--rule)}
+  .topbar-in {height:var(--navh);gap:20px}
+  .brand {border:none;background:none;padding:0;color:white;font-size:22px;letter-spacing:-0.8px;gap:8px}
   .brand svg {color:var(--mint)}
-  .nav-tabs {margin-right:auto;height:100%;gap:6px;flex-wrap:nowrap}
-  .nav-tabs .ntab {height:100%;display:flex;align-items:center;border:0;border-bottom:3px solid transparent;padding:3px 13px 0;border-radius:0;font-size:14px;color:var(--soft)}
+  .nav-tabs {margin-right:auto;height:100%;gap:4px;flex-wrap:nowrap}
+  .nav-tabs .ntab {height:100%;display:flex;align-items:center;gap:6px;border:0;border-bottom:2.5px solid transparent;padding:2px 12px 0;border-radius:0;font-size:13.5px;font-weight:600;color:var(--soft)}
+  .nav-tabs .ntab:hover {color:#fff;background:rgba(255,255,255,0.03)}
   .nav-tabs .ntab.active {background:none;border-color:var(--mint);color:var(--mint)}
-  .top-right {gap:12px}
+  .ntab-cnt {font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#1c2b40;color:#b8c8db}
+  .nav-tabs .ntab.active .ntab-cnt {background:rgba(99,230,192,0.18);color:var(--mint)}
+  .top-right {gap:9px}
+  .sp-btn.active, .seg-btn.active, .slip-tab.active {background:var(--mint);border-color:var(--mint);color:#0c2822;font-weight:700}
+  .qbtn.active {background:rgba(99,230,192,0.16);border-color:rgba(99,230,192,0.55);color:var(--mint);font-weight:700}
+  .slip-panel {top:76px;max-height:calc(100vh - 92px)}
+  #tab-picks .ctrl-row {gap:6px}
+  #tab-picks .ctrl-row select, #tab-picks .ctrl-row input[type=text] {padding:5px 8px;font-size:12px}
+  #tab-picks #bv-search {width:128px !important}
   #edge-menu {position:relative}
-  #edge-menu summary {list-style:none;color:#c6d6e8;display:grid;place-items:center;width:40px;height:40px;border-radius:9px}
+  #edge-menu summary {list-style:none;color:#c6d6e8;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;border:1px solid transparent}
   #edge-menu summary::-webkit-details-marker {display:none}
-  #edge-menu summary:hover,#edge-menu[open] summary {background:#233347}
-  #edge-links {position:absolute;right:0;top:46px;width:min(286px,90vw);padding:10px;background:#142034;border:1px solid #344760;border-radius:12px;box-shadow:0 14px 40px #0009;display:grid;max-height:70vh;overflow:auto}
-  #edge-links small {color:var(--soft);padding:8px 12px;text-transform:uppercase;letter-spacing:1.4px;font-size:11px}
-  #edge-links button,#desk-links button,.gm-btn {background:none;text-align:left;color:white;font-size:14px;font-weight:600;border:0;border-radius:8px;padding:12px}
-  #edge-links button:hover,#desk-links button:hover,.gm-btn:hover {background:#243752;color:var(--mint)}
-  #edge-links .pill {margin:5px 12px;width:fit-content}
-  #desk-links {display:flex;flex-wrap:wrap;border-bottom:1px solid var(--rule)}
-  .wrap {grid-template-columns:minmax(0,1fr);padding-top:22px}
+  #edge-menu summary:hover,#edge-menu[open] summary {background:#1e2e44;border-color:var(--rule)}
+  #edge-links {position:absolute;right:0;top:44px;width:min(264px,90vw);padding:8px;background:#142034;border:1px solid #344760;border-radius:12px;box-shadow:0 14px 40px #0009;display:grid;gap:2px;max-height:70vh;overflow:auto}
+  #edge-links small {color:var(--soft);padding:6px 10px 4px;text-transform:uppercase;letter-spacing:1.2px;font-size:10.5px}
+  #edge-links button,.gm-btn {background:none;text-align:left;color:white;font-size:13.5px;font-weight:600;border:0;border-radius:8px;padding:9px 11px}
+  #edge-links button:hover,.gm-btn:hover {background:#243752;color:var(--mint)}
+  #edge-links .pill {margin:5px 10px;width:fit-content}
+  #desk-links {display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:5px;background:var(--sheet);border:1px solid var(--rule);border-radius:11px;width:fit-content}
+  #desk-links button {background:transparent;color:var(--soft);font-size:13px;font-weight:600;border:0;border-radius:7px;padding:7px 13px;transition:all .12s}
+  #desk-links button:hover {background:#1c2c42;color:#fff}
+  #desk-links button.active {background:var(--mint);color:#0c2822;font-weight:700}
+  .sub-pills {display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:4px;background:var(--bg);border:1px solid var(--rule);border-radius:10px}
+  .sub-pills button {background:transparent;border:0;color:var(--soft);font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:7px;transition:all .12s}
+  .sub-pills button:hover {color:#fff;background:rgba(255,255,255,0.05)}
+  .sub-pills button.active {background:var(--mint);color:#0c2822;font-weight:700}
+  .wrap {grid-template-columns:minmax(0,1fr);padding-top:18px}
   .wrap>*,.desk-grid>*,.two-col>*,.ctrl-row,.bar>* {min-width:0}
   #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-results,#tab-positions {grid-template-columns:minmax(0,1fr)}
   #tab-results,#tab-positions {display:grid;gap:18px}
   .gm-btn {border:1px solid var(--rule);background:var(--sheet)}
-  .wrap h1 {font-size:29px;font-weight:700;letter-spacing:-1px;line-height:1.2;margin:0}
+  .wrap h1 {font-size:26px;font-weight:700;letter-spacing:-0.8px;line-height:1.2;margin:0}
   #gm-count {font-size:15px;letter-spacing:0;vertical-align:middle;padding:4px 10px;border-radius:8px;background:#1d2b40;color:#c8d5e6}
   .gm-title,.gm-controls,.gm-inputs,.gm-right,.gm-types,#gm-sports,.gm-switch {display:flex;align-items:center;gap:10px}
   .gm-title,.gm-controls {justify-content:space-between;flex-wrap:wrap}
@@ -2215,42 +2234,42 @@ DASHBOARD_HTML = """<!doctype html>
 
 <header class="topbar">
   <div class="topbar-in">
-    <button class="brand" onclick="showTab('games')" aria-label="Edge home"><svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><path d="M6 3h21l-4 6H2zm-2 9h17l-4 5H1zm1 8h20l-4 6H1z"/></svg>Edge</button>
-    <nav class="nav-tabs" aria-label="Main"><button id="nt-games" class="ntab active" onclick="showTab('games')"><span>Games</span></button>
-<button id="nt-proj" class="ntab " onclick="showTab('proj')"><span>Projections</span></button>
-<button id="nt-positions" class="ntab " onclick="showTab('positions')"><span>Positions</span></button>
-<button id="nt-results" class="ntab " onclick="showTab('results')"><span>Results</span></button>
-<button id="nt-account" class="ntab " onclick="showTab('account')"><span>Account</span></button>
-</nav>
+    <button class="brand" onclick="showTab('picks')" aria-label="Edge home"><svg width="26" height="26" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><path d="M6 3h21l-4 6H2zm-2 9h17l-4 5H1zm1 8h20l-4 6H1z"/></svg>Edge</button>
+    <nav class="nav-tabs" aria-label="Main">
+      <button id="nt-picks" class="ntab active" onclick="showTab('picks')"><span>Plays</span><span id="bv-cnt" class="ntab-cnt">0</span></button>
+      <button id="nt-games" class="ntab" onclick="showTab('games')"><span>Games</span></button>
+      <button id="nt-proj" class="ntab" onclick="showTab('proj')"><span>Projections</span><span id="pr-cnt" class="ntab-cnt">0</span></button>
+      <button id="nt-trade" class="ntab" onclick="showTab('trade')"><span>Trade</span></button>
+      <button id="nt-record" class="ntab" onclick="showTab('record')"><span>Tracking</span></button>
+      <button id="nt-account" class="ntab" onclick="showTab('account')"><span>Account</span><span id="acct-pos-cnt" class="ntab-cnt">0</span></button>
+    </nav>
     <div class="top-right">
+      <button id="btn-refresh-scan" class="qbtn" onclick="triggerRefreshScan()" title="Run live read-only scan across all 4 sports + NFL props">&#8635; Refresh</button>
       <span id="trade-mode-pill" class="pill hidden">DRY-RUN</span>
       <button id="hdr-bal-btn" class="bal-pill hidden" onclick="showTab('account')">
         <span style="color:var(--muted);font-weight:500;">Avail</span>
         <span id="hdr-bal-val" class="pos">$0.00</span>
       </button>
       <details id="edge-menu">
-        <summary aria-label="More tools"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></summary>
+        <summary aria-label="More tools"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></summary>
         <div id="edge-links">
-          <small>Trading tools</small>
-          <button id="nt-trade" onclick="showTab('trade')">Order book &amp; ticket</button>
-          <button id="nt-picks" onclick="showTab('picks')">Model plays &amp; bet slip</button>
-          <button id="nt-books" onclick="showTab('books')">Pinnacle Edge</button>
-          <button id="menu-claude" onclick="showTab('claude')">Claude model (Pinnacle-priced)</button>
-          <button id="nt-mm" onclick="showTab('mm')">Market maker</button>
-          <small>Research</small>
-          <button id="nt-arena" onclick="showTab('arena')">Research Archive</button>
-          <button id="btn-refresh-scan" onclick="triggerRefreshScan()">Refresh model plays</button>
-          <button id="btn-install-pwa" class="hidden" onclick="installPwaApp()">Install Edge</button>
+          <small>Trading Desks</small>
+          <button id="nt-books" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
+          <button id="menu-claude" onclick="showTab('claude')">Claude Model (<span id="cv-cnt">0</span>)</button>
+          <button id="nt-mm" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
+          <small>Research &amp; App</small>
+          <button onclick="showTab('record')">Model Tracking &amp; Results</button>
+          <button id="nt-arena" onclick="showTab('arena')">Model Arena / Research Archive (<span id="ar-cnt">0</span>)</button>
+          <button id="btn-install-pwa" class="hidden" onclick="installPwaApp()">Install Edge App</button>
           <span id="updated-pill" class="pill">Live</span>
         </div>
       </details>
-      <div hidden><span id="bv-cnt"></span><span id="pr-cnt"></span><span id="ar-cnt"></span><span id="mm-cnt"></span><span id="be-cnt"></span><span id="cv-cnt"></span><span id="acct-pos-cnt"></span></div>
     </div>
   </div>
 </header>
 
 <div class="wrap">
-<section id="tab-games">
+<section id="tab-games" class="hidden">
   <div id="gm-tools">
     <div class="gm-title"><h1>Games <span id="gm-count"></span></h1>
       <div class="gm-inputs">
@@ -2274,36 +2293,32 @@ DASHBOARD_HTML = """<!doctype html>
   </details>
 </section>
 <section id="tab-results" class="hidden">
-  <div class="bar-row"><h1>Results</h1><button class="gm-btn" onclick="showTab('arena')">Research Archive ↗</button></div>
-  <h2>Matched forecasts</h2><div id="gm-scores"></div>
-  <p class="gm-note">The Brier score measures probability error. Lower is better. Only the last complete forecast before each game counts. Ties and pushes are excluded.</p>
-</section>
-<section id="tab-positions" class="hidden">
-  <div class="bar-row"><h1>Positions</h1><div class="gm-right"><button class="gm-btn" onclick="showTab('picks')">Bet slip</button><button class="gm-btn" onclick="showTab('trade')">Order book</button></div></div>
-  <p class="connection-msg" hidden>Account disconnected</p>
-      <div id="positions-grid" class="two-col">
-      <div class="card">
-        <h2>Open Positions <span id="acct-pill" class="pill live"></span></h2>
-        <div class="scroll"><table id="acct-pos-tbl"></table></div>
-      </div>
-      <div class="card">
-        <h2>Open Resting Orders</h2>
-        <div class="scroll"><table id="acct-ord-tbl"></table></div>
-      </div>
+  <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <b style="font-size:15px;">3-Model Forward Results</b>
+      <span class="pill">Matched Forecast Brier</span>
     </div>
-
+    <div class="sub-pills">
+      <button onclick="showTab('record')">Model Tracking</button>
+      <button class="active" onclick="showTab('results')">3-Model Results</button>
+      <button onclick="showTab('arena')">Model Arena</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Matched Forecasts (Codex · Antigravity · Claude)</h2>
+    <div id="gm-scores"></div>
+    <p class="gm-note" style="padding:10px 0 0;">The Brier score measures probability error (lower is better). Only the last complete pre-game forecast counts; ties and pushes are excluded.</p>
+  </div>
 </section>
-<nav id="desk-links" class="hidden" aria-label="Trading tools">
-  <button onclick="showTab('games')">‹ Games</button>
-  <button onclick="showTab('picks')">Model plays &amp; slip</button>
-  <button onclick="showTab('trade')">Order book</button>
-  <button onclick="showTab('books')">Pinnacle</button>
-  <button onclick="showTab('claude')">Claude model</button>
-  <button onclick="showTab('mm')">Market maker</button>
+<nav id="desk-links" aria-label="Trading desks">
+  <button id="dl-picks" class="active" onclick="showTab('picks')">Model Plays</button>
+  <button id="dl-claude" onclick="showTab('claude')">Claude Model</button>
+  <button id="dl-books" onclick="showTab('books')">Pinnacle Edge</button>
+  <button id="dl-mm" onclick="showTab('mm')">Market Maker</button>
 </nav>
 
-  <!-- TAB 1 & 2: TRADING DESK (UNIFIED MODEL PLAYS OR PINNACLE EDGE BOOK SCANNER + SHARED BET SLIP) -->
-  <section id="tab-picks" class="hidden">
+  <!-- TAB 1: TRADING DESK (UNIFIED MODEL PLAYS / CLAUDE / PINNACLE EDGE + SHARED BET SLIP) -->
+  <section id="tab-picks">
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
@@ -2781,34 +2796,58 @@ DASHBOARD_HTML = """<!doctype html>
     </details>
   </section>
 
-  <!-- TAB 2: MY ACCOUNT (REAL POSITIONS, OPEN ORDERS & RECENT FILLS) -->
+  <!-- TAB ACCOUNT: UNIFIED BALANCES, OPEN POSITIONS, RESTING ORDERS & RECENT FILLS -->
   <section id="tab-account" class="hidden" style="display:grid;gap:14px;">
-    <h1>Account</h1><div class="connection-msg" hidden>Account disconnected</div><div id="acct-kpis" class="kpi-grid"></div>
+    <div class="bar-row">
+      <h1>Account &amp; Positions</h1>
+      <div class="gm-right">
+        <button class="gm-btn" onclick="showTab('picks')">Model Plays</button>
+        <button class="gm-btn" onclick="showTab('trade')">Order Book</button>
+      </div>
+    </div>
+    <div class="connection-msg" hidden>Account disconnected</div>
+    <div id="acct-kpis" class="kpi-grid"></div>
+    <div id="positions-grid" class="two-col">
+      <div class="card">
+        <h2>Open Positions <span id="acct-pill" class="pill live"></span></h2>
+        <div class="scroll"><table id="acct-pos-tbl"></table></div>
+      </div>
+      <div class="card">
+        <h2>Open Resting Orders</h2>
+        <div class="scroll"><table id="acct-ord-tbl"></table></div>
+      </div>
+    </div>
     <div class="card">
       <h2>Recent Executed Bets <span class="sub">Real Polymarket US fills (last 30d)</span></h2>
-      <div class="scroll" style="max-height:320px;"><table id="acct-trades-tbl"></table></div>
+      <div class="scroll" style="max-height:340px;"><table id="acct-trades-tbl"></table></div>
     </div>
   </section>
 
-  <!-- TAB ARENA: 4-WAY LIVE MODEL ARENA (CLAUDE vs OPENAI vs GEMINI vs 3-LLM ENSEMBLE vs INCUMBENT) -->
+  <!-- TAB ARENA: 4-WAY LIVE MODEL ARENA & RESEARCH ARCHIVE -->
   <section id="tab-arena" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:14px;">Research Archive</b>
+        <b style="font-size:15px;">Model Arena &amp; Research Archive</b>
         <span id="ar-meta-pill" class="pill live">4-Way Live</span>
-        <span id="ar-old-claude-note" class="sub">Legacy consensus uses OpenAI, Claude Quant and Gemini. Games uses Codex, Antigravity and standalone Claude before market adjustment. See Claude desk for the adjusted version.</span>
       </div>
+      <div class="sub-pills">
+        <button onclick="showTab('record')">Model Tracking</button>
+        <button onclick="showTab('results')">3-Model Results</button>
+        <button class="active" onclick="showTab('arena')">Model Arena</button>
+      </div>
+    </div>
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+      <span id="ar-old-claude-note" class="sub">Legacy consensus uses OpenAI, Claude Quant and Gemini. Games uses Codex, Antigravity and standalone Claude before market adjustment.</span>
       <div class="ctrl-row">
         <div class="qbtns">
-          <button id="nt-record" class="qbtn" onclick="showTab('record')">Legacy tracking</button>
-          <button id="nt-claude" class="qbtn" onclick="showTab('claude')">Claude desk</button>
+          <button id="nt-claude" class="qbtn" onclick="showTab('claude')">Claude Desk</button>
           <button id="ar-mode-saved" class="qbtn" onclick="setArenaView('saved')">Saved forecasts</button>
           <button id="ar-mode-consensus" class="qbtn active" onclick="setArenaView('consensus')">Legacy consensus</button>
           <button id="ar-mode-openai" class="qbtn" onclick="setArenaView('openai')">OpenAI</button>
           <button id="ar-mode-claude" class="qbtn hidden" onclick="setArenaView('claude')">Claude Quant</button>
           <button id="ar-mode-gemini" class="qbtn" onclick="setArenaView('gemini')">Gemini</button>
           <button id="ar-mode-incumbent" class="qbtn" onclick="setArenaView('incumbent')">Baseline rerun</button>
-          <button id="ar-original" class="qbtn" onclick="showTab('picks')">Antigravity Model Plays ↗</button>
+          <button id="ar-original" class="qbtn" onclick="showTab('picks')">Model Plays &#8599;</button>
           <button id="ar-mode-game" class="qbtn" onclick="setArenaView('game')">Game Breakdown</button>
           <button id="ar-mode-oos" class="qbtn" onclick="setArenaView('oos')">Historical OOS</button>
           <button id="ar-mode-live" class="qbtn" onclick="setArenaView('live')">Live Graded</button>
@@ -2897,14 +2936,21 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
-  <!-- TAB 3: MODEL TRACKING (FILTERABLE BY MODEL, SPORT, BET TYPE & DATE) -->
+  <!-- TAB TRACKING: MODEL TRACKING, CALIBRATION & RESULTS -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
-    <div><button class="gm-btn" onclick="showTab('arena')">‹ Research Archive</button></div>
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:14px;">Historical Model Tracking</b>
-        <span id="tr-scope-badge" class="pill">All Graded Plays</span>
+        <b style="font-size:15px;">Model Tracking</b>
+        <span id="tr-scope-badge" class="pill">Current Production</span>
       </div>
+      <div class="sub-pills">
+        <button class="active" onclick="showTab('record')">Model Tracking</button>
+        <button onclick="showTab('results')">3-Model Results</button>
+        <button onclick="showTab('arena')">Model Arena</button>
+      </div>
+    </div>
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 14px;">
+      <span class="sub" style="font-size:12px;">Filter graded performance by production version, sport, bet type, or day:</span>
       <div class="ctrl-row">
         <select id="tr-model" onchange="renderModelTracking()"><option value="ACTIVE">Current Production</option><option value="ALL">All History</option></select>
         <select id="tr-sport" onchange="renderModelTracking()"><option value="ALL">All Sports</option><option value="NBA">NBA</option><option value="NHL">NHL</option><option value="NFL">NFL</option><option value="NFL_PROPS">NFL Props</option><option value="NCAAB">NCAAB</option></select>
@@ -3025,7 +3071,7 @@ DASHBOARD_HTML = """<!doctype html>
 
 <script>
 let DATA = null;
-let CUR_TAB = 'games';
+let CUR_TAB = 'picks';
 let CUR_DESK_MODE = 'model'; // 'model' (pure prediction model) | 'books' (raw sportsbook vs Polymarket) | 'claude' (Claude board)
 const SCOPE_BY_MODE = { model: 'ALL', claude: 'AUTO' };
 function setBvScope(v) { SCOPE_BY_MODE[CUR_DESK_MODE === 'claude' ? 'claude' : 'model'] = v; renderBestValue(); }
@@ -3165,13 +3211,20 @@ const sigPill = p => {
 };
 
 function showTab(t) {
-  document.getElementById('edge-menu').open=false;
-  if (t==='games' && CUR_TAB==='games' && slateGame) slateGame='';
+  if (t === 'positions') t = 'account';
+  const em = document.getElementById('edge-menu');
+  if (em) em.open = false;
+  if (t === 'games' && CUR_TAB === 'games' && slateGame) slateGame = '';
   CUR_TAB = t;
-  for(const k of ['games','positions','results']) document.getElementById('tab-'+k).classList.toggle('hidden',t!==k);
-  if(t==='games') drawGames();
-  if(t==='results') drawResults();
-  document.getElementById('desk-links').classList.toggle('hidden',!['picks','books','claude','trade','mm'].includes(t));
+  document.getElementById('tab-games')?.classList.toggle('hidden', t !== 'games');
+  document.getElementById('tab-results')?.classList.toggle('hidden', t !== 'results');
+  if (t === 'games') drawGames();
+  if (t === 'results') drawResults();
+  const isDeskGroup = ['picks', 'books', 'claude', 'mm'].includes(t);
+  document.getElementById('desk-links')?.classList.toggle('hidden', !isDeskGroup);
+  ['picks', 'claude', 'books', 'mm'].forEach(k => {
+    document.getElementById('dl-' + k)?.classList.toggle('active', k === t);
+  });
   const isDesk = (t === 'picks' || t === 'books' || t === 'claude');
   if (isDesk) {
     CUR_DESK_MODE = (t === 'books') ? 'books' : (t === 'claude' ? 'claude' : 'model');
@@ -3186,15 +3239,16 @@ function showTab(t) {
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
-  ['games','positions','results','picks','proj','claude','books','mm','trade','account','record','arena'].forEach(k => {
-    document.getElementById('nt-' + k)?.classList.toggle('active', k === t);
+  const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena'].includes(t) ? 'record' : t);
+  ['picks', 'games', 'proj', 'trade', 'record', 'account'].forEach(k => {
+    document.getElementById('nt-' + k)?.classList.toggle('active', k === topActive);
   });
   if (isDesk) renderBestValue();
   if (t === 'proj') loadProjections(false);
   if (t === 'mm') renderMarketMaker();
   if (t === 'claude') renderClaude();
   if (t === 'arena') renderArena();
-  window.scrollTo(0,0);
+  window.scrollTo(0, 0);
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
 }
@@ -5514,15 +5568,23 @@ function renderAccount(acct) {
   const trTbl = document.getElementById('acct-trades-tbl');
   if (trTbl) {
     trTbl.innerHTML = `<thead><tr><th>Time (UTC)</th><th>Market</th><th>Side</th><th>Type</th><th class="num">Price</th><th class="num">Qty</th><th class="num">Cost</th></tr></thead>
-      <tbody>${(acct.recent_trades||[]).map(t => `<tr data-slug="${escHtml(t.market_slug||'')}" data-side="${escHtml(t.side||'')}">
+      <tbody>${(acct.recent_trades||[]).map(t => {
+        const rawSide = String(t.side || '').trim().toUpperCase();
+        const rawInt = String(t.intent || '').replace('ORDER_INTENT_', '').toUpperCase();
+        const sideLbl = rawSide || (rawInt.includes('SHORT') ? 'NO' : (rawInt.includes('LONG') ? 'YES' : (rawInt || '')));
+        const sideHtml = sideLbl
+          ? `<span class="badge ${sideLbl==='YES'?'b-ap':'b-a'}">${escHtml(sideLbl)}</span>`
+          : `<span class="sub">&mdash;</span>`;
+        return `<tr data-slug="${escHtml(t.market_slug||'')}" data-side="${escHtml(sideLbl)}">
         <td style="white-space:nowrap;color:var(--muted);">${escHtml(String(t.time_utc||'').replace('T',' ').slice(5,16))}</td>
         <td><b>${escHtml(humanizeSlug(t.market_slug||''))}</b><div style="font-size:10.5px;color:var(--dim);">${escHtml(t.market_slug||'')}</div></td>
-        <td><span class="badge ${t.side==='YES'?'b-ap':'b-a'}">${escHtml(t.side||'')}</span></td>
-        <td><span class="badge ${t.role==='Maker'?'b-sharp':'b-mod'}">${escHtml(t.role||'')}</span></td>
+        <td>${sideHtml}</td>
+        <td><span class="badge ${t.role==='Maker'?'b-sharp':'b-mod'}">${escHtml(t.role||'Fill')}</span></td>
         <td class="num">${t.price!=null?(Number(t.price)*100).toFixed(1)+'c':'-'}</td>
         <td class="num">${t.qty!=null?Number(t.qty).toFixed(1):'-'}</td>
         <td class="num"><b>${t.cost_usd!=null?'$'+Number(t.cost_usd).toFixed(2):'-'}</b></td>
-      </tr>`).join('') || '<tr><td colspan="7" style="color:var(--muted);">No recent fills found in the last 30 days.</td></tr>'}</tbody>`;
+      </tr>`;
+      }).join('') || '<tr><td colspan="7" style="color:var(--muted);">No recent fills found in the last 30 days.</td></tr>'}</tbody>`;
   }
 }
 
@@ -7471,8 +7533,8 @@ _sortWatch.observe(document.body, { childList: true, subtree: true });
 
 const KPI_INFO = {
   'Buying Power': ['Cash you can spend on new orders right now.', 'Open the trade ticket', () => showTab('trade')],
-  'Total Cash': ['All cash in the account, including money held for open orders.', 'See open positions', () => goTo('positions', 'acct-pos-tbl')],
-  'Resting Orders': ['Money held by bids that have not filled yet.', 'See open orders', () => goTo('positions', 'acct-ord-tbl')],
+  'Total Cash': ['All cash in the account, including money held for open orders.', 'See open positions', () => goTo('account', 'acct-pos-tbl')],
+  'Resting Orders': ['Money held by bids that have not filled yet.', 'See open orders', () => goTo('account', 'acct-ord-tbl')],
   'Fee Tier': ['Your estimated app fee level, based on how much you traded as a taker in the last 30 days.', 'See recent trades', () => goTo('account', 'acct-trades-tbl')],
   'Record vs Expected Win Rate': ['Wins and losses next to the win rate the model predicted. Actual below expected means the model was too confident.', 'See every graded play', () => goTo('record', 'graded-hist-tbl')],
   'ROI (At My Bid / Fill Now)': ['Profit as a share of money bet on paper. The bid number assumes every bid filled, which is optimistic.', 'See every graded play', () => goTo('record', 'graded-hist-tbl')],
@@ -7570,6 +7632,7 @@ async function refresh() {
   runCalc();
   loadClaude();
   loadSlate();
+  loadProjections(false);
 }
 refresh();
 if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
@@ -7577,8 +7640,10 @@ if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
 // PWA Service Worker & Install Prompt + Mobile Bottom Nav Sync
 let _PWA_PROMPT = null;
 function _syncMobNav(t) {
-  for(const k of ['games','proj','positions','results','account'])
-    document.getElementById('mn-'+k)?.classList.toggle('active',k===t);
+  const mActive = ['picks', 'claude', 'books', 'mm'].includes(t) ? 'picks' : (t === 'positions' ? 'account' : t);
+  for (const k of ['picks', 'games', 'proj', 'trade', 'account']) {
+    document.getElementById('mn-' + k)?.classList.toggle('active', k === mActive);
+  }
 }
 const _origShowTab = showTab;
 showTab = function(t) {
@@ -7607,11 +7672,11 @@ if (!window.__STATIC_OVERVIEW__ && 'serviceWorker' in navigator) {
 
 <!-- MOBILE NATIVE-STYLE BOTTOM TAB BAR (visible <= 860px) -->
 <nav id="mob-nav" class="mob-nav" aria-label="Mobile Navigation">
-<button id="mn-games" class="mn-btn active" onclick="showTab('games')"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M8 2v4 M16 2v4 M8 14h2 M14 14h2"/></svg><span>Games</span></button>
-<button id="mn-proj" class="mn-btn " onclick="showTab('proj')"><svg viewBox="0 0 24 24"><path d="M3 19h18 M4 15l5-6 4 4 7-9 M15 4h5v5"/></svg><span>Projections</span></button>
-<button id="mn-positions" class="mn-btn " onclick="showTab('positions')"><svg viewBox="0 0 24 24"><path d="M3 7h18v14H3z M9 7V4h6v3 M3 12h18 M10 12v2h4v-2"/></svg><span>Positions</span></button>
-<button id="mn-results" class="mn-btn " onclick="showTab('results')"><svg viewBox="0 0 24 24"><path d="M4 20h16 M6 16v-5 M12 16V4 M18 16V8"/></svg><span>Results</span></button>
-<button id="mn-account" class="mn-btn " onclick="showTab('account')"><svg viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 8 0 0 1 16 0"/></svg><span>Account</span></button>
+  <button id="mn-picks" class="mn-btn active" onclick="showTab('picks')"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg><span>Plays</span></button>
+  <button id="mn-games" class="mn-btn" onclick="showTab('games')"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M8 2v4 M16 2v4 M8 14h2 M14 14h2"/></svg><span>Games</span></button>
+  <button id="mn-proj" class="mn-btn" onclick="showTab('proj')"><svg viewBox="0 0 24 24"><path d="M3 19h18 M4 15l5-6 4 4 7-9 M15 4h5v5"/></svg><span>Projections</span></button>
+  <button id="mn-trade" class="mn-btn" onclick="showTab('trade')"><svg viewBox="0 0 24 24"><path d="M7 10l5-5 5 5"/><path d="M17 14l-5 5-5-5"/></svg><span>Trade</span></button>
+  <button id="mn-account" class="mn-btn" onclick="showTab('account')"><svg viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 8 0 0 1 16 0"/></svg><span>Account</span></button>
 </nav>
 </body>
 </html>

@@ -199,7 +199,7 @@ class Cleanup(unittest.TestCase):
         self.assertNotIn('id="quant-quick-bar"', html)
         self.assertIn('id="ar-mode-claude" class="qbtn hidden"', html)
         nav = html[html.index('<nav class="nav-tabs"'):html.index("</nav>")]
-        order = [nav.index('id="nt-%s"' % k) for k in ("games", "proj", "positions", "results", "account")]
+        order = [nav.index('id="nt-%s"' % k) for k in ("picks", "games", "proj", "trade", "record", "account")]
         self.assertEqual(order, sorted(order))
 
 

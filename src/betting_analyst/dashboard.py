@@ -1782,7 +1782,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v7';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v8';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2264,9 +2264,9 @@ DASHBOARD_HTML = """<!doctype html>
       <details id="edge-menu">
         <summary aria-label="More tools"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></summary>
         <div id="edge-links">
-          <small>Trading Desks</small>
-          <button id="nt-books" onclick="showTab('books')">Pinnacle Edge (<span id="be-cnt">0</span>)</button>
-          <button id="menu-claude" onclick="showTab('claude')">Claude Model (<span id="cv-cnt">0</span>)</button>
+          <small>Other Desks</small>
+          <button id="nt-books" onclick="showTab('books')">Pinnacle Edge (No API Credits) (<span id="be-cnt">0</span>)</button>
+          <button id="menu-claude" onclick="showTab('claude')">Claude (<span id="cv-cnt">0</span>)</button>
           <button id="nt-mm" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
           <small>Research &amp; App</small>
           <button onclick="showTab('record')">Model Tracking &amp; Results</button>
@@ -2322,9 +2322,10 @@ DASHBOARD_HTML = """<!doctype html>
   </div>
 </section>
 <nav id="desk-links" aria-label="Trading desks">
-  <button id="dl-picks" class="active" onclick="showTab('picks')">Model Plays</button>
-  <button id="dl-claude" onclick="showTab('claude')">Claude Model</button>
-  <button id="dl-books" onclick="showTab('books')">Pinnacle Edge</button>
+  <button id="dl-combined" onclick="showTab('combined')">Combined (3 Models)</button>
+  <button id="dl-picks" class="active" onclick="showTab('picks')">Antigravity</button>
+  <button id="dl-claude" onclick="showTab('claude')">Claude</button>
+  <button id="dl-codex" onclick="showTab('codex')">Codex</button>
   <button id="dl-mm" onclick="showTab('mm')">Market Maker</button>
 </nav>
 
@@ -3103,9 +3104,9 @@ DASHBOARD_HTML = """<!doctype html>
 <script>
 let DATA = null;
 let CUR_TAB = 'picks';
-let CUR_DESK_MODE = 'model'; // 'model' (pure prediction model) | 'books' (raw sportsbook vs Polymarket) | 'claude' (Claude board)
-const SCOPE_BY_MODE = { model: 'ALL', claude: 'AUTO' };
-function setBvScope(v) { SCOPE_BY_MODE[CUR_DESK_MODE === 'claude' ? 'claude' : 'model'] = v; renderBestValue(); }
+let CUR_DESK_MODE = 'model'; // 'model' (Antigravity) | 'combined' (1/3 equal mesh) | 'codex' (Codex) | 'claude' (Claude) | 'books' (Pinnacle)
+const SCOPE_BY_MODE = { model: 'ALL', claude: 'AUTO', combined: 'EV', codex: 'EV' };
+function setBvScope(v) { SCOPE_BY_MODE[CUR_DESK_MODE] = v; renderBestValue(); }
 let CUR_BREAK = 'by_sport_clean';
 let CUR_BV_SPORT = 'ALL';
 let BEST_ONLY = false;
@@ -3251,14 +3252,14 @@ function showTab(t) {
   document.getElementById('tab-results')?.classList.toggle('hidden', t !== 'results');
   if (t === 'games') drawGames();
   if (t === 'results') drawResults();
-  const isDeskGroup = ['picks', 'books', 'claude', 'mm'].includes(t);
+  const isDeskGroup = ['combined', 'picks', 'books', 'claude', 'codex', 'mm'].includes(t);
   document.getElementById('desk-links')?.classList.toggle('hidden', !isDeskGroup);
-  ['picks', 'claude', 'books', 'mm'].forEach(k => {
+  ['combined', 'picks', 'claude', 'codex', 'mm'].forEach(k => {
     document.getElementById('dl-' + k)?.classList.toggle('active', k === t);
   });
-  const isDesk = (t === 'picks' || t === 'books' || t === 'claude');
+  const isDesk = (t === 'picks' || t === 'books' || t === 'claude' || t === 'combined' || t === 'codex');
   if (isDesk) {
-    CUR_DESK_MODE = (t === 'books') ? 'books' : (t === 'claude' ? 'claude' : 'model');
+    CUR_DESK_MODE = (t === 'books') ? 'books' : (t === 'claude' ? 'claude' : (t === 'combined' ? 'combined' : (t === 'codex' ? 'codex' : 'model')));
     BEST_ONLY = false;
     document.getElementById('btn-best-only')?.classList.remove('active');
   }
@@ -3775,7 +3776,120 @@ async function loadSlate() {
     slateLoading=false;
     if (CUR_TAB==='games') drawGames();
     if (CUR_TAB==='results') drawResults();
+    if (CUR_TAB==='combined' || CUR_TAB==='codex') renderBestValue();
   }
+}
+
+function slateDeskPlays(mode) {
+  const games = (fullSlate && Array.isArray(fullSlate.games)) ? fullSlate.games : [];
+  const now = Date.now();
+  const out = [];
+  for (const g of games) {
+    const startMs = Date.parse(g.start || '');
+    if (Number.isFinite(startMs) && startMs <= now) continue;
+    const mains = ['ML', 'SPREAD', 'TOTAL'].map(mt => (g.markets || []).find(m => m.market_type === mt && m.main)).filter(Boolean);
+    for (const m of mains) {
+      const pr = m.probabilities || {};
+      const pCx = pr.codex != null ? Number(pr.codex) : null;
+      const pAg = pr.original != null ? Number(pr.original) : null;
+      const pCl = pr.claude != null ? Number(pr.claude) : null;
+      let pYes = null;
+      if (mode === 'combined') {
+        if (pCx == null || pAg == null || pCl == null) continue;
+        pYes = (pCx + pAg + pCl) / 3.0;
+      } else {
+        if (pCx == null) continue;
+        pYes = pCx;
+      }
+      const askY = m.ask != null ? Number(m.ask) : null;
+      const bidY = m.bid != null ? Number(m.bid) : null;
+      if (!(askY > 0 && askY < 1) || !(bidY >= 0 && bidY < 1)) continue;
+      const askN = 1.0 - bidY;
+      const bidN = 1.0 - askY;
+      const feeOf = px => 0.0695 * px * (1.0 - px);
+      const netFeeOf = px => feeOf(px) * 0.30; // 70% API rebate
+      const cands = [
+        { side: 'YES', fair: pYes, ask: askY, bid: bidY, ag: pAg, cl: pCl, cx: pCx },
+        { side: 'NO', fair: 1.0 - pYes, ask: askN, bid: bidN, ag: pAg != null ? 1.0 - pAg : null, cl: pCl != null ? 1.0 - pCl : null, cx: pCx != null ? 1.0 - pCx : null },
+      ].map(c => {
+        const eff = c.ask + netFeeOf(c.ask);
+        const mkr = Math.max(0.01, c.bid);
+        return { ...c, fee: feeOf(c.ask), eff, mkr, edgeBid: c.fair - mkr, edgeNow: c.fair - eff };
+      });
+      const best = cands[0].edgeBid >= cands[1].edgeBid ? cands[0] : cands[1];
+      const ln = m.line != null ? Number(m.line) : null;
+      let sel = '';
+      if (m.market_type === 'ML') {
+        sel = `${best.side === 'YES' ? g.away : g.home} ML`;
+      } else if (m.market_type === 'TOTAL') {
+        sel = `${best.side === 'YES' ? 'Over' : 'Under'} ${ln != null ? ln.toFixed(1) : ''}`.trim();
+      } else {
+        const team = best.side === 'YES' ? g.away : g.home;
+        const sLn = ln != null ? (best.side === 'YES' ? ln : -ln) : null;
+        sel = `${team} ${sLn != null ? (sLn >= 0 ? '+' : '') + sLn.toFixed(1) : ''}`.trim();
+      }
+      const refPx = (PRICE_MODE === 'bid') ? best.mkr : best.eff;
+      const indProbs = [best.ag, best.cl, best.cx].filter(v => v != null);
+      const agreeCnt = indProbs.filter(v => v > refPx).length;
+      const spreadPp = indProbs.length >= 2 ? (Math.max(...indProbs) - Math.min(...indProbs)) * 100.0 : null;
+      const breakdownStr = mode === 'combined'
+        ? `AG ${(best.ag*100).toFixed(0)}% · CL ${(best.cl*100).toFixed(0)}% · CX ${(best.cx*100).toFixed(0)}%`
+        : `${best.ag != null ? 'AG ' + (best.ag*100).toFixed(0) + '%' : ''}${best.ag != null && best.cl != null ? ' · ' : ''}${best.cl != null ? 'CL ' + (best.cl*100).toFixed(0) + '%' : ''}`;
+      out.push({
+        source: mode,
+        market_slug: m.slug,
+        side: best.side,
+        sport: g.sport,
+        market_type: m.market_type,
+        line: ln,
+        event_date: g.date || String(g.start || '').slice(0, 10),
+        start_time: g.start,
+        matchup: `${g.away} @ ${g.home}`,
+        away_team: g.away,
+        home_team: g.home,
+        selection: sel,
+        price_paid: best.ask,
+        side_bid: best.bid,
+        fee_per_contract: best.fee,
+        effective_cost: best.eff,
+        net_effective_cost: best.eff,
+        maker_bid_price: best.mkr,
+        raw_model_prob: best.fair,
+        model_prob: best.fair,
+        combined_prob: best.fair,
+        fee_adj_ev_pct: best.eff > 0 ? 100.0 * (best.fair - best.eff) / best.eff : 0,
+        maker_ev_pct: best.mkr > 0 ? 100.0 * (best.fair - best.mkr) / best.mkr : 0,
+        proj_vs_line: breakdownStr,
+        proj_display: breakdownStr,
+        proj_gap: spreadPp,
+        agree_count: agreeCnt,
+        p_ag: best.ag,
+        p_cl: best.cl,
+        p_cx: best.cx,
+        signal_rank: (best.edgeNow >= 0.02 || (mode === 'combined' && agreeCnt === 3 && best.edgeBid >= 0.01)) ? 3 : (best.edgeBid >= 0.01 ? 2 : 0),
+        snapshot_utc: g.checked || fullSlate.generated || '',
+        live_quote_utc: g.checked || null,
+        tick: 0.01,
+        model_version: mode === 'combined' ? 'mesh_3models_equal' : 'codex',
+      });
+    }
+  }
+  return out;
+}
+
+function slateToSlip(slug, side, mode, ev) {
+  if (ev) ev.stopPropagation();
+  const p = slateDeskPlays(mode).find(x => x.market_slug === slug && x.side === side);
+  if (!p) return;
+  if (_slipHasSide(slug, side)) {
+    SELECTED_SLUGS.delete(slug);
+    delete CUSTOM_PLAYS[slug];
+  } else {
+    CUSTOM_PLAYS[slug] = p;
+    SELECTED_SLUGS.add(slug);
+    if (!CUSTOM_STAKES[slug]) CUSTOM_STAKES[slug] = _defaultStakeForNewPick();
+  }
+  renderBestValue();
 }
 let gmSport='ALL', gmKind='main', gmScroll=0;
 const gm=id=>document.getElementById('gm-'+id);
@@ -6003,15 +6117,29 @@ function renderBestValue() {
 
   const isBooks = CUR_DESK_MODE === 'books';
   const isClaude = CUR_DESK_MODE === 'claude';
+  const isCombined = CUR_DESK_MODE === 'combined';
+  const isCodex = CUR_DESK_MODE === 'codex';
+  const isSlateMode = (isCombined || isCodex);
   const cvAll = isClaude ? cvDeskPlays() : [];
+  const slateAll = isSlateMode ? slateDeskPlays(CUR_DESK_MODE) : [];
   const cvCount = k => cvAll.filter(p => CV_SCOPES[k][1](p, PRICE_MODE === 'bid')).length;
   const cvAuto = !CV_SCOPES[SCOPE_BY_MODE.claude];
   const cvScope = !cvAuto ? SCOPE_BY_MODE.claude : cvCount('PLAYS') ? 'PLAYS' : cvCount('EDGE') ? 'EDGE' : cvCount('PIN') ? 'PIN' : 'ALL';
+  const slateEdgeVal = p => (p.raw_model_prob - (PRICE_MODE === 'bid' ? p.maker_bid_price : p.effective_cost));
+  const slateEvCnt = slateAll.filter(p => slateEdgeVal(p) >= 0.01).length;
+  const slate3Cnt = slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.005).length;
   const scopeEl = document.getElementById('bv-scope');
   if (scopeEl && isClaude) {
     scopeEl.classList.remove('hidden');
     scopeEl.innerHTML = Object.entries(CV_SCOPES).map(([k, [lbl, fn]]) => `<option value="${k}">${lbl} (${cvAll.filter(p => fn(p, PRICE_MODE === 'bid')).length})</option>`).join('');
     scopeEl.value = cvScope;
+  } else if (scopeEl && isSlateMode) {
+    scopeEl.classList.remove('hidden');
+    const prevS = SCOPE_BY_MODE[CUR_DESK_MODE] || 'EV';
+    scopeEl.innerHTML = `<option value="EV">+EV Plays (&ge;1% Edge) (${slateEvCnt})</option>` +
+      (isCombined ? `<option value="AGREE3">3/3 Models Agree (${slate3Cnt})</option>` : '') +
+      `<option value="ALL">All Main Lines (${slateAll.length})</option>`;
+    scopeEl.value = [...scopeEl.options].some(o => o.value === prevS) ? prevS : 'EV';
   } else if (scopeEl) {
     scopeEl.classList.toggle('hidden', isBooks);
     const prevScope = SCOPE_BY_MODE.model || 'ALL';
@@ -6020,14 +6148,19 @@ function renderBestValue() {
       `<option value="PURE">Pure Model +EV Only (${pureList.length})</option>`;
     if ([...scopeEl.options].some(o => o.value === prevScope)) scopeEl.value = prevScope;
   }
-  const curScope = (!isBooks && !isClaude && scopeEl) ? (scopeEl.value || 'ALL') : 'ALL';
+  const curScope = (!isBooks && !isClaude && !isSlateMode && scopeEl) ? (scopeEl.value || 'ALL') : 'ALL';
+  const slateScope = (isSlateMode && scopeEl) ? (scopeEl.value || 'EV') : 'EV';
   const isPureMode = (!isBooks && curScope === 'PURE');
-  // On Pinnacle Edge tab: default STRICTLY to verified Pinnacle lines (BEST_ONLY acts as "+ Include Other Books" toggle)
   const bookPool = (isBooks && !BEST_ONLY && pinOnlyBooks.length) ? pinOnlyBooks : bookListRaw;
   const modelPool = curScope === 'PURE'
     ? pureList
     : (curScope === 'GOLD' ? trackedList.filter(p => p.signal_rank === 3) : trackedList);
-  const allPlays = isClaude ? cvAll.filter(p => CV_SCOPES[cvScope][1](p, PRICE_MODE === 'bid')) : (isBooks ? bookPool : modelPool);
+  const slatePool = slateScope === 'ALL'
+    ? slateAll
+    : (slateScope === 'AGREE3' ? slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.005) : slateAll.filter(p => slateEdgeVal(p) >= 0.01));
+  const allPlays = isClaude
+    ? cvAll.filter(p => CV_SCOPES[cvScope][1](p, PRICE_MODE === 'bid'))
+    : (isSlateMode ? slatePool : (isBooks ? bookPool : modelPool));
 
   // Update mode banner & headers cleanly
   _syncBoardControlsFromPrefs();
@@ -6049,10 +6182,32 @@ function renderBestValue() {
     const arrow = active ? (SORT_DIR === 'asc' ? '▲' : '▼') : '';
     el.innerHTML = `${label} <span class="s-arr" data-col="${col}">${arrow}</span>`;
   };
-  if (isClaude) {
+  if (isCombined) {
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Combined (3 Models &mdash; Equal 1/3 Mesh)</b> &mdash; Average of Antigravity + Claude + Codex vs <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + net API fee)'}</b>. Click any row to open the live book.`;
+    if (scanBtn) scanBtn.classList.add('hidden');
+    if (bestBtn) bestBtn.classList.add('hidden');
+    _setSortHdr(titleHdr, 'start', `Play / Start (${allPlays.length})`);
+    _setSortHdr(projHdr, 'proj_gap', '3-Model Mesh');
+    _setSortHdr(pxHdr, 'price', showBid ? 'At my bid' : 'Fill now');
+    _setSortHdr(fairHdr, 'fair', 'Mesh %');
+    _setSortHdr(edgeHdr, 'edge', showBid ? 'Edge (at my bid)' : 'Edge (fill now)');
+    _setSortHdr(pinHdr, 'pin_edge', 'Spread (pp)');
+    _setSortHdr(liqHdr, 'liquidity', 'Consensus');
+  } else if (isCodex) {
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Codex (OpenAI)</b> &mdash; Independent Codex win % vs <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + net API fee)'}</b>. Click any row to open the live book.`;
+    if (scanBtn) scanBtn.classList.add('hidden');
+    if (bestBtn) bestBtn.classList.add('hidden');
+    _setSortHdr(titleHdr, 'start', `Play / Start (${allPlays.length})`);
+    _setSortHdr(projHdr, 'proj_gap', 'Other Models');
+    _setSortHdr(pxHdr, 'price', showBid ? 'At my bid' : 'Fill now');
+    _setSortHdr(fairHdr, 'fair', 'Codex %');
+    _setSortHdr(edgeHdr, 'edge', showBid ? 'Edge (at my bid)' : 'Edge (fill now)');
+    _setSortHdr(pinHdr, 'pin_edge', 'Antigravity');
+    _setSortHdr(liqHdr, 'liquidity', 'Claude');
+  } else if (isClaude) {
     const fairAges = Object.entries((CLAUDE && CLAUDE.sports) || {}).filter(([s]) => cvAnchored(s)).map(([, v]) => Math.round((Date.now() - Date.parse(v.quotes_utc)) / 60000)).filter(Number.isFinite);
     const oldest = fairAges.length ? Math.max(...fairAges) : null;
-    if (bannerTxt) bannerTxt.innerHTML = `<b>Claude model</b> &mdash; Edge = Fair % &minus; <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + fee)'}</b>. Click a column header to sort or a row to trade.` +
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Claude</b> &mdash; Edge = Fair % &minus; <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + fee)'}</b>. Click a column header to sort or a row to trade.` +
       (oldest == null ? '' : ` <span class="${oldest > CV_MAX_AGE_MIN ? 'warn' : 'sub'}">Fair price ${oldest}m old${oldest > CV_MAX_AGE_MIN ? ', waiting for a refresh' : ''}.</span>`);
     if (scanBtn) scanBtn.classList.add('hidden');
     if (bestBtn) bestBtn.classList.add('hidden');
@@ -6071,7 +6226,7 @@ function renderBestValue() {
     const latestPinTs = pinTsList.length ? pinTsList[pinTsList.length - 1] : meta.generated_utc;
     const tsTxt = latestPinTs ? ` &bull; ${hasDirect ? 'Direct Pinnacle Live' : 'Scanned'} ${String(latestPinTs).slice(11,16)} UTC` : '';
     const scopeTxt = (!BEST_ONLY && pinOnlyBooks.length) ? `Direct Pinnacle (${pinOnlyBooks.length})` : `All sportsbooks (${bookListRaw.length})`;
-    if (bannerTxt) bannerTxt.innerHTML = `<b>Pinnacle Edge (No Model)</b> &mdash; ${scopeTxt}${tsTxt}. Edge = Fair % &minus; ${showBid ? 'Bid' : 'Fill Now'}.`;
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Pinnacle Edge (No Model &mdash; API Credits Paused)</b> &mdash; ${scopeTxt}${tsTxt}. Edge = Fair % &minus; ${showBid ? 'Bid' : 'Fill Now'}.`;
     if (scanBtn) scanBtn.classList.toggle('hidden', Boolean(window.__STATIC_OVERVIEW__));
     if (bestBtn) {
       bestBtn.classList.remove('hidden');
@@ -6086,7 +6241,7 @@ function renderBestValue() {
     _setSortHdr(liqHdr, 'liquidity', 'Liquidity');
   } else {
     if (bannerTxt) {
-      bannerTxt.innerHTML = `<b>Model Plays</b> &mdash; Edge = Model Win % &minus; <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + fee)'}</b>. Click any column header to sort or any row for full math.`;
+      bannerTxt.innerHTML = `<b>Antigravity</b> &mdash; Edge = Antigravity Win % &minus; <b>${showBid ? 'At my bid ($0 fee)' : 'Fill now (Ask + fee)'}</b>. Click any column header to sort or any row for full math.`;
     }
     if (scanBtn) scanBtn.classList.add('hidden');
     if (bestBtn) bestBtn.classList.add('hidden');
@@ -6102,7 +6257,7 @@ function renderBestValue() {
   // Clean single-row Sport Pills
   const sportDefs = [
     ['ALL', 'All', allPlays.length],
-    ['NFL', (isBooks || isClaude) ? 'NFL' : 'NFL (Games + Props)', allPlays.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
+    ['NFL', (isBooks || isClaude || isSlateMode) ? 'NFL' : 'NFL (Games + Props)', allPlays.filter(p => p.sport === 'NFL' || p.sport === 'NFL_PROPS').length],
     ['NBA', 'NBA', allPlays.filter(p => p.sport === 'NBA').length],
     ['NHL', 'NHL', allPlays.filter(p => p.sport === 'NHL').length],
     ['NCAAB', 'NCAAB', allPlays.filter(p => p.sport === 'NCAAB').length],
@@ -6258,9 +6413,43 @@ function renderBestValue() {
     </div>`;
   };
 
+  const _renderSlateRow = (p, m) => {
+    const inSlip = _slipHasSide(p.market_slug, p.side);
+    const stTxt = _fmtStart(p);
+    const badgeHtml = isCombined
+      ? (p.agree_count === 3
+          ? `<span class="badge b-ap">3/3 Agree</span>`
+          : (p.agree_count === 2 ? `<span class="badge b-sharp">2/3 Agree</span>` : `<span class="badge b-mod">1/3 Mesh</span>`))
+      : (m.edgeDisp >= 3 ? `<span class="badge b-gold">&#9733; Codex +EV</span>` : `<span class="badge b-sharp">Codex</span>`);
+    const col6Html = isCombined
+      ? `<div class="pk-cell" title="Max minus min model probability across Antigravity, Claude, and Codex"><div class="pk-big ${p.proj_gap != null && p.proj_gap > 10 ? 'warn' : ''}">${p.proj_gap != null ? p.proj_gap.toFixed(1) + 'pp' : '&mdash;'}</div><div class="pk-tiny">spread</div></div>`
+      : `<div class="pk-cell"><div class="pk-big">${p.p_ag != null ? (p.p_ag * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Antigravity</div></div>`;
+    const col7Html = isCombined
+      ? `<div class="pk-cell"><div style="font-size:12.5px;font-weight:700;color:${p.agree_count===3?'var(--mint)':'#e2e8f0'};">${p.agree_count}/3 +EV</div><div class="pk-tiny">equal 1/3</div></div>`
+      : `<div class="pk-cell"><div style="font-size:12.5px;font-weight:700;color:#e2e8f0;">${p.p_cl != null ? (p.p_cl * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Claude</div></div>`;
+    const ageS = Math.max(0, Math.round((Date.now() - Date.parse(p.snapshot_utc || '')) / 1000));
+    const freshSub = Number.isFinite(ageS)
+      ? `<div class="pk-tiny ${ageS < 300 ? 'pos' : (ageS >= 1800 ? 'warn' : '')}">${ageS < 60 ? ageS + 's ago' : Math.round(ageS / 60) + 'm ago'}</div>`
+      : '';
+    return `<div class="pick-row ${inSlip ? 'selected' : ''}" data-slug="${escHtml(p.market_slug)}" data-side="${p.side}" onclick="showTab('trade');loadTradeBook('${escHtml(p.market_slug)}','${p.side}')">
+      <div class="pk-main">
+        <div class="pk-title">${badgeHtml} <span>${escHtml(p.selection)}</span></div>
+        <div class="pk-sub">${escHtml(p.matchup)} &bull; ${escHtml(p.sport)} &bull; ${(p.event_date || '').slice(5)}${stTxt ? ' ' + escHtml(stTxt) : ''}</div>
+      </div>
+      <div class="pk-proj"><div class="pk-proj-main" style="font-size:12px;">${escHtml(p.proj_vs_line || '—')}</div></div>
+      <div class="pk-cell"><div class="pk-big blue">${m.pxDisp.toFixed(1)}&cent;</div>${freshSub}</div>
+      <div class="pk-cell"><div class="pk-big">${m.fairDisp.toFixed(1)}%</div><div class="pk-tiny">${isCombined ? '1/3 mesh' : 'Codex'}</div></div>
+      <div class="pk-cell"><div class="pk-big ${m.edgeDisp >= 0 ? 'pos' : 'neg'}">${m.edgeDisp >= 0 ? '+' : ''}${m.edgeDisp.toFixed(1)}%</div></div>
+      ${col6Html}
+      ${col7Html}
+      <div><button class="bet-btn ${inSlip ? 'added' : ''}" onclick="slateToSlip('${escHtml(p.market_slug)}','${p.side}','${CUR_DESK_MODE}',event)">${inSlip ? '✓ Added' : '+ Bet'}</button></div>
+    </div>`;
+  };
+
   const _renderRow = (p) => {
     const m = _rowMetrics(p);
     if (isClaude) return _renderClaudeRow(p, m);
+    if (isSlateMode) return _renderSlateRow(p, m);
     const inSlip = _slipHasSide(p.market_slug, p.side);
     const fillP = p.maker_fill_prob != null ? Number(p.maker_fill_prob) : null;
     const fillPct = fillP != null ? Math.round(fillP * 100) : null;
@@ -7750,7 +7939,7 @@ if (!window.__STATIC_OVERVIEW__) setInterval(refresh, 60000);
 // PWA Service Worker & Install Prompt + Mobile Bottom Nav Sync
 let _PWA_PROMPT = null;
 function _syncMobNav(t) {
-  const mActive = ['picks', 'claude', 'books', 'mm'].includes(t) ? 'picks' : (t === 'positions' ? 'account' : t);
+  const mActive = ['combined', 'picks', 'claude', 'codex', 'books', 'mm'].includes(t) ? 'picks' : (t === 'positions' ? 'account' : t);
   for (const k of ['picks', 'games', 'proj', 'trade', 'account']) {
     document.getElementById('mn-' + k)?.classList.toggle('active', k === mActive);
   }

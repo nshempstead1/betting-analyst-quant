@@ -65,7 +65,7 @@ PROVIDER_LABELS: dict[str, str] = {
     "claude": "Claude Quant",
     "openai": "OpenAI Quant",
     "gemini": "Gemini Quant",
-    "incumbent": "Incumbent Prod",
+    "incumbent": "Incumbent (Arena baseline)",
 }
 
 

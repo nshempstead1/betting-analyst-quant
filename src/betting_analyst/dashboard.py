@@ -1176,6 +1176,24 @@ def _compute_self_learning_metrics(settled: list[dict[str, Any]]) -> dict[str, A
     }
 
 
+def _attach_original_forecasts(board, tracked, pure, pending):
+    """Compare only identical contracts and sides actually listed in Model Plays."""
+    by_side = {}
+    for play in [*pure, *tracked]:
+        slug, side = play.get("market_slug"), play.get("side")
+        prob = play.get("raw_model_prob")
+        if not slug or side not in ("YES", "NO") or prob is None:
+            continue
+        entry = pending.get((slug, side)) or {}
+        by_side[slug, side] = {
+            "prob": prob,
+            "version": play.get("model_version"),
+            "forecast_utc": play.get("entry_snapshot_utc") or entry.get("snapshot_utc"),
+        }
+    for row in board:
+        row["original"] = by_side.get((row.get("market_slug"), row.get("side")))
+
+
 def build_dashboard_payload(
     ledger_dir: Path = LEDGER_DIR,
     reports_dir: Path = REPORTS_DIR,
@@ -1576,6 +1594,7 @@ def build_dashboard_payload(
             "consensus_by_slug": {},
         }
 
+    _attach_original_forecasts(arena_payload.get("consensus_board") or [], best_value_bets, model_plays, dedup_pending)
     cons_by_slug = arena_payload.get("consensus_by_slug") or {}
     for coll in (best_value_bets, model_plays):
         for b in coll:
@@ -2559,7 +2578,8 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="ar-mode-openai" class="qbtn" onclick="setArenaView('openai')">OpenAI</button>
           <button id="ar-mode-claude" class="qbtn" onclick="setArenaView('claude')">Claude</button>
           <button id="ar-mode-gemini" class="qbtn" onclick="setArenaView('gemini')">Gemini</button>
-          <button id="ar-mode-incumbent" class="qbtn" onclick="setArenaView('incumbent')">Incumbent</button>
+          <button id="ar-mode-incumbent" class="qbtn" onclick="setArenaView('incumbent')">Baseline rerun</button>
+          <button id="ar-original" class="qbtn" onclick="showTab('picks')">Original Model Plays ↗</button>
           <button id="ar-mode-game" class="qbtn" onclick="setArenaView('game')">Game Breakdown</button>
           <button id="ar-mode-oos" class="qbtn" onclick="setArenaView('oos')">Historical OOS</button>
           <button id="ar-mode-live" class="qbtn" onclick="setArenaView('live')">Live Graded</button>
@@ -3282,7 +3302,7 @@ function agRender(el,ar,sport){
   const filter=document.getElementById('ag-filter'); if(filter){filter.value=agSearch;agProps();}
 }
 
-const quantNames = {openai:'OpenAI', claude:'Claude', gemini:'Gemini', incumbent:'Incumbent'};
+const quantNames = {openai:'OpenAI', claude:'Claude', gemini:'Gemini', incumbent:'Baseline rerun'};
 let quantPrice = 'maker_edge', quantPositive = true, quantEvent = '';
 function openQuantView(key) {
   document.getElementById('ar-sport').value = 'ALL';
@@ -3290,9 +3310,18 @@ function openQuantView(key) {
   setArenaView(key);
   showTab('arena');
 }
+function originalCell(x) {
+  const o = x.original;
+  if (o?.prob == null) return '<td class="num sub" title="No identical market and side in Model Plays">—</td>';
+  const stamp = Date.parse(o.forecast_utc);
+  const time = Number.isFinite(stamp) ? new Date(stamp).toISOString().slice(5,19).replace('T',' ')+' UTC' : '';
+  const pct = Math.round(Number(o.prob)*100*10)/10;
+  return `<td class="num"><b>${pct.toFixed(1)}%</b><div class="sub">${escHtml(o.version||'')} ${time}</div></td>`;
+}
+let quantMatched = false;
 function renderQuant(body, board, key) {
   const name = quantNames[key];
-  const scored = board.filter(x => x.models?.[key]);
+  const scored = board.filter(x => x.models?.[key] && (!quantMatched || x.original));
   const events = new Map(scored.map(x => [x.event_slug, x.matchup + ' · ' + x.event_date]));
   if (!events.has(quantEvent)) quantEvent = '';
   const options = [...events].sort((a,b)=>a[1].localeCompare(b[1])).map(([slug,label])=>
@@ -3312,7 +3341,7 @@ function renderQuant(body, board, key) {
       <td><b>${escHtml(cleanSelection(x.selection))}</b> ${book}
         <div class="sub">${escHtml(x.sport)} · ${escHtml(x.matchup)} · ${escHtml(x.event_date)}</div></td>
       <td class="num">${_arFmtProb(m.prob)}</td>
-      <td class="num">${pp(gap(x))}</td>
+      ${originalCell(x)}<td class="num">${pp(gap(x))}</td>
       <td class="num">${(100*x.maker_bid_price).toFixed(1)}¢</td>
       <td class="num">${(100*x.price_paid).toFixed(1)}¢</td>
       <td class="num">${pp(maker?m.taker_edge:m.maker_edge)}</td>
@@ -3327,11 +3356,12 @@ function renderQuant(body, board, key) {
       <select id="quant-price" aria-label="Rank by edge" onchange="quantPrice=this.value;renderArena()">
         <option value="maker_edge" ${maker?'selected':''}>Proposed bid</option>
         <option value="taker_edge" ${maker?'':'selected'}>Ask + fee</option></select>
+      <label><input type="checkbox" id="quant-matched" ${quantMatched?'checked':''} onchange="quantMatched=this.checked;renderArena()"> Model Plays matches only</label>
       <label><input type="checkbox" id="quant-positive" ${quantPositive?'checked':''} onchange="quantPositive=this.checked;renderArena()"> Positive only</label>
     </div></div>
-    <div class="sub">Ranked by ${name} alone. Edge is forecast probability minus price in percentage points (pp). Proposed bids may never fill. Ask edge includes the estimated taker fee. Combined uses the same price basis. Check the current book before acting.</div>
+    <div class="sub">${key==='incumbent'?'The baseline reruns the model separately with up to 2,500 simulations and a different seed. Its forecast can differ from the original.':'Ranked by '+name+' alone.'} Original Model % comes directly from Model Plays for the same market and side. A dash means no matching play. Edge is forecast probability minus price in percentage points (pp). Proposed bids may never fill. Ask edge includes the estimated taker fee. Combined uses the same price basis. Check the current book before acting.</div>
     ${rows.length?`<div class="scroll" style="max-height:65vh"><table id="quant-table"><thead><tr>
-      <th>Selection</th><th>${name} %</th><th>${maker?'Bid':'Ask + fee'} edge ↓</th><th>Proposed bid</th><th>Ask</th>
+      <th>Selection</th><th>${name} %</th><th>Original Model %</th><th>${maker?'Bid':'Ask + fee'} edge ↓</th><th>Proposed bid</th><th>Ask</th>
       <th>${maker?'Ask + fee':'Bid'} edge</th><th>Combined edge</th><th>Projection / model</th><th>Quote UTC</th><th>Forecast UTC</th>
     </tr></thead><tbody>${table}</tbody></table></div>`:
       '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
@@ -3381,7 +3411,7 @@ function renderArena() {
     { key: 'claude', title: 'Claude Quant', accent: 'var(--blue)' },
     { key: 'openai', title: 'OpenAI Quant', accent: '#a78bfa' },
     { key: 'gemini', title: 'Gemini Quant', accent: 'var(--amber)' },
-    { key: 'incumbent', title: 'Incumbent Prod', accent: 'var(--muted)' },
+    { key: 'incumbent', title: 'Baseline rerun', accent: 'var(--muted)' },
   ];
   kpiEl.innerHTML = provOrder.map(po => {
     const lv = (live.by_provider || {})[po.key] || {};
@@ -3428,6 +3458,7 @@ function renderArena() {
           <div class="sub" style="font-size:11px;">${escHtml(x.matchup)} &bull; ${escHtml(x.sport)} &bull; ${escHtml(x.proj_vs_line || '')}</div>
         </td>
         <td><span class="badge ${tagCls}">${escHtml(tag)}</span></td>
+        ${originalCell(x)}
         <td class="num">${_arFmtProb(x.claude_prob)}</td>
         <td class="num">${_arFmtProb(x.openai_prob)}</td>
         <td class="num">${_arFmtProb(x.gemini_prob)}</td>
@@ -3442,12 +3473,12 @@ function renderArena() {
       <div class="bar-row">
         <div>
           <b style="font-size:14px;">Live 4-Way Consensus &amp; Disagreement Board (${board.length} Plays)</b>
-          <div class="sub">All 3 LLM challengers + log-odds 3-LLM Meta-Ensemble scored on identical live Polymarket US markets. Click any row to open its live order book.</div>
+          <div class="sub">Original Model % shows the same market and side from Model Plays when listed. Only Claude, OpenAI and Gemini contribute to the ensemble. Click any row to open its live order book.</div>
         </div>
       </div>
       <div class="scroll"><table>
         <thead><tr>
-          <th>Play / Matchup</th><th>Consensus</th><th class="num">Claude</th><th class="num">OpenAI</th><th class="num">Gemini</th><th class="num">3-LLM Ens</th><th class="num">Bid</th><th class="num">Ens Edge</th><th class="num">Pin %</th><th class="num">Spread</th>
+          <th>Play / Matchup</th><th>Consensus</th><th class="num">Original Model %</th><th class="num">Claude</th><th class="num">OpenAI</th><th class="num">Gemini</th><th class="num">3-LLM Ens</th><th class="num">Bid</th><th class="num">Ens Edge</th><th class="num">Pin %</th><th class="num">Spread</th>
         </tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table></div>`;

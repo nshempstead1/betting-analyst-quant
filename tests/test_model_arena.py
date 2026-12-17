@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from betting_analyst.dashboard import DASHBOARD_HTML
+from betting_analyst.dashboard import DASHBOARD_HTML, _attach_original_forecasts
 from betting_analyst.model_arena import (
     build_arena_dashboard_payload,
     build_consensus_board_from_records,
@@ -18,6 +18,19 @@ from betting_analyst.model_arena import (
 
 
 class TestModelArena(unittest.TestCase):
+    def test_original_forecast_exact_contract_and_side(self):
+        row = dict(market_slug="test", side="NO", incumbent_prob=.5851)
+        board = [row, dict(row, side="YES"), dict(row, market_slug="alternate")]
+        play = dict(market_slug="test", side="NO", raw_model_prob=.6729,
+                    snapshot_utc="quote", model_version="nba_v6")
+        pending = {("test", "NO"): {"snapshot_utc": "forecast"}}
+        _attach_original_forecasts(board, [], [play], pending)
+        self.assertEqual(row["original"], dict(prob=.6729, version="nba_v6", forecast_utc="forecast"))
+        self.assertEqual(row["incumbent_prob"], .5851)
+        self.assertIsNone(board[1]["original"])
+        self.assertIsNone(board[2]["original"])
+        self.assertIn("Original Model %", DASHBOARD_HTML)
+
     def test_individual_no_side_latest_scan_and_missing_provider(self):
         row = dict(status="PENDING", market_slug="test", side="NO", event_date="2099-01-01",
                    start_time="2099-01-01T23:00:00Z", snapshot_utc="2026-12-17T11:00:00Z",

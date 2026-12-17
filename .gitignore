@@ -21,3 +21,7 @@ data/live_*.parquet
 data/live_*.csv
 data/cache/
 data/mm/
+data/research_lake/
+*.duckdb
+*.duckdb.wal
+

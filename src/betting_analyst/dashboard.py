@@ -2545,6 +2545,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="ctrl-row">
         <div class="qbtns">
           <button id="ar-mode-consensus" class="qbtn active" onclick="setArenaView('consensus')">Live Consensus</button>
+          <button id="ar-mode-game" class="qbtn" onclick="setArenaView('game')">Game Breakdown</button>
           <button id="ar-mode-oos" class="qbtn" onclick="setArenaView('oos')">Historical OOS</button>
           <button id="ar-mode-live" class="qbtn" onclick="setArenaView('live')">Live Graded</button>
         </div>
@@ -3148,10 +3149,128 @@ function renderClaude() {
 // =========================================================================
 // 4-WAY LIVE MODEL ARENA (CLAUDE vs OPENAI vs GEMINI vs 3-LLM ENSEMBLE)
 // =========================================================================
+// The matchup reader can navigate to a book. It never previews or submits.
+let agSlug='', agDetail=null, agPending='', agError='', agSearch='', agSeq=0, agLoaded=0;
+const agValid = s => /^[a-z0-9-]{1,180}$/.test(s || '');
+const agTime = t => t ? String(t).replace('T',' ').slice(0,19)+' UTC' : '—';
+function agFresh(){
+  return agDetail && Date.now()<Date.parse(agDetail.start) && performance.now()-agLoaded<90000;
+}
+function agBook(slug,side){
+  if (!agFresh() || !agValid(slug) || !agDetail.quotes[slug] || !['YES','NO'].includes(side)) return;
+  showTab('trade'); loadTradeBook(slug,side);
+}
+function agPrice(slug,side,blocked=false){
+  const q=agDetail.quotes[slug];
+  if (!agValid(slug) || !q || !['YES','NO'].includes(side)) return '<span class="sub">No active quote</span>';
+  if (!agFresh()) return '<span class="sub">Refresh required</span>';
+  const [b,a]=side==='NO'?[1-q[1],1-q[0]]:q;
+  const text=(100*b).toFixed(1)+' / '+(100*a).toFixed(1)+'¢';
+  if (blocked || window.__STATIC_OVERVIEW__) return text;
+  return `<button class="qbtn" title="Open ${side} book · ${slug}" onclick="agBook('${slug}','${side}')">${text} ↗</button>`;
+}
+async function agFetch(slug){
+  const id=++agSeq;
+  agSlug=agPending=slug; agDetail=null; agError='';
+  renderArena();
+  try {
+    const response=await fetch('/api/arena/game?event='+encodeURIComponent(slug),{cache:'no-store',signal:AbortSignal.timeout(20000)});
+    const item=await response.json();
+    if (!response.ok || item.event!==slug) throw Error();
+    if (agSeq===id){
+      agDetail=item;
+      agLoaded=performance.now()-Math.max(0,(item.age_seconds||0)*1000);
+    }
+  } catch(e){if(agSeq===id) agError='No verified pregame book available. Refresh to retry.';}
+  finally {if (agSeq===id){agPending='';if(ARENA_VIEW==='game')renderArena();}}
+}
+function agProps(){
+  const box=document.getElementById('ag-rows');
+  if(!box || !agDetail)return;
+  const list=agDetail.props.filter(p=>[p.player,p.team,p.stat,p.line+'+'].join(' ').toLowerCase().includes(agSearch.trim().toLowerCase()));
+  box.innerHTML=list.map(p=>`<tr>
+    <td><b>${escHtml(p.player)}</b> · ${escHtml(p.team)}<div class="sub">${escHtml(p.status || 'Status unconfirmed')}</div></td>
+    <td>${escHtml(p.stat)} ${p.line}+</td><td>${p.mean??'—'}</td><td>${p.blocked?'Withheld':_arFmtProb(p.probability)}</td>
+    <td>${p.hits}/${p.games}</td><td>${p.recent.join(' · ')}</td><td>${p.opponent_factor}×</td>
+    <td>${agPrice(p.slug,'YES',p.blocked)}</td><td>${agPrice(p.slug,'NO',p.blocked)}</td></tr>`).join('')||'<tr><td colspan="9">No matching contracts.</td></tr>';
+}
+function agRender(el,ar,sport){
+  const pool=Object.values(ar.consensus_by_slug||{}).filter(x=>agValid(x.event_slug) && (sport==='ALL'||x.sport===sport) && Date.parse(x.start_time)>Date.now());
+  pool.sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
+  const games=[...new Map(pool.map(x=>[x.event_slug,x])).values()];
+  if (!games.length || window.__STATIC_OVERVIEW__){el.textContent='Game breakdowns need an upcoming matchup in the live Arena.';return;}
+  const game=games.find(x=>x.event_slug===agSlug)||games.find(x=>x.sport==='NFL')||games[0];
+  if(agSlug!==game.event_slug){agSearch='';agFetch(game.event_slug);return;}
+  const chosen=pool.filter(x=>x.event_slug===agSlug);
+  el.innerHTML=`<style>
+    #ag-content {display:grid;gap:14px;min-width:0}
+    #ag-content td {white-space:nowrap} #ag-content .scroll {max-height:450px;overflow:auto}
+    #ag-content .ag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px}
+    #ag-content .ag-note{padding:14px;border:1px solid var(--border);border-radius:10px;line-height:1.55;background:var(--surface)}
+    #ag-content h3{font-size:15px;margin:0 0 6px} #ag-content a{color:var(--blue)}
+    #ag-content .ag-note,#ag-content .sub{overflow-wrap:anywhere}
+    #tab-arena,#ar-body,#ag-content{grid-template-columns:minmax(0,1fr)} #tab-arena>*,#ar-body>*,#ag-content>*{min-width:0}
+    #ag-content .ag-note{font-size:13px}
+  </style><div class="ctrl-row"><select id="ag-select" style="max-width:100%" onchange="agSearch='';agFetch(this.value)">${games.map(x=>`<option value="${x.event_slug}" ${x===game?'selected':''}>${escHtml(x.sport+' · '+x.matchup+' · '+agTime(x.start_time))}</option>`).join('')}</select>
+   <button class="qbtn active" id="ag-refresh" onclick="agFetch(agSlug)" ${agPending?'disabled':''}>Refresh book</button></div>
+   <div id="ag-content">${agError||'Checking the public book…'}</div>`;
+  const d=agDetail;
+  if(!d || d.event!==agSlug)return;
+  const gameRows=chosen.map(x=>{
+    const ps=[x.openai_prob,x.claude_prob,x.gemini_prob].filter(v=>v!=null);
+    const gap=ps.length>1?((Math.max(...ps)-Math.min(...ps))*100).toFixed(1)+' pp':'—';
+    return `<tr><td>${escHtml(x.selection)}<div class="sub">${escHtml(x.proj_vs_line)}</div></td><td>${_arFmtProb(x.openai_prob)}</td><td>${_arFmtProb(x.claude_prob)}</td><td>${_arFmtProb(x.gemini_prob)}</td><td>${_arFmtProb(x.ensemble_prob)}</td><td>${gap}</td><td>${_arFmtProb(x.pinnacle_prob)}</td><td>${escHtml(x.side)} ${agPrice(x.market_slug,x.side)}</td></tr>`;
+  }).join('');
+  const table=(cols,body,id='')=>`<div class="scroll"><table><thead><tr>${cols.split('|').map(k=>'<th>'+k+'</th>').join('')}</tr></thead><tbody id="${id}">${body}</tbody></table></div>`;
+  let text=`<div><h3>${escHtml(game.matchup)} · ${escHtml(game.sport)}</h3>
+    <div class="sub">Book checked ${escHtml(agTime(d.checked))} · Bid / ask in cents before fees. NO ask = 1 − YES bid. Select a price to inspect the order book. Quotes refresh separately from the Arena models.</div></div>
+    ${table('Selection|OpenAI|Claude|Gemini|Ensemble|Model range|Pinnacle|Bid / ask',gameRows)}
+    <div class="sub">Range is the difference between the highest and lowest available challenger probabilities for this side. Provider projections can come from different scans.</div>`;
+  if (game.sport==='NFL' && d.matches_replay!==true){
+    text+='<div class="ag-note warn">'+(d.matches_replay===false?'The current OpenAI NFL configuration differs from the archived worker replay.':'OpenAI NFL configuration identity is unverified.')+' Historical scores cannot be assigned to this live forecast.</div>';
+  }
+  if(d.warning)text+='<div class="warn">'+escHtml(d.warning)+'</div>';
+  if(d.usage?.length){
+    text+='<div class="ag-grid">'+d.teams.map(team=>{
+      const parts=d.usage.filter(x=>x.team===team).map(x=>{
+        const names=x.players.map(([name,n])=>escHtml(name)+' '+n+' ('+Math.round(n*100/x.total)+'%)');
+        return `<div style="margin-top:7px"><b>${x.total} ${escHtml(x.stat)} · ${x.games} games</b><br>${names.join(' · ')}</div>`;
+      });
+      return `<div class="ag-note"><h3>${escHtml(team)} · Recent usage</h3>${parts.join('')||'Unavailable'}</div>`;
+    }).join('')+'</div><div class="sub">Share of recorded team volume over the latest four team games. A player who missed time can have a lower share. These counts do not assume the same lineup tonight.</div>';
+  }
+  if(d.report){
+    text+=`<div class="ag-grid"><div class="ag-note"><h3>SF leads early</h3>More late carries could shift to Black, but his last four rushing totals were 8, 6, 25 and 54. A lead alone does not establish his workload.</div>
+      <div class="ag-note"><h3>Chargers chasing</h3>Extra dropbacks could lift McConkey’s targets or Herbert’s scrambles. Pressure can also end in sacks. Herbert rushed for 51, 32, 14 and 57 yards in his last four starts.</div>
+      <div class="ag-note"><h3>Target competition</h3>Evans and Samuel were questionable on the team report. Kittle caught touchdowns in four straight games but logged 34, 55, 58 and 20 receiving yards. The two outcomes require separate estimates.</div></div>
+      <div class="sub">Conditional scenarios, not simulated joint probabilities. Player markets share game-script risk. A five-leg probability cannot be inferred from individual hit rates.</div>`;
+  }
+  if(d.teams){
+    const injury=d.injuries||[],priority=injury.filter(i=>i.official);
+    const line=i=>escHtml(i.team+' · '+i.name+' — '+(i.official||i.status)+(i.official&&i.status!==i.official?' (feed: '+i.status+')':''));
+    text+=`<div class="ag-note"><h3>Availability · ${escHtml(d.teams.join(' at '))}</h3>
+      ${d.report?'<a href="https://www.chargers.com/news/49ers-injury-report-derwin-james-week-15" target="_blank" rel="noopener">Official Dec 16 injury report</a> · Selected players<br>'+priority.map(line).join('<br>'):''}
+      <details><summary>Other feed entries · ${escHtml(d.injury_time?agTime(d.injury_time):'Unavailable')}</summary>${injury.filter(i=>!i.official).map(line).join('<br>')||'None available'}</details>
+      <div class="sub">Confirm final inactives separately. A missing entry does not establish availability. Conflicting designations are shown. Out, IR and doubtful statuses suppress projections.</div></div>`;
+  }
+  if(d.props.length){
+    text+=`<div><h3>Player markets · ${d.props.length} lines</h3><div class="sub">NFL Props v3 · ${escHtml(d.stats_through)} data cutoff · Base mean and probability include opponent adjustment. No game-script, lineup or price adjustment. Hits and last four are current-season team appearances, oldest first. Select the exact threshold.</div></div>
+    <input id="ag-filter" type="search" placeholder="Filter player, team, stat or threshold" style="max-width:100%;min-width:0;padding:9px" oninput="agSearch=this.value;agProps()">
+    ${table('Player|Stat|Mean|P(Yes)|Hits|Recent|Opponent|YES bid / ask|NO bid / ask','','ag-rows')}`;
+  }else{text+='<div class="sub">No supported NFL player lines for this matchup.</div>';}
+  document.getElementById('ag-content').innerHTML=text;
+  if (agFresh()){
+    const id=agSeq;
+    setTimeout(()=>{if(agSeq===id && ARENA_VIEW==='game' && !agFresh())renderArena();},
+      Math.max(100,Math.min(90100-performance.now()+agLoaded, Date.parse(d.start)-Date.now()+100)));
+  }
+  const filter=document.getElementById('ag-filter'); if(filter){filter.value=agSearch;agProps();}
+}
+
 let ARENA_VIEW = 'consensus';
 function setArenaView(v) {
   ARENA_VIEW = v || 'consensus';
-  ['consensus','oos','live'].forEach(k => {
+  ['consensus','game','oos','live'].forEach(k => {
     document.getElementById('ar-mode-' + k)?.classList.toggle('active', k === ARENA_VIEW);
   });
   renderArena();
@@ -3218,6 +3337,7 @@ function renderArena() {
     </div>`;
   }).join('');
 
+  if (ARENA_VIEW === 'game') { agRender(bodyEl,ar,spFilt);return; }
   if (ARENA_VIEW === 'consensus') {
     if (!board.length) {
       bodyEl.innerHTML = `<div class="sub" style="padding:18px;text-align:center;">
@@ -6665,6 +6785,17 @@ def make_handler(
                     self._send_json(200, res)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/arena/game":
+                from betting_analyst.arena_game import lookup
+                slug = (parse_qs(parsed.query).get("event") or [""])[0]
+                try:
+                    detail = lookup(slug)
+                except ValueError:
+                    self._send_json(400, {"error": "Invalid or closed game"})
+                except Exception:
+                    self._send_json(503, {"error": "Game data unavailable"})
+                else:
+                    self._send_json(200, detail)
             elif parsed.path == "/api/market/book":
                 qs = parse_qs(parsed.query)
                 slug = (qs.get("slug") or [""])[0].strip()

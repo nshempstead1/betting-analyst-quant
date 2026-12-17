@@ -5036,6 +5036,43 @@ async function cancelOpenOrder(orderId, marketSlug) {
   refresh();
 }
 
+// =========================================================================
+// EDGE EVIDENCE (READ-ONLY): HOW SURE CAN WE BE THE EDGE IS REAL?
+// =========================================================================
+function _evN(v, d, suf) { return (v === null || v === undefined || Number.isNaN(Number(v))) ? '-' : Number(v).toFixed(d === undefined ? 2 : d) + (suf || ''); }
+function _evCi(ci, d) { return (ci && ci.length === 2) ? '[' + Number(ci[0]).toFixed(d === undefined ? 2 : d) + ', ' + Number(ci[1]).toFixed(d === undefined ? 2 : d) + ']' : ''; }
+function _evVerdict(g) {
+  const c = g.verdict_code || 'NOT_MEASURABLE';
+  const cls = c === 'POSITIVE' ? 'live' : (c === 'NEGATIVE' ? 'warn' : '');
+  const label = { POSITIVE: 'Edge detected', NEGATIVE: 'Against us', INCONCLUSIVE: 'Inconclusive', NOT_MEASURABLE: 'Not measurable' }[c] || c;
+  return `<span class="pill ${cls}" title="${escHtml(g.verdict_text || '')}">${label}</span>`;
+}
+function renderEdgeEvidence() {
+  const tbl = document.getElementById('ev-tbl');
+  if (!tbl) return;
+  const ev = DATA && DATA.edge_evidence;
+  if (!ev || !ev.overall) { tbl.innerHTML = '<tbody><tr><td class="sub">Edge evidence not available.</td></tr></tbody>'; return; }
+  const dq = ev.data_quality || {};
+  const o = ev.overall || {};
+  const reasons = Object.entries(dq.close_reasons || {}).filter(([k]) => k !== 'ok').map(([k, v]) => `${v} ${k.replace(/_/g, ' ')}`).join(', ');
+  document.getElementById('ev-banner').innerHTML = `<b>${o.valid_closes ?? 0} of ${dq.with_clv_field ?? 0}</b> settled bets with a CLV have a trustworthy pre-kickoff close${reasons ? ' (excluded: ' + escHtml(reasons) + ')' : ''}. Gross CLV = closing mid minus entry price, before fees; net CLV is after the taker fee. An edge needs the 95% interval above 0 with ${(ev.thresholds || {}).min_valid_positive || 100}+ valid closes.`;
+  const pill = document.getElementById('ev-pill');
+  if (pill) { pill.textContent = o.verdict_text ? (o.verdict_code || '').replace('_', ' ') : ''; pill.className = 'pill ' + (o.verdict_code === 'POSITIVE' ? 'live' : (o.verdict_code === 'NEGATIVE' ? 'warn' : '')); }
+  const rows = [['All models', o]].concat(Object.entries(ev.by_model || {}));
+  tbl.innerHTML = `<thead><tr><th>Model</th><th class="num">Settled</th><th class="num">Valid closes</th><th class="num">Gross CLV c</th><th class="num">Net CLV c</th><th class="num">Beat close</th><th class="num">Calib z</th><th class="num">Taker ROI %</th><th>Verdict</th><th class="num">More bets needed</th></tr></thead>
+    <tbody>${rows.map(([name, g]) => `<tr><td><b>${escHtml(name)}</b></td><td class="num">${g.settled ?? 0}</td><td class="num">${g.valid_closes ?? 0}</td>
+      <td class="num">${_evN(g.gross_clv_cents)}<div class="sub">${_evCi(g.gross_clv_ci95)}</div></td>
+      <td class="num">${_evN(g.net_clv_cents)}</td>
+      <td class="num">${_evN(g.beat_close_pct, 1, '%')}<div class="sub">${_evCi(g.beat_close_ci95, 0)}</div></td>
+      <td class="num">${g.calibration_blended ? _evN(g.calibration_blended.z, 1) : '-'}</td>
+      <td class="num">${_evN(g.taker_roi_pct, 1)}<div class="sub">${_evCi(g.taker_roi_ci95, 1)}</div></td>
+      <td>${_evVerdict(g)}</td><td class="num">${g.more_valid_bets_needed === null || g.more_valid_bets_needed === undefined ? '-' : g.more_valid_bets_needed}</td></tr>`).join('')}</tbody>`;
+}
+
+// Refresh the evidence card whenever the record tab is rendered (wrapper keeps the shared refresh() lines untouched).
+const _evOrigRenderRecord = renderRecord;
+renderRecord = function(d) { _evOrigRenderRecord(d); renderEdgeEvidence(); };
+
 function logit(p) { const c = Math.min(1-1e-6, Math.max(1e-6, p)); return Math.log(c/(1-c)); }
 function sigmoid(x) { return 1/(1+Math.exp(-x)); }
 function runCalc() {
@@ -5133,39 +5170,6 @@ function renderRecord(d) {
     cfgTbl.innerHTML = `<thead><tr><th>Model</th><th>Sport</th><th class="num">Min EV</th></tr></thead>
       <tbody>${(d.model_configs || []).map(x => `<tr><td><b>${x.model_version}</b></td><td>${x.sport}</td><td class="num">${x.min_ev_pct ?? '-'}%</td></tr>`).join('')}</tbody>`;
   }
-}
-
-// =========================================================================
-// EDGE EVIDENCE (READ-ONLY): HOW SURE CAN WE BE THE EDGE IS REAL?
-// =========================================================================
-function _evN(v, d, suf) { return (v === null || v === undefined || Number.isNaN(Number(v))) ? '-' : Number(v).toFixed(d === undefined ? 2 : d) + (suf || ''); }
-function _evCi(ci, d) { return (ci && ci.length === 2) ? '[' + Number(ci[0]).toFixed(d === undefined ? 2 : d) + ', ' + Number(ci[1]).toFixed(d === undefined ? 2 : d) + ']' : ''; }
-function _evVerdict(g) {
-  const c = g.verdict_code || 'NOT_MEASURABLE';
-  const cls = c === 'POSITIVE' ? 'live' : (c === 'NEGATIVE' ? 'warn' : '');
-  const label = { POSITIVE: 'Edge detected', NEGATIVE: 'Against us', INCONCLUSIVE: 'Inconclusive', NOT_MEASURABLE: 'Not measurable' }[c] || c;
-  return `<span class="pill ${cls}" title="${escHtml(g.verdict_text || '')}">${label}</span>`;
-}
-function renderEdgeEvidence() {
-  const tbl = document.getElementById('ev-tbl');
-  if (!tbl) return;
-  const ev = DATA && DATA.edge_evidence;
-  if (!ev || !ev.overall) { tbl.innerHTML = '<tbody><tr><td class="sub">Edge evidence not available.</td></tr></tbody>'; return; }
-  const dq = ev.data_quality || {};
-  const o = ev.overall || {};
-  const reasons = Object.entries(dq.close_reasons || {}).filter(([k]) => k !== 'ok').map(([k, v]) => `${v} ${k.replace(/_/g, ' ')}`).join(', ');
-  document.getElementById('ev-banner').innerHTML = `<b>${o.valid_closes ?? 0} of ${dq.with_clv_field ?? 0}</b> settled bets with a CLV have a trustworthy pre-kickoff close${reasons ? ' (excluded: ' + escHtml(reasons) + ')' : ''}. Gross CLV = closing mid minus entry price, before fees; net CLV is after the taker fee. An edge needs the 95% interval above 0 with ${(ev.thresholds || {}).min_valid_positive || 100}+ valid closes.`;
-  const pill = document.getElementById('ev-pill');
-  if (pill) { pill.textContent = o.verdict_text ? (o.verdict_code || '').replace('_', ' ') : ''; pill.className = 'pill ' + (o.verdict_code === 'POSITIVE' ? 'live' : (o.verdict_code === 'NEGATIVE' ? 'warn' : '')); }
-  const rows = [['All models', o]].concat(Object.entries(ev.by_model || {}));
-  tbl.innerHTML = `<thead><tr><th>Model</th><th class="num">Settled</th><th class="num">Valid closes</th><th class="num">Gross CLV c</th><th class="num">Net CLV c</th><th class="num">Beat close</th><th class="num">Calib z</th><th class="num">Taker ROI %</th><th>Verdict</th><th class="num">More bets needed</th></tr></thead>
-    <tbody>${rows.map(([name, g]) => `<tr><td><b>${escHtml(name)}</b></td><td class="num">${g.settled ?? 0}</td><td class="num">${g.valid_closes ?? 0}</td>
-      <td class="num">${_evN(g.gross_clv_cents)}<div class="sub">${_evCi(g.gross_clv_ci95)}</div></td>
-      <td class="num">${_evN(g.net_clv_cents)}</td>
-      <td class="num">${_evN(g.beat_close_pct, 1, '%')}<div class="sub">${_evCi(g.beat_close_ci95, 0)}</div></td>
-      <td class="num">${g.calibration_blended ? _evN(g.calibration_blended.z, 1) : '-'}</td>
-      <td class="num">${_evN(g.taker_roi_pct, 1)}<div class="sub">${_evCi(g.taker_roi_ci95, 1)}</div></td>
-      <td>${_evVerdict(g)}</td><td class="num">${g.more_valid_bets_needed === null || g.more_valid_bets_needed === undefined ? '-' : g.more_valid_bets_needed}</td></tr>`).join('')}</tbody>`;
 }
 
 function renderModelTracking() {
@@ -5853,7 +5857,6 @@ async function refresh() {
   if (arCntEl) arCntEl.textContent = String((DATA.model_arena?.consensus_board || []).length);
   renderArena();
   renderRecord(DATA);
-  renderEdgeEvidence();
   runCalc();
 }
 refresh();

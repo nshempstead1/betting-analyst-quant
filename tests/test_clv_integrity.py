@@ -180,7 +180,7 @@ class DashboardIntegrationTests(unittest.TestCase):
     def test_html_has_the_evidence_card_in_the_tracking_tab(self) -> None:
         tab = DASHBOARD_HTML.split('id="tab-record"')[1][:900]
         self.assertIn('id="ev-card"', tab)
-        for token in ("function renderEdgeEvidence()", "renderEdgeEvidence();", "ev-tbl"):
+        for token in ("function renderEdgeEvidence()", "renderRecord = function(d) { _evOrigRenderRecord(d); renderEdgeEvidence(); };", "ev-tbl"):
             self.assertIn(token, DASHBOARD_HTML)
         self.assertNotIn("/api/order", tab)  # read-only card
 

@@ -682,6 +682,36 @@ def collect_target_ws_slugs(
         except Exception:
             pass
 
+        # 1c. Stream upcoming 4-Way Model Arena consensus plays so WebSocket CLV & live BBO cover 3-LLM picks too
+        arena_ledger = paper_dir / "model_arena_ledger.jsonl"
+        if arena_ledger.exists():
+            try:
+                from betting_analyst.best_value import is_upcoming_play
+
+                arena_rows: list[dict[str, Any]] = []
+                with arena_ledger.open("r", encoding="utf-8") as fh:
+                    for line in fh:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            r = json.loads(line)
+                        except Exception:
+                            continue
+                        if (
+                            r.get("status") == "PENDING"
+                            and r.get("provider") == "ensemble_3llm"
+                            and is_upcoming_play(r)
+                        ):
+                            arena_rows.append(r)
+                arena_rows.sort(
+                    key=lambda x: -float(x.get("maker_fee_adj_ev_pct") or x.get("fee_adj_ev_pct") or 0.0)
+                )
+                for r in arena_rows[:25]:
+                    _add(r.get("market_slug"))
+            except Exception:
+                pass
+
     be_path = data_root / "reports" / "book_edge_latest.json"
     if be_path.exists():
         try:

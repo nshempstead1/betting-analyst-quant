@@ -1,0 +1,1635 @@
+{
+  "NBA": {
+    "matching": {
+      "markets": 28851,
+      "matched": 25981,
+      "games": 1453,
+      "codes": 31,
+      "first_is_home": 0
+    },
+    "claude_v2": {
+      "ML": {
+        "games": 1314,
+        "from": "2025-11-09",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.59916,
+          "polymarket": 0.58165
+        },
+        "model_minus_polymarket": {
+          "n": 1314,
+          "clusters": 31,
+          "delta": 0.017509,
+          "ci95": [
+            0.010946,
+            0.02409
+          ],
+          "p_better": 0.0
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.164,
+          "ci95": [
+            -0.447,
+            0.071
+          ]
+        },
+        "taker_3c": {
+          "n": 471,
+          "won": 196,
+          "roi_pct": -11.08,
+          "ci95_pct": [
+            -17.71,
+            -3.99
+          ],
+          "profit_usd_per_100_contracts": -2443.0,
+          "weeks": 30
+        },
+        "taker_any_edge": {
+          "n": 884,
+          "won": 378,
+          "roi_pct": -10.43,
+          "ci95_pct": [
+            -15.13,
+            -5.88
+          ],
+          "profit_usd_per_100_contracts": -4402.0,
+          "weeks": 31
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 34,
+          "won": 19,
+          "roi_pct": -5.0,
+          "ci95_pct": [
+            -34.28,
+            20.47
+          ],
+          "profit_usd_per_100_contracts": -100.0,
+          "weeks": 20
+        },
+        "taker_3c_line_disagrees": {
+          "n": 437,
+          "won": 177,
+          "roi_pct": -11.69,
+          "ci95_pct": [
+            -20.17,
+            -2.71
+          ],
+          "profit_usd_per_100_contracts": -2343.0,
+          "weeks": 30
+        },
+        "maker_3c": {
+          "bids": 954,
+          "if_all_filled": {
+            "n": 954,
+            "won": 415,
+            "roi_pct": -3.27,
+            "ci95_pct": [
+              -8.65,
+              1.89
+            ],
+            "profit_usd_per_100_contracts": -1403.0,
+            "weeks": 31
+          },
+          "filled": {
+            "n": 251,
+            "won": 109,
+            "roi_pct": -7.31,
+            "ci95_pct": [
+              -17.41,
+              3.08
+            ],
+            "profit_usd_per_100_contracts": -860.0,
+            "weeks": 30
+          },
+          "filled_or_touched": {
+            "n": 552,
+            "won": 241,
+            "roi_pct": -0.86,
+            "ci95_pct": [
+              -8.76,
+              7.15
+            ],
+            "profit_usd_per_100_contracts": -210.0,
+            "weeks": 30
+          },
+          "not_touched": {
+            "n": 402,
+            "won": 174,
+            "roi_pct": -6.42,
+            "ci95_pct": [
+              -15.22,
+              2.28
+            ],
+            "profit_usd_per_100_contracts": -1193.0,
+            "weeks": 31
+          }
+        }
+      },
+      "SPREAD": {
+        "games": 594,
+        "from": "2026-03-12",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.71306,
+          "polymarket": 0.68788
+        },
+        "model_minus_polymarket": {
+          "n": 594,
+          "clusters": 14,
+          "delta": 0.025178,
+          "ci95": [
+            0.007549,
+            0.042678
+          ],
+          "p_better": 0.0028
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.228,
+          "ci95": [
+            -0.745,
+            0.221
+          ]
+        },
+        "taker_3c": {
+          "n": 243,
+          "won": 107,
+          "roi_pct": -14.58,
+          "ci95_pct": [
+            -26.78,
+            -1.85
+          ],
+          "profit_usd_per_100_contracts": -1826.0,
+          "weeks": 14
+        },
+        "taker_any_edge": {
+          "n": 411,
+          "won": 184,
+          "roi_pct": -13.81,
+          "ci95_pct": [
+            -23.8,
+            -3.3
+          ],
+          "profit_usd_per_100_contracts": -2949.0,
+          "weeks": 14
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 456,
+          "if_all_filled": {
+            "n": 456,
+            "won": 211,
+            "roi_pct": -3.63,
+            "ci95_pct": [
+              -12.53,
+              6.0
+            ],
+            "profit_usd_per_100_contracts": -794.0,
+            "weeks": 14
+          },
+          "filled": {
+            "n": 110,
+            "won": 44,
+            "roi_pct": -17.01,
+            "ci95_pct": [
+              -36.68,
+              8.07
+            ],
+            "profit_usd_per_100_contracts": -902.0,
+            "weeks": 14
+          },
+          "filled_or_touched": {
+            "n": 293,
+            "won": 128,
+            "roi_pct": -9.61,
+            "ci95_pct": [
+              -22.37,
+              4.04
+            ],
+            "profit_usd_per_100_contracts": -1361.0,
+            "weeks": 14
+          },
+          "not_touched": {
+            "n": 163,
+            "won": 83,
+            "roi_pct": 7.33,
+            "ci95_pct": [
+              -9.02,
+              22.11
+            ],
+            "profit_usd_per_100_contracts": 567.0,
+            "weeks": 14
+          }
+        }
+      },
+      "TOTAL": {
+        "games": 569,
+        "from": "2026-03-11",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.71445,
+          "polymarket": 0.69427
+        },
+        "model_minus_polymarket": {
+          "n": 569,
+          "clusters": 14,
+          "delta": 0.020175,
+          "ci95": [
+            0.008062,
+            0.032265
+          ],
+          "p_better": 0.0005
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.557,
+          "ci95": [
+            -1.154,
+            0.078
+          ]
+        },
+        "taker_3c": {
+          "n": 222,
+          "won": 95,
+          "roi_pct": -16.48,
+          "ci95_pct": [
+            -26.79,
+            -5.04
+          ],
+          "profit_usd_per_100_contracts": -1875.0,
+          "weeks": 14
+        },
+        "taker_any_edge": {
+          "n": 366,
+          "won": 158,
+          "roi_pct": -16.4,
+          "ci95_pct": [
+            -28.09,
+            -5.04
+          ],
+          "profit_usd_per_100_contracts": -3100.0,
+          "weeks": 14
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 425,
+          "if_all_filled": {
+            "n": 425,
+            "won": 186,
+            "roi_pct": -8.38,
+            "ci95_pct": [
+              -20.69,
+              4.92
+            ],
+            "profit_usd_per_100_contracts": -1702.0,
+            "weeks": 14
+          },
+          "filled": {
+            "n": 93,
+            "won": 38,
+            "roi_pct": -15.27,
+            "ci95_pct": [
+              -35.96,
+              7.32
+            ],
+            "profit_usd_per_100_contracts": -685.0,
+            "weeks": 14
+          },
+          "filled_or_touched": {
+            "n": 259,
+            "won": 105,
+            "roi_pct": -16.02,
+            "ci95_pct": [
+              -28.05,
+              -2.24
+            ],
+            "profit_usd_per_100_contracts": -2003.0,
+            "weeks": 14
+          },
+          "not_touched": {
+            "n": 166,
+            "won": 81,
+            "roi_pct": 3.86,
+            "ci95_pct": [
+              -13.48,
+              21.74
+            ],
+            "profit_usd_per_100_contracts": 301.0,
+            "weeks": 14
+          }
+        }
+      }
+    }
+  },
+  "NFL": {
+    "matching": {
+      "markets": 18080,
+      "matched": 14953,
+      "games": 371,
+      "codes": 32,
+      "first_is_home": 0
+    },
+    "claude_v1": {
+      "ML": {
+        "games": 314,
+        "from": "2025-11-16",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.61649,
+          "polymarket": 0.60998
+        },
+        "model_minus_polymarket": {
+          "n": 314,
+          "clusters": 27,
+          "delta": 0.006511,
+          "ci95": [
+            -0.008206,
+            0.020741
+          ],
+          "p_better": 0.1936
+        },
+        "weight_beside_polymarket": {
+          "weight": 0.224,
+          "ci95": [
+            -0.376,
+            0.797
+          ]
+        },
+        "taker_3c": {
+          "n": 104,
+          "won": 41,
+          "roi_pct": -1.53,
+          "ci95_pct": [
+            -26.48,
+            21.21
+          ],
+          "profit_usd_per_100_contracts": -64.0,
+          "weeks": 25
+        },
+        "taker_any_edge": {
+          "n": 212,
+          "won": 96,
+          "roi_pct": 3.67,
+          "ci95_pct": [
+            -8.4,
+            16.31
+          ],
+          "profit_usd_per_100_contracts": 340.0,
+          "weeks": 26
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 1
+        },
+        "taker_3c_line_disagrees": {
+          "n": 103,
+          "won": 40,
+          "roi_pct": -3.08,
+          "ci95_pct": [
+            -29.26,
+            20.77
+          ],
+          "profit_usd_per_100_contracts": -127.0,
+          "weeks": 25
+        },
+        "maker_3c": {
+          "bids": 233,
+          "if_all_filled": {
+            "n": 233,
+            "won": 106,
+            "roi_pct": 13.59,
+            "ci95_pct": [
+              1.69,
+              26.8
+            ],
+            "profit_usd_per_100_contracts": 1268.0,
+            "weeks": 26
+          },
+          "filled": {
+            "n": 50,
+            "won": 23,
+            "roi_pct": 19.18,
+            "ci95_pct": [
+              -11.98,
+              55.45
+            ],
+            "profit_usd_per_100_contracts": 370.0,
+            "weeks": 16
+          },
+          "filled_or_touched": {
+            "n": 71,
+            "won": 29,
+            "roi_pct": 6.46,
+            "ci95_pct": [
+              -15.6,
+              36.96
+            ],
+            "profit_usd_per_100_contracts": 176.0,
+            "weeks": 17
+          },
+          "not_touched": {
+            "n": 162,
+            "won": 77,
+            "roi_pct": 16.53,
+            "ci95_pct": [
+              3.4,
+              29.63
+            ],
+            "profit_usd_per_100_contracts": 1092.0,
+            "weeks": 24
+          }
+        }
+      },
+      "SPREAD": {
+        "games": 207,
+        "from": "2026-09-09",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.6954,
+          "polymarket": 0.68834
+        },
+        "model_minus_polymarket": {
+          "n": 207,
+          "clusters": 15,
+          "delta": 0.007064,
+          "ci95": [
+            -0.007697,
+            0.022549
+          ],
+          "p_better": 0.1874
+        },
+        "weight_beside_polymarket": {
+          "weight": 0.103,
+          "ci95": [
+            -0.779,
+            0.888
+          ]
+        },
+        "taker_3c": {
+          "n": 78,
+          "won": 40,
+          "roi_pct": -1.83,
+          "ci95_pct": [
+            -25.76,
+            18.36
+          ],
+          "profit_usd_per_100_contracts": -75.0,
+          "weeks": 14
+        },
+        "taker_any_edge": {
+          "n": 144,
+          "won": 73,
+          "roi_pct": -3.26,
+          "ci95_pct": [
+            -16.45,
+            8.48
+          ],
+          "profit_usd_per_100_contracts": -246.0,
+          "weeks": 14
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 153,
+          "if_all_filled": {
+            "n": 153,
+            "won": 77,
+            "roi_pct": 3.42,
+            "ci95_pct": [
+              -9.38,
+              15.68
+            ],
+            "profit_usd_per_100_contracts": 255.0,
+            "weeks": 14
+          },
+          "filled": {
+            "n": 15,
+            "won": 9,
+            "roi_pct": 23.37,
+            "ci95_pct": [
+              -23.81,
+              60.0
+            ],
+            "profit_usd_per_100_contracts": 170.0,
+            "weeks": 9
+          },
+          "filled_or_touched": {
+            "n": 39,
+            "won": 20,
+            "roi_pct": 5.32,
+            "ci95_pct": [
+              -20.57,
+              32.15
+            ],
+            "profit_usd_per_100_contracts": 101.0,
+            "weeks": 13
+          },
+          "not_touched": {
+            "n": 114,
+            "won": 57,
+            "roi_pct": 2.77,
+            "ci95_pct": [
+              -14.67,
+              17.36
+            ],
+            "profit_usd_per_100_contracts": 154.0,
+            "weeks": 14
+          }
+        }
+      },
+      "TOTAL": {
+        "games": 207,
+        "from": "2026-09-09",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.72758,
+          "polymarket": 0.69165
+        },
+        "model_minus_polymarket": {
+          "n": 207,
+          "clusters": 15,
+          "delta": 0.035929,
+          "ci95": [
+            0.016961,
+            0.055127
+          ],
+          "p_better": 0.0
+        },
+        "weight_beside_polymarket": {
+          "weight": -1.11,
+          "ci95": [
+            -1.983,
+            -0.404
+          ]
+        },
+        "taker_3c": {
+          "n": 91,
+          "won": 33,
+          "roi_pct": -30.98,
+          "ci95_pct": [
+            -42.78,
+            -16.92
+          ],
+          "profit_usd_per_100_contracts": -1481.0,
+          "weeks": 15
+        },
+        "taker_any_edge": {
+          "n": 154,
+          "won": 60,
+          "roi_pct": -25.78,
+          "ci95_pct": [
+            -37.3,
+            -14.08
+          ],
+          "profit_usd_per_100_contracts": -2084.0,
+          "weeks": 15
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 177,
+          "if_all_filled": {
+            "n": 177,
+            "won": 69,
+            "roi_pct": -20.19,
+            "ci95_pct": [
+              -33.52,
+              -7.77
+            ],
+            "profit_usd_per_100_contracts": -1745.0,
+            "weeks": 15
+          },
+          "filled": {
+            "n": 32,
+            "won": 13,
+            "roi_pct": -17.41,
+            "ci95_pct": [
+              -47.87,
+              14.54
+            ],
+            "profit_usd_per_100_contracts": -274.0,
+            "weeks": 10
+          },
+          "filled_or_touched": {
+            "n": 69,
+            "won": 28,
+            "roi_pct": -17.16,
+            "ci95_pct": [
+              -38.31,
+              0.04
+            ],
+            "profit_usd_per_100_contracts": -580.0,
+            "weeks": 14
+          },
+          "not_touched": {
+            "n": 108,
+            "won": 41,
+            "roi_pct": -22.13,
+            "ci95_pct": [
+              -40.65,
+              -6.56
+            ],
+            "profit_usd_per_100_contracts": -1165.0,
+            "weeks": 14
+          }
+        }
+      }
+    }
+  },
+  "NHL": {
+    "matching": {
+      "markets": 10654,
+      "matched": 9405,
+      "games": 1345,
+      "codes": 38,
+      "first_is_home": 2
+    },
+    "claude_v1": {
+      "ML": {
+        "games": 1213,
+        "from": "2025-12-13",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.66593,
+          "polymarket": 0.6622
+        },
+        "model_minus_polymarket": {
+          "n": 1213,
+          "clusters": 29,
+          "delta": 0.003734,
+          "ci95": [
+            0.000341,
+            0.006976
+          ],
+          "p_better": 0.0153
+        },
+        "weight_beside_polymarket": {
+          "weight": 0.111,
+          "ci95": [
+            -0.32,
+            0.445
+          ]
+        },
+        "taker_3c": {
+          "n": 247,
+          "won": 125,
+          "roi_pct": 1.44,
+          "ci95_pct": [
+            -9.0,
+            12.42
+          ],
+          "profit_usd_per_100_contracts": 178.0,
+          "weeks": 29
+        },
+        "taker_any_edge": {
+          "n": 661,
+          "won": 313,
+          "roi_pct": -6.4,
+          "ci95_pct": [
+            -11.91,
+            -1.01
+          ],
+          "profit_usd_per_100_contracts": -2139.0,
+          "weeks": 29
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 6,
+          "won": 4,
+          "roi_pct": 9.4,
+          "ci95_pct": [
+            -47.98,
+            63.69
+          ],
+          "profit_usd_per_100_contracts": 34.0,
+          "weeks": 6
+        },
+        "taker_3c_line_disagrees": {
+          "n": 241,
+          "won": 121,
+          "roi_pct": 1.2,
+          "ci95_pct": [
+            -9.78,
+            12.86
+          ],
+          "profit_usd_per_100_contracts": 144.0,
+          "weeks": 29
+        },
+        "maker_3c": {
+          "bids": 817,
+          "if_all_filled": {
+            "n": 817,
+            "won": 379,
+            "roi_pct": -1.36,
+            "ci95_pct": [
+              -5.87,
+              3.51
+            ],
+            "profit_usd_per_100_contracts": -523.0,
+            "weeks": 29
+          },
+          "filled": {
+            "n": 115,
+            "won": 67,
+            "roi_pct": 17.94,
+            "ci95_pct": [
+              3.29,
+              34.63
+            ],
+            "profit_usd_per_100_contracts": 1019.0,
+            "weeks": 27
+          },
+          "filled_or_touched": {
+            "n": 387,
+            "won": 197,
+            "roi_pct": 6.03,
+            "ci95_pct": [
+              -1.36,
+              12.87
+            ],
+            "profit_usd_per_100_contracts": 1120.0,
+            "weeks": 29
+          },
+          "not_touched": {
+            "n": 430,
+            "won": 182,
+            "roi_pct": -8.28,
+            "ci95_pct": [
+              -17.13,
+              2.13
+            ],
+            "profit_usd_per_100_contracts": -1643.0,
+            "weeks": 29
+          }
+        }
+      },
+      "SPREAD": {
+        "games": 572,
+        "from": "2026-03-12",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.65471,
+          "polymarket": 0.64848
+        },
+        "model_minus_polymarket": {
+          "n": 572,
+          "clusters": 18,
+          "delta": 0.006229,
+          "ci95": [
+            -0.000639,
+            0.015446
+          ],
+          "p_better": 0.0404
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.328,
+          "ci95": [
+            -1.16,
+            0.512
+          ]
+        },
+        "taker_3c": {
+          "n": 83,
+          "won": 39,
+          "roi_pct": -12.3,
+          "ci95_pct": [
+            -29.37,
+            7.74
+          ],
+          "profit_usd_per_100_contracts": -547.0,
+          "weeks": 16
+        },
+        "taker_any_edge": {
+          "n": 258,
+          "won": 124,
+          "roi_pct": -9.73,
+          "ci95_pct": [
+            -20.98,
+            1.05
+          ],
+          "profit_usd_per_100_contracts": -1337.0,
+          "weeks": 18
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 326,
+          "if_all_filled": {
+            "n": 326,
+            "won": 163,
+            "roi_pct": -0.06,
+            "ci95_pct": [
+              -9.62,
+              8.71
+            ],
+            "profit_usd_per_100_contracts": -10.0,
+            "weeks": 18
+          },
+          "filled": {
+            "n": 14,
+            "won": 9,
+            "roi_pct": 24.65,
+            "ci95_pct": [
+              -17.49,
+              67.68
+            ],
+            "profit_usd_per_100_contracts": 178.0,
+            "weeks": 12
+          },
+          "filled_or_touched": {
+            "n": 135,
+            "won": 63,
+            "roi_pct": -5.36,
+            "ci95_pct": [
+              -23.67,
+              12.53
+            ],
+            "profit_usd_per_100_contracts": -357.0,
+            "weeks": 18
+          },
+          "not_touched": {
+            "n": 191,
+            "won": 100,
+            "roi_pct": 3.59,
+            "ci95_pct": [
+              -9.5,
+              16.78
+            ],
+            "profit_usd_per_100_contracts": 347.0,
+            "weeks": 18
+          }
+        }
+      },
+      "TOTAL": {
+        "games": 657,
+        "from": "2026-03-12",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.69317,
+          "polymarket": 0.68717
+        },
+        "model_minus_polymarket": {
+          "n": 657,
+          "clusters": 18,
+          "delta": 0.006003,
+          "ci95": [
+            -0.000836,
+            0.01271
+          ],
+          "p_better": 0.0439
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.203,
+          "ci95": [
+            -1.014,
+            0.536
+          ]
+        },
+        "taker_3c": {
+          "n": 140,
+          "won": 70,
+          "roi_pct": -1.36,
+          "ci95_pct": [
+            -14.9,
+            13.76
+          ],
+          "profit_usd_per_100_contracts": -97.0,
+          "weeks": 17
+        },
+        "taker_any_edge": {
+          "n": 418,
+          "won": 207,
+          "roi_pct": -6.5,
+          "ci95_pct": [
+            -15.97,
+            3.11
+          ],
+          "profit_usd_per_100_contracts": -1439.0,
+          "weeks": 18
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 487,
+          "if_all_filled": {
+            "n": 487,
+            "won": 242,
+            "roi_pct": 0.6,
+            "ci95_pct": [
+              -7.81,
+              8.93
+            ],
+            "profit_usd_per_100_contracts": 145.0,
+            "weeks": 18
+          },
+          "filled": {
+            "n": 80,
+            "won": 42,
+            "roi_pct": 5.98,
+            "ci95_pct": [
+              -16.6,
+              27.41
+            ],
+            "profit_usd_per_100_contracts": 237.0,
+            "weeks": 17
+          },
+          "filled_or_touched": {
+            "n": 262,
+            "won": 129,
+            "roi_pct": -1.16,
+            "ci95_pct": [
+              -7.86,
+              4.71
+            ],
+            "profit_usd_per_100_contracts": -151.0,
+            "weeks": 18
+          },
+          "not_touched": {
+            "n": 225,
+            "won": 113,
+            "roi_pct": 2.69,
+            "ci95_pct": [
+              -13.94,
+              21.34
+            ],
+            "profit_usd_per_100_contracts": 296.0,
+            "weeks": 18
+          }
+        }
+      }
+    },
+    "claude_v2": {
+      "ML": {
+        "games": 1213,
+        "from": "2025-12-13",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.66243,
+          "polymarket": 0.6622
+        },
+        "model_minus_polymarket": {
+          "n": 1213,
+          "clusters": 29,
+          "delta": 0.000232,
+          "ci95": [
+            -0.002805,
+            0.003001
+          ],
+          "p_better": 0.4276
+        },
+        "weight_beside_polymarket": {
+          "weight": 0.449,
+          "ci95": [
+            -0.191,
+            1.154
+          ]
+        },
+        "taker_3c": {
+          "n": 84,
+          "won": 53,
+          "roi_pct": 27.48,
+          "ci95_pct": [
+            14.7,
+            40.57
+          ],
+          "profit_usd_per_100_contracts": 1143.0,
+          "weeks": 25
+        },
+        "taker_any_edge": {
+          "n": 434,
+          "won": 216,
+          "roi_pct": -1.44,
+          "ci95_pct": [
+            -9.76,
+            6.49
+          ],
+          "profit_usd_per_100_contracts": -314.0,
+          "weeks": 27
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 3,
+          "won": 2,
+          "roi_pct": 21.12,
+          "ci95_pct": [
+            -100.0,
+            76.3
+          ],
+          "profit_usd_per_100_contracts": 35.0,
+          "weeks": 3
+        },
+        "taker_3c_line_disagrees": {
+          "n": 81,
+          "won": 51,
+          "roi_pct": 27.75,
+          "ci95_pct": [
+            13.94,
+            42.03
+          ],
+          "profit_usd_per_100_contracts": 1108.0,
+          "weeks": 25
+        },
+        "maker_3c": {
+          "bids": 587,
+          "if_all_filled": {
+            "n": 587,
+            "won": 289,
+            "roi_pct": 4.53,
+            "ci95_pct": [
+              -2.34,
+              11.35
+            ],
+            "profit_usd_per_100_contracts": 1253.0,
+            "weeks": 29
+          },
+          "filled": {
+            "n": 88,
+            "won": 50,
+            "roi_pct": 15.07,
+            "ci95_pct": [
+              0.09,
+              32.77
+            ],
+            "profit_usd_per_100_contracts": 655.0,
+            "weeks": 23
+          },
+          "filled_or_touched": {
+            "n": 271,
+            "won": 145,
+            "roi_pct": 10.61,
+            "ci95_pct": [
+              -1.04,
+              21.37
+            ],
+            "profit_usd_per_100_contracts": 1391.0,
+            "weeks": 28
+          },
+          "not_touched": {
+            "n": 316,
+            "won": 144,
+            "roi_pct": -0.95,
+            "ci95_pct": [
+              -11.53,
+              9.81
+            ],
+            "profit_usd_per_100_contracts": -139.0,
+            "weeks": 28
+          }
+        }
+      },
+      "SPREAD": {
+        "games": 572,
+        "from": "2026-03-12",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.65175,
+          "polymarket": 0.64848
+        },
+        "model_minus_polymarket": {
+          "n": 572,
+          "clusters": 18,
+          "delta": 0.003268,
+          "ci95": [
+            -0.002018,
+            0.010222
+          ],
+          "p_better": 0.1302
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.356,
+          "ci95": [
+            -1.935,
+            1.065
+          ]
+        },
+        "taker_3c": {
+          "n": 35,
+          "won": 20,
+          "roi_pct": 10.65,
+          "ci95_pct": [
+            -15.82,
+            33.37
+          ],
+          "profit_usd_per_100_contracts": 192.0,
+          "weeks": 12
+        },
+        "taker_any_edge": {
+          "n": 168,
+          "won": 77,
+          "roi_pct": -11.27,
+          "ci95_pct": [
+            -24.91,
+            1.82
+          ],
+          "profit_usd_per_100_contracts": -978.0,
+          "weeks": 18
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 250,
+          "if_all_filled": {
+            "n": 250,
+            "won": 120,
+            "roi_pct": 0.33,
+            "ci95_pct": [
+              -10.73,
+              9.84
+            ],
+            "profit_usd_per_100_contracts": 40.0,
+            "weeks": 18
+          },
+          "filled": {
+            "n": 11,
+            "won": 9,
+            "roi_pct": 66.05,
+            "ci95_pct": [
+              23.97,
+              102.21
+            ],
+            "profit_usd_per_100_contracts": 358.0,
+            "weeks": 11
+          },
+          "filled_or_touched": {
+            "n": 101,
+            "won": 44,
+            "roi_pct": -4.03,
+            "ci95_pct": [
+              -24.21,
+              20.4
+            ],
+            "profit_usd_per_100_contracts": -185.0,
+            "weeks": 17
+          },
+          "not_touched": {
+            "n": 149,
+            "won": 76,
+            "roi_pct": 3.05,
+            "ci95_pct": [
+              -14.34,
+              19.05
+            ],
+            "profit_usd_per_100_contracts": 225.0,
+            "weeks": 18
+          }
+        }
+      },
+      "TOTAL": {
+        "games": 657,
+        "from": "2026-03-12",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.69222,
+          "polymarket": 0.68717
+        },
+        "model_minus_polymarket": {
+          "n": 657,
+          "clusters": 18,
+          "delta": 0.00505,
+          "ci95": [
+            -0.000874,
+            0.010954
+          ],
+          "p_better": 0.0465
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.227,
+          "ci95": [
+            -1.073,
+            0.65
+          ]
+        },
+        "taker_3c": {
+          "n": 107,
+          "won": 55,
+          "roi_pct": -4.4,
+          "ci95_pct": [
+            -22.11,
+            12.01
+          ],
+          "profit_usd_per_100_contracts": -253.0,
+          "weeks": 17
+        },
+        "taker_any_edge": {
+          "n": 361,
+          "won": 177,
+          "roi_pct": -7.29,
+          "ci95_pct": [
+            -16.66,
+            3.12
+          ],
+          "profit_usd_per_100_contracts": -1391.0,
+          "weeks": 18
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 455,
+          "if_all_filled": {
+            "n": 455,
+            "won": 225,
+            "roi_pct": 0.46,
+            "ci95_pct": [
+              -8.64,
+              10.78
+            ],
+            "profit_usd_per_100_contracts": 104.0,
+            "weeks": 18
+          },
+          "filled": {
+            "n": 67,
+            "won": 29,
+            "roi_pct": -13.04,
+            "ci95_pct": [
+              -35.76,
+              9.47
+            ],
+            "profit_usd_per_100_contracts": -435.0,
+            "weeks": 17
+          },
+          "filled_or_touched": {
+            "n": 237,
+            "won": 105,
+            "roi_pct": -11.3,
+            "ci95_pct": [
+              -22.66,
+              0.63
+            ],
+            "profit_usd_per_100_contracts": -1338.0,
+            "weeks": 18
+          },
+          "not_touched": {
+            "n": 218,
+            "won": 120,
+            "roi_pct": 13.66,
+            "ci95_pct": [
+              -0.65,
+              31.67
+            ],
+            "profit_usd_per_100_contracts": 1442.0,
+            "weeks": 18
+          }
+        }
+      }
+    }
+  },
+  "NCAAB": {
+    "matching": {
+      "markets": 95072,
+      "matched": 93266,
+      "games": 5966,
+      "codes": 548,
+      "first_is_home": 7326
+    },
+    "claude_v2": {
+      "ML": {
+        "games": 4267,
+        "from": "2025-12-12",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.56574,
+          "polymarket": 0.55792
+        },
+        "model_minus_polymarket": {
+          "n": 4267,
+          "clusters": 26,
+          "delta": 0.007815,
+          "ci95": [
+            0.002896,
+            0.013193
+          ],
+          "p_better": 0.0002
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.042,
+          "ci95": [
+            -0.239,
+            0.235
+          ]
+        },
+        "taker_3c": {
+          "n": 863,
+          "won": 417,
+          "roi_pct": -10.66,
+          "ci95_pct": [
+            -16.72,
+            -4.88
+          ],
+          "profit_usd_per_100_contracts": -4978.0,
+          "weeks": 24
+        },
+        "taker_any_edge": {
+          "n": 2383,
+          "won": 1308,
+          "roi_pct": -5.49,
+          "ci95_pct": [
+            -9.35,
+            -1.38
+          ],
+          "profit_usd_per_100_contracts": -7595.0,
+          "weeks": 26
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 97,
+          "won": 61,
+          "roi_pct": -8.3,
+          "ci95_pct": [
+            -23.95,
+            5.77
+          ],
+          "profit_usd_per_100_contracts": -552.0,
+          "weeks": 21
+        },
+        "taker_3c_line_disagrees": {
+          "n": 766,
+          "won": 356,
+          "roi_pct": -11.06,
+          "ci95_pct": [
+            -17.21,
+            -5.37
+          ],
+          "profit_usd_per_100_contracts": -4425.0,
+          "weeks": 24
+        },
+        "maker_3c": {
+          "bids": 2652,
+          "if_all_filled": {
+            "n": 2652,
+            "won": 1442,
+            "roi_pct": 1.46,
+            "ci95_pct": [
+              -1.77,
+              4.96
+            ],
+            "profit_usd_per_100_contracts": 2073.0,
+            "weeks": 26
+          },
+          "filled": {
+            "n": 543,
+            "won": 313,
+            "roi_pct": 6.31,
+            "ci95_pct": [
+              0.14,
+              12.72
+            ],
+            "profit_usd_per_100_contracts": 1858.0,
+            "weeks": 23
+          },
+          "filled_or_touched": {
+            "n": 1299,
+            "won": 721,
+            "roi_pct": 4.09,
+            "ci95_pct": [
+              0.13,
+              8.31
+            ],
+            "profit_usd_per_100_contracts": 2832.0,
+            "weeks": 25
+          },
+          "not_touched": {
+            "n": 1353,
+            "won": 721,
+            "roi_pct": -1.04,
+            "ci95_pct": [
+              -5.19,
+              3.2
+            ],
+            "profit_usd_per_100_contracts": -759.0,
+            "weeks": 25
+          }
+        }
+      },
+      "SPREAD": {
+        "games": 1733,
+        "from": "2026-03-12",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.7113,
+          "polymarket": 0.68774
+        },
+        "model_minus_polymarket": {
+          "n": 1733,
+          "clusters": 13,
+          "delta": 0.02356,
+          "ci95": [
+            0.011718,
+            0.037345
+          ],
+          "p_better": 0.0
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.143,
+          "ci95": [
+            -0.322,
+            -0.02
+          ]
+        },
+        "taker_3c": {
+          "n": 813,
+          "won": 389,
+          "roi_pct": -8.9,
+          "ci95_pct": [
+            -16.0,
+            -3.52
+          ],
+          "profit_usd_per_100_contracts": -3799.0,
+          "weeks": 12
+        },
+        "taker_any_edge": {
+          "n": 1252,
+          "won": 597,
+          "roi_pct": -9.56,
+          "ci95_pct": [
+            -14.14,
+            -5.21
+          ],
+          "profit_usd_per_100_contracts": -6310.0,
+          "weeks": 12
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 1401,
+          "if_all_filled": {
+            "n": 1401,
+            "won": 683,
+            "roi_pct": -0.06,
+            "ci95_pct": [
+              -5.31,
+              5.55
+            ],
+            "profit_usd_per_100_contracts": -40.0,
+            "weeks": 13
+          },
+          "filled": {
+            "n": 305,
+            "won": 151,
+            "roi_pct": 0.77,
+            "ci95_pct": [
+              -9.34,
+              9.14
+            ],
+            "profit_usd_per_100_contracts": 116.0,
+            "weeks": 12
+          },
+          "filled_or_touched": {
+            "n": 800,
+            "won": 386,
+            "roi_pct": -1.45,
+            "ci95_pct": [
+              -7.77,
+              4.7
+            ],
+            "profit_usd_per_100_contracts": -567.0,
+            "weeks": 13
+          },
+          "not_touched": {
+            "n": 601,
+            "won": 297,
+            "roi_pct": 1.81,
+            "ci95_pct": [
+              -4.49,
+              9.62
+            ],
+            "profit_usd_per_100_contracts": 527.0,
+            "weeks": 11
+          }
+        }
+      },
+      "TOTAL": {
+        "games": 1395,
+        "from": "2026-03-11",
+        "to": "2026-12-14",
+        "log_loss": {
+          "model": 0.70608,
+          "polymarket": 0.69099
+        },
+        "model_minus_polymarket": {
+          "n": 1395,
+          "clusters": 13,
+          "delta": 0.015086,
+          "ci95": [
+            0.006897,
+            0.024133
+          ],
+          "p_better": 0.0
+        },
+        "weight_beside_polymarket": {
+          "weight": -0.011,
+          "ci95": [
+            -0.503,
+            0.274
+          ]
+        },
+        "taker_3c": {
+          "n": 601,
+          "won": 287,
+          "roi_pct": -7.63,
+          "ci95_pct": [
+            -13.6,
+            -2.52
+          ],
+          "profit_usd_per_100_contracts": -2369.0,
+          "weeks": 11
+        },
+        "taker_any_edge": {
+          "n": 975,
+          "won": 484,
+          "roi_pct": -4.53,
+          "ci95_pct": [
+            -11.29,
+            1.64
+          ],
+          "profit_usd_per_100_contracts": -2298.0,
+          "weeks": 12
+        },
+        "taker_3c_line_agrees_UPPER_BOUND": {
+          "n": 0
+        },
+        "taker_3c_line_disagrees": {
+          "n": 0
+        },
+        "maker_3c": {
+          "bids": 1096,
+          "if_all_filled": {
+            "n": 1096,
+            "won": 542,
+            "roi_pct": 2.8,
+            "ci95_pct": [
+              -4.83,
+              9.01
+            ],
+            "profit_usd_per_100_contracts": 1477.0,
+            "weeks": 12
+          },
+          "filled": {
+            "n": 244,
+            "won": 114,
+            "roi_pct": -4.09,
+            "ci95_pct": [
+              -12.4,
+              6.45
+            ],
+            "profit_usd_per_100_contracts": -486.0,
+            "weeks": 11
+          },
+          "filled_or_touched": {
+            "n": 562,
+            "won": 288,
+            "roi_pct": 5.04,
+            "ci95_pct": [
+              -2.59,
+              12.32
+            ],
+            "profit_usd_per_100_contracts": 1382.0,
+            "weeks": 12
+          },
+          "not_touched": {
+            "n": 534,
+            "won": 254,
+            "roi_pct": 0.38,
+            "ci95_pct": [
+              -8.78,
+              8.33
+            ],
+            "profit_usd_per_100_contracts": 95.0,
+            "weeks": 11
+          }
+        }
+      }
+    }
+  }
+}

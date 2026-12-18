@@ -1783,7 +1783,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v11';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v12';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2984,7 +2984,7 @@ DASHBOARD_HTML = """<!doctype html>
           <option value="NCAAF">NCAAF</option>
         </select>
         <select id="tr-btype" onchange="renderModelTracking()"><option value="ALL">All Bet Types</option><option value="ML">Moneyline (ML)</option><option value="SPREAD">Spread</option><option value="TOTAL">Total (O/U)</option><option value="PROPS">Player Props</option></select>
-        <select id="tr-tier" onchange="renderModelTracking()"><option value="ALL">All Graded (incl. Check Lineup)</option><option value="CLEAN">Clean Tiers Only (A+/A/B)</option><option value="CHECK_INJURY">Check Lineup Only</option></select>
+        <select id="tr-tier" onchange="renderModelTracking()"><option value="ALL">All Graded</option><option value="CLEAN">Standard Plays (A+/A/B)</option><option value="CHECK_INJURY">Flagged Outliers Only</option></select>
         <select id="tr-date" onchange="renderModelTracking()"><option value="CURRENT">Current Models</option><option value="ALL">All History</option><option value="LATEST">Latest Day</option></select>
         <button class="qbtn" onclick="resetTrackingFilters()">Reset</button>
       </div>
@@ -3908,7 +3908,7 @@ function slateDeskPlays(mode) {
         proj_display: breakdownStr,
         proj_gap: spreadPp,
         agree_count: agreeCnt,
-        lineup_check: (best.fair - best.ask) > 0.15,
+        lineup_check: (best.fair - best.ask) > (String(g.sport || '').toUpperCase() === 'NCAAB' ? 0.25 : (String(g.sport || '').toUpperCase() === 'NHL' ? 0.15 : 0.20)),
         p_ag: best.ag,
         p_cl: best.cl,
         p_cx: best.cx,
@@ -3921,6 +3921,18 @@ function slateDeskPlays(mode) {
     }
   }
   return out;
+}
+
+function _sportCheckBadge(p, compact) {
+  const sp = String((p && p.sport) || '').toUpperCase();
+  const sz = compact ? ' style="font-size:9.5px;"' : '';
+  if (sp === 'NHL') {
+    return `<span class="badge b-warn"${sz} title="NHL goalies &amp; injuries are auto-checked; large gap — confirm starting goalie">Check Goalie</span>`;
+  }
+  if (sp === 'NBA' || sp === 'NFL' || sp === 'NFL_PROPS') {
+    return `<span class="badge b-warn"${sz} title="Live ESPN injuries are priced into the projection; large gap — verify late scratch news">Check Injury</span>`;
+  }
+  return `<span class="badge b-warn"${sz} title="Large model-vs-market gap (&gt;25%) — verify no unusual news">Big Gap</span>`;
 }
 
 function slateToSlip(slug, side, mode, ev) {
@@ -6518,7 +6530,7 @@ function renderBestValue() {
       : '';
     return `<div class="pick-row ${inSlip ? 'selected' : ''}" data-slug="${escHtml(p.market_slug)}" data-side="${p.side}" onclick="showTab('trade');loadTradeBook('${escHtml(p.market_slug)}','${p.side}')">
       <div class="pk-main">
-        <div class="pk-title">${badgeHtml} <span>${escHtml(p.selection)}</span>${p.lineup_check ? ' <span class="badge b-inj" title="Model differs >15% from Polymarket ask — check injury/lineup news">Check Lineup</span>' : ''}</div>
+        <div class="pk-title">${badgeHtml} <span>${escHtml(p.selection)}</span>${p.lineup_check ? ' ' + _sportCheckBadge(p, false) : ''}</div>
         <div class="pk-sub">${escHtml(p.matchup)} &bull; ${escHtml(p.sport)} &bull; ${(p.event_date || '').slice(5)}${stTxt ? ' ' + escHtml(stTxt) : ''}</div>
       </div>
       <div class="pk-proj"><div class="pk-proj-main" style="font-size:12px;">${escHtml(p.proj_vs_line || '—')}</div></div>
@@ -6601,7 +6613,7 @@ function renderBestValue() {
     const heldTag = p.held_position ? `<span class="badge b-ap">HELD</span>` : '';
     const extraTag = isBooks
       ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${thinAskBadge}`
-      : `${execBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
+      : `${execBadge} ${thinAskBadge} ${p.lineup_check ? _sportCheckBadge(p, false) : ''}`;
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event, '${p.side}')">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
 
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
@@ -7116,7 +7128,7 @@ function renderRecord(d) {
           const edgeD = _r1(fairD - mkrD);
           const matchup = p.matchup || ((p.away_team && p.home_team) ? `${p.away_team} @ ${p.home_team}` : '');
           const waitPill = p._awaiting_final ? ` <span class="badge b-warn" style="font-size:9.5px;">Awaiting Final</span>` : '';
-          const tierPill = p.confidence_tier === 'CHECK INJURY' ? ` <span class="badge b-warn" style="font-size:9.5px;">Check Lineup</span>` : '';
+          const tierPill = p.confidence_tier === 'CHECK INJURY' ? ' ' + _sportCheckBadge(p, true) : '';
           return `<tr data-slug="${escHtml(p.market_slug || '')}" data-side="${escHtml(p.side || '')}">
             <td>${escHtml(String(p.event_date || '').slice(5))}</td>
             <td><span class="badge b-mod">${escHtml(p.model_version || '—')}</span></td>
@@ -7286,7 +7298,7 @@ function renderModelTracking() {
       bannerEl.innerHTML = `<span><b style="color:var(--mint);">Fresh Start Active (Dec 17)</b> &mdash; All 3 models + Combined start cleanly at <b>0W&ndash;0L</b> on regular main lines with strictly pre-tipoff CLV. Calibration charts, ROI curves &amp; edge buckets appear automatically as tonight&rsquo;s games go final.</span>`;
     } else {
       const agVersTxt = [...new Set(shown.map(t => t.model_version).filter(Boolean))].sort().join(', ');
-      const tierTxt = tiF === 'CLEAN' ? 'clean tiers only' : (tiF === 'CHECK_INJURY' ? 'Check Lineup only' : 'all graded incl. Check Lineup');
+      const tierTxt = tiF === 'CLEAN' ? 'standard plays only' : (tiF === 'CHECK_INJURY' ? 'flagged outliers only' : 'all graded plays');
       bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity (Gemini) Live Ledger</b> (${shown.length} graded &bull; ${tierTxt} &bull; ${escHtml(agVersTxt || 'current production')}).</span>`;
     }
   }
@@ -7295,7 +7307,7 @@ function renderModelTracking() {
     provLabels[modF] || modF,
     spF !== 'ALL' ? spF : '5 Sports',
     btF !== 'ALL' ? btF : null,
-    tiF === 'CLEAN' ? 'Clean Tiers' : (tiF === 'CHECK_INJURY' ? 'Check Lineup' : null),
+    tiF === 'CLEAN' ? 'Standard Plays' : (tiF === 'CHECK_INJURY' ? 'Flagged Outliers' : null),
     dtF === 'CURRENT' ? 'Current Models' : (dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : 'All History')),
   ].filter(Boolean);
   const scopeBadge = document.getElementById('tr-scope-badge');
@@ -7561,8 +7573,8 @@ function renderModelTracking() {
         const mp = t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : t.paper_pnl_usd;
         const retCell = isStaked
           ? `<td class="num ${cls(mp)}"><b>${mp != null ? fmt$(mp) : '&mdash;'}</b></td>`
-          : `<td class="num"><span class="sub" title="Unstaked (Check Lineup quarantine)">Tracked</span></td>`;
-        const chkPill = isChk ? ` <span class="badge b-warn" style="font-size:9.5px;">Check Lineup</span>` : '';
+          : `<td class="num"><span class="sub" title="Unstaked outlier">Tracked</span></td>`;
+        const chkPill = isChk ? ' ' + _sportCheckBadge(t, true) : '';
         const bt = t.bet_type || t.market_type || '';
         return `<tr data-slug="${escHtml(t.market_slug || '')}" data-side="${escHtml(t.side || '')}" data-done="1">
           <td>${escHtml((t.event_date || '').slice(5))}</td>

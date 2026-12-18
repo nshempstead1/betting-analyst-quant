@@ -303,6 +303,9 @@ class TestProjectionsExplorer(unittest.TestCase):
             'id="tr-tier"',
             'all_graded_plays',
             'Awaiting Final',
+            '_sportCheckBadge',
+            'Check Goalie',
+            'Check Injury',
             'id="dl-combined"',
             'id="dl-codex"',
             'slateDeskPlays',
@@ -313,7 +316,8 @@ class TestProjectionsExplorer(unittest.TestCase):
             "/api/projections/nfl-props",
         ):
             self.assertIn(token, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v11", PWA_SERVICE_WORKER_JS)
+        self.assertNotIn("Check Lineup", DASHBOARD_HTML)
+        self.assertIn("edge-pwa-v12", PWA_SERVICE_WORKER_JS)
 
         # Verify embedded dashboard JS parses cleanly under node --check
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)

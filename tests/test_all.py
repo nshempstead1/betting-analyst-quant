@@ -1643,7 +1643,7 @@ class TestBettingAnalyst(unittest.TestCase):
                 "price_paid": 0.49,
                 "maker_bid_price": 0.48,
                 "market_mid_prob": 0.485,
-                "raw_model_prob": 0.68,
+                "raw_model_prob": 0.80,
                 "sharp_prob": 0.464,
                 "sharp_has_tier1": True,
                 "spread_cents": 1.0,

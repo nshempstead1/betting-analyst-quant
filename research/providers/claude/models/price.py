@@ -28,6 +28,7 @@ from betting_analyst.ev_scanner import TEAM_NAME_TO_ABBR
 from betting_analyst.model_lab import derive_sport_features
 from betting_analyst.ncaab_data import _norm_key, build_team_matcher
 from research.providers.claude.models.game_model import FEATURE_CONFIG, ClaudeGameModel
+from research.providers.claude.models import nfl_injuries
 from research.providers.claude.models.lines import coverage, no_vig
 from research.providers.claude.models.tune_ratings import load_games
 
@@ -136,6 +137,12 @@ class LivePricer:
         self.played = set(zip(self.games["game_date"].astype(str), self.games["home_team"], self.games["away_team"]))
         self.use_injuries = injuries and sport != "NCAAB"
         self.intel = paper.load_pregame_intel(sport, cache_dir=cache) if self.use_injuries else {}
+        self.starters = None
+        if self.use_injuries and sport == "NFL" and "week" in self.games.columns:
+            try:
+                self.starters = nfl_injuries.Live(cache, self.games, self.season)
+            except Exception:
+                self.starters = None  # the projection then keeps the platform's own injury points
 
     def project(self, away: str, home: str, start_utc: str, neutral: bool = False) -> dict | None:
         """Home-win probability, margin and total, or None if the game has already been played."""
@@ -154,6 +161,10 @@ class LivePricer:
         except _Row as caught:
             row = caught.args[0]
         shift_h, shift_a = float(ov.get("home_score_adj_pts", 0.0)), float(ov.get("away_score_adj_pts", 0.0))
+        out = self.starters.shift(home, away, start_utc) if self.starters else None
+        if out:
+            # Measured value of non-quarterbacks ruled out, in place of the platform's untested skill-player points.
+            shift_h, shift_a = out["points"] / 2, -out["points"] / 2
         if sport == "NHL":
             # The model already has a goalie feature: set it to the expected starter instead of adding goals.
             shift_h = shift_a = 0.0
@@ -168,7 +179,7 @@ class LivePricer:
         p = model.predict(row).iloc[0]
         prob = float(norm.cdf(norm.ppf(p["p_home"]) + (shift_h - shift_a) / model.margin_sd))
         return {"p_home": round(prob, 4), "margin": round(float(p["margin"] + shift_h - shift_a), 2),
-                "total": round(float(p["total"] + shift_h + shift_a), 2), "injury_shift": round(shift_h - shift_a, 2)}
+                "total": round(float(p["total"] + shift_h + shift_a), 2), "injury_shift": round(shift_h - shift_a, 2), **({"starters_out": out} if out else {})}
 
 
 def price_sport(sport: str, cache: Path, tape: Path, horizon_days: float, injuries: bool = True) -> list[dict]:

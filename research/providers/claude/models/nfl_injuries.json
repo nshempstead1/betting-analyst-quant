@@ -1,0 +1,6 @@
+{
+ "points_per_missing_starter": -1.025,
+ "fitted_on": "1,046 games, 2023 week 2 to 2026 week 14: slope of our model's margin error on (home minus away) missing starters, shrunk toward zero",
+ "walk_forward_2024_26": {"games": 778, "margin_mae_model": 9.796, "margin_mae_with_injuries": 9.757, "margin_mae_closing_line": 9.614, "mae_change_ci95": [-0.107, 0.030],
+  "log_loss_model": 0.6126, "log_loss_with_injuries": 0.6108, "log_loss_change_ci95": [-0.0049, 0.0016], "spread_win_rate_model": 0.497, "spread_win_rate_with_injuries": 0.5109}
+}

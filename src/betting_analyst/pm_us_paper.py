@@ -1725,7 +1725,7 @@ def run_paper_snapshot(
     ml_min_p = float(pt.get("ml_min_price", 0.15))
     ml_max_p = float(pt.get("ml_max_price", 0.85))
     min_depth_usd = float(pt.get("min_book_depth_usd", 400.0))
-    max_gap_pct = float(pt.get("max_raw_disagreement_pct", 15.0))
+    max_gap_pct = float(pt.get("max_raw_disagreement_pct", 30.0 if s == "NCAAB" else 25.0))
     stake_check_inj = bool(pt.get("stake_check_injury", False))
     bankroll = float(pt.get("default_bankroll_usd", 1000.0))
     k_mult = float(pt.get("kelly_fraction", 0.25))
@@ -1751,7 +1751,7 @@ def run_paper_snapshot(
     known_teams = set(state["snaps"].keys())
     ncaab_matcher = build_team_matcher(sorted(known_teams)) if s == "NCAAB" else None
     ext_cfg = cfg.get("external_anchors", {})
-    sharp_injury_gap_pct = float(ext_cfg.get("sharp_injury_gap_pct", 12.0))
+    sharp_injury_gap_pct = float(ext_cfg.get("sharp_injury_gap_pct", 28.0 if s == "NCAAB" else 20.0))
     sharp_map, sharp_src = load_live_sharp_consensus(
         s,
         known_ncaab_teams=sorted(known_teams) if s == "NCAAB" else None,

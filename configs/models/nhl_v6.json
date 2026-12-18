@@ -115,7 +115,7 @@
     "ml_min_price": 0.18,
     "ml_max_price": 0.82,
     "min_book_depth_usd": 400.0,
-    "max_raw_disagreement_pct": 14.0,
+    "max_raw_disagreement_pct": 25.0,
     "stake_check_injury": false,
     "taker_fee_theta": 0.0695,
     "kelly_fraction": 0.25,

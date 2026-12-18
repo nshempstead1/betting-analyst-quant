@@ -1741,13 +1741,18 @@ def _build_nba_rotation_features(
 def _fetch_nhl_api_paginated(
     endpoint: str,
     seasons: Sequence[int],
-    page_size: int = 500,
+    page_size: int = 100,
 ) -> list[dict[str, Any]]:
     """Fetch paginated per-game records from the official NHL Stats REST API."""
     import requests
 
     rows: list[dict[str, Any]] = []
     base_url = f"https://api.nhle.com/stats/rest/en/{endpoint}"
+    # NHL Stats REST API enforces limit <= 100, seasonId range syntax, and endpoint-whitelisted sort keys.
+    eff_limit = max(1, min(int(page_size), 100))
+    sort_prop = "playerId" if endpoint.startswith("goalie/") else "teamId"
+    sort_json = f'[{{"property":"{sort_prop}","direction":"ASC"}}]'
+
     for season_id in seasons:
         start = 0
         while True:
@@ -1756,10 +1761,10 @@ def _fetch_nhl_api_paginated(
                 params={
                     "isAggregate": "false",
                     "isGame": "true",
-                    "sort": '[{"property":"gameDate","direction":"ASC"}]',
+                    "sort": sort_json,
                     "start": start,
-                    "limit": page_size,
-                    "cayenneExp": f"gameTypeId=2 and seasonId={season_id}",
+                    "limit": eff_limit,
+                    "cayenneExp": f"gameTypeId=2 and seasonId<={season_id} and seasonId>={season_id}",
                 },
                 timeout=25,
             )
@@ -1776,7 +1781,7 @@ def _fetch_nhl_api_paginated(
             start += len(chunk)
             if start >= total:
                 break
-            time.sleep(0.10)
+            time.sleep(0.05)
     return rows
 
 

@@ -1681,6 +1681,7 @@ def build_dashboard_payload(
         "pending_plays": pending_plays[:60],
         "recent_settled": recent_settled,
         "graded_plays": clean_settled_unique,
+        "all_graded_plays": all_settled_unique,
         "bot_spend": bot_spend,
         "bot_audit_tail": bot_audit_tail,
     }
@@ -1782,7 +1783,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v10';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v11';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2983,6 +2984,7 @@ DASHBOARD_HTML = """<!doctype html>
           <option value="NCAAF">NCAAF</option>
         </select>
         <select id="tr-btype" onchange="renderModelTracking()"><option value="ALL">All Bet Types</option><option value="ML">Moneyline (ML)</option><option value="SPREAD">Spread</option><option value="TOTAL">Total (O/U)</option><option value="PROPS">Player Props</option></select>
+        <select id="tr-tier" onchange="renderModelTracking()"><option value="ALL">All Graded (incl. Check Lineup)</option><option value="CLEAN">Clean Tiers Only (A+/A/B)</option><option value="CHECK_INJURY">Check Lineup Only</option></select>
         <select id="tr-date" onchange="renderModelTracking()"><option value="CURRENT">Current Models</option><option value="ALL">All History</option><option value="LATEST">Latest Day</option></select>
         <button class="qbtn" onclick="resetTrackingFilters()">Reset</button>
       </div>
@@ -7038,15 +7040,17 @@ function resetTrackingFilters() {
   if (spEl) spEl.value = 'ALL';
   const btEl = document.getElementById('tr-btype');
   if (btEl) btEl.value = 'ALL';
+  const tiEl = document.getElementById('tr-tier');
+  if (tiEl) tiEl.value = 'ALL';
   const dtEl = document.getElementById('tr-date');
   if (dtEl) dtEl.value = 'CURRENT';
   renderModelTracking();
 }
 
 function renderRecord(d) {
-  const all = (d && d.graded_plays)
-    ? d.graded_plays
-    : ((d && d.recent_settled) ? d.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
+  const all = (d && Array.isArray(d.all_graded_plays))
+    ? d.all_graded_plays
+    : ((d && Array.isArray(d.recent_settled)) ? d.recent_settled : ((d && d.graded_plays) ? d.graded_plays : []));
   const activeSet = new Set(d?.active_models || []);
 
   // Keep #tr-model strictly to the 3 AI Model Families (+ All 3) — zero raw config version spam
@@ -7079,8 +7083,25 @@ function renderRecord(d) {
     `<div class="rec ${r.severity}"><div class="rec-t">${escHtml(r.title)}</div><div class="rec-d">${escHtml(r.detail)}</div></div>`
   ).join('') || '<div class="sub">All models calibrated cleanly.</div>';
 
-  const pendList = [...(d.model_plays || d.best_value_bets || [])].sort((a, b) =>
-    String(a.event_date || '9').localeCompare(String(b.event_date || '9')) || String(a.sport || '').localeCompare(String(b.sport || ''))
+  // Merge active upcoming plays with ledger PENDING plays awaiting final box scores (so completed games waiting on results never vanish)
+  const pendSeen = new Set();
+  const pendList = [];
+  const _addPend = (item, awaitingFinal) => {
+    const key = `${item.market_slug || item.event_slug || ''}|${item.side || ''}|${item.selection || ''}`;
+    if (pendSeen.has(key)) return;
+    pendSeen.add(key);
+    pendList.push({ ...item, _awaiting_final: awaitingFinal });
+  };
+  const todayIso = new Date().toISOString().slice(0, 10);
+  (d.pending_plays || []).forEach(p => {
+    const evd = String(p.event_date || '').slice(0, 10);
+    _addPend(p, Boolean(evd && evd < todayIso));
+  });
+  (d.model_plays || d.best_value_bets || []).forEach(p => _addPend(p, false));
+  pendList.sort((a, b) =>
+    (a._awaiting_final ? 0 : 1) - (b._awaiting_final ? 0 : 1) ||
+    String(a.event_date || '9').localeCompare(String(b.event_date || '9')) ||
+    String(a.sport || '').localeCompare(String(b.sport || ''))
   );
   const pCnt = document.getElementById('pend-grade-cnt');
   if (pCnt) pCnt.textContent = pendList.length;
@@ -7091,13 +7112,16 @@ function renderRecord(d) {
       ? `<thead><tr><th>Date</th><th>Model</th><th>Sport</th><th>Play</th><th>Projection</th><th class="num">Bid</th><th class="num">Model %</th><th class="num">Edge (at bid)</th></tr></thead><tbody>` +
         pendList.map(p => {
           const mkrD = _r1(Number(p.maker_bid_price || p.price_paid || 0.5) * 100);
-          const fairD = _r1(Number(p.raw_model_prob || p.model_prob || p.combined_prob || 0.5) * 100);
+          const fairD = _r1(Number(p.raw_model_prob || p.model_prob || p.blended_prob || p.combined_prob || 0.5) * 100);
           const edgeD = _r1(fairD - mkrD);
+          const matchup = p.matchup || ((p.away_team && p.home_team) ? `${p.away_team} @ ${p.home_team}` : '');
+          const waitPill = p._awaiting_final ? ` <span class="badge b-warn" style="font-size:9.5px;">Awaiting Final</span>` : '';
+          const tierPill = p.confidence_tier === 'CHECK INJURY' ? ` <span class="badge b-warn" style="font-size:9.5px;">Check Lineup</span>` : '';
           return `<tr data-slug="${escHtml(p.market_slug || '')}" data-side="${escHtml(p.side || '')}">
             <td>${escHtml(String(p.event_date || '').slice(5))}</td>
             <td><span class="badge b-mod">${escHtml(p.model_version || '—')}</span></td>
             <td><span class="badge b-spt">${escHtml(p.sport || '')}</span></td>
-            <td><b>${escHtml(cleanSelection(p.selection))}</b> <span class="sub">${escHtml(p.matchup || '')}</span></td>
+            <td><b>${escHtml(cleanSelection(p.selection))}</b>${waitPill}${tierPill} <span class="sub">${escHtml(matchup)}</span></td>
             <td>${p.proj_display ? escHtml(p.proj_display) : '&mdash;'}</td>
             <td class="num blue">${mkrD.toFixed(1)}c</td>
             <td class="num">${fairD.toFixed(1)}%</td>
@@ -7169,14 +7193,15 @@ function renderTrackingMatrix(modF, spF) {
 }
 
 function renderModelTracking() {
-  const all = (DATA && DATA.graded_plays)
-    ? DATA.graded_plays
-    : ((DATA && DATA.recent_settled) ? DATA.recent_settled.filter(t => t.confidence_tier !== 'CHECK INJURY') : []);
+  const all = (DATA && Array.isArray(DATA.all_graded_plays))
+    ? DATA.all_graded_plays
+    : ((DATA && Array.isArray(DATA.recent_settled)) ? DATA.recent_settled : ((DATA && DATA.graded_plays) ? DATA.graded_plays : []));
   const activeSet = new Set(DATA?.active_models || []);
 
   const modF = document.getElementById('tr-model')?.value || 'ALL_3';
   const spF = document.getElementById('tr-sport')?.value || 'ALL';
   const btF = document.getElementById('tr-btype')?.value || 'ALL';
+  const tiF = document.getElementById('tr-tier')?.value || 'ALL';
   const dtF = document.getElementById('tr-date')?.value || 'CURRENT';
   const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
   const latestDate = dates[0] || '';
@@ -7186,11 +7211,18 @@ function renderModelTracking() {
   // Explicit 4-card Live Record Strip (zero ambiguity about who has graded plays vs 0-0)
   const stripEl = document.getElementById('tr-live-strip');
   if (stripEl) {
-    const agCur = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim()));
+    const agCurAll = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim()));
+    const agCur = agCurAll.filter(t => {
+      if (tiF === 'CLEAN') return t.confidence_tier !== 'CHECK INJURY';
+      if (tiF === 'CHECK_INJURY') return t.confidence_tier === 'CHECK INJURY';
+      return true;
+    });
+    const agClean = agCurAll.filter(t => t.confidence_tier !== 'CHECK INJURY');
     const agW = agCur.filter(t => t.status === 'WON').length;
     const agL = agCur.filter(t => t.status === 'LOST').length;
+    const agCleanW = agClean.filter(t => t.status === 'WON').length;
+    const agCleanL = agClean.filter(t => t.status === 'LOST').length;
     const agPendCnt = (DATA?.pending_plays || []).length || (DATA?.model_plays || []).length;
-    const agVers = [...new Set(agCur.map(t => t.model_version).filter(Boolean))].sort().join(', ');
     const liveByP = DATA?.model_arena?.live_leaderboard?.by_provider || {};
     const pCard = (title, key, subFallback) => {
       const st = liveByP[key] || {};
@@ -7200,8 +7232,10 @@ function renderModelTracking() {
       const sub = settled > 0 ? `${settled} graded &bull; ${pending} live` : `${pending} live tracked &bull; ${subFallback}`;
       return [title, rec, sub, key];
     };
-    const agSub = agCur.length > 0
-      ? `${agCur.length} graded (${agVers || 'active'}) &bull; ${agPendCnt} live`
+    const agSub = agCurAll.length > 0
+      ? (tiF === 'ALL' && agClean.length !== agCurAll.length
+        ? `${agCur.length} graded (${agCleanW}W&ndash;${agCleanL}L clean) &bull; ${agPendCnt} live`
+        : `${agCur.length} graded &bull; ${agPendCnt} live`)
       : `${agPendCnt} live tracked &bull; fresh start Dec 17`;
     const cards = [
       ['Antigravity (Gemini) Live', `${agW}W&ndash;${agL}L`, agSub, 'gemini'],
@@ -7225,6 +7259,8 @@ function renderModelTracking() {
   const shown = isArenaOnlyProv ? [] : all.filter(t => {
     const mv = String(t.model_version || '').trim() || '(unknown)';
     if (dtF === 'CURRENT' && !(t.is_active_model || activeSet.has(mv))) return false;
+    if (tiF === 'CLEAN' && t.confidence_tier === 'CHECK INJURY') return false;
+    if (tiF === 'CHECK_INJURY' && t.confidence_tier !== 'CHECK INJURY') return false;
     const rawSp = String(t.sport || '').toUpperCase();
     const normSp = (rawSp === 'NFL_PROPS') ? 'NFL' : rawSp;
     if (spF !== 'ALL' && normSp !== spF) return false;
@@ -7250,7 +7286,8 @@ function renderModelTracking() {
       bannerEl.innerHTML = `<span><b style="color:var(--mint);">Fresh Start Active (Dec 17)</b> &mdash; All 3 models + Combined start cleanly at <b>0W&ndash;0L</b> on regular main lines with strictly pre-tipoff CLV. Calibration charts, ROI curves &amp; edge buckets appear automatically as tonight&rsquo;s games go final.</span>`;
     } else {
       const agVersTxt = [...new Set(shown.map(t => t.model_version).filter(Boolean))].sort().join(', ');
-      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity (Gemini) Live Ledger</b> (${shown.length} graded &bull; ${escHtml(agVersTxt || 'current production')}).</span>`;
+      const tierTxt = tiF === 'CLEAN' ? 'clean tiers only' : (tiF === 'CHECK_INJURY' ? 'Check Lineup only' : 'all graded incl. Check Lineup');
+      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity (Gemini) Live Ledger</b> (${shown.length} graded &bull; ${tierTxt} &bull; ${escHtml(agVersTxt || 'current production')}).</span>`;
     }
   }
 
@@ -7258,6 +7295,7 @@ function renderModelTracking() {
     provLabels[modF] || modF,
     spF !== 'ALL' ? spF : '5 Sports',
     btF !== 'ALL' ? btF : null,
+    tiF === 'CLEAN' ? 'Clean Tiers' : (tiF === 'CHECK_INJURY' ? 'Check Lineup' : null),
     dtF === 'CURRENT' ? 'Current Models' : (dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : 'All History')),
   ].filter(Boolean);
   const scopeBadge = document.getElementById('tr-scope-badge');
@@ -7518,19 +7556,25 @@ function renderModelTracking() {
         const clsPx = t.closing_side_price != null ? Number(t.closing_side_price) * 100 : null;
         const clv = t.clv_cents != null ? Number(t.clv_cents) : null;
         const fin = t.final_score || (t.actual_away_score != null ? `${Math.round(t.actual_away_score)}–${Math.round(t.actual_home_score)}` : (t.actual_stat != null ? `Stat ${t.actual_stat}` : '—'));
+        const isChk = t.confidence_tier === 'CHECK INJURY';
+        const isStaked = Number(t.paper_stake_usd || 0) > 0;
         const mp = t.maker_paper_pnl_usd != null ? t.maker_paper_pnl_usd : t.paper_pnl_usd;
+        const retCell = isStaked
+          ? `<td class="num ${cls(mp)}"><b>${mp != null ? fmt$(mp) : '&mdash;'}</b></td>`
+          : `<td class="num"><span class="sub" title="Unstaked (Check Lineup quarantine)">Tracked</span></td>`;
+        const chkPill = isChk ? ` <span class="badge b-warn" style="font-size:9.5px;">Check Lineup</span>` : '';
         const bt = t.bet_type || t.market_type || '';
         return `<tr data-slug="${escHtml(t.market_slug || '')}" data-side="${escHtml(t.side || '')}" data-done="1">
           <td>${escHtml((t.event_date || '').slice(5))}</td>
           <td>${t.model_version ? `<span class="badge b-mod">${escHtml(t.model_version)}</span>` : '&mdash;'}</td>
           <td><span class="badge b-spt">${escHtml(t.sport || '')}</span> <span class="sub">${escHtml(bt)}</span></td>
-          <td><b>${escHtml(cleanSelection(t.selection))}</b><div class="pk-tiny">${escHtml(matchup)}</div></td>
+          <td><b>${escHtml(cleanSelection(t.selection))}</b>${chkPill}<div class="pk-tiny">${escHtml(matchup)}</div></td>
           <td>${t.proj_display ? escHtml(t.proj_display) : '&mdash;'}</td>
           <td>${escHtml(String(fin))}</td>
           <td class="num"><span class="blue">${mkr != null ? mkr.toFixed(1) + 'c' : '&mdash;'}</span> / ${clsPx != null ? clsPx.toFixed(1) + 'c' : '&mdash;'}</td>
           <td class="num ${cls(clv)}">${clv != null ? (clv >= 0 ? '+' : '') + clv.toFixed(1) + 'c' : '&mdash;'}</td>
           <td><span class="badge ${t.status === 'WON' ? 'b-ap' : 'b-inj'}">${escHtml(t.status || '—')}</span></td>
-          <td class="num ${cls(mp)}"><b>${mp != null ? fmt$(mp) : '&mdash;'}</b></td>
+          ${retCell}
         </tr>`;
       }).join('') || '<tr><td colspan="10" style="color:var(--muted);padding:16px;text-align:center;">No graded plays match these filters.</td></tr>'}</tbody>`;
   }

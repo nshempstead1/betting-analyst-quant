@@ -447,13 +447,33 @@ def fetch_nhl_goalie_impacts(
 
     if not isinstance(raw_goalies, list):
         try:
-            url = (
-                "https://api.nhle.com/stats/rest/en/goalie/summary"
-                f"?limit=200&cayenneExp=seasonId={season_id}"
-            )
-            resp = requests.get(url, headers=HTTP_HEADERS, timeout=timeout)
-            resp.raise_for_status()
-            raw_goalies = (resp.json() or {}).get("data") or []
+            collected: list[dict[str, Any]] = []
+            start = 0
+            while True:
+                resp = requests.get(
+                    "https://api.nhle.com/stats/rest/en/goalie/summary",
+                    params={
+                        "isAggregate": "false",
+                        "isGame": "false",
+                        "sort": '[{"property":"wins","direction":"DESC"},{"property":"savePct","direction":"DESC"},{"property":"playerId","direction":"ASC"}]',
+                        "start": start,
+                        "limit": 100,
+                        "cayenneExp": f"gameTypeId=2 and seasonId<={season_id} and seasonId>={season_id}",
+                    },
+                    headers=HTTP_HEADERS,
+                    timeout=timeout,
+                )
+                resp.raise_for_status()
+                payload = resp.json() or {}
+                chunk = payload.get("data") or []
+                if not chunk:
+                    break
+                collected.extend(chunk)
+                total = int(payload.get("total", len(chunk)))
+                start += len(chunk)
+                if start >= total:
+                    break
+            raw_goalies = collected
             if raw_goalies:
                 _write_json_cache(cache_path, raw_goalies)
         except Exception:

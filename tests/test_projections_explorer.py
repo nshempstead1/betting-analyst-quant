@@ -300,6 +300,9 @@ class TestProjectionsExplorer(unittest.TestCase):
             'id="tr-graded-analytics"',
             'value="ALL_3"',
             'renderTrackingMatrix',
+            'id="tr-tier"',
+            'all_graded_plays',
+            'Awaiting Final',
             'id="dl-combined"',
             'id="dl-codex"',
             'slateDeskPlays',
@@ -310,7 +313,7 @@ class TestProjectionsExplorer(unittest.TestCase):
             "/api/projections/nfl-props",
         ):
             self.assertIn(token, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v10", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v11", PWA_SERVICE_WORKER_JS)
 
         # Verify embedded dashboard JS parses cleanly under node --check
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)
@@ -522,6 +525,31 @@ class TestProjectionsExplorer(unittest.TestCase):
         matcher = build_team_matcher(known)
         self.assertEqual(resolve_ncaab_team("Duke Blue Devils", matcher), "Duke")
         self.assertEqual(resolve_ncaab_team("Texas A&M Aggies", matcher), "Texas A&M")
+
+    def test_nhl_api_paginated_query_whitelist(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from betting_analyst.stage3_ingest import _fetch_nhl_api_paginated
+
+        calls: list[dict] = []
+
+        def fake_get(url, params=None, timeout=None):
+            calls.append({"url": url, "params": dict(params or {})})
+            resp = MagicMock()
+            resp.raise_for_status.return_value = None
+            resp.json.return_value = {"data": [{"gameId": 1, "teamId": 10}], "total": 1}
+            return resp
+
+        with patch("requests.get", side_effect=fake_get):
+            rows_team = _fetch_nhl_api_paginated("team/summary", (20262027,), page_size=500)
+            rows_goalie = _fetch_nhl_api_paginated("goalie/summary", (20262027,), page_size=200)
+
+        self.assertEqual(len(rows_team), 1)
+        self.assertEqual(len(rows_goalie), 1)
+        self.assertEqual(calls[0]["params"]["limit"], 100)
+        self.assertEqual(calls[0]["params"]["cayenneExp"], "gameTypeId=2 and seasonId<=20262027 and seasonId>=20262027")
+        self.assertIn('"property":"teamId"', calls[0]["params"]["sort"])
+        self.assertEqual(calls[1]["params"]["limit"], 100)
+        self.assertIn('"property":"playerId"', calls[1]["params"]["sort"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,3 @@
+phase,n,flat_mae,model_mae
+early,430,0.0032558,0.0039871
+later,134,0.0041791,0.0048985

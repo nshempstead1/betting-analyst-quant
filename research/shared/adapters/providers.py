@@ -682,6 +682,8 @@ class CollegeBasketballDataAdapter(BaseProviderAdapter):
         quality_flags: Sequence[str] = (),
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         now_utc = datetime.now(timezone.utc)
+        preseason_ts = datetime(int(season) - 1, 10, 15, 0, 0, 0, tzinfo=timezone.utc)
+        q_flags = sorted(set(list(quality_flags) + ["preseason_roster_snapshot"]))
         players_out: list[dict[str, Any]] = []
         rosters_out: list[dict[str, Any]] = []
         for t in raw_rosters:
@@ -702,12 +704,12 @@ class CollegeBasketballDataAdapter(BaseProviderAdapter):
                         "sport": "NCAAB",
                         "season": season,
                         "source": cls.spec.provider_id,
-                        "event_ts": now_utc,
-                        "published_ts": now_utc,
+                        "event_ts": preseason_ts,
+                        "published_ts": preseason_ts,
                         "ingested_ts": now_utc,
-                        "available_at_ts": now_utc,
+                        "available_at_ts": preseason_ts,
                         "data_version": "v1",
-                        "quality_flags": list(quality_flags),
+                        "quality_flags": q_flags,
                         "player_id": pid,
                         "full_name": pname,
                         "position": pos,
@@ -724,12 +726,12 @@ class CollegeBasketballDataAdapter(BaseProviderAdapter):
                         "sport": "NCAAB",
                         "season": season,
                         "source": cls.spec.provider_id,
-                        "event_ts": now_utc,
-                        "published_ts": now_utc,
+                        "event_ts": preseason_ts,
+                        "published_ts": preseason_ts,
                         "ingested_ts": now_utc,
-                        "available_at_ts": now_utc,
+                        "available_at_ts": preseason_ts,
                         "data_version": "v1",
-                        "quality_flags": list(quality_flags),
+                        "quality_flags": q_flags,
                         "team_id": tid,
                         "player_id": pid,
                         "player_name": pname,

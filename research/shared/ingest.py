@@ -202,7 +202,7 @@ def ingest_sport_games_csv(
             )
 
             # Team statistics rows (strictly post-game available_at_ts = event_ts + 4h)
-            poss = _safe_float(r.get("pace")) or _safe_float(r.get("possessions"))
+            poss = _safe_float(r.get("actual_pace")) or _safe_float(r.get("pace")) or _safe_float(r.get("possessions"))
             for is_h, tid, oid, pf, pa_v, efg_c, tov_c, orb_c, ftr_c, xg_c, xga_c in (
                 (True, hid, aid, h_score, a_score, "efg_h", "tov_pct_h", "orb_pct_h", "ftr_h", "raw_game_xg_home", "raw_game_xg_away"),
                 (False, aid, hid, a_score, h_score, "efg_a", "tov_pct_a", "orb_pct_a", "ftr_a", "raw_game_xg_away", "raw_game_xg_home"),

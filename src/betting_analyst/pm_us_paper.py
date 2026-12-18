@@ -43,10 +43,13 @@ from betting_analyst.ncaab_data import (
     _damp_blowout_pair,
     _reweight_by_season,
     build_team_matcher,
+    compute_ncaab_closeness_weight,
+    compute_ncaab_roster_prior_profile,
     fetch_and_cache_ncaab,
     fetch_espn_ncaab_bpi_cached,
     fetch_raw_ncaab_season,
     load_optional_kenpom_csv,
+    load_optional_ncaab_roster_priors,
     project_kenpom_matchup,
     resolve_ncaab_team,
 )
@@ -104,7 +107,7 @@ DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
     "NFL": DEFAULT_CONFIGS_DIR / "nfl_v6.json",
     "NBA": DEFAULT_CONFIGS_DIR / "nba_v6.json",
     "NHL": DEFAULT_CONFIGS_DIR / "nhl_v6.json",
-    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v8.json",
+    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v9.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {
@@ -747,7 +750,9 @@ def _build_latest_sport_state(
 
     ncaab_score_hist: list[tuple[int, GameScoreObs]] = []
     ortg_hist: list[tuple[int, GameScoreObs]] = []
+    closeness_ortg_hist: list[tuple[int, GameScoreObs]] = []
     cur_season_ortg_obs: list[GameScoreObs] = []
+    prev_season_ortg_obs: list[GameScoreObs] = []
     pace_hist: list[tuple[int, GameScoreObs]] = []
     conf_hist: list[tuple[int, GameScoreObs]] = []
     efg_hist: list[tuple[int, GameScoreObs]] = []
@@ -761,6 +766,8 @@ def _build_latest_sport_state(
     )
     team_home_res_sum: dict[str, float] = {}
     team_home_res_cnt: dict[str, int] = {}
+    team_home_ftr_diff: dict[str, list[float]] = {}
+    team_away_ftr_diff: dict[str, list[float]] = {}
     team_cur_season_games: dict[str, int] = {}
 
     nba_sd_ortg_hist: list[tuple[int, GameScoreObs]] = []
@@ -803,15 +810,27 @@ def _build_latest_sport_state(
                 team_home_res_sum[h_t] = team_home_res_sum.get(h_t, 0.0) + imp_hca
                 team_home_res_cnt[h_t] = team_home_res_cnt.get(h_t, 0) + 1
 
+            w_close = compute_ncaab_closeness_weight(
+                h_elo_pre,
+                a_elo_pre,
+                elo.config.home_advantage,
+                elo.config.elo_to_points,
+                h_s - a_s,
+                neutral,
+            )
             pace = float(r.get("actual_pace", 68.5))
             h_o, a_o = 100.0 * h_s / max(45.0, pace), 100.0 * a_s / max(45.0, pace)
             h_sd, a_sd = _damp_blowout_pair(h_s, a_s, cap=18.0, scale=9.0)
             h_od, a_od = _damp_blowout_pair(h_o, a_o, cap=22.0, scale=10.0)
+            h_o_cl, a_o_cl = float(np.clip(h_o, 55.0, 155.0)), float(np.clip(a_o, 55.0, 155.0))
             ncaab_score_hist.append((season_i, GameScoreObs(h_t, a_t, h_sd, a_sd, neutral_site=neutral)))
             o_obs = GameScoreObs(h_t, a_t, h_od, a_od, neutral_site=neutral)
             ortg_hist.append((season_i, o_obs))
+            closeness_ortg_hist.append((season_i, GameScoreObs(h_t, a_t, h_o_cl, a_o_cl, neutral_site=neutral, weight=w_close)))
             if season_i == max_season:
                 cur_season_ortg_obs.append(o_obs)
+            elif season_i == max_season - 1:
+                prev_season_ortg_obs.append(o_obs)
             pace_hist.append((season_i, GameScoreObs(h_t, a_t, pace, pace, neutral_site=True)))
             hc, ac = str(r.get("home_conf", "UNK")), str(r.get("away_conf", "UNK"))
             if hc != ac and hc != "UNK" and ac != "UNK":
@@ -829,6 +848,9 @@ def _build_latest_sport_state(
                     orb_hist.append((season_i, GameScoreObs(h_t, a_t, float(oh_b), float(oa_b), neutral_site=neutral)))
                 if pd.notna(fh) and pd.notna(fa):
                     ftr_hist.append((season_i, GameScoreObs(h_t, a_t, float(fh) * 100.0, float(fa) * 100.0, neutral_site=neutral)))
+                    if not neutral:
+                        team_home_ftr_diff.setdefault(h_t, []).append(float(fh) - float(fa))
+                        team_away_ftr_diff.setdefault(a_t, []).append(float(fa) - float(fh))
         else:
             score_obs.append(GameScoreObs(h_t, a_t, h_s, a_s, neutral_site=neutral))
             if has_raw_eff and eff_cols is not None:
@@ -891,6 +913,8 @@ def _build_latest_sport_state(
     eff_ridge = None
     eff_prefix = eff_cols[2] if eff_cols is not None else None
     sd_ortg_ridge = None
+    closeness_ortg_ridge = None
+    prior_season_net: dict[str, float] = {}
     clean_epa_ridge = None
     pass_epa_ridge = None
     xg_ridge = None
@@ -898,7 +922,14 @@ def _build_latest_sport_state(
     if s == "NCAAB":
         score_ridge = fit_ridge_efficiency(_reweight_by_season(ncaab_score_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl)
         ortg_ridge = fit_ridge_efficiency(_reweight_by_season(ortg_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl) if ortg_hist else None
+        closeness_ortg_ridge = fit_ridge_efficiency(_reweight_by_season(closeness_ortg_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl) if closeness_ortg_hist else None
         cur_ortg_ridge = fit_ridge_efficiency(cur_season_ortg_obs, alpha=16.0, decay_half_life=1600.0) if len(cur_season_ortg_obs) >= 80 else None
+        if len(prev_season_ortg_obs) >= 80:
+            prev_r = fit_ridge_efficiency(prev_season_ortg_obs, alpha=16.0, decay_half_life=1600.0)
+            prior_season_net = {
+                t: float(prev_r.net_rating(t))
+                for t in set(prev_r.offense.keys()) | set(prev_r.defense.keys())
+            }
         pace_ridge = fit_ridge_efficiency(_reweight_by_season(pace_hist[-win:], max_season, prior_sw), alpha=alpha * 1.5, decay_half_life=hl) if pace_hist else None
         conf_ridge = fit_ridge_efficiency(_reweight_by_season(conf_hist[-3000:], max_season, 0.35), alpha=14.0, decay_half_life=600.0) if conf_hist else None
         efg_ridge = fit_ridge_efficiency(_reweight_by_season(efg_hist[-win:], max_season, prior_sw), alpha=18.0, decay_half_life=hl) if len(efg_hist) >= 150 else None
@@ -993,21 +1024,25 @@ def _build_latest_sport_state(
     # otherwise falls back automatically to free keyless ESPN BPI 365-team ratings)
     kenpom_ratings: dict[str, dict[str, float]] = {}
     kenpom_source = ""
+    ncaab_roster_priors: dict[tuple[int, str], dict[str, float]] = {}
     if s == "NCAAB":
+        known_ncaab = sorted(latest.keys())
+        ncaab_roster_priors = load_optional_ncaab_roster_priors(known_teams=known_ncaab)
         ext_cfg = config.get("external_anchors", {})
         kp_rel = str(ext_cfg.get("kenpom_csv_path", "data/kenpom_ratings.csv"))
         kp_path = Path(kp_rel) if Path(kp_rel).is_absolute() else (PROJECT_ROOT / kp_rel)
         if kp_path.exists():
-            kenpom_ratings = load_optional_kenpom_csv(kp_path, sorted(latest.keys()))
+            kenpom_ratings = load_optional_kenpom_csv(kp_path, known_ncaab)
             if kenpom_ratings:
                 kenpom_source = "KenPom"
         if not kenpom_ratings and bool(ext_cfg.get("auto_espn_bpi_fallback", True)):
-            kenpom_ratings = fetch_espn_ncaab_bpi_cached(sorted(latest.keys()))
+            kenpom_ratings = fetch_espn_ncaab_bpi_cached(known_ncaab)
             if kenpom_ratings:
                 kenpom_source = "ESPN_BPI"
 
     return {
         "sport": s,
+        "max_season": max_season,
         "snaps": {t: pd.Series(v) for t, v in latest.items()},
         "recent_dates": recent_dates,
         "elo": elo,
@@ -1015,8 +1050,10 @@ def _build_latest_sport_state(
         "eff_ridge": eff_ridge,
         "eff_prefix": eff_prefix,
         "ortg_ridge": ortg_ridge,
+        "closeness_ortg_ridge": closeness_ortg_ridge,
         "sd_ortg_ridge": sd_ortg_ridge,
         "cur_ortg_ridge": cur_ortg_ridge,
+        "prior_season_net": prior_season_net,
         "pace_ridge": pace_ridge,
         "conf_ridge": conf_ridge,
         "efg_ridge": efg_ridge,
@@ -1032,7 +1069,10 @@ def _build_latest_sport_state(
         "nba_home_streak": nba_home_streak,
         "team_home_res_sum": team_home_res_sum,
         "team_home_res_cnt": team_home_res_cnt,
+        "team_home_ftr_diff": team_home_ftr_diff,
+        "team_away_ftr_diff": team_away_ftr_diff,
         "team_cur_season_games": team_cur_season_games,
+        "ncaab_roster_priors": ncaab_roster_priors,
         "kenpom_ratings": kenpom_ratings,
         "kenpom_source": kenpom_source,
     }
@@ -1165,12 +1205,20 @@ def _project_sport_matchup(
 
     if s == "NCAAB":
         oh, oa = ortg_ridge.project_scores(home, away, neutral_site=neutral_site)
+        onet = ortg_ridge.net_rating(home) - ortg_ridge.net_rating(away)
+        cl_ortg_ridge = state.get("closeness_ortg_ridge")
+        if cl_ortg_ridge is not None:
+            clh, cla = cl_ortg_ridge.project_scores(home, away, neutral_site=neutral_site)
+            clnet = cl_ortg_ridge.net_rating(home) - cl_ortg_ridge.net_rating(away)
+        else:
+            clh, cla, clnet = oh, oa, onet
+
         cur_ortg_ridge = state.get("cur_ortg_ridge")
         if cur_ortg_ridge is not None:
             coh, coa = cur_ortg_ridge.project_scores(home, away, neutral_site=neutral_site)
             conet = cur_ortg_ridge.net_rating(home) - cur_ortg_ridge.net_rating(away)
         else:
-            coh, coa, conet = oh, oa, (ortg_ridge.net_rating(home) - ortg_ridge.net_rating(away))
+            coh, coa, conet = oh, oa, onet
 
         ph = pace_ridge.league_avg_score + pace_ridge.offense.get(home, 0.0)
         pa = pace_ridge.league_avg_score + pace_ridge.offense.get(away, 0.0)
@@ -1192,21 +1240,38 @@ def _project_sport_matchup(
         is_alt = 0 if neutral_site else int(home in HIGH_ALTITUDE_NCAAB_TEAMS)
         if neutral_site:
             v_hca = 0.0
+            ftr_hca_v = 0.0
         else:
             cnt_h = state.get("team_home_res_cnt", {}).get(home, 0)
             sum_h = state.get("team_home_res_sum", {}).get(home, 0.0)
             base_hca = 4.35 if is_alt else 3.55
             v_hca = float(np.clip((sum_h + 14.0 * base_hca) / (cnt_h + 14.0), 1.0, 6.8))
+            hf_l = state.get("team_home_ftr_diff", {}).get(home, [])[-50:]
+            af_l = state.get("team_away_ftr_diff", {}).get(home, [])[-50:]
+            n_f = min(len(hf_l), len(af_l))
+            ftr_hca_v = ((float(np.mean(hf_l)) - float(np.mean(af_l))) * (n_f / (n_f + 22.0))) if n_f >= 4 else 0.0
 
         cur_gp = state.get("team_cur_season_games", {})
         h_sg = int(cur_gp.get(home, 0))
         a_sg = int(cur_gp.get(away, 0))
+        cur_seas = int(state.get("max_season", 2027))
+        prior_net = state.get("prior_season_net", {})
+        roster_priors = state.get("ncaab_roster_priors", {})
+        h_rp_em, h_ret, h_ht, h_ex = compute_ncaab_roster_prior_profile(
+            home, cur_seas, hc_r, prior_net, roster_priors, h_sg
+        )
+        a_rp_em, a_ret, a_ht, a_ex = compute_ncaab_roster_prior_profile(
+            away, cur_seas, ac_r, prior_net, roster_priors, a_sg
+        )
 
         row.update(
             {
                 "ortg_ridge_home": oh,
                 "ortg_ridge_away": oa,
-                "ortg_ridge_net_diff": ortg_ridge.net_rating(home) - ortg_ridge.net_rating(away),
+                "ortg_ridge_net_diff": onet,
+                "closeness_ortg_home": round(clh, 3),
+                "closeness_ortg_away": round(cla, 3),
+                "closeness_ortg_net_diff": round(clnet, 3),
                 "cur_ortg_ridge_home": coh,
                 "cur_ortg_ridge_away": coa,
                 "cur_ortg_ridge_net_diff": conet,
@@ -1226,10 +1291,15 @@ def _project_sport_matchup(
                 "away_luck": round(a_luck, 4),
                 "luck_diff_home": round(h_luck - a_luck, 4),
                 "home_venue_hca": round(v_hca, 3),
+                "home_ftr_hca": round(ftr_hca_v, 5),
                 "altitude_home": is_alt,
                 "home_season_games": h_sg,
                 "away_season_games": a_sg,
                 "min_season_games": min(h_sg, a_sg),
+                "roster_prior_em_diff": round(h_rp_em - a_rp_em, 4),
+                "roster_continuity_diff": round(h_ret - a_ret, 4),
+                "roster_height_diff": round(h_ht - a_ht, 3),
+                "roster_exp_diff": round(h_ex - a_ex, 3),
             }
         )
     else:

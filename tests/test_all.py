@@ -1474,9 +1474,9 @@ class TestBettingAnalyst(unittest.TestCase):
 
     def test_ncaab_v5_config_and_tempo_free_features(self) -> None:
         cfg_path = DEFAULT_SPORT_CONFIGS["NCAAB"]
-        self.assertEqual(cfg_path.name, "ncaab_v8.json")
+        self.assertEqual(cfg_path.name, "ncaab_v9.json")
         cfg = load_model_config(cfg_path)
-        self.assertEqual(cfg["model_version"], "ncaab_v8")
+        self.assertEqual(cfg["model_version"], "ncaab_v9")
         self.assertEqual(cfg["sport"], "NCAAB")
         self.assertAlmostEqual(float(cfg["paper_trading"]["market_blend_weight"]), 0.25, places=4)
         self.assertGreaterEqual(float(cfg["ensemble"]["mc_blend_weight"]), 0.30)

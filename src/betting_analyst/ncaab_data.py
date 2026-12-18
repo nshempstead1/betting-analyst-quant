@@ -817,6 +817,97 @@ def _reweight_by_season(
     return out
 
 
+def load_optional_ncaab_roster_priors(
+    csv_path: str | Path | None = None,
+    known_teams: Sequence[str] | None = None,
+) -> dict[tuple[int, str], dict[str, float]]:
+    """Load strictly preseason CBBD roster continuity/transfer/height/experience priors.
+
+    File format (`data/cache/ncaab_roster_priors.csv`, gitignored, built strictly from
+    preseason rosters + prior-season finished games, `available_at_ts = {season-1}-10-15`):
+      season, team, returning_share, transfer_in_share, transfer_in_quality, avg_height, avg_exp
+    Returns dict keyed by `(int(season), canonical_team_name)`.
+    """
+    p = Path(csv_path) if csv_path is not None else (DEFAULT_CACHE_DIR / "ncaab_roster_priors.csv")
+    if not p.exists():
+        return {}
+    try:
+        rdf = pd.read_csv(p)
+    except Exception:
+        return {}
+    if rdf.empty or not {"season", "team"}.issubset(rdf.columns):
+        return {}
+
+    matcher = build_team_matcher(known_teams) if known_teams else None
+    out: dict[tuple[int, str], dict[str, float]] = {}
+    for row in rdf.to_dict(orient="records"):
+        try:
+            seas = int(row["season"])
+        except Exception:
+            continue
+        raw_t = str(row["team"]).strip()
+        if not raw_t:
+            continue
+        canon = raw_t
+        if matcher is not None:
+            hit = resolve_ncaab_team(raw_t, matcher, allow_prefix=False)
+            if hit:
+                canon = hit
+        rec: dict[str, float] = {}
+        for col in ("returning_share", "transfer_in_share", "transfer_in_quality", "avg_height", "avg_exp"):
+            val = pd.to_numeric(row.get(col), errors="coerce")
+            rec[col] = float(val) if pd.notna(val) else float("nan")
+        out[(seas, canon)] = rec
+    return out
+
+
+def compute_ncaab_closeness_weight(
+    h_elo_pre: float,
+    a_elo_pre: float,
+    home_adv_elo: float,
+    elo_to_points: float,
+    actual_margin_home: float,
+    neutral_site: bool,
+) -> float:
+    """KenPom v2.0 expected+actual closeness game weight (strictly causal per completed game)."""
+    hca_e = 0.0 if neutral_site else home_adv_elo
+    exp_m = abs(((h_elo_pre + hca_e) - a_elo_pre) / max(1.0, elo_to_points))
+    act_m = abs(float(actual_margin_home))
+    w_close = 1.0 / (1.0 + (exp_m / 16.0) ** 2 + (act_m / 24.0) ** 2)
+    return float(0.25 + 0.75 * w_close)
+
+
+def compute_ncaab_roster_prior_profile(
+    team: str,
+    season: int,
+    conf_rtg: float,
+    prior_season_net: dict[str, float],
+    roster_priors: dict[tuple[int, str], dict[str, float]],
+    cur_season_gp: int,
+    prior_decay_k: float = 11.0,
+) -> tuple[float, float, float, float]:
+    """Return `(decayed_prior_em, returning_share, avg_height, avg_exp)` strictly pre-game."""
+    prev_em = float(prior_season_net.get(team, 0.0))
+    rp = roster_priors.get((season, team))
+    if rp is not None:
+        ret = float(rp["returning_share"]) if not math.isnan(rp.get("returning_share", float("nan"))) else 0.45
+        xfr_s = float(rp["transfer_in_share"]) if not math.isnan(rp.get("transfer_in_share", float("nan"))) else 0.15
+        xfr_q_raw = rp.get("transfer_in_quality", float("nan"))
+        xfr_q = float(xfr_q_raw) if not math.isnan(xfr_q_raw) else conf_rtg
+        avg_h = float(rp["avg_height"]) if not math.isnan(rp.get("avg_height", float("nan"))) else 77.2
+        avg_e = float(rp["avg_exp"]) if not math.isnan(rp.get("avg_exp", float("nan"))) else 1.5
+        carry_w = 0.30 + 0.55 * ret
+        xfr_w = 0.35 * xfr_s
+        dyn_prior = carry_w * prev_em + xfr_w * xfr_q + (1.0 - min(0.85, carry_w + xfr_w)) * conf_rtg
+    else:
+        ret = 0.45
+        avg_h = 77.2
+        avg_e = 1.5
+        dyn_prior = 0.55 * prev_em + 0.30 * conf_rtg
+    w_decay = prior_decay_k / (prior_decay_k + max(0, int(cur_season_gp)))
+    return float(w_decay * dyn_prior), float(ret), float(avg_h), float(avg_e)
+
+
 def attach_ncaab_ratings(
     df: pd.DataFrame,
     elo_cfg: SportEloConfig | None = None,
@@ -825,16 +916,22 @@ def attach_ncaab_ratings(
     ridge_refit_step: int = 220,
     ridge_window: int = 7000,
     prior_season_weight: float = 0.22,
+    roster_priors_path: str | Path | None = None,
 ) -> pd.DataFrame:
-    """Attach strictly leak-free KenPom-equivalent chronological ratings (v1-v5):
+    """Attach strictly leak-free KenPom-equivalent chronological ratings (v1-v9):
     1. MOV Dynamic Elo (with conference-anchored early-season priors)
     2. Season-Boundary Decayed & Blowout-Damped Opponent-Adjusted ORtg/DRtg/Pace Ridge
-    3. Pure Current-Season ORtg/DRtg Ridge (eliminates transfer-portal roster pollution)
-    4. Opponent-Adjusted Four Factors Ridge (eFG%, TOV%, ORB%, FTr)
-    5. Conference Power Ratings, SOS, Pythagorean Luck, Venue-Specific HCA & Altitude
+    3. KenPom v2.0 Expected+Actual Closeness-Weighted ORtg/DRtg Ridge
+    4. Pure Current-Season ORtg/DRtg Ridge (eliminates transfer-portal roster pollution)
+    5. Opponent-Adjusted Four Factors Ridge (eFG%, TOV%, ORB%, FTr)
+    6. Conference Power Ratings, SOS, Pythagorean Luck, Venue-Specific HCA, FTr Site HCA & Altitude
+    7. Strictly Preseason CBBD Roster Continuity / Transfer Quality / Height / Experience Priors
     """
     work = df.sort_values(["game_date", "game_id"]).reset_index(drop=True).copy()
     elo = DynamicEloEngine("NCAAB", config_override=elo_cfg)
+
+    known_teams = sorted(set(work["home_team"].astype(str)).union(set(work["away_team"].astype(str))))
+    roster_priors = load_optional_ncaab_roster_priors(csv_path=roster_priors_path, known_teams=known_teams)
 
     elo_home_pre: list[float] = []
     elo_away_pre: list[float] = []
@@ -850,6 +947,9 @@ def attach_ncaab_ratings(
     ortg_ridge_home: list[float] = []
     ortg_ridge_away: list[float] = []
     ortg_ridge_net_diff: list[float] = []
+    closeness_ortg_home: list[float] = []
+    closeness_ortg_away: list[float] = []
+    closeness_ortg_net_diff: list[float] = []
     cur_ortg_ridge_home: list[float] = []
     cur_ortg_ridge_away: list[float] = []
     cur_ortg_ridge_net_diff: list[float] = []
@@ -874,24 +974,35 @@ def attach_ncaab_ratings(
     luck_diff_home: list[float] = []
 
     home_venue_hca: list[float] = []
+    home_ftr_hca: list[float] = []
     altitude_home: list[int] = []
     home_season_games: list[int] = []
     away_season_games: list[int] = []
     min_season_games: list[int] = []
 
-    # Per-team strictly pre-game SOS, Pythagorean & venue HCA accumulators
+    roster_prior_em_diff: list[float] = []
+    roster_continuity_diff: list[float] = []
+    roster_height_diff: list[float] = []
+    roster_exp_diff: list[float] = []
+
+    # Per-team strictly pre-game SOS, Pythagorean, venue HCA & FTr site HCA accumulators
     team_opp_elos: dict[str, list[float]] = {}
     team_wins: dict[str, float] = {}
     team_games: dict[str, int] = {}
     team_ortg_sum: dict[str, float] = {}
     team_drtg_sum: dict[str, float] = {}
-    # Venue HCA persists across seasons (arena/crowd/travel effect)
+    # Venue HCA & Foul-Advantage HCA persist across seasons (arena/crowd/officiating effect)
     team_home_res_sum: dict[str, float] = {}
     team_home_res_cnt: dict[str, int] = {}
+    team_home_ftr_diff: dict[str, list[float]] = {}
+    team_away_ftr_diff: dict[str, list[float]] = {}
+    # Strictly end-of-prior-season net ratings (snapshotted ONLY on season rollover)
+    prior_season_net: dict[str, float] = {}
     cur_season: int | None = None
 
     score_hist: list[tuple[int, GameScoreObs]] = []
     ortg_hist: list[tuple[int, GameScoreObs]] = []
+    closeness_ortg_hist: list[tuple[int, GameScoreObs]] = []
     cur_season_ortg_hist: list[GameScoreObs] = []
     pace_hist: list[tuple[int, GameScoreObs]] = []
     conf_ortg_hist: list[tuple[int, GameScoreObs]] = []
@@ -902,6 +1013,7 @@ def attach_ncaab_ratings(
 
     cur_score_ridge = None
     cur_ortg_ridge = None
+    cur_closeness_ortg_ridge = None
     cur_only_ortg_ridge = None
     cur_pace_ridge = None
     cur_conf_ridge = None
@@ -919,6 +1031,17 @@ def attach_ncaab_ratings(
     for _, row in work.iterrows():
         season = int(row["season"])
         if cur_season is not None and season != cur_season:
+            # Snapshot exact end-of-prior-season AdjEM before clearing current-season history
+            if len(cur_season_ortg_hist) >= 80:
+                end_prev_ridge = fit_ridge_efficiency(
+                    cur_season_ortg_hist,
+                    alpha=16.0,
+                    decay_half_life=1600.0,
+                )
+                prior_season_net = {
+                    t: float(end_prev_ridge.net_rating(t))
+                    for t in set(end_prev_ridge.offense.keys()) | set(end_prev_ridge.defense.keys())
+                }
             team_opp_elos.clear()
             team_wins.clear()
             team_games.clear()
@@ -955,12 +1078,18 @@ def attach_ncaab_ratings(
         altitude_home.append(is_alt)
         if neutral:
             v_hca = 0.0
+            ftr_hca_v = 0.0
         else:
             cnt_h = team_home_res_cnt.get(h_t, 0)
             sum_h = team_home_res_sum.get(h_t, 0.0)
             base_hca = 4.35 if is_alt else 3.55
             v_hca = float(np.clip((sum_h + 14.0 * base_hca) / (cnt_h + 14.0), 1.0, 6.8))
+            hf_l = team_home_ftr_diff.get(h_t, [])[-50:]
+            af_l = team_away_ftr_diff.get(h_t, [])[-50:]
+            n_f = min(len(hf_l), len(af_l))
+            ftr_hca_v = ((float(np.mean(hf_l)) - float(np.mean(af_l))) * (n_f / (n_f + 22.0))) if n_f >= 4 else 0.0
         home_venue_hca.append(round(v_hca, 3))
+        home_ftr_hca.append(round(ftr_hca_v, 5))
 
         # Subtle conference-strength anchor for early-season Elo (fades as team plays more games)
         h_gp = team_games.get(h_t, 0)
@@ -968,6 +1097,18 @@ def attach_ncaab_ratings(
         home_season_games.append(h_gp)
         away_season_games.append(a_gp)
         min_season_games.append(min(h_gp, a_gp))
+
+        # Strictly preseason CBBD roster continuity/transfer/height/experience priors
+        h_rp_em, h_ret, h_ht, h_ex = compute_ncaab_roster_prior_profile(
+            h_t, season, hc_r, prior_season_net, roster_priors, h_gp
+        )
+        a_rp_em, a_ret, a_ht, a_ex = compute_ncaab_roster_prior_profile(
+            a_t, season, ac_r, prior_season_net, roster_priors, a_gp
+        )
+        roster_prior_em_diff.append(round(h_rp_em - a_rp_em, 4))
+        roster_continuity_diff.append(round(h_ret - a_ret, 4))
+        roster_height_diff.append(round(h_ht - a_ht, 3))
+        roster_exp_diff.append(round(h_ex - a_ex, 3))
 
         h_conf_elo_bonus = hc_r * 9.0 * max(0.20, 1.0 - h_gp / 20.0)
         a_conf_elo_bonus = ac_r * 9.0 * max(0.20, 1.0 - a_gp / 20.0)
@@ -1010,7 +1151,7 @@ def attach_ncaab_ratings(
         away_luck.append(al_v)
         luck_diff_home.append(round(hl_v - al_v, 4))
 
-        # Refit Opponent-Adjusted Team, Four-Factors & Conference Ridge strictly on PAST games
+        # Refit Opponent-Adjusted Team, Closeness-Weighted, Four-Factors & Conference Ridge strictly on PAST games
         if len(score_hist) >= 120 and (len(score_hist) - last_fit >= ridge_refit_step):
             cur_score_ridge = fit_ridge_efficiency(
                 _reweight_by_season(score_hist[-ridge_window:], season, prior_season_weight),
@@ -1019,6 +1160,11 @@ def attach_ncaab_ratings(
             )
             cur_ortg_ridge = fit_ridge_efficiency(
                 _reweight_by_season(ortg_hist[-ridge_window:], season, prior_season_weight),
+                alpha=ridge_alpha,
+                decay_half_life=ridge_half_life,
+            )
+            cur_closeness_ortg_ridge = fit_ridge_efficiency(
+                _reweight_by_season(closeness_ortg_hist[-ridge_window:], season, prior_season_weight),
                 alpha=ridge_alpha,
                 decay_half_life=ridge_half_life,
             )
@@ -1078,6 +1224,12 @@ def attach_ncaab_ratings(
             oh, oa, onet = 105.0, 105.0, 0.0
             ph, pa = 68.5, 68.5
 
+        if cur_closeness_ortg_ridge is not None:
+            clh, cla = cur_closeness_ortg_ridge.project_scores(h_t, a_t, neutral_site=neutral)
+            clnet = cur_closeness_ortg_ridge.net_rating(h_t) - cur_closeness_ortg_ridge.net_rating(a_t)
+        else:
+            clh, cla, clnet = oh, oa, onet
+
         if cur_only_ortg_ridge is not None:
             coh, coa = cur_only_ortg_ridge.project_scores(h_t, a_t, neutral_site=neutral)
             conet = cur_only_ortg_ridge.net_rating(h_t) - cur_only_ortg_ridge.net_rating(a_t)
@@ -1101,6 +1253,9 @@ def attach_ncaab_ratings(
         ortg_ridge_home.append(round(oh, 3))
         ortg_ridge_away.append(round(oa, 3))
         ortg_ridge_net_diff.append(round(onet, 3))
+        closeness_ortg_home.append(round(clh, 3))
+        closeness_ortg_away.append(round(cla, 3))
+        closeness_ortg_net_diff.append(round(clnet, 3))
         cur_ortg_ridge_home.append(round(coh, 3))
         cur_ortg_ridge_away.append(round(coa, 3))
         cur_ortg_ridge_net_diff.append(round(conet, 3))
@@ -1114,6 +1269,14 @@ def attach_ncaab_ratings(
         # Update engines STRICTLY AFTER recording pre-game predictions
         h_elo_before = elo.get_rating(h_t)
         a_elo_before = elo.get_rating(a_t)
+        w_close = compute_ncaab_closeness_weight(
+            h_elo_before,
+            a_elo_before,
+            elo.config.home_advantage,
+            elo.config.elo_to_points,
+            h_s - a_s,
+            neutral,
+        )
         elo.update(h_t, a_t, h_s, a_s, season=season, neutral_site=neutral, rest_diff_home=rest_diff)
 
         # Update venue HCA accumulator on true non-neutral home games using neutral-adjusted Elo expectation
@@ -1127,10 +1290,13 @@ def attach_ncaab_ratings(
         a_ortg_g = 100.0 * a_s / pace
         h_s_d, a_s_d = _damp_blowout_pair(h_s, a_s, cap=18.0, scale=9.0)
         h_o_d, a_o_d = _damp_blowout_pair(h_ortg_g, a_ortg_g, cap=22.0, scale=10.0)
+        h_o_cl = float(np.clip(h_ortg_g, 55.0, 155.0))
+        a_o_cl = float(np.clip(a_ortg_g, 55.0, 155.0))
 
         score_hist.append((season, GameScoreObs(h_t, a_t, h_s_d, a_s_d, neutral_site=neutral)))
         ortg_obs = GameScoreObs(h_t, a_t, h_o_d, a_o_d, neutral_site=neutral)
         ortg_hist.append((season, ortg_obs))
+        closeness_ortg_hist.append((season, GameScoreObs(h_t, a_t, h_o_cl, a_o_cl, neutral_site=neutral, weight=w_close)))
         cur_season_ortg_hist.append(ortg_obs)
         pace_hist.append((season, GameScoreObs(h_t, a_t, pace, pace, neutral_site=True)))
         if h_c != a_c and h_c != "UNK" and a_c != "UNK":
@@ -1149,6 +1315,9 @@ def attach_ncaab_ratings(
                 orb_hist.append((season, GameScoreObs(h_t, a_t, float(oh_b), float(oa_b), neutral_site=neutral)))
             if pd.notna(fh) and pd.notna(fa):
                 ftr_hist.append((season, GameScoreObs(h_t, a_t, float(fh) * 100.0, float(fa) * 100.0, neutral_site=neutral)))
+                if not neutral:
+                    team_home_ftr_diff.setdefault(h_t, []).append(float(fh) - float(fa))
+                    team_away_ftr_diff.setdefault(a_t, []).append(float(fa) - float(fh))
 
         team_opp_elos.setdefault(h_t, []).append(a_elo_before)
         team_opp_elos.setdefault(a_t, []).append(h_elo_before)
@@ -1174,6 +1343,9 @@ def attach_ncaab_ratings(
     work["ortg_ridge_home"] = ortg_ridge_home
     work["ortg_ridge_away"] = ortg_ridge_away
     work["ortg_ridge_net_diff"] = ortg_ridge_net_diff
+    work["closeness_ortg_home"] = closeness_ortg_home
+    work["closeness_ortg_away"] = closeness_ortg_away
+    work["closeness_ortg_net_diff"] = closeness_ortg_net_diff
     work["cur_ortg_ridge_home"] = cur_ortg_ridge_home
     work["cur_ortg_ridge_away"] = cur_ortg_ridge_away
     work["cur_ortg_ridge_net_diff"] = cur_ortg_ridge_net_diff
@@ -1193,10 +1365,15 @@ def attach_ncaab_ratings(
     work["away_luck"] = away_luck
     work["luck_diff_home"] = luck_diff_home
     work["home_venue_hca"] = home_venue_hca
+    work["home_ftr_hca"] = home_ftr_hca
     work["altitude_home"] = altitude_home
     work["home_season_games"] = home_season_games
     work["away_season_games"] = away_season_games
     work["min_season_games"] = min_season_games
+    work["roster_prior_em_diff"] = roster_prior_em_diff
+    work["roster_continuity_diff"] = roster_continuity_diff
+    work["roster_height_diff"] = roster_height_diff
+    work["roster_exp_diff"] = roster_exp_diff
     return work
 
 

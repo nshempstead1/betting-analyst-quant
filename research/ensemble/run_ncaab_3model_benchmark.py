@@ -43,45 +43,31 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _walk_forward_config_on_holdout(
+def _fit_dev_predict_holdout_config(
     prod_df: pd.DataFrame,
     cfg_path: Path,
     holdout_cutoff_date: str,
-    *,
-    step_games: int = 350,
 ) -> pd.DataFrame:
-    """Strict chronological walk-forward for a ConfigurableEnsemble config on `game_date >= holdout_cutoff_date`."""
+    """Strictly apples-to-apples frozen holdout: train ONLY on `game_date < holdout_cutoff_date`, predict holdout."""
     cfg = load_model_config(cfg_path)
     df = derive_sport_features(prod_df.sort_values(["game_date", "game_id"]).reset_index(drop=True), "NCAAB")
-    eval_mask = df["game_date"].astype(str) >= str(holdout_cutoff_date)
-    eval_idxs = df.index[eval_mask].tolist()
-    if not eval_idxs:
+    train_slice = df[df["game_date"].astype(str) < str(holdout_cutoff_date)].copy()
+    test_slice = df[df["game_date"].astype(str) >= str(holdout_cutoff_date)].copy()
+    if train_slice.empty or test_slice.empty:
         return pd.DataFrame()
-
-    first_eval = eval_idxs[0]
-    preds_all: list[pd.DataFrame] = []
-    pos = first_eval
-    n_tot = len(df)
-    while pos < n_tot:
-        end = min(n_tot, pos + step_games)
-        train_slice = df.iloc[:pos]
-        test_slice = df.iloc[pos:end]
-        ens = ConfigurableEnsemble(cfg, random_state=42).fit(train_slice)
-        pr = ens.predict_frame(test_slice)
-        out_chunk = pd.DataFrame(
-            {
-                "game_date": test_slice["game_date"].astype(str).to_numpy(),
-                "home_team": test_slice["home_team"].astype(str).to_numpy(),
-                "away_team": test_slice["away_team"].astype(str).to_numpy(),
-                "raw_prob": np.clip(pr["prob_ensemble"].to_numpy(dtype=float), 0.005, 0.995),
-                "calibrated_prob": np.clip(pr["prob_ensemble"].to_numpy(dtype=float), 0.005, 0.995),
-                "pred_margin_home": pr["pred_margin_home"].to_numpy(dtype=float),
-                "pred_total": pr["pred_total"].to_numpy(dtype=float),
-            }
-        )
-        preds_all.append(out_chunk)
-        pos = end
-    return pd.concat(preds_all, ignore_index=True)
+    ens = ConfigurableEnsemble(cfg, random_state=42).fit(train_slice)
+    pr = ens.predict_frame(test_slice)
+    return pd.DataFrame(
+        {
+            "game_date": test_slice["game_date"].astype(str).to_numpy(),
+            "home_team": test_slice["home_team"].astype(str).to_numpy(),
+            "away_team": test_slice["away_team"].astype(str).to_numpy(),
+            "raw_prob": np.clip(pr["prob_ensemble"].to_numpy(dtype=float), 0.005, 0.995),
+            "calibrated_prob": np.clip(pr["prob_ensemble"].to_numpy(dtype=float), 0.005, 0.995),
+            "pred_margin_home": pr["pred_margin_home"].to_numpy(dtype=float),
+            "pred_total": pr["pred_total"].to_numpy(dtype=float),
+        }
+    )
 
 
 def run_3model_benchmark(
@@ -90,10 +76,12 @@ def run_3model_benchmark(
     prod_csv: str | Path = Path("/opt/betting-analyst-quant/data/cache/ncaab_games.csv"),
     claude_cfg: str | Path = Path("/opt/quant-lab-v2/workspaces/claude/research/providers/claude/ncaab/challenger_v1.json"),
     openai_cfg: str | Path = Path("/opt/quant-lab-v2/workspaces/openai/research/providers/openai/ncaab/challenger_v1.json"),
+    prod_v9_cfg: str | Path = Path("configs/models/ncaab_v9.json"),
     output_json: str | Path | None = None,
     n_bootstrap: int = 500,
 ) -> dict[str, Any]:
     db = ResearchDatabase(lake_root, read_only=True)
+    print("[1/4] Building point-in-time DuckDB NCAAB v2 features...", flush=True)
     feats_v2 = build_kenpom_v2_features(db, horizon_hours=6.0)
     final_v2 = feats_v2[feats_v2["is_final"] & feats_v2["outcome_home_win"].notna()].copy()
 
@@ -104,7 +92,8 @@ def run_3model_benchmark(
     ho_v2 = final_v2[final_v2["game_id"].isin(ho_ids)].copy()
     holdout_start_date = str(pd.to_datetime(ho_v2["event_ts"], utc=True).min().strftime("%Y-%m-%d"))
 
-    # 1. Gemini v2 trained strictly on dev_v2, predicting ho_v2 (identical to published v2 holdout protocol)
+    # 1. Gemini v2 trained strictly on dev_v2, predicting ho_v2
+    print(f"[2/4] Fitting Gemini v2 on dev ({len(dev_v2)}) -> frozen holdout ({len(ho_v2)}, >= {holdout_start_date})...", flush=True)
     gem_ho = gemini_kenpom_v2_fit_predict(dev_v2, ho_v2)
 
     # 2. Align production CSV games to DuckDB holdout game_ids via `(game_date, canonical_home, canonical_away)`
@@ -137,10 +126,10 @@ def run_3model_benchmark(
         sub = sub.merge(ho_meta[["game_id", "features_available_at_ts"]], on="game_id", how="left")
         return sub
 
-    claude_raw = _walk_forward_config_on_holdout(prod_df, Path(claude_cfg), holdout_start_date)
-    openai_raw = _walk_forward_config_on_holdout(prod_df, Path(openai_cfg), holdout_start_date)
-    claude_ho = _align_prod_preds(claude_raw)
-    openai_ho = _align_prod_preds(openai_raw)
+    print("[3/4] Fitting Claude R1, OpenAI R1 & promoted Antigravity ncaab_v9 strictly on dev (< holdout)...", flush=True)
+    claude_ho = _align_prod_preds(_fit_dev_predict_holdout_config(prod_df, Path(claude_cfg), holdout_start_date))
+    openai_ho = _align_prod_preds(_fit_dev_predict_holdout_config(prod_df, Path(openai_cfg), holdout_start_date))
+    prod_v9_ho = _align_prod_preds(_fit_dev_predict_holdout_config(prod_df, Path(prod_v9_cfg), holdout_start_date))
 
     gem_for_blend = gem_ho[["game_id", "raw_prob", "calibrated_prob", "pred_margin_home", "pred_total"]].copy()
     gem_for_blend["market_type"] = "ML"
@@ -148,13 +137,14 @@ def run_3model_benchmark(
     gem_for_blend["horizon_bucket"] = "T-6h"
     gem_for_blend = gem_for_blend.merge(ho_meta[["game_id", "features_available_at_ts"]], on="game_id", how="left")
 
-    # Exact common holdout intersection across all 3 providers!
-    common_gids = set(gem_for_blend["game_id"]) & set(claude_ho["game_id"]) & set(openai_ho["game_id"])
+    # Exact common holdout intersection across all models!
+    common_gids = set(gem_for_blend["game_id"]) & set(claude_ho["game_id"]) & set(openai_ho["game_id"]) & set(prod_v9_ho["game_id"])
     common_feats = ho_v2[ho_v2["game_id"].isin(common_gids)].sort_values(["event_ts", "game_id"]).reset_index(drop=True)
 
     gem_c = gem_for_blend[gem_for_blend["game_id"].isin(common_gids)].copy()
     cla_c = claude_ho[claude_ho["game_id"].isin(common_gids)].copy()
     oai_c = openai_ho[openai_ho["game_id"].isin(common_gids)].copy()
+    v9_c = prod_v9_ho[prod_v9_ho["game_id"].isin(common_gids)].copy()
 
     # 3-Provider Log-Odds Blends via research/ensemble/blender.py
     blend_eq = blend_provider_predictions(
@@ -170,8 +160,10 @@ def run_3model_benchmark(
         min_providers=3,
     )
 
+    print(f"[4/4] Evaluating all models on {len(common_feats)} exact common holdout games ({n_bootstrap} block-bootstrap)...", flush=True)
     models_map = {
-        "gemini_v2": ("gemini", "Gemini v2 (KenPom+CBBD)", gem_c),
+        "gemini_v2": ("gemini", "Gemini v2 (DuckDB KenPom+CBBD)", gem_c),
+        "antigravity_ncaab_v9": ("gemini", "Antigravity Prod ncaab_v9", v9_c),
         "claude_r1": ("claude", "Claude R1 (82-feat)", cla_c),
         "openai_r1": ("openai", "OpenAI R1 (72-feat)", oai_c),
         "mesh_equal_logodds": ("ensemble", "3-Model Equal Mesh (1/3 Log-Odds)", blend_eq),
@@ -242,7 +234,7 @@ def run_3model_benchmark(
     leaderboard.sort(key=lambda x: x["log_loss"])
 
     paired_equal_mesh_vs: dict[str, Any] = {}
-    for pk in ("gemini_v2", "claude_r1", "openai_r1"):
+    for pk in ("gemini_v2", "antigravity_ncaab_v9", "claude_r1", "openai_r1"):
         ci = paired_block_bootstrap_ci(
             y_ref,
             aligned_probs["mesh_equal_logodds"],

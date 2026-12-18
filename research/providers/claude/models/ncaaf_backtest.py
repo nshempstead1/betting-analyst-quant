@@ -67,10 +67,18 @@ def trades(folder: Path, slugs: set[str]) -> dict[str, pd.DataFrame]:
     return {s: pd.DataFrame(v, columns=["ts", "px"]).assign(ts=lambda d: pd.to_datetime(d["ts"].str.replace(r"(\.\d{6})\d*", r"\1", regex=True), utc=True, format="ISO8601")) for s, v in out.items() if v}
 
 
-def main(games_csv: str, trades_dir: str) -> dict:
+def main(games_csv: str, trades_dir: str, odds_jsonl: str | None = None, min_edge: float = MIN_EDGE) -> dict:
+    """With `odds_jsonl` the forecast is the sportsbook's closing moneyline with the cut removed, not our model.
+
+    That closing price is set up to an hour after our decision time, so that version sees a little of the
+    future: read it as the most a "buy what is cheaper than the sportsbook" rule could have made.
+    """
     games = N.load_games(games_csv)
     pred, _ = N.forecasts(games, N.params())
     games = games.join(pred, rsuffix="_hat")
+    if odds_jsonl:
+        games = N.with_lines(games, odds_jsonl)
+        games = games[games["market_p_home"].notna()].assign(p_home=lambda d: d["market_p_home"])
     games["espn_id"] = games["game_id"].astype(str).str.rsplit("_", n=1).str[-1]
     espn = espn_games().merge(games[["espn_id", "p_home", "home_score", "away_score"]], on="espn_id", suffixes=("", "_g"))
     pm = polymarket_games()
@@ -101,7 +109,7 @@ def main(games_csv: str, trades_dir: str) -> dict:
         row = {"week": r.start.isocalendar()[0] * 100 + r.start.isocalendar()[1], "p": r.p_first, "mid": (hi + lo) / 2, "y": r.first_won, "bet": 0, "cost": 0.0, "profit": 0.0}
         for prob, price, won in ((r.p_first, buy_first, r.first_won), (1 - r.p_first, buy_second, 1 - r.first_won)):
             fee = FEE * price * (1 - price)
-            if prob - price - fee >= MIN_EDGE:
+            if prob - price - fee >= min_edge:
                 row |= {"bet": 1, "cost": 100 * (price + fee), "profit": 100 * (won - price - fee)}
                 break
         rows.append(row)
@@ -117,7 +125,7 @@ def main(games_csv: str, trades_dir: str) -> dict:
         pr = sum(b.loc[wk == i, "profit"].sum() for i in pick)
         co = sum(b.loc[wk == i, "cost"].sum() for i in pick)
         boots.append(pr / co if co else 0.0)
-    return {"season": SEASON, "polymarket_games": int(len(pm)), "matched_to_results": int(len(m)), "with_usable_prices": int(len(d)),
+    return {"forecast": "sportsbook closing moneyline" if odds_jsonl else "our model", "min_edge": min_edge, "season": SEASON, "polymarket_games": int(len(pm)), "matched_to_results": int(len(m)), "with_usable_prices": int(len(d)),
             "model_log_loss": round(float(ll("p").mean()), 4), "polymarket_log_loss": round(float(ll("mid").mean()), 4),
             "model_minus_polymarket": round(float((ll("p") - ll("mid")).mean()), 4), "ci95": N._boot(ll("p") - ll("mid"), d["week"].to_numpy()),
             "bets": int(len(b)), "win_rate": round(float((b["profit"] > 0).mean()), 4), "roi_pct": round(100 * float(b["profit"].sum() / b["cost"].sum()), 2),
@@ -125,4 +133,4 @@ def main(games_csv: str, trades_dir: str) -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(main(sys.argv[1], sys.argv[2]), indent=1))
+    print(json.dumps(main(sys.argv[1], sys.argv[2], *(sys.argv[3:4]), **({"min_edge": float(sys.argv[4])} if len(sys.argv) > 4 else {})), indent=1))

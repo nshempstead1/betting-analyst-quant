@@ -3358,6 +3358,8 @@ function showTab(t) {
 let CLAUDE = null;
 // claude_v3: where our model added nothing to the market in testing, the fair price is the market's.
 const cvAnchored = s => !!(((CLAUDE || {}).market_test || {})[s] || {}).anchor;
+// A sport whose model earned no weight next to the market price is never shown on our model's number alone.
+const cvOwnOk = s => (((CLAUDE || {}).market_test || {})[s] || {}).own_view !== false;
 const cvPriced = (g, m) => !cvAnchored(g.sport) || m.fair == null ? m : { ...m, anchored: true, raw: m.model, model: m.fair, edge: m.fair_edge, maker_edge: m.fair == null || m.maker_bid == null ? null : m.fair - m.maker_bid };
 const cvCheck = m => m.pinnacle == null ? 'NONE' : Math.abs(m.model - m.pinnacle) > 0.12 ? 'NEWS' : m.pinnacle_edge > 0 ? 'TAKER' : m.pinnacle_maker_edge > 0 ? 'MAKER' : 'NO';
 const cvAgrees = m => (m.edge > 0 && cvCheck(m) === 'TAKER') || (m.maker_edge > 0 && ['TAKER', 'MAKER'].includes(cvCheck(m)));
@@ -3429,7 +3431,7 @@ function cvDeskPlays(own = false) {
       if (!(Date.parse(g.start_utc) > now)) continue;
       const fairTs = g.quotes_utc || v.quotes_utc, fairAge = Math.max(0, Math.round((now - Date.parse(fairTs)) / 60000));
       for (const raw of g.markets || []) {
-        const anch = anchSport && !own && raw.fair != null;
+        const anch = anchSport && raw.fair != null && !(own && cvOwnOk(s));
         const m = anch ? cvPriced(g, raw) : raw, fair = m.model;
         if (fair == null || !(m.ask > 0)) continue;
         const eff = m.ask + m.fee, mkr = m.maker_bid ?? m.bid ?? m.ask, stale = !(fairAge <= CV_MAX_AGE_MIN);
@@ -3446,7 +3448,7 @@ function cvDeskPlays(own = false) {
           second_prob: second, second_label: anch ? 'our model' : 'Pinnacle', max_price: cvMostToPay(fair), pin_agrees: !anch && cvAgrees(m), pin_take_agrees: !anch && m.pinnacle_edge > 0, no_pin: m.pinnacle == null, pin_disagrees: !anch && m.pinnacle != null && !cvAgrees(m), own_view: own,
           value_score: 50, rec_units: 1, tick: Math.max(0.0025, Math.round((m.ask - mkr) * 10000) / 10000 || 0.01),
           snapshot_utc: raw.live_quote_utc || fairTs, live_quote_utc: raw.live_quote_utc || null,
-          model_version: anch ? 'claude_v3' : (g.version || v.version || 'claude_v1'), ...cvProj(g, m) });
+          model_version: anch ? (CLAUDE.market_test[s].anchor_version || 'claude_v3') : (g.version || v.version || 'claude_v1'), ...cvProj(g, m) });
       }
     }
   }
@@ -3490,7 +3492,7 @@ const cvTickFloor = (p, tick) => Math.floor(p / tick + 1e-6) * tick;
 let CV_OWN = true;
 function cvFind(slug, side) {
   for (const [s, v] of Object.entries((CLAUDE && CLAUDE.sports) || {})) for (const g of v.games || []) for (const raw of g.markets)
-    if (raw.slug === slug && raw.side === side) return { s, v, g, m: CV_OWN ? raw : cvPriced(g, raw) };
+    if (raw.slug === slug && raw.side === side) return { s, v, g, m: CV_OWN && cvOwnOk(s) ? raw : cvPriced(g, raw) };
   return null;
 }
 

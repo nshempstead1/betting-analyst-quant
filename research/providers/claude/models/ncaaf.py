@@ -65,6 +65,13 @@ def _ll(p: np.ndarray, y: np.ndarray) -> np.ndarray:
     return -(y * np.log(q) + (1 - y) * np.log(1 - q))
 
 
+def _implied(american) -> float | None:
+    """American odds to the chance they imply, bookmaker's cut still included."""
+    if not isinstance(american, (int, float)) or abs(american) < 100:
+        return None
+    return float(-american / (-american + 100) if american < 0 else 100 / (american + 100))
+
+
 def with_lines(games: pd.DataFrame, odds_jsonl: str | Path) -> pd.DataFrame:
     """Attach ESPN closing spreads and totals (kept off the public repository). Used for scoring only."""
     rows = {}
@@ -75,9 +82,11 @@ def with_lines(games: pd.DataFrame, odds_jsonl: str | Path) -> pd.DataFrame:
             sp = c.get("spread") if c.get("spread") is not None else o.get("spread")
             tot = c.get("total") if c.get("total") is not None else o.get("total")
             if isinstance(sp, (int, float)) and abs(sp) <= 70:
-                rows[r["espn_id"]] = {"market_spread_home": float(sp), "market_total": float(tot) if isinstance(tot, (int, float)) and 20 <= tot <= 100 else np.nan}
+                raw = [_implied(c.get(k) if c.get(k) is not None else o.get(k)) for k in ("ml_home", "ml_away")]
+                rows[r["espn_id"]] = {"market_spread_home": float(sp), "market_total": float(tot) if isinstance(tot, (int, float)) and 20 <= tot <= 100 else np.nan,
+                                      "market_p_home": raw[0] / (raw[0] + raw[1]) if all(raw) else np.nan}
                 break
-    g = games.drop(columns=[c for c in ("market_spread_home", "market_total") if c in games.columns]).copy()
+    g = games.drop(columns=[c for c in ("market_spread_home", "market_total", "market_p_home") if c in games.columns]).copy()
     lines = pd.DataFrame.from_dict(rows, orient="index")
     return g.join(lines, on=g["game_id"].astype(str).str.rsplit("_", n=1).str[-1])
 
@@ -139,6 +148,42 @@ def test(games: pd.DataFrame) -> dict:
         "spread_win_rate_ci95": [round(v + float(won.mean()), 4) for v in _boot(won - won.mean(), weeks[has][live])], "break_even": 0.5238,
     }
     return out
+
+
+ANCHOR_FIT_SEASON, ANCHOR_TEST_SEASON = 2025, 2026
+
+
+def _blend(model: np.ndarray, market: np.ndarray, w: float) -> np.ndarray:
+    lo = lambda p: np.log(np.clip(p, 1e-4, 1 - 1e-4) / (1 - np.clip(p, 1e-4, 1 - 1e-4)))
+    return 1 / (1 + np.exp(-(w * lo(model) + (1 - w) * lo(market))))
+
+
+def anchor_test(games: pd.DataFrame) -> dict:
+    """How much say does the model earn next to the closing moneyline?
+
+    The weight is chosen on one season and scored on the next. A weight of 0 means the market price alone
+    is the best forecast and the model adds nothing.
+    """
+    pred, _ = forecasts(games, params())
+    g = games.join(pred, rsuffix="_hat")
+    g = g[g["market_p_home"].notna() & (g["home_score"] != g["away_score"])]
+    out = {}
+    fit = g[g["season"] == ANCHOR_FIT_SEASON]
+    y_fit = (fit["home_score"] > fit["away_score"]).to_numpy(dtype=float)
+    grid = [round(w, 2) for w in np.arange(0.0, 1.0001, 0.05)]
+    curve = {w: float(_ll(_blend(fit["p_home"].to_numpy(), fit["market_p_home"].to_numpy(), w), y_fit).mean()) for w in grid}
+    w = min(curve, key=curve.get)
+    t = g[g["season"] == ANCHOR_TEST_SEASON]
+    y = (t["home_score"] > t["away_score"]).to_numpy(dtype=float)
+    weeks = (t["game_date"].dt.isocalendar().year.astype(int) * 100 + t["game_date"].dt.isocalendar().week.astype(int)).to_numpy()
+    market = _ll(t["market_p_home"].to_numpy(), y)
+    for name, ww in (("fitted", w), ("tenth", 0.1), ("quarter", 0.25), ("model_alone", 1.0)):
+        d = _ll(_blend(t["p_home"].to_numpy(), t["market_p_home"].to_numpy(), ww), y) - market
+        out[name] = {"weight": ww, "blend_minus_market": round(float(d.mean()), 5), "ci95": _boot(d, weeks)}
+    resid = (g["home_score"] - g["away_score"] - g["margin"]).to_numpy()
+    return {"fit_season": ANCHOR_FIT_SEASON, "fit_games": int(len(fit)), "fit_curve": {str(k): round(v, 5) for k, v in curve.items()}, "weight": w,
+            "test_season": ANCHOR_TEST_SEASON, "test_games": int(len(t)), "market_log_loss": round(float(market.mean()), 4), "blends": out,
+            "model_margin_error_sd": round(float(np.sqrt(np.mean(resid ** 2))), 2), "model_margin_sd_used": round(float(g["margin_sd"].mean()), 2) if "margin_sd" in g else None}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -234,6 +279,97 @@ class Lines:
         return float(norm.cdf((total - line) / self.total_sd))
 
 
+PINNACLE_LEAGUE = 880  # "NCAA" football on Pinnacle's public guest feed
+PINNACLE_TTL = 120
+# Pinnacle's spelling -> ESPN's, for the schools the two name differently.
+PINNACLE_NAMES = {"appalachianstate": "appstate", "middletennesseestate": "middletennessee", "ullafayette": "louisiana", "centralflorida": "ucf",
+                  "miamiohio": "miamioh", "miamiflorida": "miami", "mississippi": "olemiss", "southernmississippi": "southernmiss", "hawaii": "hawaii",
+                  "connecticut": "uconn", "massachusetts": "umass", "louisianamonroe": "ulmonroe", "ulmonroe": "ulmonroe", "floridainternational": "fiu",
+                  "texassanantonio": "utsa", "texaselpaso": "utep", "southernmethodist": "smu", "brighamyoung": "byu", "texaschristian": "tcu", "sanjosestate": "sanjosestate"}
+
+
+def fetch_pinnacle(cache: Path) -> tuple[dict | None, str]:
+    """Pinnacle's open college football prices. Public read, no key; kept on disk for two minutes."""
+    from betting_analyst.sharp_consensus import PINNACLE_ARCADIA_BASE_URL as base
+
+    path, now = Path(cache) / "pinnacle_direct_ncaaf.json", time.time()
+    old = None
+    try:
+        old = json.loads(path.read_text())
+        if now - float(old["fetched_epoch"]) <= PINNACLE_TTL:
+            return old, f"pinnacle_direct_cache {int(now - old['fetched_epoch'])}s old"
+    except Exception:
+        old = None
+    try:
+        head = {"User-Agent": "Mozilla/5.0 (compatible; betting-analyst-quant/1.0)", "Accept": "application/json"}
+        got = []
+        for part in ("matchups", "markets/straight"):
+            r = requests.get(f"{base}/leagues/{PINNACLE_LEAGUE}/{part}", headers=head, timeout=10)
+            r.raise_for_status()
+            got.append(r.json())
+        if not all(isinstance(x, list) for x in got):
+            raise ValueError("unexpected Pinnacle payload")
+        raw = {"sport": "NCAAF", "fetched_epoch": now, "fetched_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "matchups": got[0], "markets": got[1]}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(raw))
+        tmp.replace(path)
+        return raw, "pinnacle_direct_live"
+    except Exception:
+        return None, "pinnacle_direct_error"  # an old price is worse than no price: rows then show no fair price
+
+
+def pinnacle_prices(raw: dict | None, sched: list[dict]) -> dict:
+    """Pinnacle prices keyed by ESPN team codes (away, home as Pinnacle lists them).
+
+    A Pinnacle game is used only when it kicks off within 90 minutes of exactly one scheduled game and at
+    least one school name is the same, with the other not naming a different scheduled team.
+    """
+    from betting_analyst.sharp_consensus import parse_pinnacle_direct_to_consensus
+
+    if not raw:
+        return {}
+    name = lambda v: PINNACLE_NAMES.get(_key(v), _key(v))  # noqa: E731
+    everyone = {_key(s[k]) for s in sched for k in ("home_name", "away_name")}
+    by_game: dict[int, list] = {}
+    for mk in raw.get("markets") or []:
+        if isinstance(mk, dict) and mk.get("matchupId") is not None:
+            by_game.setdefault(int(mk["matchupId"]), []).append(mk)
+    out = {}
+    for mu in raw.get("matchups") or []:
+        if not isinstance(mu, dict) or mu.get("type") != "matchup" or mu.get("parentId") is not None or mu.get("isLive") or len(mu.get("participants") or []) != 2:
+            continue
+        try:
+            t0 = pd.Timestamp(mu["startTime"])
+            side = {str(p["alignment"]).lower(): name(p["name"]) for p in mu["participants"]}
+        except Exception:
+            continue
+        if set(side) != {"home", "away"}:
+            continue
+        hits = []
+        for g in sched:
+            if abs((pd.Timestamp(g["start_utc"]) - t0).total_seconds()) > 5400:
+                continue
+            ours = {_key(g["home_name"]): g["home_team"], _key(g["away_name"]): g["away_team"]}
+            same = [k for k in side.values() if k in ours]
+            strangers = [k for k in side.values() if k not in ours and k in everyone]
+            if len(ours) == 2 and same and not strangers and len(set(same)) == len(same):
+                hits.append((g, ours, same))
+        if len(hits) != 1:
+            continue
+        g, ours, same = hits[0]
+        code = {}
+        for where, k in side.items():
+            code[where] = ours[k] if k in ours else next(v for kk, v in ours.items() if kk != same[0])
+        if code["home"] == code["away"]:
+            continue
+        renamed = dict(mu, participants=[dict(p, name=code[str(p["alignment"]).lower()]) for p in mu["participants"]])
+        rec = list(parse_pinnacle_direct_to_consensus([renamed], by_game.get(int(mu["id"]), []), "NCAAF", fetched_utc=raw.get("fetched_utc")).values())
+        if len(rec) == 1:
+            out[(code["away"], code["home"])] = rec[0]
+    return out
+
+
 def scan(cache: Path, now: datetime, rows_for, main_lines) -> dict:
     """Price every open Polymarket college football game. `rows_for` and `main_lines` are the board's own."""
     from polymarket_us import PolymarketUS
@@ -245,6 +381,8 @@ def scan(cache: Path, now: datetime, rows_for, main_lines) -> dict:
     season = _season(now)
     played = pd.concat([games.loc[games["season"] == season, "home_team"], games.loc[games["season"] == season, "away_team"]]).value_counts()
     sched = [_event_row(e) for e in _week(season, 3, 1)]
+    raw, source = fetch_pinnacle(cache)
+    sharp = pinnacle_prices(raw, [s for s in sched if not s["final"]])
     listed = requests.get("https://gateway.polymarket.us/v1/events", params={"series_id": PM_SERIES, "active": "true", "closed": "false", "limit": 100}, timeout=20).json().get("events", [])
     horizon = now + timedelta(hours=HORIZON_HOURS)
     quotes_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -276,12 +414,12 @@ def scan(cache: Path, now: datetime, rows_for, main_lines) -> dict:
         away, home = (g["away_team"], g["home_team"]) if first_is_away else (g["home_team"], g["away_team"])
         full = client.events.retrieve_by_slug(slug).get("event", {})
         model.margin_sd, model.total_sd = fc["margin_sd"], fc["total_sd"]
-        markets = [r for m in main_lines(paper.parse_pm_us_event_markets(full, "NCAAF", away, home)) for r in rows_for(m, fc, model, {}, "NCAAF")]
+        markets = [r for m in main_lines(paper.parse_pm_us_event_markets(full, "NCAAF", away, home)) for r in rows_for(m, fc, model, sharp, "NCAAF")]
         out.append({"sport": "NCAAF", "start_utc": start, "away": away, "home": home, "neutral": bool(g["neutral_site"]), "version": VERSION,
                     "p_home": round(fc["p_home"], 4), "margin": round(fc["margin"], 2), "total": round(fc["total"], 2), "markets": markets, "quotes_utc": quotes_at,
                     "title": str(ev.get("title"))})
-    return {"games": out, "unmatched": unmatched, "pinnacle": "not_used", "quotes_utc": quotes_at, "version": VERSION,
-            "data_through": str(games["game_date"].max().date()), "pinnacle_games": 0}
+    return {"games": out, "unmatched": unmatched, "pinnacle": source, "quotes_utc": quotes_at, "version": VERSION,
+            "data_through": str(games["game_date"].max().date()), "pinnacle_games": len(sharp)}
 
 
 if __name__ == "__main__":
@@ -291,4 +429,4 @@ if __name__ == "__main__":
         games = load_games(sys.argv[2])
         if len(sys.argv) > 3:
             games = with_lines(games, sys.argv[3])
-        print(json.dumps(tune(games) if sys.argv[1] == "tune" else test(games), indent=1))
+        print(json.dumps({"tune": tune, "test": test, "anchor": anchor_test}[sys.argv[1]](games), indent=1))

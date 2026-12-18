@@ -99,6 +99,30 @@
         -0.92
       ]
     },
-    "anchor": false
+    "anchor": true,
+    "own_view": false,
+    "anchor_version": "claude_cfb_v2",
+    "anchor_test": {
+      "fit_season": 2025,
+      "test_season": 2026,
+      "games": 826,
+      "market_log_loss": 0.5009,
+      "blend_minus_market_at_fitted_weight": 0.0033,
+      "ci95": [
+        0.0004,
+        0.0062
+      ],
+      "fitted_weight": 0.2,
+      "used_weight": 0
+    },
+    "market_rule_polymarket": {
+      "note": "buy when at least 1 cent cheaper than the sportsbook closing price; sees up to an hour of future",
+      "n": 41,
+      "roi_pct": 35.51,
+      "ci95_pct": [
+        -13.51,
+        88.75
+      ]
+    }
   }
 }

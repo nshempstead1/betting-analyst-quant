@@ -90,14 +90,14 @@ class Matching(unittest.TestCase):
 class Scan(unittest.TestCase):
     """The live pass with every network call replaced: Polymarket's first team is the YES side."""
 
-    def run_scan(self, first_alias: str, second_alias: str, espn_home: str = "T0", neutral: bool = True, played_enough: bool = True):
+    def run_scan(self, first_alias: str, second_alias: str, espn_home: str = "T0", neutral: bool = True, played_enough: bool = True, pinnacle: dict | None = None):
         g = fake_games()
         if not played_enough:
             g = g[~((g["season"] == 2026) & ((g["home_team"] == "T1") | (g["away_team"] == "T1")))]
         start = "2026-12-20T18:00:00Z"
         espn = {"espn_id": "9", "start_utc": "2026-12-20T18:00Z", "final": False, "home_team": espn_home, "away_team": "T1" if espn_home == "T0" else "T0",
                 "home_mascot": "Zebras" if espn_home == "T0" else "Yaks", "away_mascot": "Yaks" if espn_home == "T0" else "Zebras",
-                "home_name": "", "away_name": "", "home_score": 0.0, "away_score": 0.0, "neutral_site": int(neutral)}
+                "home_name": "Zed State" if espn_home == "T0" else "Yak Tech", "away_name": "Yak Tech" if espn_home == "T0" else "Zed State", "home_score": 0.0, "away_score": 0.0, "neutral_site": int(neutral)}
         event = {"slug": "cfb-aaa-bbb-2026-12-20", "startTime": start, "title": "A vs. B", "teams": [{"alias": first_alias}, {"alias": second_alias}]}
         markets = [{"sport": "NCAAF", "event_slug": event["slug"], "event_date": "2026-12-20", "start_time": start, "market_slug": "aec-cfb-aaa-bbb-2026-12-20", "market_type": "ML",
                     "line": None, "away_team": "x", "home_team": "y", "yes_bid": 0.48, "yes_ask": 0.5, "tick": 0.01, "min_qty": 1}]
@@ -107,7 +107,8 @@ class Scan(unittest.TestCase):
         client.events.retrieve_by_slug.return_value = {"event": event | {"markets": [{}]}}
         with tempfile.TemporaryDirectory() as d, mock.patch.object(ncaaf, "refresh_games", lambda cache, now: load(g)), mock.patch.object(ncaaf, "_week", lambda *a: []), \
                 mock.patch.object(ncaaf, "_event_row", lambda e: e), mock.patch.object(ncaaf.requests, "get", return_value=resp), \
-                mock.patch("polymarket_us.PolymarketUS", return_value=client), mock.patch("betting_analyst.pm_us_paper.parse_pm_us_event_markets", return_value=markets):
+                mock.patch.object(ncaaf, "fetch_pinnacle", lambda cache: (pinnacle, "pinnacle_direct_live" if pinnacle else "pinnacle_direct_error")), \
+                mock.patch("polymarket_us.PolymarketUS", return_value=client), mock.patch("betting_analyst.pm_us_paper.parse_pm_us_event_markets", side_effect=lambda full, sport, away, home: [dict(markets[0], away_team=away, home_team=home)]):
             with mock.patch.object(ncaaf, "_week", lambda *a: [espn]):
                 return ncaaf.scan(Path(d), datetime(2026, 12, 19, tzinfo=timezone.utc), board.rows_for, board.main_lines)
 
@@ -121,6 +122,18 @@ class Scan(unittest.TestCase):
         self.assertEqual(a["version"], ncaaf.VERSION)
         self.assertTrue(all(r["verdict"] == "NO_PINNACLE" and r["fair"] is None for r in a["markets"]))
 
+    def test_fair_price_is_pinnacle_alone_whichever_way_round_pinnacle_lists_the_game(self):
+        for home, away in (("Zed State", "Yak Tech"), ("Yak Tech", "Zed State")):
+            board_ = self.run_scan("Yaks", "Zebras", pinnacle=pinnacle_feed(home, away, home_odds=-300, away_odds=250))
+            self.assertEqual(board_["pinnacle"], "pinnacle_direct_live")
+            rows = {r["pick"]: r for r in board_["games"][0]["markets"]}
+            fav, dog = ("T0", "T1") if home == "Zed State" else ("T1", "T0")  # T0 is Zed State
+            self.assertTrue(0.70 < rows[fav]["pinnacle"] < 0.75)  # -300 / +250 with the bookmaker's cut taken out
+            self.assertAlmostEqual(rows[fav]["pinnacle"] + rows[dog]["pinnacle"], 1.0, places=3)
+            for r in rows.values():
+                self.assertEqual(r["fair"], r["pinnacle"])  # the model has earned no weight
+                self.assertNotEqual(r["model"], r["pinnacle"])
+
     def test_unknown_game_or_thin_history_is_left_out(self):
         self.assertEqual(self.run_scan("Yaks", "Bulldogs")["games"], [])
         thin = self.run_scan("Yaks", "Zebras", played_enough=False)
@@ -128,10 +141,44 @@ class Scan(unittest.TestCase):
         self.assertIn("too few games", thin["unmatched"][0])
 
 
-class Board(unittest.TestCase):
-    def test_college_football_is_marked_unproven_with_its_real_backtest(self):
+def pinnacle_feed(home: str, away: str, home_odds: int = -300, away_odds: int = 250, start: str = "2026-12-20T18:00:00Z") -> dict:
+    return {"fetched_utc": "2026-12-19T00:00:00Z", "matchups": [{"id": 7, "type": "matchup", "parentId": None, "isLive": False, "startTime": start,
+                                                                "participants": [{"name": home, "alignment": "home"}, {"name": away, "alignment": "away"}]}],
+            "markets": [{"matchupId": 7, "type": "moneyline", "period": 0, "status": "open", "side": None, "key": "s;0;m",
+                         "prices": [{"designation": "home", "price": home_odds}, {"designation": "away", "price": away_odds}]}]}
+
+
+class Pinnacle(unittest.TestCase):
+    SCHED = [{"start_utc": "2026-12-20T18:00Z", "home_team": "M-OH", "away_team": "DEL", "home_name": "Miami (OH)", "away_name": "Delaware"},
+             {"start_utc": "2026-12-20T18:30Z", "home_team": "MIA", "away_team": "TTU", "home_name": "Miami", "away_name": "Texas Tech"},
+             {"start_utc": "2026-12-21T16:00Z", "home_team": "MTSU", "away_team": "APP", "home_name": "Middle Tennessee", "away_name": "App State"}]
+
+    def test_names_pinnacle_spells_differently_still_match_the_right_game(self):
+        got = ncaaf.pinnacle_prices(pinnacle_feed("Miami Ohio", "Delaware"), self.SCHED)
+        self.assertEqual(list(got), [("DEL", "M-OH")])
+        got = ncaaf.pinnacle_prices(pinnacle_feed("Miami Florida", "Texas Tech", start="2026-12-20T18:30:00Z"), self.SCHED)
+        self.assertEqual(list(got), [("TTU", "MIA")])
+        got = ncaaf.pinnacle_prices(pinnacle_feed("Middle Tennessee State", "Appalachian State", start="2026-12-21T16:00:00Z"), self.SCHED)
+        self.assertEqual(list(got), [("APP", "MTSU")])
+
+    def test_a_game_that_cannot_be_pinned_down_gets_no_price(self):
+        self.assertEqual(ncaaf.pinnacle_prices(pinnacle_feed("Miami Ohio", "Delaware", start="2026-12-20T22:00:00Z"), self.SCHED), {})  # wrong kickoff
+        self.assertEqual(ncaaf.pinnacle_prices(pinnacle_feed("Delaware", "Texas Tech"), self.SCHED), {})  # one team from each of two games
+        self.assertEqual(ncaaf.pinnacle_prices(pinnacle_feed("Georgia", "Ohio State"), self.SCHED), {})  # nobody we know
+        self.assertEqual(ncaaf.pinnacle_prices(None, self.SCHED), {})
+
+    def test_the_model_earned_no_weight_next_to_the_market(self):
         t = board.MARKET_TEST["NCAAF"]
-        self.assertFalse(t["anchor"])
+        self.assertEqual(t["weight"], 0)
+        self.assertGreater(t["anchor_test"]["ci95"][0], 0)  # adding the model made the forecast worse on the later season
+        self.assertNotEqual(t["anchor_test"]["fit_season"], t["anchor_test"]["test_season"])
+
+
+class Board(unittest.TestCase):
+    def test_college_football_is_priced_from_the_market_and_keeps_its_real_backtest(self):
+        t = board.MARKET_TEST["NCAAF"]
+        self.assertTrue(t["anchor"])  # priced from Pinnacle, not from our model
+        self.assertFalse(t["own_view"])
         self.assertEqual(t["weight"], 0)
         self.assertLess(t["polymarket"]["roi_pct"], 0)  # shown as it came out: negative
         self.assertGreater(t["model"], t["close"])  # worse log loss than the closing line

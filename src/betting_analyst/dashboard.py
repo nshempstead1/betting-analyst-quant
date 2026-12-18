@@ -2378,6 +2378,19 @@ DASHBOARD_HTML = """<!doctype html>
             </select>
           </div>
           <div id="cx-performance" style="margin-top:8px"></div>
+          <details id="cx-history" style="margin-top:10px" ontoggle="if(this.open)cxHistory()">
+            <summary style="cursor:pointer;font-size:14px;font-weight:600">Historical backtests · 5 sports</summary>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">
+              <select id="cx-h-sport" aria-label="Backtest sport" onchange="cxHistory()">
+                <option value="ALL">All sports</option><option>NFL</option><option>NCAAF</option><option>NBA</option><option>NHL</option><option>NCAAB</option>
+              </select>
+              <select id="cx-h-source" aria-label="Backtest venue" onchange="cxHistory()"><option>PM prints</option><option>Kalshi quotes</option></select>
+              <select id="cx-h-method" aria-label="Backtest method" onchange="cxHistory()"><option value="worker">Codex</option><option value="blend">20% Codex blend</option><option value="learned">Rolling calibration</option><option value="archived">Archived Codex</option></select>
+              <select id="cx-h-phase" aria-label="Backtest period" onchange="cxHistory()"><option value="later">Later dates</option><option value="early">Earlier dates</option><option value="all">All dates</option></select>
+            </div>
+            <div id="cx-h-output" role="status"></div>
+            <div class="sub" id="cx-h-note"></div>
+          </details>
           <details class="sub" style="margin-top:6px"><summary>How to read these results</summary>
             Lower Brier scores mean better probabilities. Each game uses the last matched pregame forecast and the midpoint of its two-sided quote. ROI assumes one contract at the ask plus the rounded gross API fee when the estimated gap is at least two percentage points. No rebates or guaranteed fills. Ties, pushes and unusable quotes are excluded. Early results can change quickly.
           </details>
@@ -3820,6 +3833,37 @@ function renderQuant(body, board, key) {
       <th>${maker?'Ask + fee':'Bid'} edge</th><th>Combined edge</th><th>Projection / model</th><th>Quote UTC</th><th>Forecast UTC</th>
     </tr></thead><tbody>${table}</tbody></table></div>`:
       '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
+}
+let cxHistoryRows=null;
+async function cxHistory(){
+ const out=document.getElementById('cx-h-output'), note=document.getElementById('cx-h-note');
+ if(!cxHistoryRows){
+  try{
+   const response=await fetch('/api/codex-history',{cache:'no-store'});
+   if(!response.ok)throw Error();
+   const rows=await response.json();
+   if(!Array.isArray(rows))throw Error();
+   cxHistoryRows=rows;
+  }catch{out.textContent='Historical results unavailable.';return;}
+ }
+ const val=id=>document.getElementById('cx-h-'+id).value;
+ const data=cxHistoryRows.filter(r=>r.sport===val('sport')&&r.venue===val('source')&&r.method===val('method')&&r.phase===val('phase'));
+ const pct=x=>x==null?'—':(100*x).toFixed(1)+'%';
+ out.replaceChildren();
+ function line(values,head){
+  const row=document.createElement('div');
+  row.style.cssText='display:grid;grid-template-columns:1.3fr .8fr .7fr 1fr 1fr;gap:3px;padding:6px 0;font-size:12px;border-bottom:1px solid var(--border)';
+  values.forEach((v,i)=>{const c=document.createElement(head?'b':'span');c.style.textAlign=i?'right':'left';c.textContent=v;row.append(c);});
+  out.append(row);
+ }
+ line(['Market','Lines','Priced','ROI','Stress'],true);
+ for(const [k,label] of [['ml','Moneyline'],['spread','Spread'],['total','Total'],['all','All lines']]){
+  const r=data.find(x=>x.kind===k);
+  if(r)line([label,r.games,r.n,pct(r.roi),pct(r.stress)],k==='all');
+ }
+ const r=data.find(x=>x.kind==='all');
+ note.textContent=(val('source')==='PM prints'?'Polymarket US trade prices, not firm offers. Signals at 60–90 min, priced at 15–45 min before start.':'Kalshi hourly bids and asks, 60–120 min before start. Limited line sample.')+
+ ' Estimated one-contract returns after fees and 1¢ slippage. Stress adds 3¢ instead. '+(r?'Priced '+r.n+' of '+r.signals+' signals. ':'')+(r?'Brier score '+r.brier.toFixed(4)+' vs market '+r.market.toFixed(4)+' (lower is better). ':'')+(r&&r.lo!=null?'All lines 95% range '+pct(r.lo)+' to '+pct(r.hi)+' across '+r.weeks+' active weeks. ':'')+'Earlier and later split at 60% of dates per sport and venue. Through Dec 14, 2026. Exploratory only. Venues overlap.';
 }
 function cxPerformance(visible){
  const box=document.getElementById('cx-focus');
@@ -8470,6 +8514,14 @@ def make_handler(
                     self._send_json(503, {"ok": False})
                 else:
                     self._send_json(200, snapshot)
+            elif parsed.path == "/api/codex-history":
+                try:
+                    path = Path(__file__).resolve().parents[2] / "deploy/codex_game_lines/scores.json"
+                    rows = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    self._send_json(503, {"ok": False})
+                else:
+                    self._send_json(200, rows)
             elif parsed.path == "/api/comparison":
                 try:
                     snapshot = json.loads(Path("/var/lib/edge-comparison/latest.json").read_text())

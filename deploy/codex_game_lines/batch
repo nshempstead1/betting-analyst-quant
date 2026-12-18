@@ -1,0 +1,6 @@
+set -eu
+R=$(realpath ../../r3)
+for sport in "$@";do
+test ! -e /opt/quant-lab-v2/state/STOP || exit 1
+env -i PATH=/opt/quant-lab-v2/venv/bin:/usr/bin:/bin HOME="$PWD" PYTHONPATH="$R:$R/pinned/src:$R/pinned" PYTHONHASHSEED=0 POLYMARKET_LIVE_TRADING=0 PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 POLARS_MAX_THREADS=1 nice -n 14 /opt/quant-lab-v2/venv/bin/python -u -W ignore::FutureWarning replay.py "$sport" ${MODE:-} > "$sport.log" 2>&1 || { tail -4 "$sport.log"; exit 1; }
+done

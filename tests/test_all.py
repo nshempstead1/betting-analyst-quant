@@ -1764,7 +1764,7 @@ class TestBettingAnalyst(unittest.TestCase):
         from betting_analyst.sharp_consensus import lookup_sharp_player_prop_prob, parse_sharp_nfl_player_props
 
         # 1. Verify promoted props config loads cleanly alongside archived v2 configs
-        self.assertIn(DEFAULT_PROPS_CONFIG.name, {"nfl_props_v2.json", "nfl_props_v3.json"})
+        self.assertIn(DEFAULT_PROPS_CONFIG.name, {"nfl_props_v2.json", "nfl_props_v3.json", "nfl_props_v4.json"})
         self.assertTrue((Path("configs/models/nfl_v2.json")).exists())
 
         # 2. Verify sportsbook player-prop devigging & Polymarket US line alignment
@@ -2401,7 +2401,7 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v6.json")
         self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v6.json")
         self.assertEqual(DEFAULT_SPORT_CONFIGS["NFL"].name, "nfl_v6.json")
-        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v3.json")
+        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v4.json")
         self.assertEqual(len(PROP_MARKET_MAP), 12)
         self.assertIn("football_player_fantasy_points_ppr", PROP_MARKET_MAP)
         self.assertIn("football_player_rushing_attempts", PROP_MARKET_MAP)

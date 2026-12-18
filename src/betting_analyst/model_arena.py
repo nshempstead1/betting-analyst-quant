@@ -307,22 +307,46 @@ def discover_provider_configs(
     return out
 
 
-def summarize_arena_bucket(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Compute live forward accuracy, calibration, Brier skill vs market, CLV, and Taker/Maker ROI."""
-    settled = [r for r in records if r.get("status") in {"WON", "LOST"}]
-    pending = [r for r in records if r.get("status") == "PENDING"]
-    wins = sum(1 for r in settled if r.get("status") == "WON")
-    losses = len(settled) - wins
+def _is_provider_own_pick(r: dict[str, Any], min_own_ev_pct: float = 2.5) -> bool:
+    """Return True iff THIS specific provider cleared the +EV threshold on this side."""
+    if r.get("own_pick") is not None:
+        return bool(r["own_pick"])
+    if r.get("maker_ev_pct") is not None:
+        try:
+            return float(r["maker_ev_pct"]) >= float(min_own_ev_pct)
+        except (TypeError, ValueError):
+            pass
+    # Fallback for legacy / unit-test rows without maker_ev_pct
+    try:
+        p_mod = float(r.get("model_prob") or 0.5)
+        ref = float(r.get("maker_bid_price") or r.get("entry_market_mid") or 0.5)
+        return p_mod > ref + 0.015
+    except (TypeError, ValueError):
+        return False
 
-    probs = [_clip_prob(float(r.get("model_prob") or 0.5)) for r in settled]
-    outcomes = [1 if r.get("status") == "WON" else 0 for r in settled]
-    briers = [(p - y) ** 2 for p, y in zip(probs, outcomes)]
-    lls = [-(y * math.log(p) + (1 - y) * math.log(1.0 - p)) for p, y in zip(probs, outcomes)]
+
+def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct: float = 2.5) -> dict[str, Any]:
+    """Compute per-provider live forward W-L/ROI/CLV (own +EV picks) and paired Brier/Log-Loss."""
+    settled_all = [r for r in records if r.get("status") in {"WON", "LOST"}]
+    pending_all = [r for r in records if r.get("status") == "PENDING"]
+
+    # Own-pick subset: ONLY contracts where THIS provider actually saw >= min_own_ev_pct
+    own_settled = [r for r in settled_all if _is_provider_own_pick(r, min_own_ev_pct=min_own_ev_pct)]
+    own_pending = [r for r in pending_all if _is_provider_own_pick(r, min_own_ev_pct=min_own_ev_pct)]
+
+    wins = sum(1 for r in own_settled if r.get("status") == "WON")
+    losses = len(own_settled) - wins
+
+    # Paired probabilistic metrics across ALL common settled rows (fair apples-to-apples scoring)
+    probs_paired = [_clip_prob(float(r.get("model_prob") or 0.5)) for r in settled_all]
+    outcomes_paired = [1 if r.get("status") == "WON" else 0 for r in settled_all]
+    briers = [(p - y) ** 2 for p, y in zip(probs_paired, outcomes_paired)]
+    lls = [-(y * math.log(p) + (1 - y) * math.log(1.0 - p)) for p, y in zip(probs_paired, outcomes_paired)]
 
     # Brier Skill vs Closing/Entry Market (positive = beating the market!)
     mkt_briers: list[float] = []
     mod_briers_paired: list[float] = []
-    for r, p, y in zip(settled, probs, outcomes):
+    for r, p, y in zip(settled_all, probs_paired, outcomes_paired):
         mp = r.get("closing_market_prob")
         if mp is None:
             mp = r.get("entry_market_mid")
@@ -334,23 +358,39 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     if mkt_briers and sum(mkt_briers) > 1e-9:
         brier_skill_vs_mkt = round(1.0 - (sum(mod_briers_paired) / sum(mkt_briers)), 4)
 
-    # CLV (closing side price minus entry price paid, in cents)
-    clvs = [float(r["clv_cents"]) for r in records if r.get("clv_cents") is not None]
+    # Strictly settled-only CLV on THIS provider's own picks (never include pending/upcoming 0.0 rows!)
+    clvs: list[float] = []
+    for r in own_settled:
+        c_val = r.get("clv_cents")
+        if c_val is None:
+            continue
+        # Exclude un-updated entry placeholders where closing_captured_utc == snapshot_utc and clv == 0
+        if (
+            float(c_val) == 0.0
+            and r.get("closing_captured_utc")
+            and r.get("snapshot_utc")
+            and str(r.get("closing_captured_utc")) == str(r.get("snapshot_utc"))
+        ):
+            continue
+        clvs.append(float(c_val))
     mean_clv = round(float(sum(clvs) / len(clvs)), 2) if clvs else None
     beat_close_pct = round(100.0 * sum(1 for c in clvs if c > 0.0) / len(clvs), 1) if clvs else None
 
-    staked = sum(float(r.get("paper_stake_usd") or 0.0) for r in settled)
-    taker_pnl = sum(float(r.get("paper_pnl_usd") or 0.0) for r in settled)
-    maker_pnl = sum(float(r.get("maker_paper_pnl_usd") or 0.0) for r in settled)
+    staked = sum(float(r.get("paper_stake_usd") or 0.0) for r in own_settled)
+    taker_pnl = sum(float(r.get("paper_pnl_usd") or 0.0) for r in own_settled)
+    maker_pnl = sum(float(r.get("maker_paper_pnl_usd") or 0.0) for r in own_settled)
 
-    win_rate = round(100.0 * wins / len(settled), 2) if settled else None
-    exp_wr = round(100.0 * sum(probs) / len(probs), 2) if probs else None
+    own_probs = [_clip_prob(float(r.get("model_prob") or 0.5)) for r in own_settled]
+    win_rate = round(100.0 * wins / len(own_settled), 2) if own_settled else None
+    exp_wr = round(100.0 * sum(own_probs) / len(own_probs), 2) if own_probs else None
     cal_gap = round(win_rate - exp_wr, 2) if (win_rate is not None and exp_wr is not None) else None
 
     return {
-        "total": len(records),
-        "pending": len(pending),
-        "settled": len(settled),
+        "total": len(own_settled) + len(own_pending),
+        "pending": len(own_pending),
+        "settled": len(own_settled),
+        "paired_settled": len(settled_all),
+        "paired_pending": len(pending_all),
         "wins": wins,
         "losses": losses,
         "win_rate_pct": win_rate,
@@ -851,6 +891,7 @@ def run_arena_snapshot(
                                 "sharp_prob": sharp_p,
                                 "taker_ev_pct": round(float(t_ev), 2),
                                 "maker_ev_pct": round(float(m_ev), 2),
+                                "own_pick": bool(m_ev >= min_ev_pct),
                                 "paper_stake_usd": flat_stake_usd,
                                 "paper_contracts": round(flat_stake_usd / eff_c, 2) if eff_c > 0 else 0.0,
                                 "maker_contracts": round(flat_stake_usd / mkr_px, 2) if mkr_px > 0 else 0.0,
@@ -861,7 +902,7 @@ def run_arena_snapshot(
                                 "closing_yes_ask": ya,
                                 "closing_captured_utc": now_utc,
                                 "closing_market_prob": round(mid_side, 4),
-                                "clv_cents": 0.0,
+                                "clv_cents": None,
                                 "status": "PENDING",
                             }
                             existing.append(rec)

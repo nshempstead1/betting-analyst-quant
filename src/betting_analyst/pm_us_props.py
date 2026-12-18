@@ -48,7 +48,7 @@ from betting_analyst.sharp_consensus import (
 from betting_analyst.stage3_ingest import DEFAULT_CACHE_DIR
 from betting_analyst.stage6_calibrate import blend_with_market
 
-DEFAULT_PROPS_CONFIG = DEFAULT_CONFIGS_DIR / "nfl_props_v3.json"
+DEFAULT_PROPS_CONFIG = DEFAULT_CONFIGS_DIR / "nfl_props_v4.json"
 DEFAULT_PROPS_LEDGER = DEFAULT_LEDGER_DIR / "nfl_props_paper_ledger.jsonl"
 DEFAULT_PLAYER_CACHE = DEFAULT_CACHE_DIR / "nfl_player_weeks.csv"
 
@@ -574,7 +574,7 @@ def project_player_prop_prob(
     w_var = float(np.sum(w * (vals - w_mean) ** 2))
     # Effective sample bias correction
     w_std = math.sqrt(max(0.0, w_var))
-    eff_mult = float(np.clip(opp_multiplier * game_env_multiplier * injury_context_multiplier, 0.75, 1.32))
+    eff_mult = float(np.clip(opp_multiplier * game_env_multiplier * injury_context_multiplier, 0.50, 1.32))
     adj_mean = max(0.01, w_mean * eff_mult)
     adj_std = w_std * eff_mult
 
@@ -1198,10 +1198,88 @@ def run_nfl_props_snapshot(
             existing.append(c)
             existing_ids.add(c["trade_id"])
             added += 1
+    existing = enforce_monotonic_prop_ladder(existing)
     _save_ledger(ledger_path, existing)
     print(f"[Props Paper Ledger] Logged {added} new NFL prop paper trades (total: {len(existing)}) -> {ledger_path}\n")
     print(format_props_card(verified, top_n=top_n))
     return verified
+
+
+def enforce_monotonic_prop_ladder(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ensure same-(event, player, prop_type, side) PENDING rows are strictly monotonic in line.
+
+    For YES (`>= X`): `raw_model_prob` and `blended_prob` must be non-increasing as `X` increases.
+    For NO (`< X`): `raw_model_prob` and `blended_prob` must be non-decreasing as `X` increases.
+    Also drops stale older-snapshot PENDING rungs for the same `(event_slug, player_norm, market_type)`
+    when a newer snapshot logged the same player+prop (prevents mixed-timestamp ladder inversions).
+    """
+    latest_snap: dict[tuple[str, str, str], str] = {}
+    for r in rows:
+        if r.get("status") != "PENDING" or str(r.get("sport") or "").upper() != "NFL_PROPS":
+            continue
+        k = (str(r.get("event_slug") or ""), str(r.get("player_norm") or "").lower(), str(r.get("market_type") or "").upper())
+        if not k[0] or not k[1] or not k[2]:
+            continue
+        ts = str(r.get("snapshot_utc") or "")
+        if ts > latest_snap.get(k, ""):
+            latest_snap[k] = ts
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        if r.get("status") == "PENDING" and str(r.get("sport") or "").upper() == "NFL_PROPS":
+            k = (str(r.get("event_slug") or ""), str(r.get("player_norm") or "").lower(), str(r.get("market_type") or "").upper())
+            best_ts = latest_snap.get(k, "")
+            r_ts = str(r.get("snapshot_utc") or "")
+            if best_ts and r_ts and r_ts < best_ts:
+                try:
+                    dt_best = datetime.fromisoformat(best_ts.replace("Z", "+00:00"))
+                    dt_r = datetime.fromisoformat(r_ts.replace("Z", "+00:00"))
+                    if (dt_best - dt_r).total_seconds() > 1800:
+                        continue
+                except Exception:
+                    pass
+        out.append(r)
+
+    groups: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+    for r in out:
+        if r.get("status") != "PENDING" or str(r.get("sport") or "").upper() != "NFL_PROPS":
+            continue
+        if r.get("line") is None:
+            continue
+        gk = (
+            str(r.get("event_slug") or ""),
+            str(r.get("player_norm") or "").lower(),
+            str(r.get("market_type") or "").upper(),
+            str(r.get("side") or "YES").upper(),
+        )
+        groups.setdefault(gk, []).append(r)
+
+    for (_ev, _pl, _mt, side), grp in groups.items():
+        if len(grp) < 2:
+            continue
+        grp.sort(key=lambda x: float(x["line"]))
+        if side == "YES":
+            for pk in ("raw_model_prob", "blended_prob"):
+                cap = 1.0
+                for item in grp:
+                    val = item.get(pk)
+                    if val is None:
+                        continue
+                    v = min(cap, float(val))
+                    item[pk] = round(v, 4)
+                    cap = v
+        else:
+            for pk in ("raw_model_prob", "blended_prob"):
+                flr = 0.0
+                for item in grp:
+                    val = item.get(pk)
+                    if val is None:
+                        continue
+                    v = max(flr, float(val))
+                    item[pk] = round(v, 4)
+                    flr = v
+    return out
+
 
 
 def format_props_card(trades: Sequence[dict[str, Any]], top_n: int = 15) -> str:

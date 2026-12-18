@@ -311,13 +311,17 @@ class TestProjectionsExplorer(unittest.TestCase):
             'slateDeskPlays',
             'Antigravity +EV',
             'Antigravity %',
+            'renderGradingNext',
+            'App Fee Tier',
+            'Exceeds $',
+            '3/3 +EV',
             "/api/projections",
             "/api/projections/line",
             "/api/projections/nfl-props",
         ):
             self.assertIn(token, DASHBOARD_HTML)
         self.assertNotIn("Check Lineup", DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v12", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v13", PWA_SERVICE_WORKER_JS)
 
         # Verify embedded dashboard JS parses cleanly under node --check
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)
@@ -604,6 +608,165 @@ class TestProjectionsExplorer(unittest.TestCase):
         self.assertTrue(is_neutral_site_game("NCAAB", "2026-12-19", "North Carolina", "Kentucky", pairs))
         self.assertTrue(is_neutral_site_game("NCAAB", "2026-12-19", "Kentucky", "North Carolina", pairs))
         self.assertFalse(is_neutral_site_game("NCAAB", "2026-12-19", "High Point", "LSU", pairs))
+
+    def test_single_qb_rb_carry_cap_and_comparison_overlay(self) -> None:
+        from unittest.mock import patch
+        import pandas as pd
+        from betting_analyst import projections_explorer as pe
+
+        # 1) P0-9: One starting QB per team + team RB carry cap normalization
+        rows = []
+        for wk in range(9, 15):
+            # Starting QB Sam Darnold (most recent weeks 9..14)
+            rows.append({
+                "season": 2026, "week": wk, "team": "SEA", "opponent_team": "LAR", "position": "QB",
+                "player_name": "Sam Darnold", "player_norm": "sam darnold",
+                "attempts": 32.0, "completions": 22.0, "passing_yards": 255.0, "passing_tds": 2.0,
+                "passing_interceptions": 1.0, "carries": 3.0, "rushing_yards": 12.0,
+                "targets": 0.0, "receptions": 0.0, "receiving_yards": 0.0,
+                "rushing_tds": 0.0, "receiving_tds": 0.0, "anytime_td": 0.0,
+                "scrimmage_yards": 12.0, "fantasy_points_ppr": 18.0,
+            })
+            # Backup QB Drew Lock (only played weeks 9..11, stale backup)
+            if wk <= 11:
+                rows.append({
+                    "season": 2026, "week": wk, "team": "SEA", "opponent_team": "LAR", "position": "QB",
+                    "player_name": "Drew Lock", "player_norm": "drew lock",
+                    "attempts": 28.0, "completions": 18.0, "passing_yards": 210.0, "passing_tds": 1.0,
+                    "passing_interceptions": 1.0, "carries": 2.0, "rushing_yards": 8.0,
+                    "targets": 0.0, "receptions": 0.0, "receiving_yards": 0.0,
+                    "rushing_tds": 0.0, "receiving_tds": 0.0, "anytime_td": 0.0,
+                    "scrimmage_yards": 8.0, "fantasy_points_ppr": 13.0,
+                })
+            # Two RBs who each started different stretches (raw sum ~36 carries/game without team cap)
+            for rb_name, rb_norm, carries, ryds in (
+                ("Kenneth Walker III", "kenneth walker iii", 19.0 if wk <= 12 else 0.0, 88.0 if wk <= 12 else 0.0),
+                ("Zach Charbonnet", "zach charbonnet", 17.0 if wk >= 11 else 0.0, 74.0 if wk >= 11 else 0.0),
+            ):
+                if carries <= 0.0:
+                    continue
+                rows.append({
+                    "season": 2026, "week": wk, "team": "SEA", "opponent_team": "LAR", "position": "RB",
+                    "player_name": rb_name, "player_norm": rb_norm,
+                    "attempts": 0.0, "completions": 0.0, "passing_yards": 0.0, "passing_tds": 0.0,
+                    "passing_interceptions": 0.0, "carries": carries, "rushing_yards": ryds,
+                    "targets": 3.0, "receptions": 2.0, "receiving_yards": 18.0,
+                    "rushing_tds": 0.5, "receiving_tds": 0.0, "anytime_td": 0.5,
+                    "scrimmage_yards": ryds + 18.0, "fantasy_points_ppr": 16.0,
+                })
+        games_fake = [
+            {
+                "sport": "NFL",
+                "event_slug": "nfl-sea-phi-2099-01-01",
+                "event_date": "2099-01-01",
+                "start_time": "2099-01-01T21:00:00Z",
+                "away_team": "SEA",
+                "home_team": "PHI",
+                "matchup": "SEA @ PHI",
+                "proj_total": 45.5,
+                "model_home_prob": 0.55,
+            }
+        ]
+        with tempfile.TemporaryDirectory() as td_p:
+            p_cache = Path(td_p) / "nfl_player_weeks.csv"
+            pd.DataFrame(rows).to_csv(p_cache, index=False)
+            res = pe.build_nfl_player_prop_projections(
+                games=games_fake,
+                player_cache_path=p_cache,
+                event_slug="nfl-sea-phi-2099-01-01",
+            )
+        sea_players = [p for p in res["players"] if p["team"] == "SEA"]
+        sea_qbs = [p for p in sea_players if p["position"] == "QB"]
+        self.assertEqual(len(sea_qbs), 1, f"Expected exactly 1 starting QB for SEA, got {[q['player_name'] for q in sea_qbs]}")
+        self.assertEqual(sea_qbs[0]["player_name"], "Sam Darnold")
+        sea_rbs = [p for p in sea_players if p["position"] == "RB"]
+        self.assertEqual(len(sea_rbs), 2)
+        rb_att_sum = sum(
+            float(pr["proj_mean"])
+            for p in sea_rbs
+            for pr in p["props"]
+            if pr["prop_type"] == "RUSH_ATT"
+        )
+        self.assertLessEqual(rb_att_sum, 28.0, f"Combined RB carries {rb_att_sum} exceeded realistic team RB carry cap")
+
+        # 2) P0-5, P0-6, P0-12: comparison.json overlay aligns probs, shared main spread, and missing NCAAB games
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            snaps = tdir / "snapshots"
+            snaps.mkdir()
+            comp_p = tdir / "latest.json"
+            comp_payload = {
+                "generated_utc": "2026-12-18T20:00:00Z",
+                "games": [
+                    {
+                        "sport": "NBA",
+                        "slug": "nba-tor-gsw-2099-01-01",
+                        "date": "2099-01-01",
+                        "matchup": "TOR @ GSW",
+                        "away": "TOR",
+                        "home": "GSW",
+                        "start": "2099-01-02T03:00:00Z",
+                        "markets": [
+                            {
+                                "market_type": "ML", "main": True, "slug": "aec-nba-tor-gsw-ml",
+                                "label": "TOR ML", "ask": 0.44, "bid": 0.42,
+                                "probabilities": {"original": 0.560, "codex": 0.540, "claude": 0.580},
+                            },
+                            {
+                                "market_type": "SPREAD", "main": True, "slug": "aec-nba-tor-gsw-sp",
+                                "label": "TOR +4.5", "line": 4.5, "ask": 0.51, "bid": 0.49,
+                                "probabilities": {"original": 0.550, "codex": 0.530, "claude": 0.570},
+                            },
+                        ],
+                    },
+                    {
+                        "sport": "NCAAB",
+                        "slug": "cbb-duke-unc-2099-01-01",
+                        "date": "2099-01-01",
+                        "matchup": "Duke @ North Carolina",
+                        "away": "Duke",
+                        "home": "North Carolina",
+                        "start": "2099-01-02T01:00:00Z",
+                        "markets": [
+                            {
+                                "market_type": "ML", "main": True, "slug": "aec-cbb-duke-unc-ml",
+                                "label": "Duke ML", "ask": 0.55, "bid": 0.53,
+                                "probabilities": {"original": 0.600, "codex": 0.610, "claude": 0.590},
+                            }
+                        ],
+                    },
+                ],
+            }
+            comp_p.write_text(json.dumps(comp_payload), encoding="utf-8")
+            # Write a stale NBA snapshot with an alt spread (+3.5) and older ML prob (0.673)
+            snap_row = {
+                "sport": "NBA", "event_slug": "nba-tor-gsw-2099-01-01", "event_date": "2099-01-01",
+                "matchup": "TOR @ GSW", "away_team": "TOR", "home_team": "GSW",
+                "as_of_utc": "2026-12-18T12:00:00Z",
+                "exp_away": 112.0, "exp_home": 110.0,
+                "model_away_prob": 0.673, "model_home_prob": 0.327,
+                "ml_market_slug": "aec-nba-tor-gsw-ml",
+                "pm_ml_yes_ask": 0.44, "pm_ml_yes_bid": 0.42,
+                "main_spread_away_line": 3.5,
+                "spread_market_slug": "aec-nba-tor-gsw-sp-alt",
+            }
+            (snaps / "slate_snapshots_nba.jsonl").write_text(
+                json.dumps(snap_row) + "\n", encoding="utf-8"
+            )
+            out = pe.build_full_game_projections(
+                snapshots_dir=snaps,
+                arena_ledger_path=tdir / "missing_arena.jsonl",
+                comparison_path=comp_p,
+                include_sharp_cache=False,
+            )
+            games_by_slug = {g["event_slug"]: g for g in out["games"]}
+            self.assertIn("nba-tor-gsw-2099-01-01", games_by_slug)
+            self.assertIn("cbb-duke-unc-2099-01-01", games_by_slug)
+            tor = games_by_slug["nba-tor-gsw-2099-01-01"]
+            # Live comparison overlay aligns ML prob (0.560), 3-LLM mesh (0.560), and shared main spread (+4.5)
+            self.assertAlmostEqual(tor["model_away_prob"], 0.560, places=3)
+            self.assertAlmostEqual(tor["arena_ml_away"]["ensemble_3llm"], 0.560, places=3)
+            self.assertAlmostEqual(tor["main_spread_away_line"], 4.5, places=1)
 
 
 if __name__ == "__main__":

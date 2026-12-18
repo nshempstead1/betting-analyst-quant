@@ -126,6 +126,103 @@ class TestNFLPropsV4Upgrades(unittest.TestCase):
         self.assertIn("LAC", regs)
         self.assertLess(float(regs["LAC"]["recent_decay"]), 0.70)
 
+    def test_default_props_config_is_v4_and_monotonic_ladder(self) -> None:
+        from betting_analyst.pm_us_props import DEFAULT_PROPS_CONFIG, enforce_monotonic_prop_ladder
+
+        # P0-8: Single active NFL props config (v4)
+        self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v4.json")
+
+        # P0-7: Probability curve is strictly non-increasing across yardage thresholds
+        df_rb = pd.DataFrame(
+            {
+                "season": [2026] * 6,
+                "week": list(range(1, 7)),
+                "rushing_yards": [55.0, 72.0, 48.0, 81.0, 64.0, 70.0],
+                "carries": [14.0, 17.0, 12.0, 19.0, 15.0, 16.0],
+                "targets": [2.0] * 6,
+            }
+        )
+        probs = []
+        for ln in (30.0, 40.0, 50.0, 60.0, 70.0, 80.0):
+            r = project_player_prop_prob(df_rb, "rushing_yards", "yardage", line=ln)
+            self.assertIsNotNone(r)
+            assert r is not None
+            probs.append(float(r["prob_yes"]))
+        for hi, lo in zip(probs, probs[1:]):
+            self.assertGreaterEqual(hi, lo)
+
+        # P0-7: enforce_monotonic_prop_ladder supersedes stale older rungs (>30m) and clamps inversions
+        stale_and_inverted = [
+            {
+                "status": "PENDING",
+                "sport": "NFL_PROPS",
+                "event_slug": "nfl-gb-chi-2026-12-20",
+                "player_norm": "emanuel wilson",
+                "market_type": "RUSH_YDS",
+                "line": 50.0,
+                "side": "YES",
+                "snapshot_utc": "2026-12-17T14:51:00Z",
+                "raw_model_prob": 0.628,
+                "blended_prob": 0.628,
+                "maker_bid_price": 0.50,
+                "price_paid": 0.52,
+            },
+            {
+                "status": "PENDING",
+                "sport": "NFL_PROPS",
+                "event_slug": "nfl-gb-chi-2026-12-20",
+                "player_norm": "emanuel wilson",
+                "market_type": "RUSH_YDS",
+                "line": 60.0,
+                "side": "YES",
+                "snapshot_utc": "2026-12-17T23:35:00Z",
+                "raw_model_prob": 0.680,
+                "blended_prob": 0.680,
+                "maker_bid_price": 0.50,
+                "price_paid": 0.52,
+            },
+            # Same-snapshot inverted rungs on another player should be clamped monotonically
+            {
+                "status": "PENDING",
+                "sport": "NFL_PROPS",
+                "event_slug": "nfl-sea-phi-2026-12-20",
+                "player_norm": "saquon barkley",
+                "market_type": "RUSH_YDS",
+                "line": 50.0,
+                "side": "YES",
+                "snapshot_utc": "2026-12-18T12:00:00Z",
+                "raw_model_prob": 0.610,
+                "blended_prob": 0.610,
+                "maker_bid_price": 0.50,
+                "price_paid": 0.52,
+            },
+            {
+                "status": "PENDING",
+                "sport": "NFL_PROPS",
+                "event_slug": "nfl-sea-phi-2026-12-20",
+                "player_norm": "saquon barkley",
+                "market_type": "RUSH_YDS",
+                "line": 60.0,
+                "side": "YES",
+                "snapshot_utc": "2026-12-18T12:05:00Z",
+                "raw_model_prob": 0.650,
+                "blended_prob": 0.650,
+                "maker_bid_price": 0.50,
+                "price_paid": 0.52,
+            },
+        ]
+        cleaned = enforce_monotonic_prop_ladder(stale_and_inverted)
+        ew_rows = [r for r in cleaned if r["player_norm"] == "emanuel wilson"]
+        self.assertEqual(len(ew_rows), 1)
+        self.assertEqual(ew_rows[0]["line"], 60.0)
+
+        sb_rows = sorted(
+            [r for r in cleaned if r["player_norm"] == "saquon barkley"],
+            key=lambda x: x["line"],
+        )
+        self.assertEqual(len(sb_rows), 2)
+        self.assertGreaterEqual(sb_rows[0]["raw_model_prob"], sb_rows[1]["raw_model_prob"])
+
 
 if __name__ == "__main__":
     unittest.main()

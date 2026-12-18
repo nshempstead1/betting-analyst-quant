@@ -251,6 +251,99 @@ class TestModelArena(unittest.TestCase):
         ):
             self.assertIn(marker, DASHBOARD_HTML)
 
+    def test_own_pick_divergence_and_settled_only_clv(self) -> None:
+        # Paired settled game where ONLY Claude saw +EV (>= 2.5%), while Gemini did not (-1.0%).
+        # Also include a PENDING row with clv_cents=0.0 and a settled entry-placeholder row
+        # (closing_captured_utc == snapshot_utc and clv_cents == 0.0) to verify P0-11.
+        rows = [
+            {
+                "arena_id": "claude__g1__YES",
+                "provider": "claude",
+                "sport": "NBA",
+                "market_slug": "g1",
+                "side": "YES",
+                "status": "WON",
+                "model_prob": 0.60,
+                "maker_bid_price": 0.50,
+                "maker_ev_pct": 20.0,
+                "entry_market_mid": 0.50,
+                "closing_market_prob": 0.54,
+                "snapshot_utc": "2026-12-17T10:00:00Z",
+                "closing_captured_utc": "2026-12-17T23:50:00Z",
+                "clv_cents": 4.0,
+                "paper_stake_usd": 25.0,
+                "paper_pnl_usd": 25.0,
+                "maker_paper_pnl_usd": 25.0,
+            },
+            {
+                "arena_id": "gemini__g1__YES",
+                "provider": "gemini",
+                "sport": "NBA",
+                "market_slug": "g1",
+                "side": "YES",
+                "status": "WON",
+                "model_prob": 0.49,
+                "maker_bid_price": 0.50,
+                "maker_ev_pct": -2.0,
+                "entry_market_mid": 0.50,
+                "closing_market_prob": 0.54,
+                "snapshot_utc": "2026-12-17T10:00:00Z",
+                "closing_captured_utc": "2026-12-17T23:50:00Z",
+                "clv_cents": 4.0,
+                "paper_stake_usd": 25.0,
+                "paper_pnl_usd": 25.0,
+                "maker_paper_pnl_usd": 25.0,
+            },
+            # Pending row with 0.0 clv_cents must NOT dilute Claude's CLV
+            {
+                "arena_id": "claude__g2__YES",
+                "provider": "claude",
+                "sport": "NBA",
+                "market_slug": "g2",
+                "side": "YES",
+                "status": "PENDING",
+                "model_prob": 0.62,
+                "maker_bid_price": 0.50,
+                "maker_ev_pct": 24.0,
+                "snapshot_utc": "2026-12-18T10:00:00Z",
+                "closing_captured_utc": "2026-12-18T10:00:00Z",
+                "clv_cents": 0.0,
+            },
+            # Settled own pick with entry-placeholder closing timestamp & 0.0 CLV must NOT dilute CLV
+            {
+                "arena_id": "claude__g3__YES",
+                "provider": "claude",
+                "sport": "NBA",
+                "market_slug": "g3",
+                "side": "YES",
+                "status": "LOST",
+                "model_prob": 0.58,
+                "maker_bid_price": 0.50,
+                "maker_ev_pct": 16.0,
+                "entry_market_mid": 0.50,
+                "closing_market_prob": 0.50,
+                "snapshot_utc": "2026-12-17T12:00:00Z",
+                "closing_captured_utc": "2026-12-17T12:00:00Z",
+                "clv_cents": 0.0,
+                "paper_stake_usd": 25.0,
+                "paper_pnl_usd": -25.0,
+                "maker_paper_pnl_usd": -25.0,
+            },
+        ]
+        summary = build_live_arena_summary(rows)
+        cl = summary["by_provider"]["claude"]
+        gm = summary["by_provider"]["gemini"]
+        self.assertEqual((cl["wins"], cl["losses"], cl["settled"], cl["pending"]), (1, 1, 2, 1))
+        self.assertEqual((gm["wins"], gm["losses"], gm["settled"], gm["pending"]), (0, 0, 0, 0))
+        # Paired Brier/Log-Loss still computed for Gemini on g1 even though not Gemini's own pick
+        self.assertIsNotNone(gm["brier"])
+        # CLV excludes pending g2 and entry-placeholder g3 -> only g1 (+4.0c, 100% beat close)
+        self.assertEqual(cl["clv_count"], 1)
+        self.assertAlmostEqual(cl["mean_clv_cents"], 4.0, places=2)
+        self.assertAlmostEqual(cl["beat_close_pct"], 100.0, places=1)
+        self.assertEqual(gm["clv_count"], 0)
+        self.assertIsNone(gm["mean_clv_cents"])
+
 
 if __name__ == "__main__":
     unittest.main()

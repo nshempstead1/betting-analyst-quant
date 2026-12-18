@@ -1012,11 +1012,30 @@ def fetch_local_account_readonly(client: Any | None = None) -> dict[str, Any]:
                         else:
                             mv += notional
                         if len(recent_trades) < 30:
+                            raw_side = str(t.get("side") or t.get("orderSide") or "").upper()
+                            raw_intent = str(t.get("intent") or t.get("orderIntent") or "").upper()
+                            raw_out = str(t.get("outcome") or "").upper()
+                            side_clean = ""
+                            if "SELL_LONG" in raw_intent:
+                                side_clean = "SELL YES"
+                            elif "SELL_SHORT" in raw_intent:
+                                side_clean = "SELL NO"
+                            elif "BUY_LONG" in raw_intent:
+                                side_clean = "BUY YES"
+                            elif "BUY_SHORT" in raw_intent:
+                                side_clean = "BUY NO"
+                            elif raw_side or raw_out:
+                                act = "BUY" if ("BUY" in raw_side or t.get("isBuy") is True) else ("SELL" if ("SELL" in raw_side or t.get("isBuy") is False) else "")
+                                out_lbl = "NO" if ("NO" in raw_out or "SHORT" in raw_side) else ("YES" if ("YES" in raw_out or "LONG" in raw_side) else raw_side.replace("ORDER_SIDE_", ""))
+                                side_clean = f"{act} {out_lbl}".strip()
+                            elif t.get("isBuy") is not None:
+                                side_clean = "BUY" if bool(t.get("isBuy")) else "SELL"
                             recent_trades.append(
                                 {
                                     "time_utc": ts_iso[:19].replace("T", " "),
                                     "market_slug": str(t.get("marketSlug") or t.get("market_slug") or ""),
-                                    "side": str(t.get("side") or t.get("intent") or "").replace("ORDER_INTENT_", "").replace("BUY_", ""),
+                                    "side": side_clean,
+                                    "intent": raw_intent,
                                     "price": round(px_v, 4),
                                     "qty": round(qty_v, 2),
                                     "cost_usd": round(notional, 2),
@@ -1462,6 +1481,12 @@ def build_dashboard_payload(
         if prev is None or str(t.get("snapshot_utc") or "") >= str(prev.get("snapshot_utc") or ""):
             dedup_pending[k] = t
     pending_plays = list(dedup_pending.values())
+    try:
+        from betting_analyst.pm_us_props import enforce_monotonic_prop_ladder
+
+        pending_plays = enforce_monotonic_prop_ladder(pending_plays)
+    except Exception:
+        pass
     pending_plays.sort(key=lambda x: (0 if x.get("confidence_tier") != "CHECK INJURY" else 1, -float(x.get("fee_adj_ev_pct", 0.0))))
 
     # Load fresh WebSocket L2 books early so live API + WS BBO overlay applies BEFORE ranking
@@ -1814,7 +1839,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v12';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v13';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2854,7 +2879,7 @@ DASHBOARD_HTML = """<!doctype html>
             <label class="sub" style="font-weight:700;color:var(--txt);">Dollar Stake ($)</label>
             <span id="trd-qty-lbl" class="sub" style="font-weight:700;color:var(--blue);">0 contracts</span>
           </div>
-          <input id="trd-usd" type="number" step="10" min="1" value="100" style="width:100%;font-weight:700;font-size:14px;" oninput="recalcTradeTicket()"/>
+          <input id="trd-usd" type="number" step="5" min="1" value="" placeholder="Enter stake $" style="width:100%;font-weight:700;font-size:14px;" oninput="recalcTradeTicket()"/>
           <div class="qbtns">
             <button class="qbtn" onclick="setTradeUsd(50)">$50</button>
             <button class="qbtn" onclick="setTradeUsd(100)">$100</button>
@@ -5586,19 +5611,22 @@ function recalcTradeTicket() {
   // Factor upfront gross fee into contract sizing so total upfront cost ALWAYS stays <= entered Dollar Stake / Max Avail
   const qty = _tradeQtyForBudget(usd, px, style === 'split' ? 'maker' : style);
   const payout = qty;
-  if (qtyEl) qtyEl.textContent = `${qty.toLocaleString()} contracts → $${payout.toLocaleString()} win`;
 
   const appT1Fee = 0.11 * qty * px * (1 - px);
   const apiGrossFee = Math.ceil(0.0695 * qty * px * (1 - px) * 100 - 1e-9) / 100;
   const apiRebate = 0.70 * apiGrossFee;
   const apiNetFee = apiGrossFee - apiRebate;
 
+  let upfrontNeeded = 0;
   let html = '';
   if (offTick && style !== 'split') {
     html += `<div class="neg"><b>Off-tick price:</b> Must be a multiple of $${tk.toFixed(dec)} (e.g. $${(ticksRatio*tk).toFixed(dec)}).</div>`;
   }
   if (style === 'maker') {
     const cost = Math.ceil(qty * px * 100 - 1e-9) / 100;
+    upfrontNeeded = cost;
+    const profit = Math.max(0, payout - cost);
+    if (qtyEl) qtyEl.textContent = `${qty.toLocaleString()} contracts → pays $${payout.toLocaleString()} (+$${profit.toFixed(2)} profit)`;
     html += `
       <div class="bar-row"><span>Order Type</span><b class="pos">Post-Only GTC Maker ($0 Fee)</b></div>
       <div class="bar-row"><span>Max Cost (Locked)</span><b>$${cost.toFixed(2)}</b></div>
@@ -5607,11 +5635,14 @@ function recalcTradeTicket() {
       ${ask != null && px >= ask - 1e-9 ? `<div class="warn" style="font-size:11px;">Warning: $${px.toFixed(dec)} is at/above Best Ask ($${ask.toFixed(dec)}) — Post-Only will reject instead of crossing. Click <b>Bid</b> or switch to <b>Fill Now (IOC)</b>.</div>` : ''}`;
   } else if (style === 'ioc') {
     const cost = Math.ceil(qty * px * 100 - 1e-9) / 100;
+    upfrontNeeded = cost + apiGrossFee;
+    const profit = Math.max(0, payout - (cost + apiNetFee));
     const effPx = qty > 0 ? (px + apiNetFee / qty) : px;
     const saved = Math.max(0, appT1Fee - apiNetFee);
+    if (qtyEl) qtyEl.textContent = `${qty.toLocaleString()} contracts → pays $${payout.toLocaleString()} (+$${profit.toFixed(2)} net profit)`;
     html += `
       <div class="bar-row"><span>Order Type</span><b class="blue">IOC Limit (Cap $${px.toFixed(dec)}, Zero Slippage)</b></div>
-      <div class="bar-row"><span>Upfront Max Cost + Gross Fee</span><b>$${(cost + apiGrossFee).toFixed(2)}</b> <span class="sub">($${cost.toFixed(2)} + $${apiGrossFee.toFixed(2)} fee)</span></div>
+      <div class="bar-row"><span>Upfront Max Cost + Gross Fee</span><b>$${upfrontNeeded.toFixed(2)}</b> <span class="sub">($${cost.toFixed(2)} + $${apiGrossFee.toFixed(2)} fee)</span></div>
       <div class="bar-row"><span>70% Daily API Rebate (thru Dec 31)</span><b class="pos">&minus;$${apiRebate.toFixed(2)}</b></div>
       <div class="bar-row"><span>Net API Cost / Effective Price</span><b>$${(cost + apiNetFee).toFixed(2)} (${(effPx*100).toFixed(2)}c)</b></div>
       <div class="bar-row"><span>Saved vs App Tier 1 (&Theta;=0.11)</span><b class="pos">+$${saved.toFixed(2)}</b></div>`;
@@ -5623,18 +5654,29 @@ function recalcTradeTicket() {
     const gFee = Math.ceil(0.0695 * qIoc * askP * (1 - askP) * 100 - 1e-9) / 100;
     const nFee = gFee * 0.30;
     const appEq = 0.11 * (qIoc + qMkr) * askP * (1 - askP);
-    if (qtyEl) qtyEl.textContent = `${(qIoc + qMkr).toLocaleString()} contracts → $${(qIoc + qMkr).toLocaleString()} win`;
+    const splitCost = Math.ceil((qIoc * askP + qMkr * bidP) * 100 - 1e-9) / 100 + gFee;
+    upfrontNeeded = splitCost;
+    const totQty = qIoc + qMkr;
+    const splitProfit = Math.max(0, totQty - (splitCost - gFee + nFee));
+    if (qtyEl) qtyEl.textContent = `${totQty.toLocaleString()} contracts → pays $${totQty.toLocaleString()} (+$${splitProfit.toFixed(2)} net profit)`;
     html += `
       <div class="bar-row"><span>Leg 1 (50% Fill Now IOC @ $${askP.toFixed(dec)})</span><b>${qIoc.toLocaleString()} qty</b></div>
       <div class="bar-row"><span>Leg 2 (50% $0 Maker GTC @ $${bidP.toFixed(dec)})</span><b>${qMkr.toLocaleString()} qty</b></div>
       <div class="bar-row"><span>Est. Net API Fee (w/ 70% Rebate)</span><b class="pos">$${nFee.toFixed(2)}</b> <span class="sub">($${gFee.toFixed(2)} gross)</span></div>
       <div class="bar-row"><span>Saved vs App Tier 1 Full Taker</span><b class="pos">+$${Math.max(0, appEq - nFee).toFixed(2)}</b></div>`;
   }
-  if (box) box.innerHTML = html;
   const acctOk = Boolean(DATA?.account?.connected);
+  const availBp = (acctOk && DATA.account.buying_power != null) ? Number(DATA.account.buying_power) : null;
+  const exceedsBp = (availBp != null && upfrontNeeded > availBp + 0.005);
+  if (exceedsBp) {
+    html = `<div class="neg" style="font-weight:700;margin-bottom:6px;">Exceeds available buying power ($${availBp.toFixed(2)} avail vs $${upfrontNeeded.toFixed(2)} required). Lower stake or click Max Avail.</div>` + html;
+  }
+  if (box) box.innerHTML = html;
   if (btn) {
-    btn.disabled = !acctOk || qty < 1 || (offTick && style !== 'split') || b.status !== 'MARKET_STATUS_OPEN';
-    btn.textContent = !acctOk ? 'Connect Account Keys on Server to Preview' : (style === 'split' ? 'Preview Split 50/50 API Orders →' : 'Preview API Order →');
+    btn.disabled = !acctOk || qty < 1 || exceedsBp || (offTick && style !== 'split') || b.status !== 'MARKET_STATUS_OPEN';
+    btn.textContent = !acctOk
+      ? 'Connect Account Keys on Server to Preview'
+      : (exceedsBp ? `Exceeds Available ($${availBp.toFixed(2)})` : (style === 'split' ? 'Preview Split 50/50 API Orders →' : 'Preview API Order →'));
   }
 }
 
@@ -5908,13 +5950,24 @@ function renderAccount(acct) {
     ACCT_BAL_SYNCED = true;
   }
 
+  const openOrders = acct.open_orders || [];
+  const openLockedUsd = Number(acct.open_orders_usd || 0);
+  const openNotionalUsd = openOrders.reduce((acc, o) => {
+    const qty = Number(o.leaves_quantity ?? o.quantity ?? 0);
+    const px = Number(o.price_yes ?? 0);
+    return acc + (Number.isFinite(qty) && Number.isFinite(px) && qty > 0 && px > 0 ? qty * px : 0);
+  }, 0);
+  const restDisplayUsd = openNotionalUsd > 0 ? openNotionalUsd : openLockedUsd;
+  const restSub = (openNotionalUsd > 0 && Math.abs(openNotionalUsd - openLockedUsd) >= 0.05)
+    ? `${openOrders.length} open order(s) • $${openLockedUsd.toFixed(2)} cash locked`
+    : `${openOrders.length} open order(s)`;
   const cards = [
     ['Buying Power', `<span class="pos">$${bp.toFixed(2)}</span>`, 'Available to deploy'],
     ['Total Cash', `$${Number(acct.current_balance||0).toFixed(2)}`, `${(acct.positions||[]).length} active position(s)`],
-    ['Resting Orders', `$${Number(acct.open_orders_usd||0).toFixed(2)}`, `${(acct.open_orders||[]).length} open order(s)`],
+    ['Resting Orders', `$${restDisplayUsd.toFixed(2)}`, restSub],
   ];
   if (acct.est_app_tier) {
-    cards.push(['Fee Tier', `<span class="blue">${acct.est_app_tier}</span>`, `30d Vol $${Math.round(Number(acct.taker_vol_30d||0)).toLocaleString()}`]);
+    cards.push(['App Fee Tier', `<span class="blue">${acct.est_app_tier}</span>`, `API orders use 0.0695 • 30d Vol $${Math.round(Number(acct.taker_vol_30d||0)).toLocaleString()}`]);
   }
   document.getElementById('acct-kpis').innerHTML = cards.map(([l,v,s]) =>
     `<div class="kpi"><div class="kpi-l">${l}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`
@@ -5944,8 +5997,9 @@ function renderAccount(acct) {
         const rawSide = String(t.side || '').trim().toUpperCase();
         const rawInt = String(t.intent || '').replace('ORDER_INTENT_', '').toUpperCase();
         const sideLbl = rawSide || (rawInt.includes('SHORT') ? 'NO' : (rawInt.includes('LONG') ? 'YES' : (rawInt || '')));
+        const sideCls = sideLbl.startsWith('SELL') ? 'b-warn' : (sideLbl.includes('YES') ? 'b-ap' : 'b-a');
         const sideHtml = sideLbl
-          ? `<span class="badge ${sideLbl==='YES'?'b-ap':'b-a'}">${escHtml(sideLbl)}</span>`
+          ? `<span class="badge ${sideCls}">${escHtml(sideLbl)}</span>`
           : `<span class="sub">&mdash;</span>`;
         return `<tr data-slug="${escHtml(t.market_slug||'')}" data-side="${escHtml(sideLbl)}">
         <td style="white-space:nowrap;color:var(--muted);">${escHtml(String(t.time_utc||'').replace('T',' ').slice(5,16))}</td>
@@ -6082,30 +6136,48 @@ function renderStraightSummaryOnly() {
   const style = document.getElementById('slate-style')?.value || 'maker';
   const avail = _getAvailBudget();
   const acctOk = Boolean(DATA?.account?.connected);
-  let totalStake = 0, totalPayout = 0;
+  const bp = acctOk ? Number(DATA.account.buying_power || 0) : avail;
+  const maxAllowed = acctOk ? bp : avail;
+  let totalTarget = 0, totalActual = 0, totalPayout = 0, totalQty = 0;
   selected.forEach(p => {
     const stk = Number(CUSTOM_STAKES[p.market_slug] || 0);
     const px = _slipUnitPx(p, style);
     const qty = stk > 0 && px > 0 ? Math.floor(stk / px) : 0;
-    totalStake += stk;
+    const actualCost = qty * px;
+    const profit = Math.max(0, qty - actualCost);
+    totalTarget += stk;
+    totalActual += actualCost;
     totalPayout += qty;
+    totalQty += qty;
     const subEl = document.getElementById('st-sub-' + p.market_slug);
-    if (subEl) subEl.textContent = `${qty} qty @ ${(px*100).toFixed(1)}c${style==='split'?' (50/50)':''} → $${qty} win`;
+    if (subEl) {
+      subEl.textContent = qty > 0
+        ? `${qty} qty @ ${(px*100).toFixed(1)}c ($${actualCost.toFixed(2)})${style==='split'?' (50/50)':''} → pays $${qty} (+$${profit.toFixed(2)} profit)`
+        : `0 qty @ ${(px*100).toFixed(1)}c — raise stake`;
+    }
   });
   const sumEl = document.getElementById('straight-summary');
   const btn = document.getElementById('btn-preview-straight');
   if (selected.length) {
-    const over = totalStake > avail + 0.01;
-    sumEl.innerHTML = `<div class="bar-row"><span>Total (${selected.length} bet${selected.length>1?'s':''})</span><b class="${over?'neg':'pos'}">$${totalStake.toFixed(2)}</b></div>
-      <div class="bar-row" style="color:var(--muted);margin-top:3px;"><span>Potential Payout</span><b>$${totalPayout.toFixed(2)}</b></div>
-      ${over ? `<div class="neg" style="font-size:11px;margin-top:4px;">Over $${avail.toFixed(2)} budget — hit EV Split or Equal.</div>` : ''}`;
-    btn.disabled = !acctOk || totalStake < 0.5;
-    btn.textContent = acctOk ? `Preview & Place ${selected.length} Bet${selected.length>1?'s':''} ($${totalStake.toFixed(0)}) →` : 'Connect Account to Place Bets';
+    const totalProfit = Math.max(0, totalPayout - totalActual);
+    const overBp = acctOk && (totalActual > bp + 0.01 || totalTarget > bp + 0.01);
+    const overBudget = !acctOk && (totalActual > avail + 0.01 || totalTarget > avail + 0.01);
+    const over = overBp || overBudget;
+    sumEl.innerHTML = `<div class="bar-row"><span>Exact Cost (${selected.length} bet${selected.length>1?'s':''}, ${totalQty} qty)</span><b class="${over?'neg':'pos'}">$${totalActual.toFixed(2)}</b></div>
+      <div class="bar-row" style="color:var(--muted);margin-top:3px;"><span>Potential Return</span><b>Pays $${totalPayout.toFixed(2)} (+$${totalProfit.toFixed(2)} profit)</b></div>
+      ${overBp ? `<div class="neg" style="font-size:11px;margin-top:4px;font-weight:700;">Exceeds $${bp.toFixed(2)} buying power — lower stake or click EV Split / Equal.</div>` : (overBudget ? `<div class="neg" style="font-size:11px;margin-top:4px;">Over $${avail.toFixed(2)} budget — hit EV Split or Equal.</div>` : '')}`;
+    btn.disabled = !acctOk || totalQty < 1 || totalActual < 0.01 || overBp;
+    btn.textContent = !acctOk
+      ? 'Connect Account to Place Bets'
+      : (overBp
+          ? `Exceeds $${bp.toFixed(2)} Buying Power`
+          : `Preview & Place ${selected.length} Bet${selected.length>1?'s':''} ($${totalActual.toFixed(2)}) →`);
   } else {
     const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p));
-    sumEl.innerHTML = `<div style="color:var(--muted);">Click <b>+ Bet</b> on plays on the left, or click below to auto-size <b>$${avail.toFixed(0)}</b> ($${_getMinBetUsd()}+/play) across the top <b>${_sportName(CUR_BV_SPORT)}</b> picks.</div>`;
-    btn.disabled = !acctOk || cleanVis.length === 0;
-    btn.textContent = acctOk ? `Preview Top ${_sportName(CUR_BV_SPORT)} Plays ($${avail.toFixed(0)}) →` : 'Connect Account to Place Bets';
+    const autoAmt = Math.min(avail, maxAllowed);
+    sumEl.innerHTML = `<div style="color:var(--muted);">Click <b>+ Bet</b> on plays on the left, or click below to auto-size <b>$${autoAmt.toFixed(2)}</b> ($${_getMinBetUsd()}+/play) across the top <b>${_sportName(CUR_BV_SPORT)}</b> picks.</div>`;
+    btn.disabled = !acctOk || cleanVis.length === 0 || autoAmt < 1;
+    btn.textContent = acctOk ? `Preview Top ${_sportName(CUR_BV_SPORT)} Plays ($${autoAmt.toFixed(2)}) →` : 'Connect Account to Place Bets';
   }
 }
 
@@ -6113,11 +6185,12 @@ function renderBetSlip() {
   if (!DATA) return;
   const selected = _getSelectedPlays();
   const acctOk = Boolean(DATA.account && DATA.account.connected);
+  const bp = acctOk ? Number(DATA.account.buying_power || 0) : 0;
   const style = document.getElementById('slate-style')?.value || 'maker';
   document.getElementById('slip-cnt').textContent = selected.length;
   document.getElementById('st-straight-cnt').textContent = selected.length;
   document.getElementById('slip-bp-note').textContent = acctOk
-    ? `$${Number(DATA.account.buying_power||0).toFixed(2)} avail • ${DATA.trading_armed ? 'Live Armed' : 'Dry-Run'}`
+    ? `$${bp.toFixed(2)} avail • ${DATA.trading_armed ? 'Live Armed' : 'Dry-Run'}`
     : 'Public preview mode';
 
   const itemsEl = document.getElementById('straight-items');
@@ -6126,6 +6199,10 @@ function renderBetSlip() {
     const stk = CUSTOM_STAKES[p.market_slug] != null ? CUSTOM_STAKES[p.market_slug] : _defaultStakeForNewPick();
     CUSTOM_STAKES[p.market_slug] = stk;
     const qty = stk > 0 && px > 0 ? Math.floor(stk / px) : 0;
+    const actualCost = qty * px;
+    const profit = Math.max(0, qty - actualCost);
+    const stkNum = Number(stk);
+    const stkDisp = Number.isInteger(stkNum) ? String(stkNum) : stkNum.toFixed(2);
     return `<div class="slip-item">
       <div class="slip-item-top">
         <div style="min-width:0;">
@@ -6135,9 +6212,9 @@ function renderBetSlip() {
         <button class="slip-rm" onclick="toggleSlip('${p.market_slug}', event)">&times;</button>
       </div>
       <div class="slip-item-bot">
-        <span id="st-sub-${p.market_slug}">${qty} qty @ ${(px*100).toFixed(1)}c${style==='split'?' (50/50)':''} → $${qty} win</span>
+        <span id="st-sub-${p.market_slug}">${qty > 0 ? `${qty} qty @ ${(px*100).toFixed(1)}c ($${actualCost.toFixed(2)})${style==='split'?' (50/50)':''} → pays $${qty} (+$${profit.toFixed(2)} profit)` : `0 qty @ ${(px*100).toFixed(1)}c — raise stake`}</span>
         <label style="display:flex;align-items:center;gap:3px;color:#fff;font-weight:700;">$
-          <input type="number" min="1" step="5" value="${Number(stk).toFixed(0)}" style="width:68px;padding:4px 6px;" oninput="setCustomStake('${p.market_slug}', this.value)"/>
+          <input type="number" min="1" step="0.5" value="${stkDisp}" style="width:72px;padding:4px 6px;" oninput="setCustomStake('${p.market_slug}', this.value)"/>
         </label>
       </div>
     </div>`;
@@ -6165,20 +6242,25 @@ function renderBetSlip() {
     const impDec = 1 / Math.max(0.001, impP);
     const ev = ((fairP / Math.max(0.001, impP)) - 1) * 100;
     const estPay = pStake * impDec;
+    const estProf = Math.max(0, estPay - pStake);
+    const pOverBp = acctOk && pStake > bp + 0.01;
     pMet.innerHTML = [
       ['Fair Odds', `<span class="blue">${probToAmerican(fairP)}</span>`, `${(fairP*100).toFixed(1)}% chance`],
-      ['Est. Payout', `<span class="pos">$${estPay.toFixed(0)}</span>`, `${impDec.toFixed(2)}x (${fmtPct(ev)} gross)`],
+      ['Est. Return', `<span class="pos">Pays $${estPay.toFixed(0)}</span>`, `+$${estProf.toFixed(0)} profit (${impDec.toFixed(2)}x, ${fmtPct(ev)} gross)`],
     ].map(([l,v,s]) => `<div class="m-box"><div class="kpi-l">${l}</div><div class="kpi-v" style="font-size:16px;">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
     const gc = {};
     pLegs.forEach(l => { const g = l.event_slug || l.matchup || ''; if (g) gc[g] = (gc[g] || 0) + 1; });
     const sgp = Object.entries(gc).filter(([,c]) => c >= 2);
-    if (sgp.length) {
+    const warns = [];
+    if (pOverBp) warns.push(`<span class="neg"><b>Exceeds Buying Power:</b> $${pStake.toFixed(2)} stake exceeds $${bp.toFixed(2)} available.</span>`);
+    if (sgp.length) warns.push(`<b>Same-Game Parlay:</b> ${sgp.map(([g,c]) => `${c} legs in ${g}`).join(', ')}. Live RFQ price reflects correlation.`);
+    if (warns.length) {
       pWarn.classList.remove('hidden');
-      pWarn.innerHTML = `<b>Same-Game Parlay:</b> ${sgp.map(([g,c]) => `${c} legs in ${g}`).join(', ')}. Live RFQ price reflects correlation.`;
+      pWarn.innerHTML = warns.join('<br/>');
     } else pWarn.classList.add('hidden');
-    pRfq.disabled = !acctOk;
-    pRfq.textContent = acctOk ? `Get Live Combo Quote ($${pStake.toFixed(0)}) →` : 'Connect Account for Live Quote';
-    pStr.disabled = !acctOk;
+    pRfq.disabled = !acctOk || pOverBp;
+    pRfq.textContent = !acctOk ? 'Connect Account for Live Quote' : (pOverBp ? `Exceeds $${bp.toFixed(2)} Buying Power` : `Get Live Combo Quote ($${pStake.toFixed(2)}) →`);
+    pStr.disabled = !acctOk || pOverBp;
   } else {
     pMet.innerHTML = '';
     pWarn.classList.add('hidden');
@@ -6203,12 +6285,14 @@ function renderBetSlip() {
   } else {
     const combos = _getRRCombos(rrLegs);
     const totalRisk = combos.length * rrStake;
+    const rrOverBp = acctOk && totalRisk > bp + 0.01;
     const mults = combos.map(c => 1 / c.reduce((a, l) => a * Math.max(0.02, Math.min(0.98, Number(l.price_paid || 0.5))), 1));
     const maxPay = mults.reduce((a, m) => a + rrStake * m, 0);
+    const maxProf = Math.max(0, maxPay - totalRisk);
     const nL = rrLegs.length, minHit = RR_MODE === '3' ? 3 : 2;
     rrSum.innerHTML = [
-      ['Tickets / Risk', `<b>${combos.length} &times; $${rrStake}</b>`, `$${totalRisk.toFixed(0)} total risk`],
-      ['Max Payout', `<span class="pos">$${maxPay.toFixed(0)}</span>`, `If all ${nL}/${nL} hit`],
+      ['Tickets / Risk', `<b class="${rrOverBp?'neg':''}">${combos.length} &times; $${rrStake}</b>`, `$${totalRisk.toFixed(2)} total risk${rrOverBp ? ' (over $' + bp.toFixed(2) + ' BP)' : ''}`],
+      ['Max Return', `<span class="pos">Pays $${maxPay.toFixed(0)}</span>`, `+$${maxProf.toFixed(0)} profit if ${nL}/${nL} hit`],
     ].map(([l,v,s]) => `<div class="m-box"><div class="kpi-l">${l}</div><div class="kpi-v" style="font-size:15.5px;">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
     const idxArr = rrLegs.map((_, i) => i);
     const sRows = [];
@@ -6226,9 +6310,9 @@ function renderBetSlip() {
     rrScen.innerHTML = `<div style="font-weight:700;margin-bottom:4px;">Payout Matrix</div><table><thead><tr><th>Result</th><th class="num">Return</th><th class="num">Avg Net</th></tr></thead><tbody>${sRows.join('')}</tbody></table>`;
     rrList.innerHTML = combos.map((c, i) => `<div class="bar-row" style="padding:3px 0;border-bottom:1px solid var(--border-soft);"><span><b>#${i+1}</b> ${c.map(l => escHtml(cleanSelection(l.selection))).join(' + ')}</span><span class="pos">${mults[i].toFixed(1)}x</span></div>`).join('');
     const over = combos.length > 10;
-    rrRfq.disabled = !acctOk || over;
-    rrRfq.textContent = !acctOk ? 'Connect Account' : (over ? `${combos.length} Combos (>10 max) — Pick ≤5 Legs` : `Quote All ${combos.length} Combos ($${totalRisk.toFixed(0)}) →`);
-    rrStr.disabled = !acctOk;
+    rrRfq.disabled = !acctOk || over || rrOverBp;
+    rrRfq.textContent = !acctOk ? 'Connect Account' : (rrOverBp ? `Exceeds $${bp.toFixed(2)} Buying Power` : (over ? `${combos.length} Combos (>10 max) — Pick ≤5 Legs` : `Quote All ${combos.length} Combos ($${totalRisk.toFixed(2)}) →`));
+    rrStr.disabled = !acctOk || rrOverBp;
   }
   renderLadderTool();
 }
@@ -6660,7 +6744,8 @@ function renderBestValue() {
         <div class="pk-proj-gap ${gap >= 0 ? 'pos' : 'neg'}">&middot; ${gap >= 0 ? '+' : ''}${gap.toFixed(1)}</div></div>` : `<div class="pk-proj"><div class="pk-proj-main" style="color:var(--dim);">&mdash;</div></div>`;
     const ageS = Math.max(0, Math.round((Date.now() - Date.parse(p.snapshot_utc)) / 1000));
     const freshSub = !Number.isFinite(ageS) ? '' : (p.live_quote_utc && ageS < 180) ? `<div class="pk-tiny pos" title="Live Polymarket price checked ${escHtml(p.live_quote_utc)}">Live ${ageS < 60 ? ageS + 's' : Math.round(ageS / 60) + 'm'}</div>`
-      : `<div class="pk-tiny ${ageS >= 1800 ? 'warn' : ''}" title="Polymarket price checked ${escHtml(p.snapshot_utc)}">${Math.round(ageS / 60)}m ago</div>`;
+      : (ageS >= 600 ? `<div class="pk-tiny warn" title="Polymarket price checked ${escHtml(p.snapshot_utc)} — stale quote">Stale ${ageS >= 3600 ? (ageS / 3600).toFixed(1).replace('.0', '') + 'h' : Math.round(ageS / 60) + 'm'}</div>`
+        : `<div class="pk-tiny" title="Polymarket price checked ${escHtml(p.snapshot_utc)}">${Math.round(ageS / 60)}m ago</div>`);
     const canPay = p.price_paid <= p.max_price + 1e-9;
     const secCls = m.liqVal == null ? '' : (m.liqVal > 0 ? 'pos' : 'neg');
     return `<div class="pick-row ${inSlip ? 'selected' : ''}" data-slug="${p.market_slug}" data-side="${p.side}" onclick="openClaudePlay('${p.market_slug}','${p.side}')">
@@ -6684,25 +6769,34 @@ function renderBestValue() {
   const _renderSlateRow = (p, m) => {
     const inSlip = _slipHasSide(p.market_slug, p.side);
     const stTxt = _fmtStart(p);
+    const wideSpread = p.proj_gap != null && Number(p.proj_gap) > 8.0;
     const badgeHtml = isCombined
       ? (p.agree_count === 3
-          ? `<span class="badge b-ap">3/3 Agree</span>`
-          : (p.agree_count === 2 ? `<span class="badge b-sharp">2/3 Agree</span>` : `<span class="badge b-mod">1/3 Mesh</span>`))
+          ? (wideSpread
+              ? `<span class="badge b-warn" title="All 3 models see +EV, but disagree by ${Number(p.proj_gap).toFixed(1)} pp">3/3 +EV</span>`
+              : `<span class="badge b-ap" title="All 3 models within ${p.proj_gap != null ? Number(p.proj_gap).toFixed(1) : '8'} pp">3/3 Agree</span>`)
+          : (p.agree_count === 2
+              ? (wideSpread ? `<span class="badge b-mod">2/3 +EV</span>` : `<span class="badge b-sharp">2/3 Agree</span>`)
+              : `<span class="badge b-mod">1/3 Mesh</span>`))
       : (isAntigravity
           ? (m.edgeDisp >= 3 ? `<span class="badge b-gold">&#9733; Antigravity +EV</span>` : `<span class="badge b-ap">Antigravity</span>`)
           : `<span class="badge b-mod">Ask + full fee gap ${(100 * codexAskGap(p)).toFixed(1)} pp</span>`);
     const col6Html = isCombined
-      ? `<div class="pk-cell" title="Max minus min model probability across Antigravity, Claude, and Codex"><div class="pk-big ${p.proj_gap != null && p.proj_gap > 10 ? 'warn' : ''}">${p.proj_gap != null ? p.proj_gap.toFixed(1) + 'pp' : '&mdash;'}</div><div class="pk-tiny">spread</div></div>`
+      ? `<div class="pk-cell" title="Max minus min model probability across Antigravity, Claude, and Codex"><div class="pk-big ${p.proj_gap != null && p.proj_gap > 8 ? 'warn' : ''}">${p.proj_gap != null ? p.proj_gap.toFixed(1) + 'pp' : '&mdash;'}</div><div class="pk-tiny">spread</div></div>`
       : (isAntigravity
           ? `<div class="pk-cell"><div class="pk-big">${p.p_cx != null ? (p.p_cx * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Codex</div></div>`
           : `<div class="pk-cell"><div class="pk-big">${p.p_ag != null ? (p.p_ag * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Antigravity</div></div>`);
     const col7Html = isCombined
-      ? `<div class="pk-cell"><div style="font-size:12.5px;font-weight:700;color:${p.agree_count===3?'var(--mint)':'#e2e8f0'};">${p.agree_count}/3 +EV</div><div class="pk-tiny">equal 1/3</div></div>`
+      ? `<div class="pk-cell"><div style="font-size:12.5px;font-weight:700;color:${p.agree_count===3 && !wideSpread?'var(--mint)':'#e2e8f0'};">${p.agree_count}/3 +EV</div><div class="pk-tiny">equal 1/3</div></div>`
       : `<div class="pk-cell"><div style="font-size:12.5px;font-weight:700;color:#e2e8f0;">${p.p_cl != null ? (p.p_cl * 100).toFixed(1) + '%' : '&mdash;'}</div><div class="pk-tiny">Claude</div></div>`;
     const ageS = Math.max(0, Math.round((Date.now() - Date.parse(p.snapshot_utc || '')) / 1000));
-    const freshSub = Number.isFinite(ageS)
-      ? `<div class="pk-tiny ${ageS < 300 ? 'pos' : (ageS >= 1800 ? 'warn' : '')}">${ageS < 60 ? ageS + 's ago' : Math.round(ageS / 60) + 'm ago'}</div>`
-      : '';
+    const freshSub = !Number.isFinite(ageS)
+      ? ''
+      : (ageS < 180
+          ? `<div class="pk-tiny pos" title="Live quote checked ${escHtml(p.snapshot_utc || '')}">Live ${ageS < 60 ? ageS + 's' : Math.round(ageS / 60) + 'm'}</div>`
+          : (ageS >= 600
+              ? `<div class="pk-tiny warn" title="Quote checked ${escHtml(p.snapshot_utc || '')} — stale quote">Stale ${ageS >= 3600 ? (ageS / 3600).toFixed(1).replace('.0', '') + 'h' : Math.round(ageS / 60) + 'm'}</div>`
+              : `<div class="pk-tiny" title="Quote checked ${escHtml(p.snapshot_utc || '')}">${Math.round(ageS / 60)}m ago</div>`));
     return `<div class="pick-row ${inSlip ? 'selected' : ''}" data-slug="${escHtml(p.market_slug)}" data-side="${p.side}" onclick="showTab('trade');loadTradeBook('${escHtml(p.market_slug)}','${p.side}')">
       <div class="pk-main">
         <div class="pk-title">${badgeHtml} <span>${escHtml(p.selection)}</span>${p.lineup_check ? ' ' + _sportCheckBadge(p, false) : ''}</div>
@@ -6757,7 +6851,7 @@ function renderBestValue() {
       </div>`;
     }
 
-    // Live API quote freshness label (green < 3m, muted < 30m, amber >= 30m)
+    // Live API quote freshness label (green < 3m, muted < 10m, amber >= 10m)
     let freshSub = '';
     const qTs = p.live_quote_utc || p.snapshot_utc || '';
     const qMs = Date.parse(qTs);
@@ -6765,8 +6859,10 @@ function renderBestValue() {
       const ageS = Math.max(0, Math.round((Date.now() - qMs) / 1000));
       if (ageS < 180) {
         freshSub = `<div class="pk-tiny pos" title="Live Polymarket US quote checked ${escHtml(qTs)}">Live ${ageS < 60 ? ageS + 's' : Math.round(ageS/60) + 'm'}</div>`;
-      } else if (ageS < 1800) {
+      } else if (ageS < 600) {
         freshSub = `<div class="pk-tiny" title="Quote checked ${escHtml(qTs)}">${Math.round(ageS/60)}m ago</div>`;
+      } else if (ageS < 3600) {
+        freshSub = `<div class="pk-tiny warn" title="Quote checked ${escHtml(qTs)} — stale quote">Stale ${Math.round(ageS/60)}m</div>`;
       } else {
         const hrs = (ageS / 3600).toFixed(1).replace('.0', '');
         freshSub = `<div class="pk-tiny warn" title="Quote checked ${escHtml(qTs)} — refreshing in background">Stale ${hrs}h</div>`;
@@ -7273,54 +7369,6 @@ function renderRecord(d) {
     `<div class="rec ${r.severity}"><div class="rec-t">${escHtml(r.title)}</div><div class="rec-d">${escHtml(r.detail)}</div></div>`
   ).join('') || '<div class="sub">All models calibrated cleanly.</div>';
 
-  // Merge active upcoming plays with ledger PENDING plays awaiting final box scores (so completed games waiting on results never vanish)
-  const pendSeen = new Set();
-  const pendList = [];
-  const _addPend = (item, awaitingFinal) => {
-    const key = `${item.market_slug || item.event_slug || ''}|${item.side || ''}|${item.selection || ''}`;
-    if (pendSeen.has(key)) return;
-    pendSeen.add(key);
-    pendList.push({ ...item, _awaiting_final: awaitingFinal });
-  };
-  const todayIso = new Date().toISOString().slice(0, 10);
-  (d.pending_plays || []).forEach(p => {
-    const evd = String(p.event_date || '').slice(0, 10);
-    _addPend(p, Boolean(evd && evd < todayIso));
-  });
-  (d.model_plays || d.best_value_bets || []).forEach(p => _addPend(p, false));
-  pendList.sort((a, b) =>
-    (a._awaiting_final ? 0 : 1) - (b._awaiting_final ? 0 : 1) ||
-    String(a.event_date || '9').localeCompare(String(b.event_date || '9')) ||
-    String(a.sport || '').localeCompare(String(b.sport || ''))
-  );
-  const pCnt = document.getElementById('pend-grade-cnt');
-  if (pCnt) pCnt.textContent = pendList.length;
-  const pTbl = document.getElementById('pending-grade-tbl');
-  if (pTbl) {
-    const _r1 = x => Math.round(x * 10) / 10;
-    pTbl.innerHTML = pendList.length
-      ? `<thead><tr><th>Date</th><th>Model</th><th>Sport</th><th>Play</th><th>Projection</th><th class="num">Bid</th><th class="num">Model %</th><th class="num">Edge (at bid)</th></tr></thead><tbody>` +
-        pendList.map(p => {
-          const mkrD = _r1(Number(p.maker_bid_price || p.price_paid || 0.5) * 100);
-          const fairD = _r1(Number(p.raw_model_prob || p.model_prob || p.blended_prob || p.combined_prob || 0.5) * 100);
-          const edgeD = _r1(fairD - mkrD);
-          const matchup = p.matchup || ((p.away_team && p.home_team) ? `${p.away_team} @ ${p.home_team}` : '');
-          const waitPill = p._awaiting_final ? ` <span class="badge b-warn" style="font-size:9.5px;">Awaiting Final</span>` : '';
-          const tierPill = p.confidence_tier === 'CHECK INJURY' ? ' ' + _sportCheckBadge(p, true) : '';
-          return `<tr data-slug="${escHtml(p.market_slug || '')}" data-side="${escHtml(p.side || '')}">
-            <td>${escHtml(String(p.event_date || '').slice(5))}</td>
-            <td><span class="badge b-mod">${escHtml(p.model_version || '—')}</span></td>
-            <td><span class="badge b-spt">${escHtml(p.sport || '')}</span></td>
-            <td><b>${escHtml(cleanSelection(p.selection))}</b>${waitPill}${tierPill} <span class="sub">${escHtml(matchup)}</span></td>
-            <td>${p.proj_display ? escHtml(p.proj_display) : '&mdash;'}</td>
-            <td class="num blue">${mkrD.toFixed(1)}c</td>
-            <td class="num">${fairD.toFixed(1)}%</td>
-            <td class="num ${edgeD>=0?'pos':'neg'}"><b>${edgeD>=0?'+':''}${edgeD.toFixed(1)}%</b></td>
-          </tr>`;
-        }).join('') + `</tbody>`
-      : `<tbody><tr><td style="color:var(--muted);padding:12px;">No pending plays queued for grading right now.</td></tr></tbody>`;
-  }
-
   renderModelTracking();
   renderBreakdown(CUR_BREAK);
   const cfgTbl = document.getElementById('cfg-tbl');
@@ -7358,7 +7406,7 @@ function renderTrackingMatrix(modF, spF) {
       const isSel = (modF === p.key && (spF === sp || spF === 'ALL')) || (modF === 'ALL_3' && spF === sp);
       const liveTxt = live.settled > 0
         ? `${live.wins}W–${live.losses}L live`
-        : (live.pending > 0 ? `${live.pending} live tracked` : (sp === 'NCAAF' ? 'OOS ready' : 'Awaiting slate'));
+        : (live.pending > 0 ? `${live.pending} live contracts` : (sp === 'NCAAF' ? 'OOS ready' : 'Awaiting slate'));
       const clvTxt = (live.clv_count > 0 && live.mean_clv_cents != null)
         ? ` &bull; CLV ${live.mean_clv_cents >= 0 ? '+' : ''}${Number(live.mean_clv_cents).toFixed(2)}c`
         : '';
@@ -7382,6 +7430,99 @@ function renderTrackingMatrix(modF, spF) {
   tbl.innerHTML = `<thead><tr><th style="width:92px;">Sport (5)</th>${headCells}</tr></thead><tbody>${bodyRows}</tbody>`;
 }
 
+function renderGradingNext(modF, spF, btF, tiF) {
+  const pCnt = document.getElementById('pend-grade-cnt');
+  const pTbl = document.getElementById('pending-grade-tbl');
+  if (!pTbl) return;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const pendSeen = new Set();
+  const pendList = [];
+  const _normSp = (s) => {
+    const u = String(s || '').toUpperCase();
+    return u === 'NFL_PROPS' ? 'NFL' : u;
+  };
+  const _normBt = (item) => {
+    const rawSp = String(item.sport || '').toUpperCase();
+    return String(item.bet_type || (rawSp === 'NFL_PROPS' ? 'PROPS' : String(item.market_type || '').toUpperCase()));
+  };
+  const _passesFilters = (item) => {
+    if (spF !== 'ALL' && _normSp(item.sport) !== spF) return false;
+    if (btF !== 'ALL' && _normBt(item) !== btF) return false;
+    if (tiF === 'CLEAN' && item.confidence_tier === 'CHECK INJURY') return false;
+    if (tiF === 'CHECK_INJURY' && item.confidence_tier !== 'CHECK INJURY') return false;
+    return true;
+  };
+  const _addPend = (item, awaitingFinal) => {
+    if (!_passesFilters(item)) return;
+    const key = `${item.market_slug || item.event_slug || ''}|${item.side || ''}|${item.selection || ''}`;
+    if (pendSeen.has(key)) return;
+    pendSeen.add(key);
+    pendList.push({ ...item, _awaiting_final: awaitingFinal });
+  };
+
+  if (modF === 'openai' || modF === 'claude') {
+    const provLabel = modF === 'openai' ? 'Codex (OpenAI)' : 'Claude';
+    const board = DATA?.model_arena?.consensus_board || [];
+    board.forEach(x => {
+      const pInfo = (x.providers || {})[modF];
+      if (!pInfo) return;
+      const ev = Number(pInfo.maker_ev_pct ?? pInfo.ev_pct ?? 0);
+      if (ev < 2.5) return;
+      const evd = String(x.event_date || '').slice(0, 10);
+      _addPend({
+        market_slug: x.market_slug,
+        event_slug: x.event_slug,
+        event_date: x.event_date,
+        sport: x.sport,
+        market_type: x.market_type,
+        side: x.side,
+        selection: x.selection || `${x.matchup || x.market_slug} (${x.side})`,
+        matchup: x.matchup || '',
+        model_version: pInfo.model_version || provLabel,
+        maker_bid_price: x.maker_bid_price ?? x.price_paid,
+        price_paid: x.price_paid,
+        raw_model_prob: pInfo.prob ?? pInfo.raw_prob,
+        proj_display: x.proj_display || '',
+      }, Boolean(evd && evd < todayIso));
+    });
+  } else {
+    (DATA?.pending_plays || []).forEach(p => {
+      const evd = String(p.event_date || '').slice(0, 10);
+      _addPend(p, Boolean(evd && evd < todayIso));
+    });
+    (DATA?.model_plays || DATA?.best_value_bets || []).forEach(p => _addPend(p, false));
+  }
+
+  pendList.sort((a, b) =>
+    (a._awaiting_final ? 0 : 1) - (b._awaiting_final ? 0 : 1) ||
+    String(a.event_date || '9').localeCompare(String(b.event_date || '9')) ||
+    String(a.sport || '').localeCompare(String(b.sport || ''))
+  );
+  if (pCnt) pCnt.textContent = pendList.length;
+  const _r1 = x => Math.round(x * 10) / 10;
+  pTbl.innerHTML = pendList.length
+    ? `<thead><tr><th>Date</th><th>Model</th><th>Sport</th><th>Play</th><th>Projection</th><th class="num">Bid</th><th class="num">Model %</th><th class="num">Edge (at bid)</th></tr></thead><tbody>` +
+      pendList.map(p => {
+        const mkrD = _r1(Number(p.maker_bid_price || p.price_paid || 0.5) * 100);
+        const fairD = _r1(Number(p.raw_model_prob || p.model_prob || p.blended_prob || p.combined_prob || 0.5) * 100);
+        const edgeD = _r1(fairD - mkrD);
+        const matchup = p.matchup || ((p.away_team && p.home_team) ? `${p.away_team} @ ${p.home_team}` : '');
+        const waitPill = p._awaiting_final ? ` <span class="badge b-warn" style="font-size:9.5px;">Awaiting Final</span>` : '';
+        const tierPill = p.confidence_tier === 'CHECK INJURY' ? ' ' + _sportCheckBadge(p, true) : '';
+        return `<tr data-slug="${escHtml(p.market_slug || '')}" data-side="${escHtml(p.side || '')}">
+          <td>${escHtml(String(p.event_date || '').slice(5))}</td>
+          <td><span class="badge b-mod">${escHtml(p.model_version || '—')}</span></td>
+          <td><span class="badge b-spt">${escHtml(p.sport || '')}</span></td>
+          <td><b>${escHtml(cleanSelection(p.selection))}</b>${waitPill}${tierPill} <span class="sub">${escHtml(matchup)}</span></td>
+          <td>${p.proj_display ? escHtml(p.proj_display) : '&mdash;'}</td>
+          <td class="num blue">${mkrD.toFixed(1)}c</td>
+          <td class="num">${fairD.toFixed(1)}%</td>
+          <td class="num ${edgeD>=0?'pos':'neg'}"><b>${edgeD>=0?'+':''}${edgeD.toFixed(1)}%</b></td>
+        </tr>`;
+      }).join('') + `</tbody>`
+    : `<tbody><tr><td style="color:var(--muted);padding:12px;">No pending plays matching current filter (${escHtml(spF === 'ALL' ? 'all sports' : spF)}).</td></tr></tbody>`;
+}
+
 function renderModelTracking() {
   const all = (DATA && Array.isArray(DATA.all_graded_plays))
     ? DATA.all_graded_plays
@@ -7397,8 +7538,18 @@ function renderModelTracking() {
   const latestDate = dates[0] || '';
 
   renderTrackingMatrix(modF, spF);
+  renderGradingNext(modF, spF, btF, tiF);
 
-  // Explicit 4-card Live Record Strip (zero ambiguity about who has graded plays vs 0-0)
+  const liveByPAll = DATA?.model_arena?.live_leaderboard?.by_provider || {};
+  const liveByPSAll = DATA?.model_arena?.live_leaderboard?.by_provider_sport || {};
+  const _arenaStatFor = (provKey, sportFilter) => {
+    if (sportFilter && sportFilter !== 'ALL') {
+      return (liveByPSAll[provKey] || {})[sportFilter] || { settled: 0, wins: 0, losses: 0, pending: 0, clv_count: 0, mean_clv_cents: null, beat_close_pct: null };
+    }
+    return liveByPAll[provKey] || { settled: 0, wins: 0, losses: 0, pending: 0, clv_count: 0, mean_clv_cents: null, beat_close_pct: null };
+  };
+
+  // Explicit 4-card Live Record Strip — all 4 cards reconcile directly with the 3x5 Arena matrix (own +EV contracts)
   const stripEl = document.getElementById('tr-live-strip');
   if (stripEl) {
     const agCurAll = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim()));
@@ -7407,28 +7558,25 @@ function renderModelTracking() {
       if (tiF === 'CHECK_INJURY') return t.confidence_tier === 'CHECK INJURY';
       return true;
     });
-    const agClean = agCurAll.filter(t => t.confidence_tier !== 'CHECK INJURY');
     const agW = agCur.filter(t => t.status === 'WON').length;
     const agL = agCur.filter(t => t.status === 'LOST').length;
-    const agCleanW = agClean.filter(t => t.status === 'WON').length;
-    const agCleanL = agClean.filter(t => t.status === 'LOST').length;
     const agPendCnt = (DATA?.pending_plays || []).length || (DATA?.model_plays || []).length;
-    const liveByP = DATA?.model_arena?.live_leaderboard?.by_provider || {};
     const pCard = (title, key, subFallback) => {
-      const st = liveByP[key] || {};
+      const st = _arenaStatFor(key, spF);
       const settled = Number(st.settled || 0);
       const pending = Number(st.pending || 0);
+      if (key === 'gemini' && settled === 0 && pending === 0 && agCurAll.length > 0 && spF === 'ALL') {
+        return [title, `${agW}W&ndash;${agL}L`, `${agCur.length} paper contracts &bull; ${agPendCnt} live`, key];
+      }
       const rec = settled > 0 ? `${st.wins}W&ndash;${st.losses}L` : '0W&ndash;0L';
-      const sub = settled > 0 ? `${settled} graded &bull; ${pending} live` : `${pending} live tracked &bull; ${subFallback}`;
+      const clvS = (st.clv_count > 0 && st.mean_clv_cents != null) ? ` &bull; CLV ${st.mean_clv_cents >= 0 ? '+' : ''}${Number(st.mean_clv_cents).toFixed(2)}c` : '';
+      const sub = settled > 0
+        ? `${settled} graded contracts &bull; ${pending} live${clvS}`
+        : `${pending} live contracts &bull; ${subFallback}`;
       return [title, rec, sub, key];
     };
-    const agSub = agCurAll.length > 0
-      ? (tiF === 'ALL' && agClean.length !== agCurAll.length
-        ? `${agCur.length} graded (${agCleanW}W&ndash;${agCleanL}L clean) &bull; ${agPendCnt} live`
-        : `${agCur.length} graded &bull; ${agPendCnt} live`)
-      : `${agPendCnt} live tracked &bull; fresh start Dec 17`;
     const cards = [
-      ['Antigravity (Gemini) Live', `${agW}W&ndash;${agL}L`, agSub, 'gemini'],
+      pCard('Antigravity (Gemini) Live', 'gemini', 'grades after finals'),
       pCard('Codex (OpenAI) Live', 'openai', 'grades after finals'),
       pCard('Claude Live', 'claude', 'grades after finals'),
       pCard('Combined (3-Model Mesh)', 'ensemble_3llm', 'grades after finals'),
@@ -7446,6 +7594,7 @@ function renderModelTracking() {
 
   const provLabels = { ALL_3: 'All 3 Models', gemini: 'Antigravity (Gemini)', openai: 'Codex (OpenAI)', claude: 'Claude' };
   const isArenaOnlyProv = (modF === 'openai' || modF === 'claude');
+  const liveStat = isArenaOnlyProv ? _arenaStatFor(modF, spF) : _arenaStatFor(modF === 'ALL_3' ? 'ensemble_3llm' : modF, spF);
   const shown = isArenaOnlyProv ? [] : all.filter(t => {
     const mv = String(t.model_version || '').trim() || '(unknown)';
     if (dtF === 'CURRENT' && !(t.is_active_model || activeSet.has(mv))) return false;
@@ -7469,15 +7618,21 @@ function renderModelTracking() {
 
   const bannerEl = document.getElementById('tr-chart-banner');
   if (bannerEl) {
+    const spLbl = spF === 'ALL' ? 'all 5 sports' : spF;
     if (isArenaOnlyProv) {
-      const st = (DATA?.model_arena?.live_leaderboard?.by_provider || {})[modF] || {};
-      bannerEl.innerHTML = `<span><b>Inspecting <span style="color:var(--mint);">${escHtml(provLabels[modF])}</span>:</b> OOS walk-forward benchmark &amp; live tracking below (${st.wins || 0}W&ndash;${st.losses || 0}L graded &bull; ${st.pending || 0} live contracts).</span>`;
+      bannerEl.innerHTML = `<span><b>Inspecting <span style="color:var(--mint);">${escHtml(provLabels[modF])}</span> (${escHtml(spLbl)}):</b> OOS walk-forward benchmark &amp; live Arena tracking (${liveStat.wins || 0}W&ndash;${liveStat.losses || 0}L own +EV contracts graded &bull; ${liveStat.pending || 0} live contracts).</span>`;
     } else if (shown.length === 0) {
-      bannerEl.innerHTML = `<span><b style="color:var(--mint);">Fresh Start Active (Dec 17)</b> &mdash; All 3 models + Combined start cleanly at <b>0W&ndash;0L</b> on regular main lines with strictly pre-tipoff CLV. Calibration charts, ROI curves &amp; edge buckets appear automatically as tonight&rsquo;s games go final.</span>`;
+      const arNote = (liveStat.settled || 0) > 0
+        ? ` Arena live record (${escHtml(spLbl)}): <b>${liveStat.wins}W&ndash;${liveStat.losses}L</b> (${liveStat.settled} contracts).`
+        : '';
+      bannerEl.innerHTML = `<span><b style="color:var(--mint);">No Graded Paper Ledger Plays (${escHtml(spLbl)})</b> &mdash;${arNote} Detailed calibration &amp; edge-bucket charts populate as paper ledger contracts grade.</span>`;
     } else {
       const agVersTxt = [...new Set(shown.map(t => t.model_version).filter(Boolean))].sort().join(', ');
       const tierTxt = tiF === 'CLEAN' ? 'standard plays only' : (tiF === 'CHECK_INJURY' ? 'flagged outliers only' : 'all graded plays');
-      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity (Gemini) Live Ledger</b> (${shown.length} graded &bull; ${tierTxt} &bull; ${escHtml(agVersTxt || 'current production')}).</span>`;
+      const arNote = (liveStat.settled || 0) > 0
+        ? ` &bull; Arena own +EV (${escHtml(spLbl)}): <b>${liveStat.wins}W&ndash;${liveStat.losses}L</b>`
+        : '';
+      bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity Paper Ledger</b> (${shown.length} graded contracts &bull; ${tierTxt} &bull; ${escHtml(agVersTxt || 'current production')})${arNote}.</span>`;
     }
   }
 
@@ -7491,9 +7646,6 @@ function renderModelTracking() {
   const scopeBadge = document.getElementById('tr-scope-badge');
 
   if (isArenaOnlyProv) {
-    const liveByP = DATA?.model_arena?.live_leaderboard?.by_provider?.[modF] || {};
-    const liveByPS = (DATA?.model_arena?.live_leaderboard?.by_provider_sport?.[modF] || {})[spF] || null;
-    const liveStat = (spF !== 'ALL' && liveByPS) ? liveByPS : liveByP;
     const oosBySport = DATA?.model_arena?.oos_leaderboard?.by_sport || {};
     const oosSports = spF !== 'ALL' ? [spF] : TR_SPORTS;
     const oosHits = oosSports.map(s => (oosBySport[s] || []).find(r => String(r.provider || '').toLowerCase() === modF)).filter(Boolean);
@@ -7506,15 +7658,15 @@ function renderModelTracking() {
       const mine = rs.find(r => String(r.provider || '').toLowerCase() === modF);
       return mine && Math.abs(Number(mine.log_loss) - best) < 1e-6;
     }).length;
-    if (scopeBadge) scopeBadge.textContent = `${scopeParts.join(' • ')} (${liveStat.settled || 0} graded / ${liveStat.pending || 0} live)`;
+    if (scopeBadge) scopeBadge.textContent = `${scopeParts.join(' • ')} (${liveStat.settled || 0} graded / ${liveStat.pending || 0} live contracts)`;
     document.getElementById('kpis').innerHTML = [
       ['OOS Log-Loss (Walk-Forward)', avgLL != null ? avgLL.toFixed(4) : '&mdash;', `${oosHits.length}/${oosSports.length} sport(s) verified &bull; #1 in ${wins1}/${oosSports.length}`],
       ['OOS Brier Score', avgBr != null ? avgBr.toFixed(4) : '&mdash;', 'Lower is better (walk-forward out-of-sample)'],
       ['Live Graded Record', (liveStat.settled || 0) > 0 ? `${liveStat.wins}W&ndash;${liveStat.losses}L` : `0 graded`, `${liveStat.pending || 0} live upcoming contracts tracked`],
-      ['Live Closing Line Value', liveStat.mean_clv_cents != null ? `<span class="${cls(liveStat.mean_clv_cents)}">${liveStat.mean_clv_cents >= 0 ? '+' : ''}${Number(liveStat.mean_clv_cents).toFixed(2)}c</span>` : '&mdash;', liveStat.beat_close_pct != null ? `Beat close ${Number(liveStat.beat_close_pct).toFixed(1)}% (${liveStat.clv_count || 0} contracts)` : 'Awaiting live quotes'],
+      ['Live Closing Line Value', liveStat.mean_clv_cents != null ? `<span class="${cls(liveStat.mean_clv_cents)}">${liveStat.mean_clv_cents >= 0 ? '+' : ''}${Number(liveStat.mean_clv_cents).toFixed(2)}c</span>` : '&mdash;', liveStat.beat_close_pct != null ? `Beat close ${Number(liveStat.beat_close_pct).toFixed(1)}% (${liveStat.clv_count || 0} settled contracts)` : 'Awaiting settled close quotes'],
     ].map(([lbl, v, s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
   } else {
-    if (scopeBadge) scopeBadge.textContent = `${scopeParts.join(' • ')} (${shown.length} graded)`;
+    if (scopeBadge) scopeBadge.textContent = `${scopeParts.join(' • ')} (${shown.length} graded contracts)`;
   }
 
   const n = shown.length;

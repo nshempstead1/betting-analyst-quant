@@ -257,7 +257,7 @@ def _search_live_pm_us_markets(query: str, sport_filter: str = "ALL", limit: int
 
 
 def _codex_prop_book(slug: str) -> dict:
-    """Check both public feeds for a specific NBA threshold before preview."""
+    """Check public order book prices and sizes for a specific NBA threshold before preview."""
     import re
     import urllib.request
 
@@ -272,11 +272,10 @@ def _codex_prop_book(slug: str) -> dict:
         return data
 
     book = read("book")
-    bbo = read("bbo")
     if book["state"] != "MARKET_STATE_OPEN":
         raise ValueError("Market closed")
-    bid = float(bbo["bestBid"]["value"])
-    ask = float(bbo["bestAsk"]["value"])
+    bid = float(book["bids"][0]["px"]["value"])
+    ask = float(book["offers"][0]["px"]["value"])
     if not 0 < bid < ask < 1:
         raise ValueError("Invalid spread")
     return {
@@ -2384,7 +2383,7 @@ DASHBOARD_HTML = """<!doctype html>
           </div>
           <div id="cx-rows"></div>
           <button class="qbtn" id="cx-more" hidden onclick="cxLimit+=8;cxDraw()">Show more</button>
-          <div class="sub" style="margin-top:8px">Model estimates only. Cost includes the full rounded API fee for one contract. No rebate assumed. Price and available size checked again before confirmation. Only 20+ was backtested. A DNP can settle at fair market price.</div>
+          <div class="sub" style="margin-top:8px">Model estimates only. Cost includes the full rounded API fee for one contract. No rebate assumed. Displayed quotes may have fractional size. Price and size are checked when you click Place order. Only 20+ was backtested. A DNP can settle at fair market price.</div>
           <div role="status" id="cx-msg" class="warn"></div>
         </section>
         <section id="cx-rotation" hidden style="min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px">
@@ -3882,7 +3881,7 @@ async function cxTicket(p,btn){
   if(!cxFresh(p))throw Error('Quote expired. Wait for the next refresh.');
   const r=await fetch('/api/codex-nba/book?slug='+encodeURIComponent(p.slug),{cache:'no-store'}),book=await r.json();
   const yes=p.side==='YES',px=Number(yes?book.yes_ask:book.no_ask),level=(yes?book.yes_asks:book.no_asks)?.[0];
-  if(!r.ok||!book.ok||!book.book_ok||book.status!=='MARKET_STATUS_OPEN'||book.market_slug!==p.slug||!(Math.abs(Date.now()-Date.parse(book.checked_utc))<30000)||!cxFresh(p))throw Error('Market unavailable or stale. Refresh before previewing.');
+  if(!r.ok||!book.ok||!book.book_ok||book.status!=='MARKET_STATUS_OPEN'||book.market_slug!==p.slug||!(Math.abs(Date.now()-Date.parse(book.checked_utc))<30000)||!cxFresh(p))throw Error('Could not verify current depth. Wait and try again. No order sent.');
   if(!(px>0&&px<1&&Math.abs(px-p.price)<1e-7&&Math.abs(level?.price-px)<1e-7))throw Error('Price moved or there is no matching offer. Wait for fresh prices.');
   if(!(level.contracts>=qty))throw Error('Only '+level.contracts+' contracts available at this price.');
   if(!(p.fair>px+Math.ceil(6.95*qty*px*(1-px)-1e-10)/100/qty))throw Error('No positive edge after fees.');

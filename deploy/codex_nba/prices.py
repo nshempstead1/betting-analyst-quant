@@ -4,7 +4,6 @@ import concurrent.futures
 import gzip
 import json
 import re
-import time
 import unicodedata
 import urllib.request
 from datetime import UTC, datetime
@@ -124,28 +123,6 @@ def match(m, slug, teams, start):
     return {}
 
 
-def depth(play):
-    try:
-        url = "https://gateway.polymarket.us/v1/markets/" + play["slug"] + "/book"
-        with urllib.request.urlopen(url, timeout=3) as res:
-            book = json.load(res)["marketData"]
-        if book["marketSlug"] != play["slug"] or book["state"] != "MARKET_STATE_OPEN":
-            return None
-        yes = play["side"] == "YES"
-        level = book["offers" if yes else "bids"][0]
-        px = float(level["px"]["value"])
-        size = float(level["qty"])
-        if abs((px if yes else 1 - px) - play["price"]) > 1e-7 or not 1 <= size < 1e10:
-            return None
-        return dict(play, depth=size, checked=utc().isoformat())
-    except urllib.error.HTTPError as exc:
-        if exc.code == 429:
-            time.sleep(5)
-        return None
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
-        return None
-
-
 def collect(data, reader=fetch):
     games = {}
     day = data["generated"][:10]
@@ -189,21 +166,6 @@ def collect(data, reader=fetch):
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         items = [r for r in pool.map(event, games.items()) if r is not None]
     plays = sorted([p for _, rows in items for p in rows], key=lambda p: -p["edge"])
-    # Limit background book traffic. Keep remaining event quotes visible for on-demand checks.
-    candidates = [p for p in plays if p["line"] == 20 and not p["flags"]]
-    checked_count = 0
-    deadline = time.monotonic() + 55
-    for play in candidates:
-        if checked_count >= 18 or time.monotonic() >= deadline:
-            play["flags"].append("Depth pending")
-            continue
-        time.sleep(1)
-        value = depth(play)
-        checked_count += 1
-        if value is None:
-            play["flags"].append("Depth unconfirmed")
-        else:
-            play.update(value)
     return {
         "plays": plays,
         "matched": sum(n for n, _ in items),

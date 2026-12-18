@@ -19,7 +19,7 @@ from scipy.special import expit, logit
 from betting_analyst import pm_us_paper as paper
 from betting_analyst.ncaab_data import project_kenpom_matchup
 from betting_analyst.sharp_consensus import fetch_pinnacle_direct_cached, lookup_sharp_market_prob, parse_pinnacle_direct_to_consensus
-from research.providers.claude.models import maker
+from research.providers.claude.models import maker, ncaaf
 from research.providers.claude.models.grade import grade_board
 from research.providers.claude.models.lines import refresh
 from research.providers.claude.models.price import SPORTS, LivePricer, name_resolver
@@ -217,6 +217,12 @@ def main() -> None:
                 sports[s] = old["sports"][s]  # keeps its own older quote time
         for g in sports.get(s, {}).get("games", []) if s not in errors else []:
             log[f"{s}|{g['start_utc'][:10]}|{g['away']}|{g['home']}"] = g  # last forecast before the start wins
+    try:  # college football: its own ratings and schedule, moneyline, spread and total against Polymarket only
+        sports["NCAAF"] = ncaaf.scan(a.cache, now, rows_for, main_lines)
+    except Exception as exc:
+        errors["NCAAF"] = f"{type(exc).__name__}: {exc}"[:200]
+        if "NCAAF" in old.get("sports", {}):
+            sports["NCAAF"] = old["sports"]["NCAAF"]
     write_json(log_path, log)
     record = {}
     for s in SPORTS:
@@ -226,7 +232,7 @@ def main() -> None:
             errors[f"{s} record"] = f"{type(exc).__name__}: {exc}"[:200]
     paper_bids = old.get("maker")
     try:
-        paper_bids = track_maker(a.out / "claude_maker_bids.json", sports, [s for s in sports if s not in errors], a.cache, errors)
+        paper_bids = track_maker(a.out / "claude_maker_bids.json", {s: sports[s] for s in SPORTS if s in sports}, [s for s in SPORTS if s in sports and s not in errors], a.cache, errors)
     except Exception as exc:
         errors["maker"] = f"{type(exc).__name__}: {exc}"[:200]
     write_json(board_path, {"generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "model": {s: v.get("version", "claude_v1") for s, v in sports.items()}, "sports": sports,

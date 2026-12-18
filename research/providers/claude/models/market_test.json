@@ -84,5 +84,21 @@
       ]
     },
     "anchor": true
+  },
+  "NCAAF": {
+    "version": "claude_cfb_v1",
+    "n": 1826,
+    "model": 0.4942,
+    "close": 0.4652,
+    "weight": 0,
+    "polymarket": {
+      "n": 365,
+      "roi_pct": -9.32,
+      "ci95_pct": [
+        -18.12,
+        -0.92
+      ]
+    },
+    "anchor": false
   }
 }

@@ -3384,7 +3384,7 @@ function cvDeskPlays(own = false) {
           raw_model_prob: fair, model_prob: fair, combined_prob: fair, pinnacle_prob: m.pinnacle, pinnacle_source: 'Pinnacle',
           fee_adj_ev_pct: 100 * (fair - eff) / eff, maker_ev_pct: mkr > 0 ? 100 * (fair - mkr) / mkr : 0,
           signal_rank: isPlay ? 3 : 0, is_play: isPlay, would_play: anch && pinOk && m.pinnacle != null && m.fair_edge > CV_MIN_EDGE,
-          anchored: anch, stale, fair_age_min: fairAge, big_edge: anch && m.fair_edge > CV_BIG_EDGE, first_in_line: !!m.first_in_line,
+          anchored: anch, stale, fair_age_min: fairAge, big_edge: anch && m.fair_edge > CV_BIG_EDGE, news_gap: !anch && Math.abs(fair - (m.ask + (m.bid ?? m.ask)) / 2) > 0.12, first_in_line: !!m.first_in_line,
           second_prob: second, second_label: anch ? 'our model' : 'Pinnacle', max_price: cvMostToPay(fair), pin_agrees: !anch && cvAgrees(m), pin_take_agrees: !anch && m.pinnacle_edge > 0, no_pin: m.pinnacle == null, pin_disagrees: !anch && m.pinnacle != null && !cvAgrees(m), own_view: own,
           value_score: 50, rec_units: 1, tick: Math.max(0.0025, Math.round((m.ask - mkr) * 10000) / 10000 || 0.01),
           snapshot_utc: raw.live_quote_utc || fairTs, live_quote_utc: raw.live_quote_utc || null,
@@ -3419,6 +3419,7 @@ function cvTags(p) {
   const b = (c, t, why) => `<span class="badge ${c}" title="${why}">${t}</span>`;
   return [p.is_play && p.market_type !== 'ML' ? b('b-inj', 'UNTESTED TYPE', 'Spreads and totals were not tested with Pinnacle prices') : '',
     p.big_edge ? b('b-inj', 'CHECK PRICE', 'Unusually big edge: one of the two prices may be out of date') : '',
+    p.news_gap ? b('b-inj', 'CHECK NEWS', 'Our model is far from the market price. Missing news (injuries, players sitting out) is likelier than a real edge') : '',
     p.pin_agrees ? b('b-ap', 'PIN AGREES', 'Pinnacle also makes this cheap') : '',
     p.pin_disagrees ? b('b-inj', 'PIN DISAGREES', 'Pinnacle does not make this cheap at this price') : '',
     !p.anchored && p.no_pin ? b('b-spt', 'NO PIN LINE', 'No Pinnacle price to check this against') : ''].filter(Boolean).join(' ');
@@ -3460,7 +3461,7 @@ function cvRefreshSlip() {
 function openClaudePlay(slug, side) {
   const f = cvFind(slug, side);
   if (!f) return;
-  const { s, v, g, m } = f, names = { NBA: 'NBA', NCAAB: 'College', NFL: 'NFL', NHL: 'NHL' };
+  const { s, v, g, m } = f, names = { NBA: 'NBA', NCAAB: 'College', NFL: 'NFL', NHL: 'NHL', NCAAF: 'College FB' };
   const when = new Date(g.start_utc).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
   const age = Math.max(0, Math.round((Date.now() - Date.parse(v.quotes_utc)) / 60000));
   const pct = x => x == null ? '–' : (100 * x).toFixed(1) + '%', fair = m.model;
@@ -3473,7 +3474,7 @@ function openClaudePlay(slug, side) {
   document.getElementById('m-title').textContent = `${m.pick}${m.type === 'ML' ? ' to win' : ''}`;
   document.getElementById('m-sub').textContent = `${g.away} at ${g.home}, ${when} ET`;
   const ok = Boolean(DATA?.account?.connected), box = (l, val, sub) => `<div class="m-box"><div class="kpi-l">${l}</div><div class="kpi-v" style="font-size:18px;">${val}</div><div class="kpi-s">${sub}</div></div>`;
-  const warn = [m.anchored ? '' : 'This fair price is from our model, which has not beaten the market. Use the Pinnacle number instead.',
+  const warn = [m.anchored ? '' : 'This fair price is from our model, which has not beaten the market. ' + (m.pinnacle != null ? 'Use the Pinnacle number instead.' : 'There is no Pinnacle price to check it against.'),
     m.anchored && m.type !== 'ML' ? 'Spreads and totals have not been tested with Pinnacle prices.' : '',
     age > CV_MAX_AGE_MIN ? `The fair price is ${age} minutes old. Wait for the next refresh.` : '',
     Math.abs(m.edge || 0) > CV_BIG_EDGE ? 'The edge is unusually big, so one of the prices may be out of date.' : '', fair == null ? 'Pinnacle has no price on this line, so there is no fair price.' : ''].filter(Boolean);
@@ -3574,13 +3575,13 @@ function renderClaude() {
     note.innerHTML = 'The Claude board has not been built yet. It refreshes about every 15 to 30 minutes.';
     return;
   }
-  const nm = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College' };
+  const nm = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College', NCAAF: 'College FB' };
   const ages = Object.entries(CLAUDE.sports).map(([s, v]) => { const a = Math.round((now - Date.parse(v.quotes_utc)) / 60000); return `${nm[s] || s} <b class="${a > CV_MAX_AGE_MIN ? 'warn' : ''}">${a} min</b>`; }).join(' &middot; ');
   const pin = Object.keys(CLAUDE.sports).filter(cvAnchored).map(s => nm[s]).join(' and '), own = Object.keys(CLAUDE.sports).filter(s => !cvAnchored(s)).map(s => nm[s]).join(' and ');
   note.innerHTML = `<b>Fair price:</b> ${pin ? `${pin} use Pinnacle&#39;s price. ` : ''}${own ? `${own} use our own model, which is <b class="warn">not proven</b>. ` : ''}
     <b>Play</b> = beats the fair price by more than 1&cent; after the fee. In testing, edges like these only broke even, so keep stakes small.
     <span class="sub">Fair price age: ${ages}. Polymarket prices marked Live are seconds old.</span>`;
-  const names = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College' };
+  const names = { NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', NCAAB: 'College', NCAAF: 'College FB' };
   document.getElementById('cv-test').innerHTML = Object.entries(CLAUDE.market_test || {}).map(([s, t]) => {
     const rec = ((CLAUDE.record || {})[s] || {}).moneyline;
     return `<div class="kpi"><div class="kpi-l">${names[s] || s}: ${t.polymarket ? 'model alone on Polymarket' : 'past return, model alone'}</div><div class="kpi-v">${t.polymarket ? cvSigned(t.polymarket.roi_pct) + '%' : t.open_bets ? cvSigned(t.open_bets.roi_pct) + '%' : 'Not tested'}</div>
@@ -6683,7 +6684,7 @@ function renderBestValue() {
     const what = cvScope === 'EDGE' ? 'Showing the closest ones instead, best first. Most only work as a resting bid.' : cvScope === 'PIN' ? 'Showing every NBA and college market instead, closest first. None has an edge at this price.' : 'Showing every market instead, best edge first.';
     const ownN = allPlays.length, ownAgree = allPlays.filter(p => showBid ? p.pin_agrees : p.pin_take_agrees).length, ownNoPin = allPlays.filter(p => p.no_pin).length;
     const mt = (CLAUDE && CLAUDE.market_test) || {};
-    const past = ['NFL', 'NBA', 'NHL', 'NCAAB'].map(k => { const r = (mt[k] || {}).polymarket; return r ? `${k === 'NCAAB' ? 'College' : k} <b class="${r.roi_pct >= 0 ? 'pos' : 'neg'}">${r.roi_pct >= 0 ? '+' : '&minus;'}${Math.abs(r.roi_pct).toFixed(1)}%</b>` : ''; }).filter(Boolean).join(' &middot; ');
+    const past = ['NFL', 'NBA', 'NHL', 'NCAAB', 'NCAAF'].map(k => { const r = (mt[k] || {}).polymarket; return r ? `${k === 'NCAAB' ? 'College' : k === 'NCAAF' ? 'College FB' : k} <b class="${r.roi_pct >= 0 ? 'pos' : 'neg'}">${r.roi_pct >= 0 ? '+' : '&minus;'}${Math.abs(r.roi_pct).toFixed(1)}%</b>` : ''; }).filter(Boolean).join(' &middot; ');
     const head = cvScope === 'OWNALL' ? `<b>Our model vs the live Polymarket price</b>, every market (${ownN}).` : `<b>Model picks vs the live Polymarket price:</b> <b>${ownN}</b> market${ownN === 1 ? '' : 's'} where our projection beats ${showBid ? 'your bid' : 'the price after the fee'} by 3&cent; or more.`;
     const msg = cvScope !== 'PLAYS' && CV_SCOPES[cvScope][2]
       ? `${head} Unproven: buying every model edge on past Polymarket prices returned ${past || 'no better than break-even'}. Pinnacle (free second opinion, where it has a line) agrees on <b>${ownAgree}</b>; <b>${ownNoPin}</b> have no Pinnacle line.`
@@ -8092,7 +8093,7 @@ function openKpi(card) {
   const part = c => card.querySelector(c), title = part('.kpi-l')?.textContent.trim() || 'Details', info = KPI_INFO[title];
   const subs = [...card.querySelectorAll('.kpi-s')].map(x => `<div style="padding:5px 0;border-bottom:1px solid var(--border-soft);">${_cleanCopy(x).innerHTML}</div>`).join('');
   let text = info ? info[0] : '', acts = info ? [[info[1], info[2]]] : [];
-  const cv = card.closest('#cv-test') && Object.entries({ NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', College: 'NCAAB' }).find(([n]) => title.startsWith(n + ':'));
+  const cv = card.closest('#cv-test') && Object.entries({ NFL: 'NFL', NBA: 'NBA', NHL: 'NHL', College: 'NCAAB', 'College FB': 'NCAAF' }).find(([n]) => title.startsWith(n + ':'));
   if (cv) { text = 'Log loss measures how far off the win chances were. Lower is better, and the line column is what we have to beat. The return is what buying every model edge would have made on real past Polymarket prices.'; acts = [[`Show ${cv[0]} picks`, () => { CUR_BV_SPORT = cv[1]; SCOPE_BY_MODE.claude = 'ALL'; closeModal(); showTab('claude'); window.scrollTo({ top: 0 }); }]]; }
   if (card.closest('#mm-shadow-kpis')) { text = 'From the paper market-making simulator. No real orders.'; acts = [['See the paper quotes', () => goTo('mm', 'mm-shadow-tbl')]]; }
   openInfo(title, '', `<div style="font-size:26px;font-weight:800;">${part('.kpi-v') ? _cleanCopy(part('.kpi-v')).innerHTML : ''}</div>${subs}${text ? `<div class="sub">${text}</div>` : ''}`, acts);

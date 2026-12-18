@@ -1,0 +1,18 @@
+{
+ "params": {
+  "noise": 10.0,
+  "corr": 0.0,
+  "sd_team": 10.0,
+  "drift": 0.0,
+  "keep": 0.9,
+  "sd_conf": 0.0,
+  "home_edge": 4.0
+ },
+ "dev_seasons": [
+  2022,
+  2023,
+  2024
+ ],
+ "dev_nll": 6.61553,
+ "tried": 375
+}

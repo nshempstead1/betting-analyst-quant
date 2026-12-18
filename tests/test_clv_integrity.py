@@ -162,6 +162,12 @@ class DashboardIntegrationTests(unittest.TestCase):
         self.assertAlmostEqual(out["mean_clv_cents"], -0.5)                # the two -41c post-kickoff rows are excluded
         self.assertIsNotNone(out["mean_gross_clv_cents"])
 
+    def test_pending_bets_on_games_not_started_are_neither_valid_nor_invalid(self) -> None:
+        future = rec(start_in_min=26 * 60, captured_before_start_min=26 * 60 - 5, bid=0.46, ask=0.48, clv=-0.5, status="PENDING")
+        started_junk = settled("z", "LOST", False)
+        out = _summarize_bucket([settled("a", "WON", True), started_junk, future])
+        self.assertEqual((out["clv_count"], out["clv_total"], out["clv_invalid_count"]), (1, 2, 1))  # the open game is not counted at all
+
     def test_overview_payload_has_edge_evidence_and_ignores_post_kickoff_closes(self) -> None:
         rows = [settled(f"v{i}", "WON" if i % 2 else "LOST", True) for i in range(6)] + [settled(f"x{i}", "LOST", False) for i in range(20)]
         with tempfile.TemporaryDirectory() as td:

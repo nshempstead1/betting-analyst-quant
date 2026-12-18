@@ -1,0 +1,20 @@
+[Unit]
+Description=Edge NBA teammate projection refresh
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=edge-codex-nba
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/edge-codex-nba
+ExecStart=/opt/edge-nba-venv/bin/python -B /opt/betting-analyst-quant/deploy/codex_nba/live.py
+Environment=POLYMARKET_LIVE_TRADING=0 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+MemoryMax=700M
+CPUQuota=60%
+TimeoutStartSec=120
+UMask=0027

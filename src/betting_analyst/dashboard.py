@@ -2339,6 +2339,17 @@ DASHBOARD_HTML = """<!doctype html>
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
+        <section id="cx-rotation" hidden style="min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <b style="font-size:15px">NBA · Teammate projections</b>
+            <select id="cx-team" aria-label="Team for NBA teammate projections" style="max-width:100%;font-size:14px;padding:6px" onchange="renderRotation()"></select>
+          </div>
+          <div id="cx-status" style="font-size:12px;margin:7px 0"></div>
+          <div id="cx-players"></div>
+          <details style="font-size:12px;margin-top:9px"><summary style="cursor:pointer">Model &amp; results</summary>
+          <p>Projected minutes use the last 10 team games and substitution patterns from up to 20. The scoring estimate uses past stints without the missing teammates. Change is relative to recent minutes per team game. Only players projected for at least 8 minutes appear.</p>
+          <p id="cx-result"></p></details>
+        </section>
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -3776,6 +3787,43 @@ function renderQuant(body, board, key) {
     </tr></thead><tbody>${table}</tbody></table></div>`:
       '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
 }
+let rotationData=null, rotationCheck=0;
+function renderRotation(){
+ const picker=document.getElementById('cx-team'), status=document.getElementById('cx-status'), list=document.getElementById('cx-players');
+ const data=rotationData, now=Date.now(), old=picker.value;
+ list.replaceChildren(); picker.replaceChildren();picker.hidden=true;
+ document.getElementById('cx-result').textContent=data?.result || 'No verified results loaded.';
+ if(!data){status.textContent='NBA projections unavailable.';return;}
+ if(!(Math.abs(now-Date.parse(data.generated))<25*60000)){status.textContent='Refresh overdue. Projections hidden.';return;}
+ if(!data.games){status.textContent='No upcoming NBA games today.';return;}
+ if(!(Math.abs(now-Date.parse(data.report))<90*60000)){status.textContent='Waiting for a current NBA injury report.';return;}
+ const groups=data.groups.filter(g=>Date.parse(g.start)>now);
+ if(!groups.length){status.textContent='No upcoming teams with matched absences.';return;}
+ for(const g of groups)picker.add(new Option(g.team+' · '+g.game,g.team));
+ picker.hidden=false;if(groups.some(g=>g.team===old))picker.value=old;
+ const g=groups.find(x=>x.team===picker.value);
+ status.textContent='Out · '+g.absent.join(', ')+'  ·  NBA report '+new Date(data.report).toISOString().slice(11,16)+' UTC';
+ const table=document.createElement('table');table.style.cssText='width:100%;table-layout:fixed;min-width:0;font-size:12px';
+ function line(values,head){
+  const tr=table.insertRow();
+  values.forEach((v,i)=>{const c=document.createElement(head?'th':'td');c.textContent=v;
+  c.style.cssText='position:static;white-space:normal;overflow-wrap:anywhere;padding:6px 2px;text-align:'+(i?'right':'left')+';width:'+(i?'14%':'44%')+';font-variant-numeric:tabular-nums';tr.append(c);});
+ }
+ line(['Player','Min','Δ min','Pts','20+'],true);
+ for(const p of g.players){const delta=p.minutes-p.base;
+ line([p.name,p.minutes.toFixed(1),(delta>0?'+':'')+delta.toFixed(1),p.points.toFixed(1),Math.round(p.lineup*100)+'%']);}
+ list.append(table);
+}
+async function refreshRotation(visible){
+ const panel=document.getElementById('cx-rotation');
+ panel.hidden=!visible;if(!visible)return;
+ if(Date.now()-rotationCheck<60000){renderRotation();return;}
+ rotationCheck=Date.now();
+ try{const r=await fetch('/api/codex-nba',{cache:'no-store'});rotationData=r.ok?await r.json():null;}
+ catch{rotationData=null;}
+ renderRotation();
+}
+setInterval(()=>{if(!document.getElementById('cx-rotation').hidden)refreshRotation(true);},30000);
 let fullSlate=null, slateSide=1, slateGame='', slateLoading=false, slateFailed=false;
 async function loadSlate() {
   if (window.__STATIC_OVERVIEW__) {
@@ -6179,6 +6227,7 @@ function renderBestValue() {
   const isBooks = CUR_DESK_MODE === 'books';
   const isClaude = CUR_DESK_MODE === 'claude';
   const isCombined = CUR_DESK_MODE === 'combined';
+  refreshRotation(CUR_DESK_MODE === 'codex');
   const isCodex = CUR_DESK_MODE === 'codex';
   document.querySelectorAll('button[onclick^="quickPickTop"]').forEach(btn => btn.disabled = isCodex);
   const isAntigravity = CUR_DESK_MODE === 'model';
@@ -6284,7 +6333,7 @@ function renderBestValue() {
     _setSortHdr(pinHdr, 'pin_edge', 'Codex');
     _setSortHdr(liqHdr, 'liquidity', 'Claude');
   } else if (isCodex) {
-    if (bannerTxt) bannerTxt.innerHTML = `<b>Codex · research only</b> &mdash; No validated plays. ${slateScope === 'REVIEW' ? 'Review shows quotes under 30 min old with a gap of at least 2 pp after the full estimated fee.' : 'Raw gaps can overstate the available price advantage.'} The price column uses ${showBid ? 'your bid (fill uncertain)' : 'the ask with an assumed fee rebate'}.`;
+    if (bannerTxt) bannerTxt.innerHTML = `<b>Codex · game forecasts</b> &mdash; No validated plays. ${slateScope === 'REVIEW' ? 'Review shows quotes under 30 min old with a gap of at least 2 pp after the full estimated fee.' : 'Raw gaps can overstate the available price advantage.'} The price column uses ${showBid ? 'your bid (fill uncertain)' : 'the ask with an assumed fee rebate'}.`;
     if (scanBtn) scanBtn.classList.add('hidden');
     if (bestBtn) bestBtn.classList.add('hidden');
     _setSortHdr(titleHdr, 'start', `Market / Start (${allPlays.length})`);
@@ -8384,6 +8433,13 @@ def make_handler(
                     include_account=include_account,
                 )
                 self._send_json(200, payload)
+            elif parsed.path == "/api/codex-nba":
+                try:
+                    snapshot = json.loads(Path("/var/lib/edge-codex-nba/latest.json").read_text())
+                except (OSError, ValueError):
+                    self._send_json(503, {"ok": False})
+                else:
+                    self._send_json(200, snapshot)
             elif parsed.path == "/api/comparison":
                 try:
                     snapshot = json.loads(Path("/var/lib/edge-comparison/latest.json").read_text())

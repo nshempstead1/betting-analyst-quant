@@ -447,13 +447,33 @@ def fetch_nhl_goalie_impacts(
 
     if not isinstance(raw_goalies, list):
         try:
-            url = (
-                "https://api.nhle.com/stats/rest/en/goalie/summary"
-                f"?limit=200&cayenneExp=seasonId={season_id}"
-            )
-            resp = requests.get(url, headers=HTTP_HEADERS, timeout=timeout)
-            resp.raise_for_status()
-            raw_goalies = (resp.json() or {}).get("data") or []
+            collected: list[dict[str, Any]] = []
+            start = 0
+            while True:
+                resp = requests.get(
+                    "https://api.nhle.com/stats/rest/en/goalie/summary",
+                    params={
+                        "isAggregate": "false",
+                        "isGame": "false",
+                        "sort": '[{"property":"wins","direction":"DESC"},{"property":"savePct","direction":"DESC"},{"property":"playerId","direction":"ASC"}]',
+                        "start": start,
+                        "limit": 100,
+                        "cayenneExp": f"gameTypeId=2 and seasonId<={season_id} and seasonId>={season_id}",
+                    },
+                    headers=HTTP_HEADERS,
+                    timeout=timeout,
+                )
+                resp.raise_for_status()
+                payload = resp.json() or {}
+                chunk = payload.get("data") or []
+                if not chunk:
+                    break
+                collected.extend(chunk)
+                total = int(payload.get("total", len(chunk)))
+                start += len(chunk)
+                if start >= total:
+                    break
+            raw_goalies = collected
             if raw_goalies:
                 _write_json_cache(cache_path, raw_goalies)
         except Exception:
@@ -786,3 +806,182 @@ def build_auto_game_override(
         return merged
 
     return auto
+
+
+# ---------------------------------------------------------------------------
+# 5. Live Neutral-Site Detection (ESPN Public Scoreboard, 100% Free & Keyless)
+# ---------------------------------------------------------------------------
+
+ESPN_SCOREBOARD_URLS: dict[str, str] = {
+    "NCAAB": "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard",
+    "NBA": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
+    "NFL": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
+    "NHL": "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard",
+}
+
+_NEUTRAL_MEM_CACHE: dict[tuple[str, str], tuple[float, list[list[str]]]] = {}
+
+
+def fetch_espn_neutral_site_pairs(
+    sport: str,
+    dates: Any,
+    known_teams: Any | None = None,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: float = 3600.0,
+    timeout: int = 12,
+) -> set[tuple[str, frozenset[str]]]:
+    """Fetch canonical neutral-site team pairs from ESPN's free public scoreboard API.
+
+    Returns a set of `(YYYY-MM-DD, frozenset({team_a, team_b}))` for games where
+    ESPN marks `competitions[0].neutralSite == True`. Safely degrades to an empty
+    set on any network or read-only-cache error.
+    """
+    s = str(sport or "").upper()
+    url = ESPN_SCOREBOARD_URLS.get(s)
+    if not url:
+        return set()
+
+    clean_dates: list[str] = []
+    seen_d: set[str] = set()
+    for raw_d in (dates or []):
+        d_str = str(raw_d or "").strip()[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d_str) and d_str not in seen_d:
+            seen_d.add(d_str)
+            clean_dates.append(d_str)
+    if not clean_dates:
+        return set()
+
+    ncaab_matcher = None
+    if s == "NCAAB" and known_teams:
+        try:
+            from betting_analyst.ncaab_data import build_team_matcher
+
+            ncaab_matcher = build_team_matcher(sorted({str(t) for t in known_teams if t}))
+        except Exception:
+            ncaab_matcher = None
+
+    def _resolve_espn_team(team_obj: dict[str, Any]) -> str | None:
+        cands = [
+            team_obj.get("location"),
+            team_obj.get("shortDisplayName"),
+            team_obj.get("displayName"),
+            team_obj.get("abbreviation"),
+        ]
+        if s == "NCAAB":
+            if ncaab_matcher is not None:
+                from betting_analyst.ncaab_data import resolve_ncaab_team
+
+                for raw_n in cands:
+                    if not raw_n:
+                        continue
+                    hit = resolve_ncaab_team(str(raw_n), ncaab_matcher)
+                    if hit:
+                        return hit
+            return str(cands[0] or cands[2] or "").strip() or None
+        for raw_n in cands:
+            if not raw_n:
+                continue
+            code = normalize_team_code(s, str(raw_n))
+            if code:
+                return code
+        return None
+
+    now_ep = time.time()
+    out: set[tuple[str, frozenset[str]]] = set()
+    for d_str in sorted(clean_dates)[:12]:
+        ymd = d_str.replace("-", "")
+        mem_key = (s, ymd)
+        raw_pairs: list[list[str]] | None = None
+        mem_hit = _NEUTRAL_MEM_CACHE.get(mem_key)
+        if mem_hit and (now_ep - mem_hit[0]) <= ttl_seconds:
+            raw_pairs = mem_hit[1]
+        if raw_pairs is None:
+            cache_path = Path(cache_dir) / f"espn_neutral_{s.lower()}_{ymd}.json"
+            cached = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+            if isinstance(cached, list):
+                raw_pairs = cached
+                _NEUTRAL_MEM_CACHE[mem_key] = (now_ep, raw_pairs)
+        if raw_pairs is None:
+            try:
+                params: dict[str, Any] = {"dates": ymd, "limit": 500}
+                if s == "NCAAB":
+                    params["groups"] = 50
+                resp = requests.get(url, params=params, headers=HTTP_HEADERS, timeout=timeout)
+                resp.raise_for_status()
+                payload = resp.json() or {}
+                extracted: list[list[str]] = []
+                for ev in payload.get("events") or []:
+                    comp = (ev.get("competitions") or [{}])[0]
+                    if not bool(comp.get("neutralSite")):
+                        continue
+                    comps = comp.get("competitors") or []
+                    if len(comps) != 2:
+                        continue
+                    pair_raw: list[str] = []
+                    for c in comps:
+                        t_obj = c.get("team") or {}
+                        pair_raw.append(
+                            json.dumps(
+                                {
+                                    "location": t_obj.get("location"),
+                                    "shortDisplayName": t_obj.get("shortDisplayName"),
+                                    "displayName": t_obj.get("displayName"),
+                                    "abbreviation": t_obj.get("abbreviation"),
+                                }
+                            )
+                        )
+                    extracted.append(pair_raw)
+                raw_pairs = extracted
+                _NEUTRAL_MEM_CACHE[mem_key] = (now_ep, raw_pairs)
+                try:
+                    cache_path = Path(cache_dir) / f"espn_neutral_{s.lower()}_{ymd}.json"
+                    _write_json_cache(cache_path, raw_pairs)
+                except Exception:
+                    pass
+            except Exception:
+                continue
+
+        for pair_raw in raw_pairs or []:
+            if len(pair_raw) != 2:
+                continue
+            resolved: list[str] = []
+            for item in pair_raw:
+                try:
+                    t_obj = json.loads(item) if isinstance(item, str) and item.startswith("{") else {"location": item}
+                except Exception:
+                    t_obj = {"location": str(item)}
+                r_name = _resolve_espn_team(t_obj)
+                if r_name:
+                    resolved.append(r_name)
+            if len(resolved) == 2 and resolved[0] != resolved[1]:
+                out.add((d_str, frozenset(resolved)))
+    return out
+
+
+def is_neutral_site_game(
+    sport: str,
+    event_date: str | None,
+    away_team: str,
+    home_team: str,
+    neutral_pairs: set[tuple[str, frozenset[str]]] | None,
+) -> bool:
+    """Return True if `(event_date, {away_team, home_team})` matches a live ESPN neutral-site game."""
+    if not neutral_pairs or not away_team or not home_team:
+        return False
+    s = str(sport or "").upper()
+    a_key = away_team if s == "NCAAB" else (normalize_team_code(s, away_team) or away_team)
+    h_key = home_team if s == "NCAAB" else (normalize_team_code(s, home_team) or home_team)
+    pair = frozenset({a_key, h_key})
+    d_str = str(event_date or "").strip()[:10]
+    if (d_str, pair) in neutral_pairs:
+        return True
+    # Allow ±1 day tolerance for late-night tipoffs crossing UTC midnight
+    try:
+        dt = pd.Timestamp(d_str)
+        for delta in (-1, 1):
+            alt_d = (dt + pd.Timedelta(days=delta)).strftime("%Y-%m-%d")
+            if (alt_d, pair) in neutral_pairs:
+                return True
+    except Exception:
+        pass
+    return False

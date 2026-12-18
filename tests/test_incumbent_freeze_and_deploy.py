@@ -39,7 +39,7 @@ class TestIncumbentFreezeAndDeployMigration(unittest.TestCase):
         self.assertEqual(active["NFL"]["model_id"], "nfl_v6")
         self.assertEqual(active["NBA"]["model_id"], "nba_v6")
         self.assertEqual(active["NHL"]["model_id"], "nhl_v6")
-        self.assertEqual(active["NCAAB"]["model_id"], "ncaab_v8")
+        self.assertEqual(active["NCAAB"]["model_id"], "ncaab_v9")
         self.assertEqual(active["NFL_PROPS"]["model_id"], "nfl_props_v3")
         # Confirm A11 drift is explicitly recorded for reconciliation
         self.assertTrue(active["NFL"]["reconciled_drift"])

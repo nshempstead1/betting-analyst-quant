@@ -31,7 +31,6 @@ import pandas as pd
 import requests
 from polymarket_us import PolymarketUS
 
-from betting_analyst.clv_quality import should_capture_close
 from betting_analyst.ev_scanner import TEAM_NAME_TO_ABBR, normalize_team_code
 from betting_analyst.model_lab import (
     DEFAULT_CONFIGS_DIR,
@@ -44,15 +43,20 @@ from betting_analyst.ncaab_data import (
     _damp_blowout_pair,
     _reweight_by_season,
     build_team_matcher,
+    compute_ncaab_closeness_weight,
+    compute_ncaab_roster_prior_profile,
     fetch_and_cache_ncaab,
     fetch_espn_ncaab_bpi_cached,
     fetch_raw_ncaab_season,
     load_optional_kenpom_csv,
+    load_optional_ncaab_roster_priors,
     project_kenpom_matchup,
     resolve_ncaab_team,
 )
 from betting_analyst.pregame_intel import (
     build_auto_game_override,
+    fetch_espn_neutral_site_pairs,
+    is_neutral_site_game,
     load_pregame_intel,
 )
 from betting_analyst.sharp_consensus import (
@@ -103,7 +107,7 @@ DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
     "NFL": DEFAULT_CONFIGS_DIR / "nfl_v6.json",
     "NBA": DEFAULT_CONFIGS_DIR / "nba_v6.json",
     "NHL": DEFAULT_CONFIGS_DIR / "nhl_v6.json",
-    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v8.json",
+    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v9.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {
@@ -746,7 +750,9 @@ def _build_latest_sport_state(
 
     ncaab_score_hist: list[tuple[int, GameScoreObs]] = []
     ortg_hist: list[tuple[int, GameScoreObs]] = []
+    closeness_ortg_hist: list[tuple[int, GameScoreObs]] = []
     cur_season_ortg_obs: list[GameScoreObs] = []
+    prev_season_ortg_obs: list[GameScoreObs] = []
     pace_hist: list[tuple[int, GameScoreObs]] = []
     conf_hist: list[tuple[int, GameScoreObs]] = []
     efg_hist: list[tuple[int, GameScoreObs]] = []
@@ -760,6 +766,8 @@ def _build_latest_sport_state(
     )
     team_home_res_sum: dict[str, float] = {}
     team_home_res_cnt: dict[str, int] = {}
+    team_home_ftr_diff: dict[str, list[float]] = {}
+    team_away_ftr_diff: dict[str, list[float]] = {}
     team_cur_season_games: dict[str, int] = {}
 
     nba_sd_ortg_hist: list[tuple[int, GameScoreObs]] = []
@@ -802,15 +810,27 @@ def _build_latest_sport_state(
                 team_home_res_sum[h_t] = team_home_res_sum.get(h_t, 0.0) + imp_hca
                 team_home_res_cnt[h_t] = team_home_res_cnt.get(h_t, 0) + 1
 
+            w_close = compute_ncaab_closeness_weight(
+                h_elo_pre,
+                a_elo_pre,
+                elo.config.home_advantage,
+                elo.config.elo_to_points,
+                h_s - a_s,
+                neutral,
+            )
             pace = float(r.get("actual_pace", 68.5))
             h_o, a_o = 100.0 * h_s / max(45.0, pace), 100.0 * a_s / max(45.0, pace)
             h_sd, a_sd = _damp_blowout_pair(h_s, a_s, cap=18.0, scale=9.0)
             h_od, a_od = _damp_blowout_pair(h_o, a_o, cap=22.0, scale=10.0)
+            h_o_cl, a_o_cl = float(np.clip(h_o, 55.0, 155.0)), float(np.clip(a_o, 55.0, 155.0))
             ncaab_score_hist.append((season_i, GameScoreObs(h_t, a_t, h_sd, a_sd, neutral_site=neutral)))
             o_obs = GameScoreObs(h_t, a_t, h_od, a_od, neutral_site=neutral)
             ortg_hist.append((season_i, o_obs))
+            closeness_ortg_hist.append((season_i, GameScoreObs(h_t, a_t, h_o_cl, a_o_cl, neutral_site=neutral, weight=w_close)))
             if season_i == max_season:
                 cur_season_ortg_obs.append(o_obs)
+            elif season_i == max_season - 1:
+                prev_season_ortg_obs.append(o_obs)
             pace_hist.append((season_i, GameScoreObs(h_t, a_t, pace, pace, neutral_site=True)))
             hc, ac = str(r.get("home_conf", "UNK")), str(r.get("away_conf", "UNK"))
             if hc != ac and hc != "UNK" and ac != "UNK":
@@ -828,6 +848,9 @@ def _build_latest_sport_state(
                     orb_hist.append((season_i, GameScoreObs(h_t, a_t, float(oh_b), float(oa_b), neutral_site=neutral)))
                 if pd.notna(fh) and pd.notna(fa):
                     ftr_hist.append((season_i, GameScoreObs(h_t, a_t, float(fh) * 100.0, float(fa) * 100.0, neutral_site=neutral)))
+                    if not neutral:
+                        team_home_ftr_diff.setdefault(h_t, []).append(float(fh) - float(fa))
+                        team_away_ftr_diff.setdefault(a_t, []).append(float(fa) - float(fh))
         else:
             score_obs.append(GameScoreObs(h_t, a_t, h_s, a_s, neutral_site=neutral))
             if has_raw_eff and eff_cols is not None:
@@ -890,6 +913,8 @@ def _build_latest_sport_state(
     eff_ridge = None
     eff_prefix = eff_cols[2] if eff_cols is not None else None
     sd_ortg_ridge = None
+    closeness_ortg_ridge = None
+    prior_season_net: dict[str, float] = {}
     clean_epa_ridge = None
     pass_epa_ridge = None
     xg_ridge = None
@@ -897,7 +922,14 @@ def _build_latest_sport_state(
     if s == "NCAAB":
         score_ridge = fit_ridge_efficiency(_reweight_by_season(ncaab_score_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl)
         ortg_ridge = fit_ridge_efficiency(_reweight_by_season(ortg_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl) if ortg_hist else None
+        closeness_ortg_ridge = fit_ridge_efficiency(_reweight_by_season(closeness_ortg_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl) if closeness_ortg_hist else None
         cur_ortg_ridge = fit_ridge_efficiency(cur_season_ortg_obs, alpha=16.0, decay_half_life=1600.0) if len(cur_season_ortg_obs) >= 80 else None
+        if len(prev_season_ortg_obs) >= 80:
+            prev_r = fit_ridge_efficiency(prev_season_ortg_obs, alpha=16.0, decay_half_life=1600.0)
+            prior_season_net = {
+                t: float(prev_r.net_rating(t))
+                for t in set(prev_r.offense.keys()) | set(prev_r.defense.keys())
+            }
         pace_ridge = fit_ridge_efficiency(_reweight_by_season(pace_hist[-win:], max_season, prior_sw), alpha=alpha * 1.5, decay_half_life=hl) if pace_hist else None
         conf_ridge = fit_ridge_efficiency(_reweight_by_season(conf_hist[-3000:], max_season, 0.35), alpha=14.0, decay_half_life=600.0) if conf_hist else None
         efg_ridge = fit_ridge_efficiency(_reweight_by_season(efg_hist[-win:], max_season, prior_sw), alpha=18.0, decay_half_life=hl) if len(efg_hist) >= 150 else None
@@ -992,21 +1024,25 @@ def _build_latest_sport_state(
     # otherwise falls back automatically to free keyless ESPN BPI 365-team ratings)
     kenpom_ratings: dict[str, dict[str, float]] = {}
     kenpom_source = ""
+    ncaab_roster_priors: dict[tuple[int, str], dict[str, float]] = {}
     if s == "NCAAB":
+        known_ncaab = sorted(latest.keys())
+        ncaab_roster_priors = load_optional_ncaab_roster_priors(known_teams=known_ncaab)
         ext_cfg = config.get("external_anchors", {})
         kp_rel = str(ext_cfg.get("kenpom_csv_path", "data/kenpom_ratings.csv"))
         kp_path = Path(kp_rel) if Path(kp_rel).is_absolute() else (PROJECT_ROOT / kp_rel)
         if kp_path.exists():
-            kenpom_ratings = load_optional_kenpom_csv(kp_path, sorted(latest.keys()))
+            kenpom_ratings = load_optional_kenpom_csv(kp_path, known_ncaab)
             if kenpom_ratings:
                 kenpom_source = "KenPom"
         if not kenpom_ratings and bool(ext_cfg.get("auto_espn_bpi_fallback", True)):
-            kenpom_ratings = fetch_espn_ncaab_bpi_cached(sorted(latest.keys()))
+            kenpom_ratings = fetch_espn_ncaab_bpi_cached(known_ncaab)
             if kenpom_ratings:
                 kenpom_source = "ESPN_BPI"
 
     return {
         "sport": s,
+        "max_season": max_season,
         "snaps": {t: pd.Series(v) for t, v in latest.items()},
         "recent_dates": recent_dates,
         "elo": elo,
@@ -1014,8 +1050,10 @@ def _build_latest_sport_state(
         "eff_ridge": eff_ridge,
         "eff_prefix": eff_prefix,
         "ortg_ridge": ortg_ridge,
+        "closeness_ortg_ridge": closeness_ortg_ridge,
         "sd_ortg_ridge": sd_ortg_ridge,
         "cur_ortg_ridge": cur_ortg_ridge,
+        "prior_season_net": prior_season_net,
         "pace_ridge": pace_ridge,
         "conf_ridge": conf_ridge,
         "efg_ridge": efg_ridge,
@@ -1031,7 +1069,10 @@ def _build_latest_sport_state(
         "nba_home_streak": nba_home_streak,
         "team_home_res_sum": team_home_res_sum,
         "team_home_res_cnt": team_home_res_cnt,
+        "team_home_ftr_diff": team_home_ftr_diff,
+        "team_away_ftr_diff": team_away_ftr_diff,
         "team_cur_season_games": team_cur_season_games,
+        "ncaab_roster_priors": ncaab_roster_priors,
         "kenpom_ratings": kenpom_ratings,
         "kenpom_source": kenpom_source,
     }
@@ -1164,12 +1205,20 @@ def _project_sport_matchup(
 
     if s == "NCAAB":
         oh, oa = ortg_ridge.project_scores(home, away, neutral_site=neutral_site)
+        onet = ortg_ridge.net_rating(home) - ortg_ridge.net_rating(away)
+        cl_ortg_ridge = state.get("closeness_ortg_ridge")
+        if cl_ortg_ridge is not None:
+            clh, cla = cl_ortg_ridge.project_scores(home, away, neutral_site=neutral_site)
+            clnet = cl_ortg_ridge.net_rating(home) - cl_ortg_ridge.net_rating(away)
+        else:
+            clh, cla, clnet = oh, oa, onet
+
         cur_ortg_ridge = state.get("cur_ortg_ridge")
         if cur_ortg_ridge is not None:
             coh, coa = cur_ortg_ridge.project_scores(home, away, neutral_site=neutral_site)
             conet = cur_ortg_ridge.net_rating(home) - cur_ortg_ridge.net_rating(away)
         else:
-            coh, coa, conet = oh, oa, (ortg_ridge.net_rating(home) - ortg_ridge.net_rating(away))
+            coh, coa, conet = oh, oa, onet
 
         ph = pace_ridge.league_avg_score + pace_ridge.offense.get(home, 0.0)
         pa = pace_ridge.league_avg_score + pace_ridge.offense.get(away, 0.0)
@@ -1191,21 +1240,38 @@ def _project_sport_matchup(
         is_alt = 0 if neutral_site else int(home in HIGH_ALTITUDE_NCAAB_TEAMS)
         if neutral_site:
             v_hca = 0.0
+            ftr_hca_v = 0.0
         else:
             cnt_h = state.get("team_home_res_cnt", {}).get(home, 0)
             sum_h = state.get("team_home_res_sum", {}).get(home, 0.0)
             base_hca = 4.35 if is_alt else 3.55
             v_hca = float(np.clip((sum_h + 14.0 * base_hca) / (cnt_h + 14.0), 1.0, 6.8))
+            hf_l = state.get("team_home_ftr_diff", {}).get(home, [])[-50:]
+            af_l = state.get("team_away_ftr_diff", {}).get(home, [])[-50:]
+            n_f = min(len(hf_l), len(af_l))
+            ftr_hca_v = ((float(np.mean(hf_l)) - float(np.mean(af_l))) * (n_f / (n_f + 22.0))) if n_f >= 4 else 0.0
 
         cur_gp = state.get("team_cur_season_games", {})
         h_sg = int(cur_gp.get(home, 0))
         a_sg = int(cur_gp.get(away, 0))
+        cur_seas = int(state.get("max_season", 2027))
+        prior_net = state.get("prior_season_net", {})
+        roster_priors = state.get("ncaab_roster_priors", {})
+        h_rp_em, h_ret, h_ht, h_ex = compute_ncaab_roster_prior_profile(
+            home, cur_seas, hc_r, prior_net, roster_priors, h_sg
+        )
+        a_rp_em, a_ret, a_ht, a_ex = compute_ncaab_roster_prior_profile(
+            away, cur_seas, ac_r, prior_net, roster_priors, a_sg
+        )
 
         row.update(
             {
                 "ortg_ridge_home": oh,
                 "ortg_ridge_away": oa,
-                "ortg_ridge_net_diff": ortg_ridge.net_rating(home) - ortg_ridge.net_rating(away),
+                "ortg_ridge_net_diff": onet,
+                "closeness_ortg_home": round(clh, 3),
+                "closeness_ortg_away": round(cla, 3),
+                "closeness_ortg_net_diff": round(clnet, 3),
                 "cur_ortg_ridge_home": coh,
                 "cur_ortg_ridge_away": coa,
                 "cur_ortg_ridge_net_diff": conet,
@@ -1225,10 +1291,15 @@ def _project_sport_matchup(
                 "away_luck": round(a_luck, 4),
                 "luck_diff_home": round(h_luck - a_luck, 4),
                 "home_venue_hca": round(v_hca, 3),
+                "home_ftr_hca": round(ftr_hca_v, 5),
                 "altitude_home": is_alt,
                 "home_season_games": h_sg,
                 "away_season_games": a_sg,
                 "min_season_games": min(h_sg, a_sg),
+                "roster_prior_em_diff": round(h_rp_em - a_rp_em, 4),
+                "roster_continuity_diff": round(h_ret - a_ret, 4),
+                "roster_height_diff": round(h_ht - a_ht, 3),
+                "roster_exp_diff": round(h_ex - a_ex, 3),
             }
         )
     else:
@@ -1726,7 +1797,7 @@ def run_paper_snapshot(
     ml_min_p = float(pt.get("ml_min_price", 0.15))
     ml_max_p = float(pt.get("ml_max_price", 0.85))
     min_depth_usd = float(pt.get("min_book_depth_usd", 400.0))
-    max_gap_pct = float(pt.get("max_raw_disagreement_pct", 15.0))
+    max_gap_pct = float(pt.get("max_raw_disagreement_pct", 30.0 if s == "NCAAB" else 25.0))
     stake_check_inj = bool(pt.get("stake_check_injury", False))
     bankroll = float(pt.get("default_bankroll_usd", 1000.0))
     k_mult = float(pt.get("kelly_fraction", 0.25))
@@ -1752,7 +1823,7 @@ def run_paper_snapshot(
     known_teams = set(state["snaps"].keys())
     ncaab_matcher = build_team_matcher(sorted(known_teams)) if s == "NCAAB" else None
     ext_cfg = cfg.get("external_anchors", {})
-    sharp_injury_gap_pct = float(ext_cfg.get("sharp_injury_gap_pct", 12.0))
+    sharp_injury_gap_pct = float(ext_cfg.get("sharp_injury_gap_pct", 28.0 if s == "NCAAB" else 20.0))
     sharp_map, sharp_src = load_live_sharp_consensus(
         s,
         known_ncaab_teams=sorted(known_teams) if s == "NCAAB" else None,
@@ -1776,10 +1847,24 @@ def run_paper_snapshot(
     anchor_str = f" | Anchors: {', '.join(anchor_tags)}" if anchor_tags else ""
     print(f"\n[Polymarket US {s}] Model={model_ver} | Fetched {len(events)} live upcoming game events @ {now_utc}{anchor_str}")
 
-    def _detect_neutral_event(ev_obj: dict[str, Any], manual_ov_d: dict[str, Any] | None) -> bool:
+    espn_neutral_pairs = fetch_espn_neutral_site_pairs(
+        s,
+        {_extract_event_date(ev) for ev in events if _extract_event_date(ev)},
+        known_teams=known_teams,
+    )
+
+    def _detect_neutral_event(
+        ev_obj: dict[str, Any],
+        manual_ov_d: dict[str, Any] | None,
+        event_date_str: str | None = None,
+        away_name: str = "",
+        home_name: str = "",
+    ) -> bool:
         if manual_ov_d and "neutral_site" in manual_ov_d:
             return bool(manual_ov_d["neutral_site"])
         if ev_obj.get("neutralSite") or ev_obj.get("isNeutralSite"):
+            return True
+        if is_neutral_site_game(s, event_date_str, away_name, home_name, espn_neutral_pairs):
             return True
         txt = " ".join(
             str(ev_obj.get(k) or "") for k in ("title", "description", "slug", "subtitle")
@@ -1812,7 +1897,7 @@ def run_paper_snapshot(
         tot_lines = sorted({float(m["line"]) for m in mkts if m["market_type"] == "TOTAL" and m["line"] is not None})
 
         manual_ov = _match_game_override(overrides, mkts[0]["event_slug"], away_c, home_c)
-        is_neutral = _detect_neutral_event(ev, manual_ov)
+        is_neutral = _detect_neutral_event(ev, manual_ov, mkts[0].get("event_date"), away_c, home_c)
         ev_dt_ts = pd.Timestamp(mkts[0]["event_date"])
         h_rest_est, _, _, _ = _compute_schedule_fatigue(state["recent_dates"].get(home_c, []), ev_dt_ts)
         a_rest_est, _, _, _ = _compute_schedule_fatigue(state["recent_dates"].get(away_c, []), ev_dt_ts)
@@ -1844,8 +1929,43 @@ def run_paper_snapshot(
         sim = proj["simulation"]
         drivers_txt = ", ".join(f"{d['feature']}({d['logit_contribution_home']:+.2f})" for d in proj["drivers"][:3])
 
-        # Immutable point-in-time archive row for EVERY matched game (prevents selection bias in future audits)
+        # Play the regular main line for SPREAD & TOTAL (closest to 50c midpoint -> deepest liquidity & Pinnacle match)
+        main_line_by_mtype: dict[str, tuple[float, dict[str, Any]]] = {}
+        for m in mkts:
+            mt_check = m.get("market_type")
+            if mt_check not in {"SPREAD", "TOTAL"}:
+                continue
+            sp_c = (m["yes_ask"] - m["yes_bid"]) * 100.0
+            if sp_c > max_spread_c:
+                continue
+            mid_y = 0.5 * (m["yes_bid"] + m["yes_ask"])
+            if not (main_min_p <= mid_y <= main_max_p):
+                continue
+            dist = abs(mid_y - 0.5) + (0.0 if (0.38 <= mid_y <= 0.62) else 1.0)
+            prev_ml = main_line_by_mtype.get(mt_check)
+            if prev_ml is None or dist < prev_ml[0]:
+                main_line_by_mtype[mt_check] = (dist, m)
+        allowed_main_slugs = {
+            mt_k: str(mkt_v.get("market_slug") or "")
+            for mt_k, (_, mkt_v) in main_line_by_mtype.items()
+            if mkt_v.get("market_slug")
+        }
+
+        # Immutable point-in-time archive row for EVERY matched game (powers Full Projections Explorer + unbiased audits)
         ml_mkt = next((m for m in mkts if m["market_type"] == "ML"), None)
+        sp_mkt = main_line_by_mtype["SPREAD"][1] if "SPREAD" in main_line_by_mtype else None
+        tot_mkt = main_line_by_mtype["TOTAL"][1] if "TOTAL" in main_line_by_mtype else None
+        sp_away_prob = None
+        if sp_mkt and sp_mkt.get("line") is not None:
+            sp_info_a = (sim.get("spreads") or {}).get(f"{-float(sp_mkt['line']):+.1f}")
+            if sp_info_a:
+                sp_away_prob = round(float(sp_info_a["away_cover_no_push"]), 4)
+        tot_over_prob = None
+        if tot_mkt and tot_mkt.get("line") is not None:
+            tot_info_a = (sim.get("totals") or {}).get(f"{float(tot_mkt['line']):.1f}")
+            if tot_info_a:
+                tot_over_prob = round(float(tot_info_a["over_no_push"]), 4)
+
         ml_sharp = (
             lookup_sharp_market_prob(
                 sharp_map, away_c, home_c, market_type="ML", side="NO", line=None, yes_is_home=False, event_date=mkts[0]["event_date"]
@@ -1869,33 +1989,26 @@ def run_paper_snapshot(
                 "pillar_probs": proj.get("pillar_probs"),
                 "exp_home": proj["exp_home"],
                 "exp_away": proj["exp_away"],
+                "margin_std": round(float(getattr(ens, "margin_std", 0.0) or 0.0), 3) or None,
+                "total_std": round(float(getattr(ens, "total_std", 0.0) or 0.0), 3) or None,
+                "ml_market_slug": ml_mkt["market_slug"] if ml_mkt else None,
                 "pm_ml_yes_bid": ml_mkt["yes_bid"] if ml_mkt else None,
                 "pm_ml_yes_ask": ml_mkt["yes_ask"] if ml_mkt else None,
                 "sharp_home_prob": round(float(ml_sharp["sharp_prob"]), 4) if ml_sharp else None,
+                "spread_market_slug": sp_mkt["market_slug"] if sp_mkt else None,
+                "main_spread_away_line": sp_mkt["line"] if sp_mkt else None,
+                "main_spread_yes_bid": sp_mkt["yes_bid"] if sp_mkt else None,
+                "main_spread_yes_ask": sp_mkt["yes_ask"] if sp_mkt else None,
+                "main_spread_away_prob": sp_away_prob,
+                "total_market_slug": tot_mkt["market_slug"] if tot_mkt else None,
+                "main_total_line": tot_mkt["line"] if tot_mkt else None,
+                "main_total_yes_bid": tot_mkt["yes_bid"] if tot_mkt else None,
+                "main_total_yes_ask": tot_mkt["yes_ask"] if tot_mkt else None,
+                "main_total_over_prob": tot_over_prob,
+                "drivers_summary": drivers_txt,
                 "pregame_notes": proj.get("override_notes", ""),
             }
         )
-
-        # Play the regular main line for SPREAD & TOTAL (closest to 50c midpoint -> deepest liquidity & Pinnacle match)
-        main_line_slug_by_mtype: dict[str, tuple[float, str]] = {}
-        for m in mkts:
-            mt_check = m.get("market_type")
-            if mt_check not in {"SPREAD", "TOTAL"}:
-                continue
-            sp_c = (m["yes_ask"] - m["yes_bid"]) * 100.0
-            if sp_c > max_spread_c:
-                continue
-            mid_y = 0.5 * (m["yes_bid"] + m["yes_ask"])
-            # Prefer regular lines inside [0.38, 0.62]; only fall back to [main_min_p, main_max_p] if none exist
-            if not (main_min_p <= mid_y <= main_max_p):
-                continue
-            dist = abs(mid_y - 0.5) + (0.0 if (0.38 <= mid_y <= 0.62) else 1.0)
-            prev_ml = main_line_slug_by_mtype.get(mt_check)
-            if prev_ml is None or dist < prev_ml[0]:
-                main_line_slug_by_mtype[mt_check] = (dist, str(m.get("market_slug") or ""))
-        allowed_main_slugs = {
-            mt_k: slug_v for mt_k, (_, slug_v) in main_line_slug_by_mtype.items() if slug_v
-        }
 
         # Keep at most the single best regular-line candidate per (game, market_type)
         best_per_game_mtype: dict[str, dict[str, Any]] = {}
@@ -2256,20 +2369,37 @@ def format_paper_card(trades: Sequence[dict[str, Any]], top_n: int = 15) -> str:
     return "\n".join(lines)
 
 
+def _parse_utc_iso(ts: Any) -> datetime | None:
+    s = str(ts or "").strip()
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
 def capture_closing_prices(ledger_path: Path = DEFAULT_LEDGER_DIR / "ncaab_paper_ledger.jsonl") -> int:
-    """Refresh live Polymarket US /bbo for all PENDING paper trades to record Closing Line Value (CLV)."""
+    """Refresh live Polymarket US /bbo for pre-tipoff PENDING paper trades to record Closing Line Value (CLV)."""
     records = _load_ledger(ledger_path)
     if not records:
         print(f"No paper trades found in {ledger_path}.")
         return 0
     client = PolymarketUS()
-    now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_dt = datetime.now(timezone.utc)
+    now_utc = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     updated = 0
+    skipped_started = 0
     for r in records:
         if r.get("status") != "PENDING":
             continue
-        if not should_capture_close(r):
-            continue  # game already started: never overwrite the pre-start close with an in-play quote
+        start_dt = _parse_utc_iso(r.get("start_time"))
+        if start_dt is not None and now_dt >= start_dt:
+            skipped_started += 1
+            continue
         try:
             bb, ba, _, _ = _fetch_pm_us_bbo_and_depth(client, r["market_slug"])
             if bb is None or ba is None:
@@ -2290,7 +2420,10 @@ def capture_closing_prices(ledger_path: Path = DEFAULT_LEDGER_DIR / "ncaab_paper
         except Exception:
             continue
     _save_ledger(ledger_path, records)
-    print(f"[CLV Capture] Updated closing BBO for {updated} pending paper trades ({ledger_path.name}) @ {now_utc}")
+    print(
+        f"[CLV Capture] Updated pre-tipoff closing BBO for {updated} pending trades "
+        f"(skipped {skipped_started} already started) ({ledger_path.name}) @ {now_utc}"
+    )
     return updated
 
 

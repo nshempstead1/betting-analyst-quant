@@ -302,12 +302,14 @@ def score_best_value_play(
     rec: dict[str, Any],
     *,
     model_weight_with_sharp: float | None = None,
-    sharp_injury_gap_pct: float = 12.0,
-    pm_injury_gap_pct: float = 15.0,
+    sharp_injury_gap_pct: float | None = None,
+    pm_injury_gap_pct: float | None = None,
     theta: float = DEFAULT_TAKER_FEE_THETA,
 ) -> dict[str, Any]:
     """Combine Prediction Model + Pinnacle Sharp into one unified fair prob, signal tag & Value Score."""
     sport = str(rec.get("sport") or "").upper()
+    eff_sharp_gap = float(sharp_injury_gap_pct) if sharp_injury_gap_pct is not None else (28.0 if sport == "NCAAB" else 20.0)
+    eff_pm_gap = float(pm_injury_gap_pct) if pm_injury_gap_pct is not None else (30.0 if sport == "NCAAB" else 25.0)
     side = str(rec.get("side") or "YES").upper()
     tick = _safe_float(rec.get("tick"), 0.01) or 0.01
     ask = _safe_float(rec.get("price_paid"), 0.5) or 0.5
@@ -369,11 +371,11 @@ def score_best_value_play(
     raw_vs_sharp_gap = (abs(raw_model - float(sharp_prob)) * 100.0) if has_sharp else 0.0
     orig_tier = str(rec.get("confidence_tier") or "")
 
-    # Quarantine if severe unmodeled lineup/injury/weather divergence
+    # Quarantine only on extreme unmodeled injury/goalie/data outliers (NCAAB has no starting lineups; NBA/NFL/NHL already price live injuries & goalies)
     is_quarantined = (
         orig_tier == "CHECK INJURY"
-        or raw_vs_pm_gap > pm_injury_gap_pct
-        or (has_sharp and raw_vs_sharp_gap > sharp_injury_gap_pct)
+        or raw_vs_pm_gap > eff_pm_gap
+        or (has_sharp and raw_vs_sharp_gap > eff_sharp_gap)
     )
 
     if is_quarantined:
@@ -381,7 +383,7 @@ def score_best_value_play(
         signal_rank = 0
         reason = (
             f"Model ({raw_model*100:.1f}%) vs Sharp ({float(sharp_prob)*100:.1f}%) gap {raw_vs_sharp_gap:.1f}%"
-            if (has_sharp and raw_vs_sharp_gap > sharp_injury_gap_pct)
+            if (has_sharp and raw_vs_sharp_gap > eff_sharp_gap)
             else f"Model ({raw_model*100:.1f}%) vs PM Mid ({pm_mid*100:.1f}%) gap {raw_vs_pm_gap:.1f}%"
         )
     elif has_sharp and (sharp_edge_c is not None and sharp_edge_c > 0.0) and model_edge_c > 0.0:

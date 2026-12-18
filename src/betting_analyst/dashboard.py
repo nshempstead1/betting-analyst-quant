@@ -37,6 +37,7 @@ from betting_analyst.agent_models import build_agent_models, claude_board_record
 from betting_analyst.best_value import rank_best_value_bets, rank_pure_model_plays
 from betting_analyst.clv_quality import gross_clv_cents, is_valid_close
 from betting_analyst.edge_evidence import edge_evidence
+from betting_analyst.trade_gate import fill_ask_size_from_book, gate_play, gate_validation, summarize_gate
 from betting_analyst.book_edge import (
     enrich_model_plays_with_cached_pinnacle,
     load_latest_book_edge,
@@ -1506,6 +1507,18 @@ def build_dashboard_payload(
                 )
                 b.update(adv)
 
+    # Trade Gate (advisory, unvalidated): score every candidate play and explain pass / skip. Never places or changes an order.
+    try:
+        _gate_now = datetime.now(timezone.utc)
+        for _coll in (model_plays, best_value_bets, book_edge_plays):
+            for _p in _coll:
+                fill_ask_size_from_book(_p, (ws_live_books or {}).get(str(_p.get("market_slug") or "")))
+                _p["gate"] = gate_play(_p, now=_gate_now)
+        trade_gate_data = summarize_gate({"model_plays": model_plays, "best_value": best_value_bets, "pinnacle_edge": book_edge_plays})
+        trade_gate_data["validation"] = gate_validation([t for t in clean_trades if t.get("status") in {"WON", "LOST"}])
+    except Exception as exc:  # the gate must never break the overview
+        trade_gate_data = {"advisory_only": True, "unvalidated": True, "screened": 0, "passed": 0, "by_source": {}, "error": str(exc)}
+
     quarantined_plays = [
         x
         for x in rank_best_value_bets(
@@ -1655,6 +1668,7 @@ def build_dashboard_payload(
         "live_quotes_meta": dict(_LIVE_POLLER_META),
         "market_maker": market_maker_data,
         "edge_evidence": edge_evidence_data,
+        "trade_gate": trade_gate_data,
         "model_arena": arena_payload,
         "agent_models": agent_models_data,
         "projections_count": _count_upcoming_slate_projections(),
@@ -2070,6 +2084,7 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="mds-arena" class="sp-btn" onclick="showTab('arena')">Arena</button>
           <button id="mds-books" class="sp-btn" onclick="showTab('books')">Pinnacle</button>
         </div>
+        <div id="gate-funnel" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;"></div>
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2090,6 +2105,7 @@ DASHBOARD_HTML = """<!doctype html>
               <option value="PURE">Pure Model +EV Only</option>
             </select>
             <button id="btn-best-only" class="qbtn hidden" onclick="toggleBestOnly()">+ Include Other Books</button>
+            <button id="btn-gate-only" class="qbtn" onclick="toggleGateOnly()" title="Trade Gate (advisory, unvalidated): show only plays that pass the screen">Gate: all plays</button>
             <select id="bv-date" onchange="renderBestValue()">
               <option value="ALL">All Days</option>
             </select>
@@ -2812,6 +2828,7 @@ let CUR_DESK_MODE = 'model'; // 'model' (pure prediction model) | 'books' (raw s
 let CUR_BREAK = 'by_sport_clean';
 let CUR_BV_SPORT = 'ALL';
 let BEST_ONLY = false;
+let GATE_ONLY = false;
 let CUR_SLIP_TAB = 'straight';
 let BOARD_LIMIT = 20;
 let RR_MODE = '2';
@@ -4627,6 +4644,12 @@ function renderAccount(acct) {
 }
 
 function setBvSport(sp) { CUR_BV_SPORT = sp; renderBestValue(); }
+function toggleGateOnly() {
+  GATE_ONLY = !GATE_ONLY;
+  const b = document.getElementById('btn-gate-only');
+  if (b) { b.classList.toggle('active', GATE_ONLY); b.textContent = GATE_ONLY ? 'Gate: passed only' : 'Gate: all plays'; }
+  renderBestValue();
+}
 function toggleBestOnly() { BEST_ONLY = !BEST_ONLY; document.getElementById('btn-best-only').classList.toggle('active', BEST_ONLY); renderBestValue(); }
 function setBoardLimit(v) { BOARD_LIMIT = Math.max(1, parseInt(v, 10) || 8); renderBestValue(); }
 function showMorePlays(n) { BOARD_LIMIT = n >= 999 ? 999 : BOARD_LIMIT + n; if (BOARD_LIMIT >= 999) document.getElementById('bv-limit').value = '999'; renderBestValue(); }
@@ -5152,6 +5175,9 @@ function renderBestValue() {
   if (MIN_EDGE > 0) {
     list = list.filter(p => _rowMetrics(p).edgeDisp >= MIN_EDGE - 1e-9);
   }
+  if (GATE_ONLY) {
+    list = list.filter(p => p.gate && p.gate.passed);
+  }
   if (searchQ) {
     list = list.filter(p => `${p.selection||''} ${p.matchup||''} ${p.sport||''} ${p.book_label||''} ${p.pregame_notes||''} ${p.proj_display||''}`.toLowerCase().includes(searchQ));
   }
@@ -5272,9 +5298,10 @@ function renderBestValue() {
       ? `<span class="badge ${ac.agree_count >= ac.total_llms ? 'b-gold' : 'b-sharp'}" title="Claude ${ac.claude_prob!=null?(ac.claude_prob*100).toFixed(1)+'%':'—'} • OpenAI ${ac.openai_prob!=null?(ac.openai_prob*100).toFixed(1)+'%':'—'} • Gemini ${ac.gemini_prob!=null?(ac.gemini_prob*100).toFixed(1)+'%':'—'} (Ens ${ac.ensemble_prob!=null?(ac.ensemble_prob*100).toFixed(1)+'%':'—'})">${ac.agree_count}/${ac.total_llms} LLMs</span>`
       : '';
     const agentBadge = p.agent_name ? `<span class="badge b-gold" title="${escHtml(p.agent_name)} forward-test model (${escHtml(p.model_version || '')}). Probability: ${p.prob_source === 'pinnacle_anchor' ? 'Pinnacle fair price (Claude v3 anchor)' : 'Claude model'}. Its own backtests trail the closing line; not an Antigravity model.">${escHtml(p.agent_name)}</span>` : '';
+    const gateBadge = p.gate ? `<span class="badge ${p.gate.passed ? 'b-ap' : (p.gate.blocks.length ? 'b-inj' : 'b-sharp')}" title="${escHtml(_gateTitle(p.gate))}">Gate ${Math.round(p.gate.score)}${p.gate.blocks.length ? ' &#10007;' : (p.gate.passed ? ' &#10003;' : '')}</span>` : '';
     const extraTag = isBooks
-      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${execBadge} ${thinAskBadge}`
-      : `${agentBadge} ${execBadge} ${arenaBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
+      ? `<span class="badge ${p.has_pinnacle?'b-gold':'b-spt'}">${escHtml(p.book_label || 'Book')}</span> ${gateBadge} ${execBadge} ${thinAskBadge}`
+      : `${gateBadge} ${agentBadge} ${execBadge} ${arenaBadge} ${thinAskBadge} ${p.lineup_check ? `<span class="badge b-inj" title="Model differs >12% from PM mid — verify lineup/injury">Check Lineup</span>` : ''}`;
     const btnHtml = `<button class="bet-btn ${inSlip?'added':''}" onclick="toggleSlip('${p.market_slug}', event)">${inSlip ? '✓ Added' : '+ Bet'}</button>`;
 
     return `<div class="pick-row ${inSlip?'selected':''}" onclick="openPlayModal('${p.market_slug}')">
@@ -5691,7 +5718,7 @@ function renderEdgeEvidence() {
 
 // Refresh the evidence card whenever the record tab is rendered (wrapper keeps the shared refresh() lines untouched).
 const _evOrigRenderRecord = renderRecord;
-renderRecord = function(d) { _evOrigRenderRecord(d); renderEdgeEvidence(); };
+renderRecord = function(d) { _evOrigRenderRecord(d); renderEdgeEvidence(); renderGateFunnel(); };
 
 function logit(p) { const c = Math.min(1-1e-6, Math.max(1e-6, p)); return Math.log(c/(1-c)); }
 function sigmoid(x) { return 1/(1+Math.exp(-x)); }
@@ -5930,6 +5957,34 @@ function renderAgents() {
   document.getElementById('ag-plays-tbl').innerHTML = _agPlaysTable(a);
   document.getElementById('ag-cmp-tbl').innerHTML = _agCompare(am);
   document.getElementById('ag-sources').innerHTML = (am.sources || []).map(s => `${s.ok ? 'OK' : 'MISSING'} ${escHtml(s.name)} (${s.ok ? _agAge(s.age_sec) : escHtml(s.note || 'unavailable')})`).join(' &nbsp;|&nbsp; ') + ' &nbsp;|&nbsp; ' + escHtml(am.disclaimer || '');
+}
+
+// =========================================================================
+// TRADE GATE (ADVISORY, UNVALIDATED): SCREEN -> SCORE -> PASS / SKIP WITH REASONS
+// =========================================================================
+function _gateTitle(g) {
+  const nl = String.fromCharCode(10);
+  const head = `Trade Gate ${g.score}/100 (pass >= ${g.threshold}) - ${g.passed ? 'PASSED' : 'SKIPPED'} - unvalidated v1`;
+  const blocks = (g.blocks || []).map(b => 'BLOCK: ' + b);
+  const caps = (g.caps || []).map(c => 'CAP: ' + c);
+  const rows = (g.checks || []).map(c => `${c.label}: ${c.score === null ? 'n/a' : Math.round(c.points) + '/' + c.weight} - ${c.detail}`);
+  return [head].concat(blocks, caps, rows).join(nl);
+}
+function renderGateFunnel() {
+  const el = document.getElementById('gate-funnel');
+  if (!el) return;
+  const tg = DATA && DATA.trade_gate;
+  if (!tg || !tg.screened) { el.innerHTML = '<b>Trade Gate</b> <span class="sub">no plays screened right now</span>'; return; }
+  const by = Object.entries(tg.by_source || {}).map(([k, v]) => `${k.replace('_', ' ')}: <b>${v.passed}</b>/${v.screened}`).join(' &bull; ');
+  const why = (tg.top_skip_reasons || []).slice(0, 3).map(r => `${escHtml(r[0])} (${r[1]})`).join('; ');
+  const v = tg.validation || {};
+  const gr = v.groups || {};
+  const pa = gr.passed || {}, sk = gr.skipped_verified || {};
+  const roi = x => (x.taker_roi_pct === null || x.taker_roi_pct === undefined) ? 'n/a' : x.taker_roi_pct.toFixed(1) + '%';
+  el.innerHTML = `<b>Trade Gate</b> <span class="pill warn" title="Weights and threshold are reasoned from the research, not fitted to outcomes">advisory &bull; unvalidated</span>
+    Screened <b>${tg.screened}</b>, passed <b>${tg.passed}</b> (${tg.pass_rate_pct ?? 0}%). ${by ? '<span class="sub">' + by + '</span>' : ''}
+    ${why ? '<div class="sub" style="margin-top:4px;">Top reasons skipped: ' + why + '</div>' : ''}
+    <div class="sub" style="margin-top:4px;">Backtest on settled bets: ${escHtml(v.verdict_text || 'n/a')} Passed n=${pa.n ?? 0} ROI ${roi(pa)} vs skipped n=${sk.n ?? 0} ROI ${roi(sk)}. Use it to skip, never to size up.</div>`;
 }
 
 function renderModelTracking() {

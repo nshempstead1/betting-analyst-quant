@@ -555,6 +555,56 @@ class TestProjectionsExplorer(unittest.TestCase):
         self.assertEqual(calls[1]["params"]["limit"], 100)
         self.assertIn('"property":"playerId"', calls[1]["params"]["sort"])
 
+    def test_espn_neutral_site_detection(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from betting_analyst.pregame_intel import (
+            _NEUTRAL_MEM_CACHE,
+            fetch_espn_neutral_site_pairs,
+            is_neutral_site_game,
+        )
+
+        _NEUTRAL_MEM_CACHE.clear()
+        fake_payload = {
+            "events": [
+                {
+                    "competitions": [
+                        {
+                            "neutralSite": True,
+                            "competitors": [
+                                {"team": {"location": "North Carolina", "displayName": "North Carolina Tar Heels"}},
+                                {"team": {"location": "Kentucky", "displayName": "Kentucky Wildcats"}},
+                            ],
+                        }
+                    ]
+                },
+                {
+                    "competitions": [
+                        {
+                            "neutralSite": False,
+                            "competitors": [
+                                {"team": {"location": "High Point", "displayName": "High Point Panthers"}},
+                                {"team": {"location": "LSU", "displayName": "LSU Tigers"}},
+                            ],
+                        }
+                    ]
+                },
+            ]
+        }
+
+        resp = MagicMock()
+        resp.raise_for_status.return_value = None
+        resp.json.return_value = fake_payload
+        with tempfile.TemporaryDirectory() as td, patch("requests.get", return_value=resp):
+            pairs = fetch_espn_neutral_site_pairs(
+                "NCAAB",
+                ["2026-12-19"],
+                known_teams=["North Carolina", "Kentucky", "High Point", "LSU"],
+                cache_dir=td,
+            )
+        self.assertTrue(is_neutral_site_game("NCAAB", "2026-12-19", "North Carolina", "Kentucky", pairs))
+        self.assertTrue(is_neutral_site_game("NCAAB", "2026-12-19", "Kentucky", "North Carolina", pairs))
+        self.assertFalse(is_neutral_site_game("NCAAB", "2026-12-19", "High Point", "LSU", pairs))
+
 
 if __name__ == "__main__":
     unittest.main()

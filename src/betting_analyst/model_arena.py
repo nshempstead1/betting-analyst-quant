@@ -40,7 +40,12 @@ from betting_analyst.pm_us_paper import (
     polymarket_us_fee_adj_ev_pct,
     resolve_pm_us_team,
 )
-from betting_analyst.pregame_intel import build_auto_game_override, load_pregame_intel
+from betting_analyst.pregame_intel import (
+    build_auto_game_override,
+    fetch_espn_neutral_site_pairs,
+    is_neutral_site_game,
+    load_pregame_intel,
+)
 from betting_analyst.sharp_consensus import lookup_sharp_market_prob
 from betting_analyst.ncaab_data import build_team_matcher, fetch_and_cache_ncaab
 from betting_analyst.stage3_ingest import (
@@ -620,6 +625,11 @@ def run_arena_snapshot(
                     llm_weights[pr] = 1.0 / float(ll)
 
             ref_state = next(iter(fitted.values()))[2]
+            espn_neutral_pairs = fetch_espn_neutral_site_pairs(
+                sp,
+                {str(ev.get("startTime") or "")[:10] for ev in events if ev.get("startTime")},
+                known_teams=known_teams,
+            )
             for ev_idx, ev in enumerate(events):
                 teams = _extract_event_teams(ev)
                 if not teams:
@@ -638,6 +648,7 @@ def run_arena_snapshot(
                 is_neutral = bool(
                     ev.get("neutralSite")
                     or ev.get("isNeutralSite")
+                    or is_neutral_site_game(sp, mkts[0].get("event_date"), away_c, home_c, espn_neutral_pairs)
                     or any(
                         kw in ev_txt
                         for kw in (

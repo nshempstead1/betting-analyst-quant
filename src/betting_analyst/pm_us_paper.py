@@ -52,6 +52,8 @@ from betting_analyst.ncaab_data import (
 )
 from betting_analyst.pregame_intel import (
     build_auto_game_override,
+    fetch_espn_neutral_site_pairs,
+    is_neutral_site_game,
     load_pregame_intel,
 )
 from betting_analyst.sharp_consensus import (
@@ -1775,10 +1777,24 @@ def run_paper_snapshot(
     anchor_str = f" | Anchors: {', '.join(anchor_tags)}" if anchor_tags else ""
     print(f"\n[Polymarket US {s}] Model={model_ver} | Fetched {len(events)} live upcoming game events @ {now_utc}{anchor_str}")
 
-    def _detect_neutral_event(ev_obj: dict[str, Any], manual_ov_d: dict[str, Any] | None) -> bool:
+    espn_neutral_pairs = fetch_espn_neutral_site_pairs(
+        s,
+        {_extract_event_date(ev) for ev in events if _extract_event_date(ev)},
+        known_teams=known_teams,
+    )
+
+    def _detect_neutral_event(
+        ev_obj: dict[str, Any],
+        manual_ov_d: dict[str, Any] | None,
+        event_date_str: str | None = None,
+        away_name: str = "",
+        home_name: str = "",
+    ) -> bool:
         if manual_ov_d and "neutral_site" in manual_ov_d:
             return bool(manual_ov_d["neutral_site"])
         if ev_obj.get("neutralSite") or ev_obj.get("isNeutralSite"):
+            return True
+        if is_neutral_site_game(s, event_date_str, away_name, home_name, espn_neutral_pairs):
             return True
         txt = " ".join(
             str(ev_obj.get(k) or "") for k in ("title", "description", "slug", "subtitle")
@@ -1811,7 +1827,7 @@ def run_paper_snapshot(
         tot_lines = sorted({float(m["line"]) for m in mkts if m["market_type"] == "TOTAL" and m["line"] is not None})
 
         manual_ov = _match_game_override(overrides, mkts[0]["event_slug"], away_c, home_c)
-        is_neutral = _detect_neutral_event(ev, manual_ov)
+        is_neutral = _detect_neutral_event(ev, manual_ov, mkts[0].get("event_date"), away_c, home_c)
         ev_dt_ts = pd.Timestamp(mkts[0]["event_date"])
         h_rest_est, _, _, _ = _compute_schedule_fatigue(state["recent_dates"].get(home_c, []), ev_dt_ts)
         a_rest_est, _, _, _ = _compute_schedule_fatigue(state["recent_dates"].get(away_c, []), ev_dt_ts)

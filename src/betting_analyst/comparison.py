@@ -123,6 +123,13 @@ def scan(sport, errors):
     cache = STATE / "cache"
     df = pd.read_csv(cache / paper.SPORT_CACHE_FILES[sport])
     intel = paper.load_pregame_intel(sport, cache_dir=cache)
+    df_teams = set(df["home_team"].dropna().astype(str)) | set(df["away_team"].dropna().astype(str))
+    neutral_pairs = paper.fetch_espn_neutral_site_pairs(
+        sport,
+        {g.get("date") for g in games if g.get("date")},
+        known_teams=df_teams,
+        cache_dir=cache,
+    )
     for key in ("codex","original","claude"):
         try:
             if key == "claude":
@@ -150,6 +157,8 @@ def scan(sport, errors):
                     raise ValueError("unmatched team")
                 if g.setdefault("teams",[away,home]) != [away,home]:
                     raise ValueError("team mismatch")
+                if not g["neutral"] and paper.is_neutral_site_game(sport, g.get("date"), away, home, neutral_pairs):
+                    g["neutral"] = True
                 if key=="claude":
                     fc = model.project(away,home,g["start"],g["neutral"])
                     if not fc:

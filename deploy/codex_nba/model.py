@@ -39,12 +39,12 @@ TEAMS = [
 TEAM = {x: str(1610612737 + i) for i, x in enumerate(TEAMS)}
 
 
-def over(mean):
+def over(mean, threshold=20):
     # Negative binomial scoring distribution, variance = mean + mean^2/10.
     p = 10 / (10 + mean)
     term = p**10
     cdf = term
-    for i in range(1, 20):
+    for i in range(1, threshold):
         term *= ((i + 9) / i) * (1 - p)
         cdf += term
     return float(np.clip(1 - cdf, 0, 1))

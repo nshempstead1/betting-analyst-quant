@@ -9,6 +9,7 @@ StateDirectory=edge-codex-nba
 StateDirectoryMode=0750
 WorkingDirectory=/var/lib/edge-codex-nba
 ExecStart=/opt/edge-nba-venv/bin/python -B /opt/betting-analyst-quant/deploy/codex_nba/live.py
+ExecStart=/opt/edge-nba-venv/bin/python -B /opt/betting-analyst-quant/deploy/codex_nba/prices.py
 Environment=POLYMARKET_LIVE_TRADING=0 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 NoNewPrivileges=true
 PrivateTmp=true

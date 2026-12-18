@@ -1,7 +1,8 @@
 [Unit]
-Description=Update NBA projection data every five minutes
+Description=Update NBA projection data every two minutes
 [Timer]
-OnCalendar=*:0/5
+OnCalendar=*:0/2
+AccuracySec=5s
 Persistent=true
 [Install]
 WantedBy=timers.target

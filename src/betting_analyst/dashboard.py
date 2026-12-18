@@ -256,6 +256,38 @@ def _search_live_pm_us_markets(query: str, sport_filter: str = "ALL", limit: int
     return {"ok": True, "checked_utc": now_utc, "results": matches[:limit]}
 
 
+def _codex_prop_book(slug: str) -> dict:
+    """Check both public feeds for a specific NBA threshold before preview."""
+    import re
+    import urllib.request
+
+    if not re.fullmatch(r"astatc-nba-[a-z0-9-]{5,130}-pts-[a-z0-9-]+-gte[1-9][0-9]?", slug):
+        raise ValueError("Invalid NBA points contract")
+    def read(kind):
+        url = f"https://gateway.polymarket.us/v1/markets/{slug}/{kind}"
+        with urllib.request.urlopen(url, timeout=5) as response:
+            data = json.load(response)["marketData"]
+        if data["marketSlug"] != slug:
+            raise ValueError("Wrong contract")
+        return data
+
+    book = read("book")
+    bbo = read("bbo")
+    if book["state"] != "MARKET_STATE_OPEN":
+        raise ValueError("Market closed")
+    bid = float(bbo["bestBid"]["value"])
+    ask = float(bbo["bestAsk"]["value"])
+    if not 0 < bid < ask < 1:
+        raise ValueError("Invalid spread")
+    return {
+        "ok": True, "book_ok": True, "status": "MARKET_STATUS_OPEN", "market_slug": slug,
+        "checked_utc": datetime.now(timezone.utc).isoformat(),
+        "yes_ask": ask, "no_ask": round(1 - bid, 6),
+        "yes_asks": [{"price": float(book["offers"][0]["px"]["value"]), "contracts": float(book["offers"][0]["qty"])}],
+        "no_asks": [{"price": round(1 - float(book["bids"][0]["px"]["value"]), 6), "contracts": float(book["bids"][0]["qty"])}],
+    }
+
+
 def _fetch_live_pm_us_book(slug: str) -> dict[str, Any]:
     """Strictly keyless public live order book + BBO + tick metadata for any Polymarket US market slug (cached 5s)."""
     mslug = str(slug or "").strip()
@@ -2339,6 +2371,22 @@ DASHBOARD_HTML = """<!doctype html>
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
+        <section hidden id="cx-props" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <b style="font-size:16px;margin-right:auto">NBA · Model +EV props</b>
+            <select aria-label="Points threshold" id="cx-line" onchange="cxFilter()"><option value="20">20+ points</option><option value="0">All point lines</option></select>
+            <select aria-label="Prop group" id="cx-risk" onchange="cxFilter()"><option value="main">Standard</option><option value="review">Needs review</option></select>
+          </div>
+          <p class="sub" id="cx-quote-time" role="status"></p>
+          <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
+            <input id="cx-find" type="text" placeholder="Player or team" aria-label="Find player or team" oninput="cxFilter()" style="width:135px">
+            <label>Contracts <input id="cx-qty" type="number" min="1" step="1" value="1" style="width:64px"></label>
+          </div>
+          <div id="cx-rows"></div>
+          <button class="qbtn" id="cx-more" hidden onclick="cxLimit+=8;cxDraw()">Show more</button>
+          <div class="sub" style="margin-top:8px">Model estimates only. Cost includes the full rounded API fee for one contract. No rebate assumed. Price and available size checked again before confirmation. Only 20+ was backtested. A DNP can settle at fair market price.</div>
+          <div role="status" id="cx-msg" class="warn"></div>
+        </section>
         <section id="cx-rotation" hidden style="min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px">
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
             <b style="font-size:15px">NBA · Teammate projections</b>
@@ -3787,8 +3835,68 @@ function renderQuant(body, board, key) {
     </tr></thead><tbody>${table}</tbody></table></div>`:
       '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
 }
+let cxLimit=5,cxBusy=false;
+function cxFilter(){cxLimit=5;cxDraw();}
+function cxFresh(p){
+ const age=Date.now()-Date.parse(p.checked);
+ return age>=-15000 && age<180000 && Date.parse(p.start)>Date.now() &&
+ Math.abs(Date.now()-Date.parse(rotationData?.report))<90*60000 &&
+ rotationData?.generated===rotationData?.quotes?.generated;
+}
+function cxDraw(){
+ const box=document.getElementById('cx-props');
+ if(box.hidden)return;
+ const rows=document.getElementById('cx-rows'),label=document.getElementById('cx-quote-time'),more=document.getElementById('cx-more');
+ rows.replaceChildren();more.hidden=true;
+ const q=rotationData?.quotes;
+ if(!q || !q.events || q.generated!==rotationData.generated || Math.abs(Date.now()-Date.parse(q.checked))>=180000 || !(Math.abs(Date.now()-Date.parse(rotationData.report))<90*60000)){
+ label.textContent=rotationData?.games===0?'No upcoming NBA games today.':'Waiting for current Polymarket US prices and projections.';return;}
+ const line=Number(document.getElementById('cx-line').value),find=document.getElementById('cx-find').value.trim().toLowerCase();
+ const pool=q.plays.filter(p=>cxFresh(p)&&(!line||p.line===line)&&(p.name+' '+p.game).toLowerCase().includes(find));
+ const review=document.getElementById('cx-risk').value==='review';
+ const visible=pool.filter(p=>Boolean(p.flags.length)===review);
+ label.textContent=visible.length+' shown by filter · '+pool.filter(p=>p.flags.length).length+' need review · '+q.matched+' matched lines · '+q.events+'/'+q.expected+' games · '+q.checked.slice(11,19)+' UTC';
+ if(!visible.length)rows.textContent='No matching positive estimates.';
+ for(const p of visible.slice(0,cxLimit)){
+  const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding:10px 0';
+  const name=document.createElement('div');name.style.cssText='flex:1 1 175px;min-width:0';
+  const title=document.createElement('b');title.textContent=p.name+' · '+(p.side==='YES'?p.line+'+':'≤ '+(p.line-1))+' pts';
+  const info=document.createElement('div');info.className='sub';info.textContent=p.game+' · '+p.side+' on '+p.line+'+ · '+p.points.toFixed(1)+' proj.'+(p.depth?' · '+Math.floor(p.depth)+' available':' · size unchecked');
+  name.append(title,info);
+  if(p.flags.length){const f=document.createElement('div');f.className='warn';f.textContent=p.flags.join(' · ');name.append(f);}
+  const stats=document.createElement('div');stats.style.cssText='font-size:12px;flex:1 0 150px';
+  const edge=document.createElement('b');edge.className='pos';edge.textContent='+'+(100*p.edge).toFixed(1)+'¢ EV / contract';
+  const cost=document.createElement('div');cost.textContent=(100*p.fair).toFixed(1)+'% model · '+(100*p.price).toFixed(1)+'¢ ask · '+(100*p.cost).toFixed(1)+'¢ total';
+  stats.append(edge,cost);
+  const btn=document.createElement('button');btn.className='btn-primary';btn.textContent='Place order';btn.onclick=()=>cxTicket(p,btn);
+  row.append(name,stats,btn);rows.append(row);
+ }
+ more.hidden=visible.length<=cxLimit;
+}
+async function cxTicket(p,btn){
+ if(cxBusy)return;
+ const qty=Number(document.getElementById('cx-qty').value),msg=document.getElementById('cx-msg');
+ if(!Number.isSafeInteger(qty)||qty<1){msg.textContent='Enter a whole number of contracts.';return;}
+ cxBusy=true;btn.disabled=true;btn.textContent='Checking…';msg.textContent='';
+ try{
+  if(!cxFresh(p))throw Error('Quote expired. Wait for the next refresh.');
+  const r=await fetch('/api/codex-nba/book?slug='+encodeURIComponent(p.slug),{cache:'no-store'}),book=await r.json();
+  const yes=p.side==='YES',px=Number(yes?book.yes_ask:book.no_ask),level=(yes?book.yes_asks:book.no_asks)?.[0];
+  if(!r.ok||!book.ok||!book.book_ok||book.status!=='MARKET_STATUS_OPEN'||book.market_slug!==p.slug||!(Math.abs(Date.now()-Date.parse(book.checked_utc))<30000)||!cxFresh(p))throw Error('Market unavailable or stale. Refresh before previewing.');
+  if(!(px>0&&px<1&&Math.abs(px-p.price)<1e-7&&Math.abs(level?.price-px)<1e-7))throw Error('Price moved or there is no matching offer. Wait for fresh prices.');
+  if(!(level.contracts>=qty))throw Error('Only '+level.contracts+' contracts available at this price.');
+  if(!(p.fair>px+Math.ceil(6.95*qty*px*(1-px)-1e-10)/100/qty))throw Error('No positive edge after fees.');
+  const selection=p.name+' '+p.line+'+ points · '+p.side;
+  const resp=await fetch('/api/order/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market_slug:p.slug,side:p.side,price_paid:String(px),quantity:qty,order_style:'ioc',selection,sport:'NBA',matchup:p.game})});
+  const data=await resp.json();
+  if(!resp.ok||!data.ok)throw Error(data.error||'Preview rejected.');
+  CUR_PREVIEW=data;renderOrderPreviewModal(data,'Codex · '+selection);
+ }catch(e){msg.textContent=e.message;msg.scrollIntoView({block:'nearest'});}
+ finally{cxBusy=false;btn.disabled=false;btn.textContent='Place order';}
+}
 let rotationData=null, rotationCheck=0;
 function renderRotation(){
+ cxDraw();
  const picker=document.getElementById('cx-team'), status=document.getElementById('cx-status'), list=document.getElementById('cx-players');
  const data=rotationData, now=Date.now(), old=picker.value;
  list.replaceChildren(); picker.replaceChildren();picker.hidden=true;
@@ -3815,9 +3923,10 @@ function renderRotation(){
  list.append(table);
 }
 async function refreshRotation(visible){
+ document.getElementById('cx-props').hidden=!visible;
  const panel=document.getElementById('cx-rotation');
  panel.hidden=!visible;if(!visible)return;
- if(Date.now()-rotationCheck<60000){renderRotation();return;}
+ if(Date.now()-rotationCheck<30000){renderRotation();return;}
  rotationCheck=Date.now();
  try{const r=await fetch('/api/codex-nba',{cache:'no-store'});rotationData=r.ok?await r.json():null;}
  catch{rotationData=null;}
@@ -8433,6 +8542,14 @@ def make_handler(
                     include_account=include_account,
                 )
                 self._send_json(200, payload)
+            elif parsed.path == "/api/codex-nba/book":
+                slug = parse_qs(parsed.query).get("slug", [""])[0]
+                try:
+                    quote = _codex_prop_book(slug)
+                except (ValueError, KeyError, IndexError, TypeError, OSError):
+                    self._send_json(503, {"ok": False})
+                else:
+                    self._send_json(200, quote)
             elif parsed.path == "/api/codex-nba":
                 try:
                     snapshot = json.loads(Path("/var/lib/edge-codex-nba/latest.json").read_text())

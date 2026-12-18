@@ -10,9 +10,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from pypdf import PdfReader
-
 from model import TEAM, forecast
+from pypdf import PdfReader
 
 ET = ZoneInfo("America/New_York")
 ALIASES = {
@@ -77,14 +76,14 @@ def report(now):
     raise ValueError("No current official report")
 
 
-def out(name, body):
+def out(name, body, status="Out"):
     first, *last = name.split()
     if not last:
         return False
     key = identity("".join(last) + first)
     return any(
         identity(v).endswith(key)
-        for v in re.findall(r"(.{1,55}?,\s*[^,]{1,24}?)\s+Out\b", body)
+        for v in re.findall(r"(.{1,55}?,\s*[^,]{1,24}?)\s+" + status + r"\b", body)
     )
 
 
@@ -140,7 +139,12 @@ def build(now):
                 continue
             rows = forecast(logs, rot, team, day, missing)
             for row in rows:
-                row["name"] = names.get(row.pop("player"), "")
+                pid = row.pop("player")
+                row["name"] = names.get(pid, "")
+                row["appearances"] = int((recent.player_id == pid).sum())
+                row["uncertain"] = bool(
+                    row["name"] and out(row["name"], body, "(?:Questionable|Doubtful)")
+                )
             rows = [r for r in rows if r["name"] and r["minutes"] >= 8]
             rows.sort(key=lambda r: r["base"] - r["minutes"])
             if rows:
@@ -163,5 +167,5 @@ if __name__ == "__main__":
     )
     tmp = Path("next.json")
     tmp.write_text(json.dumps(payload, allow_nan=False))
-    tmp.replace("latest.json")
+    tmp.replace("projections.json")
     print("Projected teams", len(payload["groups"]))

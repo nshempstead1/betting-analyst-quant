@@ -51,3 +51,5 @@ After one third of dates for stacker warmup, six chronological updates scored 4,
 ## Follow-up
 
 [Possession efficiency and timestamped market tests](market/README.md) extend the original comparison. V5 improved sports-only log loss to .52031. The one-hour exchange price remained more accurate. Confirmed availability coverage remains incomplete.
+
+[Five-sport price and availability audit](efficiency_scan/README.md) evaluates market rules after modeled costs. No strategy qualified.

@@ -220,7 +220,8 @@ def run_3model_benchmark(
                 "vs_elo_delta_ll": round(float(elo_dll.get("point", 0.0)), 5) if elo_dll else None,
                 "vs_elo_p_better": round(float(elo_dll.get("p_model_better", 0.0)), 4) if elo_dll else None,
                 "vs_cbbd_close": {
-                    "n": int(close_bm.get("coverage", 0)),
+                    "coverage": str(close_bm.get("coverage", "0/0")),
+                    "n": int(str(close_bm.get("coverage", "0")).split("/")[0]),
                     "close_ll": round(float(close_summary.get("log_loss", 0.0)), 5) if close_summary else None,
                     "delta_ll": round(float(close_dll.get("point", 0.0)), 5) if close_dll else None,
                     "ci_95": [round(float(close_dll.get("ci_lo", 0.0)), 5), round(float(close_dll.get("ci_hi", 0.0)), 5)] if close_dll else None,

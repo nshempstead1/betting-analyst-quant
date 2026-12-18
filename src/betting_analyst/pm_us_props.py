@@ -26,6 +26,7 @@ from scipy.stats import gamma as scipy_gamma
 from scipy.stats import nbinom as scipy_nbinom
 from scipy.stats import poisson as scipy_poisson
 
+from betting_analyst.clv_quality import should_capture_close
 from betting_analyst.model_lab import DEFAULT_CONFIGS_DIR, load_model_config
 from betting_analyst.pm_us_paper import (
     DEFAULT_LEDGER_DIR,
@@ -1240,6 +1241,8 @@ def capture_props_close(ledger_path: Path = DEFAULT_PROPS_LEDGER, pause_s: float
     for r in records:
         if r.get("status") != "PENDING":
             continue
+        if not should_capture_close(r):
+            continue  # game already started: never overwrite the pre-start close with an in-play quote
         try:
             bb, ba, _, _ = _fetch_pm_us_bbo_and_depth(client, r["market_slug"], pause_s=pause_s)
             if bb is None or ba is None:
@@ -1252,6 +1255,7 @@ def capture_props_close(ledger_path: Path = DEFAULT_PROPS_LEDGER, pause_s: float
             r["clv_cents"] = round((close_mid_side - float(r["effective_cost"])) * 100.0, 2)
             r["maker_clv_cents"] = round((close_mid_side - float(r.get("maker_bid_price", r["price_paid"]))) * 100.0, 2)
             r["closing_captured_utc"] = now_utc
+            r["closing_phase"] = "PRE_START"
             updated += 1
         except Exception:
             continue

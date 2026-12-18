@@ -5535,7 +5535,7 @@ function _matchesSport(p, sp) {
 }
 
 function _sportName(sp) {
-  return ({ ALL:'All', NFL:'NFL (Games + Props)', NFL_PROPS:'NFL Props', NBA:'NBA', NHL:'NHL', NCAAB:'NCAAB' })[sp] || sp;
+  return ({ ALL:'All', NFL:'NFL (Games + Props)', NFL_PROPS:'NFL Props', NBA:'NBA', NHL:'NHL', NCAAB:'NCAAB', NCAAF:'College FB' })[sp] || sp;
 }
 
 function _getAvailBudget() {
@@ -6352,6 +6352,8 @@ function renderBestValue() {
     ['NHL', 'NHL', allPlays.filter(p => p.sport === 'NHL').length],
     ['NCAAB', 'NCAAB', allPlays.filter(p => p.sport === 'NCAAB').length],
   ];
+  const nCfb = allPlays.filter(p => p.sport === 'NCAAF').length;
+  if (nCfb || CUR_BV_SPORT === 'NCAAF') sportDefs.push(['NCAAF', 'College FB', nCfb]);
   document.getElementById('sport-hub-tabs').innerHTML = sportDefs.map(([k, lbl, cnt]) =>
     `<button class="sp-btn ${k===CUR_BV_SPORT?'active':''}" onclick="setBvSport('${k}')">${lbl} <span style="opacity:.7;">(${cnt})</span></button>`
   ).join('');

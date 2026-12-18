@@ -35,7 +35,7 @@ import numpy as np
 
 from betting_analyst.agent_models import build_agent_models, claude_board_records, merge_agent_plays
 from betting_analyst.best_value import rank_best_value_bets, rank_pure_model_plays
-from betting_analyst.clv_quality import gross_clv_cents, is_valid_close
+from betting_analyst.clv_quality import gross_clv_cents, is_valid_close, parse_utc
 from betting_analyst.edge_evidence import edge_evidence
 from betting_analyst.book_edge import (
     enrich_model_plays_with_cached_pinnacle,
@@ -1035,9 +1035,16 @@ def _trade_unit_size(trade: dict[str, Any]) -> float:
 def _summarize_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
     settled = [x for x in items if x.get("status") in {"WON", "LOST"}]
     pending = [x for x in items if x.get("status") == "PENDING"]
-    all_clv = [x for x in items if x.get("clv_cents") is not None]
-    # Only closes captured strictly before the start count. Earlier code kept overwriting the closing quote after
-    # kickoff, so most 'closing' values were in-play/post-game prices (see clv_quality.py).
+    # A pending bet on a game that has not started has no closing line YET: its CLV is provisional, so it is counted as
+    # neither valid nor invalid. Only closes captured strictly before the start count; earlier code kept overwriting the
+    # closing quote after kickoff, so most 'closing' values were in-play/post-game prices (see clv_quality.py).
+    _now_dt = datetime.now(timezone.utc)
+
+    def _open_game(x: dict[str, Any]) -> bool:
+        st = parse_utc(x.get("start_time"))
+        return x.get("status") == "PENDING" and st is not None and st > _now_dt
+
+    all_clv = [x for x in items if x.get("clv_cents") is not None and not _open_game(x)]
     with_clv = [x for x in all_clv if is_valid_close(x)]
 
     staked = sum(float(x.get("paper_stake_usd", 0.0)) for x in settled)

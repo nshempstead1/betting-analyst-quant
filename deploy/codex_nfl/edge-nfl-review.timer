@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh pregame forecasts and evaluate recorded quotes daily
+[Timer]
+OnCalendar=*-*-* 10:05:00 UTC
+Persistent=true
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

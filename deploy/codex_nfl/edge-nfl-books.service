@@ -1,0 +1,20 @@
+[Unit]
+Description=Record public NFL moneyline quotes and size for Codex evaluation
+After=network-online.target
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=edge-nfl-books
+UMask=0077
+StateDirectory=edge-nfl-books
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/edge-nfl-books
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/edge-nfl-books/tape.py
+Environment=POLYMARKET_LIVE_TRADING=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=128M
+TimeoutStartSec=55s
+Nice=15

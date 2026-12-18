@@ -1,0 +1,21 @@
+[Unit]
+Description=Refresh NFL form forecasts and grade captured moneylines
+After=network-online.target
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=edge-nfl-books
+UMask=0077
+StateDirectory=edge-nfl-books
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/edge-nfl-books
+ExecStart=/opt/betting-analyst-quant/.venv/bin/python -I -B /usr/local/lib/edge-nfl-books/forward.py
+Environment=POLYMARKET_LIVE_TRADING=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=768M
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+TimeoutStartSec=150s
+Nice=15

@@ -2378,6 +2378,17 @@ DASHBOARD_HTML = """<!doctype html>
             </select>
           </div>
           <div id="cx-performance" style="margin-top:8px"></div>
+          <details id="cx-nfl" style="margin-top:10px" ontoggle="if(this.open)cxNFL()">
+            <summary style="cursor:pointer;font-size:14px;font-weight:600">NFL moneylines · season results</summary>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin:10px 0">
+              <select aria-label="NFL price source" id="cx-nfl-source" onchange="cxNFL(true)"><option value="Kalshi">Kalshi quotes</option><option value="PM prints">Polymarket trades</option><option value="Sportsbook">Sportsbook odds</option></select>
+              <select aria-label="NFL model" id="cx-nfl-model" onchange="cxNFL()"><option value="ensemble">60% Codex + 40% form</option><option value="codex">Codex</option><option value="form">Team form</option><option value="elo">Elo</option><option value="agreement">Agreement</option><option value="correction">Market correction</option></select>
+            </div>
+            <div id="cx-nfl-out" role="status"></div>
+            <div class="sub" id="cx-nfl-info"></div>
+            <div style="margin-top:8px;font-weight:600">Forward test · Polymarket US</div>
+            <div class="sub" id="cx-nfl-live"></div>
+          </details>
           <details id="cx-history" style="margin-top:10px" ontoggle="if(this.open)cxHistory()">
             <summary style="cursor:pointer;font-size:14px;font-weight:600">Historical backtests · 5 sports · 10 models</summary>
             <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">
@@ -3839,6 +3850,32 @@ function renderQuant(body, board, key) {
       <th>${maker?'Ask + fee':'Bid'} edge</th><th>Combined edge</th><th>Projection / model</th><th>Quote UTC</th><th>Forecast UTC</th>
     </tr></thead><tbody>${table}</tbody></table></div>`:
       '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
+}
+async function cxNFL(){
+ const el=k=>document.getElementById('cx-nfl-'+k),out=el('out');
+ try{
+  const res=await fetch('/api/codex-nfl',{cache:'no-store'});
+  if(!res.ok)throw Error();
+  const d=await res.json(),src=el('source').value,model=el('model');
+  const data=d.rows.filter(x=>x.venue===src);
+  for(const opt of model.options)opt.disabled=!data.some(x=>x.model===opt.value);
+  if(model.selectedOptions[0].disabled)model.value='ensemble';
+  const pct=x=>x==null?'—':(100*x).toFixed(1)+'%';
+  const rows=data.filter(x=>x.model===model.value);
+  out.replaceChildren();
+  function line(vals,bold){
+   const row=document.createElement('div');
+   row.style.cssText='display:grid;grid-template-columns:1fr .8fr .9fr 1fr 1.1fr;gap:3px;font-size:12px;padding:5px 0;border-bottom:1px solid var(--border)';
+   vals.forEach((v,i)=>{const c=document.createElement(bold?'b':'span');c.textContent=v;c.style.textAlign=i?'right':'left';row.append(c);});
+   out.append(row);
+  }
+  line(['Season','Lines','Priced','ROI','3¢ stress'],true);
+  for(const r of rows)line([r.season==='all'?'Overall':r.season,r.lines,r.priced,pct(r.roi),pct(r.stress)],r.season==='all');
+  const r=rows[0];
+  el('info').textContent=({Kalshi:'Decision at 60 minutes before kickoff, priced one minute later at the displayed offer with estimated fees. Historical size unknown.',Sportsbook:'Historical sportsbook odds include margin. Quote times and size unverified. No exchange fee applied.','PM prints':'Trade prices with estimated fees and 1¢ slippage. No guarantee of a fill.'})[src]+' Through Dec 14, 2026. Coverage varies by model. '+(r.lo==null?'':'Overall 95% weekly interval '+pct(r.lo)+' to '+pct(r.hi)+'.');
+  const t=d.forward;
+  el('live').textContent=t?t.markets+' markets recorded through '+t.asof.slice(0,16).replace('T',' ')+' UTC. Graded picks with displayed size at both checks · Codex '+t.scores.codex.priced+' ('+pct(t.scores.codex.roi)+') · Blend '+t.scores.ensemble.priced+' ('+pct(t.scores.ensemble.roi)+'). Updated daily. No orders.':'Waiting for the first daily review.';
+ }catch{out.textContent='NFL results unavailable.';}
 }
 let cxHistoryRows=null;
 async function cxHistory(){
@@ -8529,6 +8566,18 @@ def make_handler(
                     self._send_json(503, {"ok": False})
                 else:
                     self._send_json(200, snapshot)
+            elif parsed.path == "/api/codex-nfl":
+                try:
+                    path = Path(__file__).resolve().parents[2] / "deploy/codex_nfl/summary.json"
+                    rows = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    self._send_json(503, {"ok": False})
+                else:
+                    try:
+                        forward = json.loads(Path("/var/lib/edge-nfl-books/report.json").read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        forward = None
+                    self._send_json(200, {"rows": rows, "forward": forward})
             elif parsed.path == "/api/codex-history":
                 try:
                     path = Path(__file__).resolve().parents[2] / "deploy/codex_game_lines/scores.json"

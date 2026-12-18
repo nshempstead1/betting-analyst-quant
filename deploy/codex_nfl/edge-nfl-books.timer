@@ -1,0 +1,7 @@
+[Unit]
+Description=Sample NFL books every minute near kickoff and every half hour otherwise
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

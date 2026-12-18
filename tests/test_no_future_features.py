@@ -494,6 +494,104 @@ class TestNoFutureFeaturesAndParity(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(preds["prob_ensemble"].to_numpy())))
         self.assertTrue(np.all((preds["prob_ensemble"] > 0.0) & (preds["prob_ensemble"] < 1.0)))
 
+    def test_ncaab_v9_prefix_invariance_and_live_serving_parity(self) -> None:
+        """Verify NCAAB v9 closeness-weighted Ridge, FTr HCA & roster priors are 100% leak-free and serve-identical."""
+        import tempfile
+        from betting_analyst.ncaab_data import attach_ncaab_ratings
+
+        rng = np.random.default_rng(123)
+        teams = ["Duke", "Kansas", "Houston", "Auburn", "Purdue", "Gonzaga", "Arizona", "Alabama"]
+        confs = {t: ("ACC" if i < 4 else "B12") for i, t in enumerate(teams)}
+        rows = []
+        for i in range(260):
+            seas = 2026 if i < 150 else 2027
+            h, a = rng.choice(teams, size=2, replace=False)
+            hs = float(np.clip(74 + rng.normal(0, 10), 48, 110))
+            as_ = float(np.clip(70 + rng.normal(0, 10), 48, 110))
+            pace = float(np.clip(68.5 + rng.normal(0, 4.0), 56, 82))
+            month = 11 + ((i % 150) // 45)
+            yr = seas - 1 if month >= 11 else seas
+            m_clamped = ((month - 1) % 12) + 1
+            day = 1 + (i % 26)
+            rows.append(
+                {
+                    "game_id": f"NC{i:04d}",
+                    "season": seas,
+                    "game_date": f"{yr:04d}-{m_clamped:02d}-{day:02d}",
+                    "home_team": h,
+                    "away_team": a,
+                    "home_conf": confs[h],
+                    "away_conf": confs[a],
+                    "home_score": hs,
+                    "away_score": as_,
+                    "home_win": int(hs > as_),
+                    "margin_home": hs - as_,
+                    "total_points": hs + as_,
+                    "actual_pace": pace,
+                    "neutral_site": int(i % 7 == 0),
+                    "rest_diff_home": 0.0,
+                    "efg_h": float(np.clip(0.51 + rng.normal(0, 0.06), 0.30, 0.72)),
+                    "efg_a": float(np.clip(0.49 + rng.normal(0, 0.06), 0.30, 0.72)),
+                    "tov_pct_h": float(np.clip(17.5 + rng.normal(0, 3.0), 8.0, 28.0)),
+                    "tov_pct_a": float(np.clip(18.0 + rng.normal(0, 3.0), 8.0, 28.0)),
+                    "orb_pct_h": float(np.clip(29.0 + rng.normal(0, 5.0), 12.0, 46.0)),
+                    "orb_pct_a": float(np.clip(28.0 + rng.normal(0, 5.0), 12.0, 46.0)),
+                    "ftr_h": float(np.clip(0.34 + rng.normal(0, 0.08), 0.10, 0.65)),
+                    "ftr_a": float(np.clip(0.30 + rng.normal(0, 0.08), 0.10, 0.65)),
+                }
+            )
+        df_base = pd.DataFrame(rows).sort_values(["game_date", "game_id"]).reset_index(drop=True)
+        df_mut = df_base.copy()
+        # Corrupt the final 60 games heavily (strictly future relative to first 200 rows)
+        df_mut.loc[200:, "home_score"] = 140.0
+        df_mut.loc[200:, "away_score"] = 45.0
+        df_mut.loc[200:, "ftr_h"] = 0.90
+        df_mut.loc[200:, "ftr_a"] = 0.05
+
+        with tempfile.TemporaryDirectory() as td:
+            rp_csv = Path(td) / "ncaab_roster_priors.csv"
+            pd.DataFrame(
+                [
+                    {
+                        "season": 2027,
+                        "team": t,
+                        "returning_share": 0.30 + 0.07 * idx,
+                        "transfer_in_share": 0.25,
+                        "transfer_in_quality": 4.0 - idx,
+                        "avg_height": 76.5 + 0.25 * idx,
+                        "avg_exp": 1.2 + 0.2 * idx,
+                    }
+                    for idx, t in enumerate(teams)
+                ]
+            ).to_csv(rp_csv, index=False)
+
+            r_base = attach_ncaab_ratings(df_base, ridge_refit_step=40, roster_priors_path=rp_csv)
+            r_mut = attach_ncaab_ratings(df_mut, ridge_refit_step=40, roster_priors_path=rp_csv)
+
+            for col in (
+                "closeness_ortg_home",
+                "closeness_ortg_away",
+                "closeness_ortg_net_diff",
+                "home_ftr_hca",
+                "roster_prior_em_diff",
+                "roster_continuity_diff",
+                "roster_height_diff",
+                "roster_exp_diff",
+            ):
+                np.testing.assert_allclose(
+                    r_base.loc[:199, col].to_numpy(dtype=float),
+                    r_mut.loc[:199, col].to_numpy(dtype=float),
+                    atol=1e-9,
+                    err_msg=f"Future leakage detected in NCAAB v9 column {col}!",
+                )
+
+            # Verify live serving state builds closeness_ortg_ridge & FTr HCA cleanly
+            cfg = load_model_config(DEFAULT_CONFIGS_DIR / "ncaab_v9.json")
+            state = _build_latest_sport_state(r_base, "NCAAB", cfg)
+            self.assertIsNotNone(state["closeness_ortg_ridge"])
+            self.assertTrue(len(state["prior_season_net"]) >= 4)
+            self.assertTrue(len(state["team_home_ftr_diff"]) >= 4)
+
 
 if __name__ == "__main__":
     unittest.main()

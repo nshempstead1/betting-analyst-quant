@@ -99,8 +99,12 @@ def derive_sport_features(df: pd.DataFrame, sport: str) -> pd.DataFrame:
             work["pace_x_ortg_margin_exp"] = work["pace_x_ortg_home_exp"] - work["pace_x_ortg_away_exp"]
             if {"cur_ortg_ridge_home", "cur_ortg_ridge_away"}.issubset(work.columns):
                 work["cur_pace_x_ortg_margin_exp"] = exp_p_r * ((work["cur_ortg_ridge_home"] - work["cur_ortg_ridge_away"]) / 100.0)
+            if {"closeness_ortg_home", "closeness_ortg_away"}.issubset(work.columns):
+                work["closeness_pace_x_ortg_margin_exp"] = exp_p_r * ((work["closeness_ortg_home"] - work["closeness_ortg_away"]) / 100.0)
         if {"home_venue_hca", "neutral_site"}.issubset(work.columns):
             work["venue_hca_active"] = (1.0 - work["neutral_site"]) * work["home_venue_hca"]
+        if {"home_ftr_hca", "neutral_site"}.issubset(work.columns):
+            work["ftr_hca_active"] = (1.0 - work["neutral_site"]) * work["home_ftr_hca"]
         if {"efg_ridge_net_diff", "tov_ridge_net_diff", "orb_ridge_net_diff", "ftr_ridge_net_diff"}.issubset(work.columns):
             work["four_factors_ridge_composite"] = (
                 0.40 * work["efg_ridge_net_diff"]

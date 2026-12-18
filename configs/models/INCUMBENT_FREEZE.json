@@ -1,8 +1,8 @@
 {
   "schema_version": "quant_lab_v2.incumbent_freeze.v1",
-  "frozen_utc": "2026-12-17T21:28:12Z",
-  "base_commit_sha": "5ea5565df9823754c28d64b32845f8d84c9606ff",
-  "verified_deployed_server_sha": "5ea5565df9823754c28d64b32845f8d84c9606ff",
+  "frozen_utc": "2026-12-18T20:24:10Z",
+  "base_commit_sha": "d679ea02c35ab67cb517ddebfa590961219f8323",
+  "verified_deployed_server_sha": "d679ea02c35ab67cb517ddebfa590961219f8323",
   "verified_deployed_host": "seeker-02",
   "policy": {
     "immutable_incumbents": true,
@@ -14,7 +14,7 @@
     "NBA": {
       "model_id": "nba_v6",
       "config_path": "configs/models/nba_v6.json",
-      "sha256": "11016de14b39700b08ef1cdbcf9a8bb8f841fb23c2dfd4fffed52deeb49a24f5",
+      "sha256": "1c6c64465752f1739dc8f898208bd96837ce083a258f83d307c095e8fe0f9ed2",
       "bytes": 3839,
       "sport_field": "NBA",
       "description": "Calibrated NBA v6: season-boundary decayed & current-season-only ORtg Ridge, opponent-adjusted Pace Ridge, circadian timezone shift & road-trip fatigue, Student-t(df=8) margin pillar, sample_decay_half_life=2700, cal_reg_strength=0.08. OOS (2,919 games, 1500 sims): LL 0.59667 (-0.00304 vs v5), Brier 0.20532 (-0.00140), Acc 67.97% (+0.48%), Margin MAE 11.073 (-0.056 pts).",
@@ -22,19 +22,19 @@
       "reconciled_drift": true
     },
     "NCAAB": {
-      "model_id": "ncaab_v8",
-      "config_path": "configs/models/ncaab_v8.json",
-      "sha256": "86940aa376ed17fabaf3d7188d3bb2cd18ffb4389badf006284b032c0da00814",
-      "bytes": 4796,
+      "model_id": "ncaab_v9",
+      "config_path": "configs/models/ncaab_v9.json",
+      "sha256": "92493f74c93feb59b6a4b1653fb1d7d70eb895c2123382398834ccbe7ced84e2",
+      "bytes": 4929,
       "sport_field": "NCAAB",
-      "description": "KenPom-Plus NCAAB v8: decoupled 21-feature scoring-environment total_features (tempo, season-decayed & current-season ORtg sums, Four-Factors sums), extended Ridge grid (3200), sample_decay_half_life=5000, cal_reg_strength=0.08. OOS (7,372 games, 1500 sims): LL 0.52674 (-0.00020 vs v7), Brier 0.17947 (-0.00008), ECE 0.02190 (-8.3%), Acc 71.79%, Margin MAE 9.485, Total MAE 13.795 (-0.027 pts).",
+      "description": "KenPom-Methodology + CBBD Roster Priors NCAAB v9: surgical promotion of the two ablation-verified OOS winners over ncaab_v8 \u2014 (1) strictly preseason CBBD roster continuity + incoming D1 transfer quality dynamic prior (`roster_prior_em_diff`) and (2) KenPom v2.0 expected+actual closeness-weighted opponent-adjusted ORtg Ridge (`closeness_ortg_net_diff`, `closeness_pace_x_ortg_margin_exp`). 78 -> 81 strictly pre-game features.",
       "agents_md_legacy_path": "configs/models/ncaab_v5.json",
       "reconciled_drift": true
     },
     "NFL": {
       "model_id": "nfl_v6",
       "config_path": "configs/models/nfl_v6.json",
-      "sha256": "1b5914381581717eaca2ef819ae5786505f12cfc8fccd1148e4fb2bd364de08a",
+      "sha256": "6f37940934479a3f021b1ea157de0736faffe07f9a2f7b7d0cd63e5eb567d9c6",
       "bytes": 3170,
       "sport_field": "NFL",
       "description": "Clean-EPA + Tree-Diversity NFL v6: garbage-time-filtered (qtr<=3 or 0.05<=wp<=0.95) Pass/Total EPA, CPOE, and season-decayed clean_epa_ridge & pass_epa_ridge + XGB/HistGradientBoosting (55/45) blend. OOS (1,046 games, 1500 sims): LL 0.61665 (-0.00088 vs v5), Brier 0.21414 (-0.00032), ECE 0.02497, Acc 65.97%, Margin MAE 9.911 (beats Vegas 9.937), ATS LL 0.69255.",
@@ -44,7 +44,7 @@
     "NFL_PROPS": {
       "model_id": "nfl_props_v3",
       "config_path": "configs/models/nfl_props_v3.json",
-      "sha256": "91181bd7fad011db958ea33772ae5493dec5fc517bb04ac0aaa2a3bc9c397227",
+      "sha256": "5a44a7c6afc966967d44fb9c5403b1faf94a76526652c384385d19c87372652a",
       "bytes": 1658,
       "sport_field": "NFL",
       "description": "Calibrated NFL Player Prop Simulator v3: 12 prop types (+PPR Fantasy Pts, Rush Attempts, Pass Attempts/Completions), position-specific Empirical-Bayes opponent defense multipliers, fixed live game-total + spread script scaling, Maker-aware wide-spread filter, and OOS-verified decay/tail calibration (LogLoss 0.51651 -> 0.51233, Brier 0.17109 -> 0.16985 across 12,804 OOS props)",
@@ -54,7 +54,7 @@
     "NHL": {
       "model_id": "nhl_v6",
       "config_path": "configs/models/nhl_v6.json",
-      "sha256": "541ed0aac04390dcfa1cb15a24b441f830dff21ca509c93e5053be632eae7ffd",
+      "sha256": "cd00945880bd331a20f2de655fffd60faa747a02cdb6161563cfede65367a35f",
       "bytes": 3324,
       "sport_field": "NHL",
       "description": "MoneyPuck xG NHL v6: integrates free per-game flurry/score/venue-adjusted Expected Goals (xG), 5on5 xG%, High-Danger xG% (HDxG), G-xG luck regression, and season-decayed opponent-adjusted xg_ridge & xg5_ridge. OOS (3,183 games, 1500 sims): LL 0.66896 (-0.00034 vs v5), Brier 0.23829 (-0.00017), ECE 0.01867 (-17.1%), Acc 57.96% (+0.40%), Margin MAE 2.079.",
@@ -62,7 +62,7 @@
       "reconciled_drift": true
     }
   },
-  "all_versioned_configs_count": 30,
+  "all_versioned_configs_count": 31,
   "all_versioned_configs": {
     "nba_v1": {
       "config_path": "configs/models/nba_v1.json",
@@ -91,7 +91,7 @@
     },
     "nba_v6": {
       "config_path": "configs/models/nba_v6.json",
-      "sha256": "11016de14b39700b08ef1cdbcf9a8bb8f841fb23c2dfd4fffed52deeb49a24f5",
+      "sha256": "1c6c64465752f1739dc8f898208bd96837ce083a258f83d307c095e8fe0f9ed2",
       "bytes": 3839
     },
     "ncaab_v1": {
@@ -131,8 +131,13 @@
     },
     "ncaab_v8": {
       "config_path": "configs/models/ncaab_v8.json",
-      "sha256": "86940aa376ed17fabaf3d7188d3bb2cd18ffb4389badf006284b032c0da00814",
+      "sha256": "61591bba9b665ccef6ef067862dba67410f6def4df5fccbfbcbf452cb0f62b90",
       "bytes": 4796
+    },
+    "ncaab_v9": {
+      "config_path": "configs/models/ncaab_v9.json",
+      "sha256": "92493f74c93feb59b6a4b1653fb1d7d70eb895c2123382398834ccbe7ced84e2",
+      "bytes": 4929
     },
     "nfl_props_v1": {
       "config_path": "configs/models/nfl_props_v1.json",
@@ -146,7 +151,7 @@
     },
     "nfl_props_v3": {
       "config_path": "configs/models/nfl_props_v3.json",
-      "sha256": "91181bd7fad011db958ea33772ae5493dec5fc517bb04ac0aaa2a3bc9c397227",
+      "sha256": "5a44a7c6afc966967d44fb9c5403b1faf94a76526652c384385d19c87372652a",
       "bytes": 1658
     },
     "nfl_props_v4": {
@@ -181,7 +186,7 @@
     },
     "nfl_v6": {
       "config_path": "configs/models/nfl_v6.json",
-      "sha256": "1b5914381581717eaca2ef819ae5786505f12cfc8fccd1148e4fb2bd364de08a",
+      "sha256": "6f37940934479a3f021b1ea157de0736faffe07f9a2f7b7d0cd63e5eb567d9c6",
       "bytes": 3170
     },
     "nhl_v1": {
@@ -211,14 +216,14 @@
     },
     "nhl_v6": {
       "config_path": "configs/models/nhl_v6.json",
-      "sha256": "541ed0aac04390dcfa1cb15a24b441f830dff21ca509c93e5053be632eae7ffd",
+      "sha256": "cd00945880bd331a20f2de655fffd60faa747a02cdb6161563cfede65367a35f",
       "bytes": 3324
     }
   },
   "serving_module_hashes": {
-    "src/betting_analyst/pm_us_paper.py": "a117cf14acc31d69870fe3adcebcc399c8235df8ef5d283fa08737490b4d0307",
+    "src/betting_analyst/pm_us_paper.py": "978b92dc9e9619df88d1839c151e8fa4cc03374271033ef226d53c0416e3525a",
     "src/betting_analyst/pm_us_props.py": "bfffac264b91af5c0c0e580ff40a46b0f5ea2222fa5d0d60a0d7dfff5fa971b6",
-    "src/betting_analyst/best_value.py": "afdb2f1534388776900eb3d0b9dd860923467ed82001b50ebb0ba9344fd98502",
-    "src/betting_analyst/model_lab.py": "0cae6263c85ae81b42547cdb175832ff310cdb2d108eb46350412a3269a29c21"
+    "src/betting_analyst/best_value.py": "27c0801bc090584f993de33ebbfddc14eaab780dd0caa883fdac89c9d506fd38",
+    "src/betting_analyst/model_lab.py": "4f43fc08f24a07760d4cfaef5ec166c5dc68a225f2fb808635ebbbc2fa54c2eb"
   }
 }

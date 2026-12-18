@@ -1742,8 +1742,14 @@ def _fetch_nhl_api_paginated(
     endpoint: str,
     seasons: Sequence[int],
     page_size: int = 100,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
 ) -> list[dict[str, Any]]:
-    """Fetch paginated per-game records from the official NHL Stats REST API."""
+    """Fetch paginated per-game records from the official NHL Stats REST API.
+
+    Completed past seasons (`season_id < max(seasons)`) are cached locally under
+    `<cache_dir>/nhl_seasons/` so daily refreshes only query the active season,
+    avoiding NHL Stats API 429 rate limits.
+    """
     import requests
 
     rows: list[dict[str, Any]] = []
@@ -1752,41 +1758,79 @@ def _fetch_nhl_api_paginated(
     eff_limit = max(1, min(int(page_size), 100))
     sort_prop = "playerId" if endpoint.startswith("goalie/") else "teamId"
     sort_json = f'[{{"property":"{sort_prop}","direction":"ASC"}}]'
+    max_season = max(int(s) for s in seasons) if seasons else 0
+    ep_slug = endpoint.replace("/", "_")
+    season_cache_dir = Path(cache_dir) / "nhl_seasons"
 
     for season_id in seasons:
+        s_full = int(season_id)
+        s_int = int(str(s_full)[:4])
+        is_completed_season = s_full < max_season
+        season_cache_path = season_cache_dir / f"{ep_slug}_{s_full}.json"
+        if is_completed_season and season_cache_path.exists():
+            try:
+                cached_rows = json.loads(season_cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached_rows, list) and cached_rows:
+                    rows.extend(cached_rows)
+                    continue
+            except Exception:
+                pass
+
+        season_rows: list[dict[str, Any]] = []
         start = 0
         while True:
-            resp = requests.get(
-                base_url,
-                params={
-                    "isAggregate": "false",
-                    "isGame": "true",
-                    "sort": sort_json,
-                    "start": start,
-                    "limit": eff_limit,
-                    "cayenneExp": f"gameTypeId=2 and seasonId<={season_id} and seasonId>={season_id}",
-                },
-                timeout=25,
-            )
+            resp = None
+            for attempt in range(6):
+                resp = requests.get(
+                    base_url,
+                    params={
+                        "isAggregate": "false",
+                        "isGame": "true",
+                        "sort": sort_json,
+                        "start": start,
+                        "limit": eff_limit,
+                        "cayenneExp": f"gameTypeId=2 and seasonId<={s_full} and seasonId>={s_full}",
+                    },
+                    timeout=25,
+                )
+                if getattr(resp, "status_code", 200) in (429, 500, 502, 503, 504) and attempt < 5:
+                    ra = None
+                    try:
+                        hdr = resp.headers.get("Retry-After") if hasattr(resp, "headers") else None
+                        ra = float(hdr) if hdr else None
+                    except Exception:
+                        ra = None
+                    time.sleep(ra if (ra and ra > 0) else min(20.0, 2.0 * (2**attempt)))
+                    continue
+                break
+            assert resp is not None
             resp.raise_for_status()
             payload = resp.json()
             chunk = payload.get("data", [])
             if not chunk:
                 break
-            s_int = int(str(season_id)[:4])
             for row in chunk:
                 row["season"] = s_int
-                rows.append(row)
+                season_rows.append(row)
             total = int(payload.get("total", len(chunk)))
             start += len(chunk)
             if start >= total:
                 break
-            time.sleep(0.05)
+            time.sleep(0.25)
+
+        if is_completed_season and season_rows:
+            try:
+                season_cache_dir.mkdir(parents=True, exist_ok=True)
+                season_cache_path.write_text(json.dumps(season_rows), encoding="utf-8")
+            except Exception:
+                pass
+        rows.extend(season_rows)
     return rows
 
 
 def _build_nhl_advanced_and_goalie_features(
     seasons: Sequence[int],
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, dict[str, float]]]:
     """Fetch NHL 5v5 Fenwick/Corsi-Close/PDO (`team/percentages`) & strictly pre-game Goalie GSAx (`goalie/summary`).
 
@@ -1797,7 +1841,7 @@ def _build_nhl_advanced_and_goalie_features(
     """
     pct_df = pd.DataFrame()
     try:
-        pct_rows = _fetch_nhl_api_paginated("team/percentages", seasons)
+        pct_rows = _fetch_nhl_api_paginated("team/percentages", seasons, cache_dir=cache_dir)
         if pct_rows:
             p = pd.DataFrame(pct_rows)
             p["game_id"] = p["gameId"].astype(str)
@@ -1814,7 +1858,7 @@ def _build_nhl_advanced_and_goalie_features(
     goalie_df = pd.DataFrame()
     latest_goalie: dict[str, dict[str, float]] = {}
     try:
-        g_rows = _fetch_nhl_api_paginated("goalie/summary", seasons)
+        g_rows = _fetch_nhl_api_paginated("goalie/summary", seasons, cache_dir=cache_dir)
         if g_rows:
             g = pd.DataFrame(g_rows)
             g["game_id"] = g["gameId"].astype(str)
@@ -2012,7 +2056,7 @@ def fetch_and_cache_nhl(
     if cache_path.exists() and not force_refresh:
         return pd.read_csv(cache_path)
 
-    all_rows = _fetch_nhl_api_paginated("team/summary", seasons)
+    all_rows = _fetch_nhl_api_paginated("team/summary", seasons, cache_dir=cache_dir)
     raw = pd.DataFrame(all_rows)
     if raw.empty:
         raise RuntimeError("No NHL game records returned from NHL stats API.")
@@ -2047,7 +2091,7 @@ def fetch_and_cache_nhl(
     raw["pdo"] = raw["sh_pct"] + raw["sv_pct"]
     raw["goal_diff"] = raw["goals_for"] - raw["goals_against"]
 
-    pct_df, goalie_df, latest_goalie = _build_nhl_advanced_and_goalie_features(seasons)
+    pct_df, goalie_df, latest_goalie = _build_nhl_advanced_and_goalie_features(seasons, cache_dir=cache_dir)
     has_pct = not pct_df.empty
     if has_pct:
         raw = raw.merge(pct_df, on=["game_id", "is_home"], how="left")

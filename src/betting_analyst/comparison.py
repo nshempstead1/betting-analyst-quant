@@ -185,7 +185,54 @@ def scan(sport, errors):
     return games
 
 
-def record_results(games, at):
+def grade_market(row, scores):
+    """Resolve the YES side of the exact saved line, excluding pushes and ties."""
+    away, home = scores
+    if away == home:
+        return None
+    kind = row["market_type"]
+    if kind == "ML":
+        return int(away > home)
+    delta = away + home - row["line"] if kind == "TOTAL" else away - home + row["line"]
+    return int(delta > 0) if delta else None
+
+
+def market_sample(row, outcome):
+    """Same two-sided quote and one-contract full-fee rule as Codex review."""
+    bid, ask = row.get("bid"), row.get("ask")
+    if bid is None or ask is None or not (.01 <= bid < ask < .98 and ask > .02):
+        return None
+    if ask - bid > .10000001:
+        return None
+    captured = board.utc(row["captured"])
+    checked = board.utc(row.get("checked", row["captured"]))
+    if not 0 <= (captured - checked).total_seconds() < 1800 or captured >= board.utc(row["start"]):
+        return None
+    p = row["probabilities"]["codex"]
+    midpoint = (ask + bid) / 2
+    sample = {"model": (p - outcome)**2, "market": (midpoint - outcome)**2}
+    for fair, price, won in [(p, ask, outcome), (1-p, 1-bid, 1-outcome)]:
+        gross = math.ceil(100 * paper.DEFAULT_TAKER_FEE_THETA * price * (1-price) - 1e-10) / 100
+        cost = price + gross
+        if fair - cost >= .02 - 1e-10:
+            sample.update(cost=cost, won=won)
+            break
+    return sample
+
+
+def summarize_market(samples, sport, kind):
+    n = len(samples)
+    picks = [r for r in samples if "cost" in r]
+    cost = sum(r["cost"] for r in picks)
+    wins = sum(r["won"] for r in picks)
+    return dict(sport=sport, kind=kind, n=n, picks=len(picks), wins=wins,
+                cost=round(cost, 6), net=round(wins-cost, 6),
+                roi=round(wins/cost-1, 6) if cost else None,
+                model=round(sum(r["model"] for r in samples)/n, 6) if n else None,
+                market=round(sum(r["market"] for r in samples)/n, 6) if n else None)
+
+
+def record_results(games, at, market_scores=None):
     """Retain one last pregame forecast per main market. Grade only exact final matches."""
     path = STATE/"history.json"
     history = json.loads(path.read_text()) if path.exists() else {}
@@ -195,35 +242,44 @@ def record_results(games, at):
             continue
         for m in g["markets"]:
             mt = m["market_type"]
-            if not m["main"] or mt not in ("ML","SPREAD") or not all(k in m["probabilities"] for k in keys):
+            if not m["main"] or mt not in ("ML","SPREAD","TOTAL") or not all(k in m["probabilities"] for k in keys):
                 continue
             uid = g["slug"]+"|"+mt
             if uid in history and board.utc(history[uid]["start"]) <= board.utc(at):
                 continue
             history[uid] = {k:g[k] for k in ("sport","date","teams","start","versions")}
-            history[uid].update(m, captured=at)
+            history[uid].update(m, captured=at, checked=g.get("checked", at))
     scores = []
+    pooled = {kind: [] for kind in ("ML", "SPREAD", "TOTAL")}
     for sport in SPORTS:
         df = pd.read_csv(STATE/"cache"/paper.SPORT_CACHE_FILES[sport])
         final = {}
         for r in df.dropna(subset=["away_score","home_score"]).itertuples():
             k = (str(r.game_date)[:10],r.away_team,r.home_team)
-            final[k] = None if k in final else float(r.away_score-r.home_score)
-        for kind in ("ML","SPREAD"):
-            losses = []
+            final[k] = None if k in final else (float(r.away_score), float(r.home_score))
+        for kind in ("ML","SPREAD","TOTAL"):
+            losses, samples = [], []
             for row in history.values():
                 if row["sport"]!=sport or row["market_type"]!=kind or board.utc(row["start"])>=board.utc(at):
                     continue
-                margin = final.get((row["date"],*row["teams"]))
-                if margin is None or margin==0:
+                score = final.get((row["date"], *row["teams"]))
+                if score is None:
                     continue
-                diff = margin + (row["line"] or 0)
-                if diff==0:
+                outcome = grade_market(row, score)
+                if outcome is None:
                     continue
-                losses.append([(row["probabilities"][k]-int(diff>0))**2 for k in keys])
+                losses.append([(row["probabilities"][k]-outcome)**2 for k in keys])
+                sample = market_sample(row, outcome)
+                if sample is not None:
+                    samples.append(sample)
+            pooled[kind].extend(samples)
+            if market_scores is not None:
+                market_scores.append(summarize_market(samples, sport, kind))
             if losses:
                 scores.append(dict(sport=sport,kind=kind,n=len(losses),
                                    brier=[round(sum(c)/len(c),5) for c in zip(*losses)]))
+    if market_scores is not None:
+        market_scores.extend(summarize_market(v, "ALL", k) for k, v in pooled.items())
     tmp = STATE/"history.tmp"
     tmp.write_text(json.dumps(history,allow_nan=False))
     tmp.replace(path)
@@ -251,9 +307,10 @@ def main():
         raise RuntimeError("No games retrieved")
     at = stamp()
     games = [g for g in games if board.utc(g["start"])>board.utc(at)]
-    scores = record_results(games,at)
+    market_scores = []
+    scores = record_results(games,at,market_scores)
     tmp = STATE/"latest.tmp"
-    tmp.write_text(json.dumps(dict(games=games,errors=errors,generated=at,scores=scores),allow_nan=False))
+    tmp.write_text(json.dumps(dict(games=games,errors=errors,generated=at,scores=scores,market_scores=market_scores),allow_nan=False))
     tmp.replace(STATE/"latest.json")
 
 

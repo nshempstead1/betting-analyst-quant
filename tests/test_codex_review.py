@@ -18,7 +18,8 @@ const g = {start:new Date(now+3600000).toISOString(), checked:new Date(now).toIS
 const fullSlate = {games:[g]};
 const p = slateDeskPlays('codex')[0];
 assert.equal(p.signal_rank,0);
-assert.ok(p.raw_model_prob - p.effective_cost > .02);
+assert.equal(p.effective_cost,.52);
+assert.equal(p.fee_per_contract,.02);
 assert.equal(codexReview(p,now),false);
 const pass = {...p,raw_model_prob:.54};
 assert.ok(codexReview(pass,now));

@@ -39,3 +39,21 @@ class ComparisonTest(unittest.TestCase):
             line["probabilities"]["codex"]=.99
             graded=c.record_results([game],"2026-01-02T01:00:00Z")
             self.assertEqual(graded,[dict(sport="NFL",kind="SPREAD",n=1,brier=[.04,.36,.25])])
+
+    def test_total_and_push(self):
+        row = dict(market_type='TOTAL', line=44.5)
+        self.assertEqual(c.grade_market(row, (21,24)), 1)
+        self.assertEqual(c.grade_market(row, (20,24)), 0)
+        self.assertIsNone(c.grade_market(dict(row,line=45), (21,24)))
+        self.assertIsNone(c.grade_market(dict(row,market_type='SPREAD',line=3), (21,24)))
+
+    def test_gross_ask_and_no_side(self):
+        row = dict(bid=.47,ask=.51,probabilities={'codex':.43},
+                   captured='2026-12-18T20:00:00Z',start='2026-12-18T21:00:00Z')
+        sample = c.market_sample(row,0)
+        self.assertAlmostEqual(sample['cost'],.55)
+        self.assertEqual(sample['won'],1)
+        self.assertAlmostEqual(sample['market'],.49**2)
+        self.assertIsNone(c.market_sample(dict(row,bid=None),0))
+        self.assertIsNone(c.market_sample(dict(row,checked='2026-12-18T19:20:00Z'),0))
+        self.assertNotIn('cost',c.market_sample(dict(row,probabilities={'codex':.53}),1))

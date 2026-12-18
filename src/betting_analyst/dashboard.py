@@ -2354,7 +2354,7 @@ DASHBOARD_HTML = """<!doctype html>
   <div class="card">
     <h2>Matched Forecasts (Codex · Antigravity · Claude)</h2>
     <div id="gm-scores"></div>
-    <p class="gm-note" style="padding:10px 0 0;">The Brier score measures probability error (lower is better). Only the last complete pre-game forecast counts; ties and pushes are excluded.</p>
+    <p class="gm-note" style="padding:10px 0 0;">The Brier score measures probability error (lower is better). Only the last complete pregame forecast counts. Ties and pushes are excluded.</p>
   </div>
 </section>
 <nav id="desk-links" aria-label="Trading desks">
@@ -2370,32 +2370,17 @@ DASHBOARD_HTML = """<!doctype html>
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
-        <section hidden id="cx-props" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px">
-          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-            <b style="font-size:16px;margin-right:auto">NBA · Model +EV props</b>
-            <select aria-label="Points threshold" id="cx-line" onchange="cxFilter()"><option value="20">20+ points</option><option value="0">All point lines</option></select>
-            <select aria-label="Prop group" id="cx-risk" onchange="cxFilter()"><option value="main">Standard</option><option value="review">Needs review</option></select>
-          </div>
-          <p class="sub" id="cx-quote-time" role="status"></p>
-          <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
-            <input id="cx-find" type="text" placeholder="Player or team" aria-label="Find player or team" oninput="cxFilter()" style="width:135px">
-            <label>Contracts <input id="cx-qty" type="number" min="1" step="1" value="1" style="width:64px"></label>
-          </div>
-          <div id="cx-rows"></div>
-          <button class="qbtn" id="cx-more" hidden onclick="cxLimit+=8;cxDraw()">Show more</button>
-          <div class="sub" style="margin-top:8px">Model estimates only. Cost includes the full rounded API fee for one contract. No rebate assumed. Displayed quotes may have fractional size. Price and size are checked when you click Place order. Only 20+ was backtested. A DNP can settle at fair market price.</div>
-          <div role="status" id="cx-msg" class="warn"></div>
-        </section>
-        <section id="cx-rotation" hidden style="min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px">
+        <section id="cx-focus" hidden style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px">
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <b style="font-size:15px">NBA · Teammate projections</b>
-            <select id="cx-team" aria-label="Team for NBA teammate projections" style="max-width:100%;font-size:14px;padding:6px" onchange="renderRotation()"></select>
+            <b>Codex vs. market</b>
+            <select id="cx-kind" aria-label="Game market" onchange="renderBestValue()">
+              <option value="">All main lines</option><option value="ML">Moneylines</option><option value="SPREAD">Spreads</option><option value="TOTAL">Totals</option>
+            </select>
           </div>
-          <div id="cx-status" style="font-size:12px;margin:7px 0"></div>
-          <div id="cx-players"></div>
-          <details style="font-size:12px;margin-top:9px"><summary style="cursor:pointer">Model &amp; results</summary>
-          <p>Projected minutes use the last 10 team games and substitution patterns from up to 20. The scoring estimate uses past stints without the missing teammates. Change is relative to recent minutes per team game. Only players projected for at least 8 minutes appear.</p>
-          <p id="cx-result"></p></details>
+          <div id="cx-performance" style="margin-top:8px"></div>
+          <details class="sub" style="margin-top:6px"><summary>How to read these results</summary>
+            Lower Brier scores mean better probabilities. Each game uses the last matched pregame forecast and the midpoint of its two-sided quote. ROI assumes one contract at the ask plus the rounded gross API fee when the estimated gap is at least two percentage points. No rebates or guaranteed fills. Ties, pushes and unusable quotes are excluded. Early results can change quickly.
+          </details>
         </section>
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
@@ -3836,104 +3821,29 @@ function renderQuant(body, board, key) {
     </tr></thead><tbody>${table}</tbody></table></div>`:
       '<div class="sub">'+(universe.length?'No positive edges at this price. Uncheck Positive only to see all scored sides.':'No '+name+' forecasts available for this filter.')+'</div>'}`;
 }
-let cxLimit=5,cxBusy=false;
-function cxFilter(){cxLimit=5;cxDraw();}
-function cxFresh(p){
- const age=Date.now()-Date.parse(p.checked);
- return age>=-15000 && age<180000 && Date.parse(p.start)>Date.now() &&
- Math.abs(Date.now()-Date.parse(rotationData?.report))<90*60000 &&
- rotationData?.generated===rotationData?.quotes?.generated;
-}
-function cxDraw(){
- const box=document.getElementById('cx-props');
- if(box.hidden)return;
- const rows=document.getElementById('cx-rows'),label=document.getElementById('cx-quote-time'),more=document.getElementById('cx-more');
- rows.replaceChildren();more.hidden=true;
- const q=rotationData?.quotes;
- if(!q || !q.events || q.generated!==rotationData.generated || Math.abs(Date.now()-Date.parse(q.checked))>=180000 || !(Math.abs(Date.now()-Date.parse(rotationData.report))<90*60000)){
- label.textContent=rotationData?.games===0?'No upcoming NBA games today.':'Waiting for current Polymarket US prices and projections.';return;}
- const line=Number(document.getElementById('cx-line').value),find=document.getElementById('cx-find').value.trim().toLowerCase();
- const pool=q.plays.filter(p=>cxFresh(p)&&(!line||p.line===line)&&(p.name+' '+p.game).toLowerCase().includes(find));
- const review=document.getElementById('cx-risk').value==='review';
- const visible=pool.filter(p=>Boolean(p.flags.length)===review);
- label.textContent=visible.length+' shown by filter · '+pool.filter(p=>p.flags.length).length+' need review · '+q.matched+' matched lines · '+q.events+'/'+q.expected+' games · '+q.checked.slice(11,19)+' UTC';
- if(!visible.length)rows.textContent='No matching positive estimates.';
- for(const p of visible.slice(0,cxLimit)){
-  const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding:10px 0';
-  const name=document.createElement('div');name.style.cssText='flex:1 1 175px;min-width:0';
-  const title=document.createElement('b');title.textContent=p.name+' · '+(p.side==='YES'?p.line+'+':'≤ '+(p.line-1))+' pts';
-  const info=document.createElement('div');info.className='sub';info.textContent=p.game+' · '+p.side+' on '+p.line+'+ · '+p.points.toFixed(1)+' proj.'+(p.depth?' · '+Math.floor(p.depth)+' available':' · size unchecked');
-  name.append(title,info);
-  if(p.flags.length){const f=document.createElement('div');f.className='warn';f.textContent=p.flags.join(' · ');name.append(f);}
-  const stats=document.createElement('div');stats.style.cssText='font-size:12px;flex:1 0 150px';
-  const edge=document.createElement('b');edge.className='pos';edge.textContent='+'+(100*p.edge).toFixed(1)+'¢ EV / contract';
-  const cost=document.createElement('div');cost.textContent=(100*p.fair).toFixed(1)+'% model · '+(100*p.price).toFixed(1)+'¢ ask · '+(100*p.cost).toFixed(1)+'¢ total';
-  stats.append(edge,cost);
-  const btn=document.createElement('button');btn.className='btn-primary';btn.textContent='Place order';btn.onclick=()=>cxTicket(p,btn);
-  row.append(name,stats,btn);rows.append(row);
+function cxPerformance(visible){
+ const box=document.getElementById('cx-focus');
+ box.hidden=!visible;
+ if(!visible)return;
+ const sport=CUR_BV_SPORT||'ALL';
+ const data=(fullSlate?.market_scores||[]).filter(r=>r.sport===sport);
+ const target=document.getElementById('cx-performance');
+ target.replaceChildren();
+ const line=(values,head)=>{
+  const row=document.createElement('div');
+  row.style.cssText='display:grid;grid-template-columns:1.5fr .55fr .85fr .9fr .65fr 1fr;gap:3px;align-items:center;padding:6px 0;font-size:clamp(11px,1.5vw,13px);border-bottom:1px solid var(--border)';
+  values.forEach((value,i)=>{const col=document.createElement(head?'b':'span');col.textContent=value;col.style.textAlign=i?'right':'left';row.append(col);});
+  target.append(row);
+ };
+ line(['Market','N','Codex','Odds','Picks','ROI'],true);
+ for(const [k,label] of [['ML','Moneyline'],['SPREAD','Spread'],['TOTAL','Total']]){
+  const r=data.find(v=>v.kind===k);
+  line([label,r?.n||0,r?.model?.toFixed(3)??'—',r?.market?.toFixed(3)??'—',r?.picks||0,r?.roi==null?'—':(100*r.roi).toFixed(1)+'%']);
  }
- more.hidden=visible.length<=cxLimit;
+ const note=document.createElement('div');note.className='sub';
+ note.textContent=(sport==='ALL'?'All sports':sport)+' · Odds = quote midpoint · Brier score, lower is better · Estimated ROI after fees';
+ target.append(note);
 }
-async function cxTicket(p,btn){
- if(cxBusy)return;
- const qty=Number(document.getElementById('cx-qty').value),msg=document.getElementById('cx-msg');
- if(!Number.isSafeInteger(qty)||qty<1){msg.textContent='Enter a whole number of contracts.';return;}
- cxBusy=true;btn.disabled=true;btn.textContent='Checking…';msg.textContent='';
- try{
-  if(!cxFresh(p))throw Error('Quote expired. Wait for the next refresh.');
-  const r=await fetch('/api/codex-nba/book?slug='+encodeURIComponent(p.slug),{cache:'no-store'}),book=await r.json();
-  const yes=p.side==='YES',px=Number(yes?book.yes_ask:book.no_ask),level=(yes?book.yes_asks:book.no_asks)?.[0];
-  if(!r.ok||!book.ok||!book.book_ok||book.status!=='MARKET_STATUS_OPEN'||book.market_slug!==p.slug||!(Math.abs(Date.now()-Date.parse(book.checked_utc))<30000)||!cxFresh(p))throw Error('Could not verify current depth. Wait and try again. No order sent.');
-  if(!(px>0&&px<1&&Math.abs(px-p.price)<1e-7&&Math.abs(level?.price-px)<1e-7))throw Error('Price moved or there is no matching offer. Wait for fresh prices.');
-  if(!(level.contracts>=qty))throw Error('Only '+level.contracts+' contracts available at this price.');
-  if(!(p.fair>px+Math.ceil(6.95*qty*px*(1-px)-1e-10)/100/qty))throw Error('No positive edge after fees.');
-  const selection=p.name+' '+p.line+'+ points · '+p.side;
-  const resp=await fetch('/api/order/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market_slug:p.slug,side:p.side,price_paid:String(px),quantity:qty,order_style:'ioc',selection,sport:'NBA',matchup:p.game})});
-  const data=await resp.json();
-  if(!resp.ok||!data.ok)throw Error(data.error||'Preview rejected.');
-  CUR_PREVIEW=data;renderOrderPreviewModal(data,'Codex · '+selection);
- }catch(e){msg.textContent=e.message;msg.scrollIntoView({block:'nearest'});}
- finally{cxBusy=false;btn.disabled=false;btn.textContent='Place order';}
-}
-let rotationData=null, rotationCheck=0;
-function renderRotation(){
- cxDraw();
- const picker=document.getElementById('cx-team'), status=document.getElementById('cx-status'), list=document.getElementById('cx-players');
- const data=rotationData, now=Date.now(), old=picker.value;
- list.replaceChildren(); picker.replaceChildren();picker.hidden=true;
- document.getElementById('cx-result').textContent=data?.result || 'No verified results loaded.';
- if(!data){status.textContent='NBA projections unavailable.';return;}
- if(!(Math.abs(now-Date.parse(data.generated))<25*60000)){status.textContent='Refresh overdue. Projections hidden.';return;}
- if(!data.games){status.textContent='No upcoming NBA games today.';return;}
- if(!(Math.abs(now-Date.parse(data.report))<90*60000)){status.textContent='Waiting for a current NBA injury report.';return;}
- const groups=data.groups.filter(g=>Date.parse(g.start)>now);
- if(!groups.length){status.textContent='No upcoming teams with matched absences.';return;}
- for(const g of groups)picker.add(new Option(g.team+' · '+g.game,g.team));
- picker.hidden=false;if(groups.some(g=>g.team===old))picker.value=old;
- const g=groups.find(x=>x.team===picker.value);
- status.textContent='Out · '+g.absent.join(', ')+'  ·  NBA report '+new Date(data.report).toISOString().slice(11,16)+' UTC';
- const table=document.createElement('table');table.style.cssText='width:100%;table-layout:fixed;min-width:0;font-size:12px';
- function line(values,head){
-  const tr=table.insertRow();
-  values.forEach((v,i)=>{const c=document.createElement(head?'th':'td');c.textContent=v;
-  c.style.cssText='position:static;white-space:normal;overflow-wrap:anywhere;padding:6px 2px;text-align:'+(i?'right':'left')+';width:'+(i?'14%':'44%')+';font-variant-numeric:tabular-nums';tr.append(c);});
- }
- line(['Player','Min','Δ min','Pts','20+'],true);
- for(const p of g.players){const delta=p.minutes-p.base;
- line([p.name,p.minutes.toFixed(1),(delta>0?'+':'')+delta.toFixed(1),p.points.toFixed(1),Math.round(p.lineup*100)+'%']);}
- list.append(table);
-}
-async function refreshRotation(visible){
- document.getElementById('cx-props').hidden=!visible;
- const panel=document.getElementById('cx-rotation');
- panel.hidden=!visible;if(!visible)return;
- if(Date.now()-rotationCheck<30000){renderRotation();return;}
- rotationCheck=Date.now();
- try{const r=await fetch('/api/codex-nba',{cache:'no-store'});rotationData=r.ok?await r.json():null;}
- catch{rotationData=null;}
- renderRotation();
-}
-setInterval(()=>{if(!document.getElementById('cx-rotation').hidden)refreshRotation(true);},30000);
 let fullSlate=null, slateSide=1, slateGame='', slateLoading=false, slateFailed=false;
 async function loadSlate() {
   if (window.__STATIC_OVERVIEW__) {
@@ -3975,7 +3885,7 @@ function codexReview(p, now) {
   const age = now - Date.parse(p.live_quote_utc || '');
   return age >= 0 && age < 1800000 && Date.parse(p.start_time) > now &&
     Number.isFinite(p.raw_model_prob) && p.raw_model_prob <= 1 &&
-    codexAskGap(p) >= 0.02;
+    codexAskGap(p) >= 0.02 - 1e-10;
 }
 
 function slateDeskPlays(mode) {
@@ -4006,16 +3916,16 @@ function slateDeskPlays(mode) {
       const bidY = m.bid != null ? Number(m.bid) : null;
       if (!(askY > 0.02 && askY < 0.98) || !(bidY >= 0.01 && bidY < 0.98)) continue;
       const bookSpread = askY - bidY;
-      if (!(bookSpread >= 0 && bookSpread <= 0.10)) continue; // skip dead wide-spread books (e.g. 51c/98c)
+      if (!(bookSpread >= 0 && bookSpread <= 0.10000001) || (mode==='codex' && bookSpread===0)) continue; // skip dead wide-spread books (e.g. 51c/98c)
       const askN = 1.0 - bidY;
       const bidN = 1.0 - askY;
-      const feeOf = px => 0.0695 * px * (1.0 - px);
+      const feeOf = px => mode==='codex' ? Math.ceil(6.95*px*(1-px)-1e-10)/100 : 0.0695 * px * (1.0 - px);
       const netFeeOf = px => feeOf(px) * 0.30; // 70% API rebate
       const cands = [
         { side: 'YES', fair: pYes, ask: askY, bid: bidY, ag: pAg, cl: pCl, cx: pCx },
         { side: 'NO', fair: 1.0 - pYes, ask: askN, bid: bidN, ag: pAg != null ? 1.0 - pAg : null, cl: pCl != null ? 1.0 - pCl : null, cx: pCx != null ? 1.0 - pCx : null },
       ].map(c => {
-        const eff = c.ask + netFeeOf(c.ask);
+        const eff = c.ask + (mode==='codex' ? feeOf(c.ask) : netFeeOf(c.ask));
         const mkr = Math.max(0.01, c.bid);
         return { ...c, fee: feeOf(c.ask), eff, mkr, edgeBid: c.fair - mkr, edgeNow: c.fair - eff };
       });
@@ -4164,7 +4074,7 @@ function gmAge(g){
   const age=Math.max(0,Math.floor((Date.now()-Date.parse(g.checked))/60000));
   return `<span class="${age>=15?'warn':''}">Quotes ${age>=15?'stale · ':''}${age}m ago</span>`;
 }
-function gmMain(g){return ['ML','SPREAD'].map(t=>g.markets.find(m=>m.market_type===t&&m.main)).filter(Boolean);}
+function gmMain(g){return ['ML','SPREAD','TOTAL'].map(t=>g.markets.find(m=>m.market_type===t&&m.main)).filter(Boolean);}
 function gmRow(g){
   const yes=slateSide===1;
   const lines=gmMain(g);
@@ -4177,7 +4087,7 @@ function gmRow(g){
     <div class="gm-lines">${gmHeader()}${lines.map(m=>gmLine(g,m,false)).join('')||'<div class="gm-empty">No main line</div>'}</div></article>`;
 }
 function gmSwitch(total=false){
-  return `<div class="gm-switch"><button onclick="gmSide(1)" aria-pressed="${slateSide===1}">${total?'Over':'Away'}</button><button onclick="gmSide(-1)" aria-pressed="${slateSide===-1}">${total?'Under':'Home'}</button></div>`;
+  return `<div class="gm-switch"><button onclick="gmSide(1)" aria-pressed="${slateSide===1}">${total?'Over':'Away / Over'}</button><button onclick="gmSide(-1)" aria-pressed="${slateSide===-1}">${total?'Under':'Home / Under'}</button></div>`;
 }
 function gmShowDetail(g){
   const kind=gmKind;
@@ -4220,7 +4130,7 @@ function drawResults(){
   const scores=fullSlate?.scores||[];
   gm('scores').innerHTML=scores.length?`<div class="scroll"><table><thead><tr><th>Sport</th><th>Market</th><th>Count</th><th>Codex</th><th>Antigravity</th><th>Claude</th></tr></thead>
     <tbody>${scores.map(r=>`<tr><td>${escHtml(r.sport)}</td><td>${escHtml(r.kind)}</td><td>${r.n}</td>${r.brier.map(b=>'<td>'+b.toFixed(5)+'</td>').join('')}</tr>`).join('')}</tbody></table></div>`:
-    '<div class="gm-empty">'+(slateFailed?'Results unavailable.':'Waiting for final scores. Matched moneylines and spreads will appear here.')+'</div>';
+    '<div class="gm-empty">'+(slateFailed?'Results unavailable.':'Waiting for final scores. Matched moneylines, spreads and totals will appear here.')+'</div>';
 }
 document.addEventListener('click',e=>{if(!e.target.closest('#edge-menu'))document.getElementById('edge-menu').open=false;});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('edge-menu').open=false;});
@@ -6337,14 +6247,15 @@ function renderBestValue() {
   const isBooks = CUR_DESK_MODE === 'books';
   const isClaude = CUR_DESK_MODE === 'claude';
   const isCombined = CUR_DESK_MODE === 'combined';
-  refreshRotation(CUR_DESK_MODE === 'codex');
   const isCodex = CUR_DESK_MODE === 'codex';
+  cxPerformance(isCodex);
   document.querySelectorAll('button[onclick^="quickPickTop"]').forEach(btn => btn.disabled = isCodex);
   const isAntigravity = CUR_DESK_MODE === 'model';
   const isSlateMode = (isCombined || isCodex || (isAntigravity && hasLiveSlate));
   const cvAll = isClaude ? cvDeskPlays() : [], cvOwn = isClaude ? cvDeskPlays(true) : [];
   const cvRows = k => (CV_SCOPES[k][2] ? cvOwn : cvAll).filter(p => CV_SCOPES[k][1](p, PRICE_MODE === 'bid'));
-  const slateAll = isSlateMode ? slateDeskPlays(CUR_DESK_MODE) : [];
+  const cxKind = isCodex ? document.getElementById('cx-kind').value : '';
+  const slateAll = isSlateMode ? slateDeskPlays(CUR_DESK_MODE).filter(p=>!cxKind||p.market_type===cxKind) : [];
   const cvCount = k => cvRows(k).length;
   if (isClaude) CV_OWN = !!CV_SCOPES[CV_SCOPES[SCOPE_BY_MODE.claude] ? SCOPE_BY_MODE.claude : (cvRows('OWN').length ? 'OWN' : 'OWNALL')][2];
   const cvAuto = !CV_SCOPES[SCOPE_BY_MODE.claude];
@@ -6368,7 +6279,7 @@ function renderBestValue() {
   } else if (scopeEl && isCodex) {
     scopeEl.classList.remove('hidden');
     scopeEl.innerHTML = `<option value="REVIEW">Ask + full fee ≥2 pp (${cxReview.length})</option>
-      <option value="EV">Raw ${PRICE_MODE === 'bid' ? 'bid' : 'net ask'} gaps ≥2 pp (${slateEvCnt})</option>
+
       <option value="ALL">All main (${slateAll.length})</option>`;
     scopeEl.value = SCOPE_BY_MODE.codex;
   } else if (scopeEl && isSlateMode) {
@@ -6402,7 +6313,8 @@ function renderBestValue() {
 
   // Update mode banner & headers cleanly
   _syncBoardControlsFromPrefs();
-  const showBid = (PRICE_MODE === 'bid');
+  const showBid = !isCodex && PRICE_MODE === 'bid';
+  document.querySelector('#mode-banner .seg-toggle')?.classList.toggle('hidden',isCodex);
   const bannerTxt = document.getElementById('mode-banner-txt');
   const scanBtn = document.getElementById('btn-scan-books');
   const bestBtn = document.getElementById('btn-best-only');
@@ -6443,14 +6355,14 @@ function renderBestValue() {
     _setSortHdr(pinHdr, 'pin_edge', 'Codex');
     _setSortHdr(liqHdr, 'liquidity', 'Claude');
   } else if (isCodex) {
-    if (bannerTxt) bannerTxt.innerHTML = `<b>Codex · game forecasts</b> &mdash; No validated plays. ${slateScope === 'REVIEW' ? 'Review shows quotes under 30 min old with a gap of at least 2 pp after the full estimated fee.' : 'Raw gaps can overstate the available price advantage.'} The price column uses ${showBid ? 'your bid (fill uncertain)' : 'the ask with an assumed fee rebate'}.`;
+    if (bannerTxt) bannerTxt.textContent = 'Main lines only · Ask plus full fee · Estimated gaps have not been validated.';
     if (scanBtn) scanBtn.classList.add('hidden');
     if (bestBtn) bestBtn.classList.add('hidden');
     _setSortHdr(titleHdr, 'start', `Market / Start (${allPlays.length})`);
     _setSortHdr(projHdr, 'proj_gap', 'Other Models');
-    _setSortHdr(pxHdr, 'price', showBid ? 'At my bid' : 'Fill now');
+    _setSortHdr(pxHdr, 'price', 'Ask + fee');
     _setSortHdr(fairHdr, 'fair', 'Codex %');
-    _setSortHdr(edgeHdr, 'edge', showBid ? 'Bid gap (pp)' : 'Net gap (pp)');
+    _setSortHdr(edgeHdr, 'edge', 'Gap (pp)');
     _setSortHdr(pinHdr, 'pin_edge', 'Antigravity');
     _setSortHdr(liqHdr, 'liquidity', 'Claude');
   } else if (isClaude) {

@@ -2379,17 +2379,23 @@ DASHBOARD_HTML = """<!doctype html>
           </div>
           <div id="cx-performance" style="margin-top:8px"></div>
           <details id="cx-history" style="margin-top:10px" ontoggle="if(this.open)cxHistory()">
-            <summary style="cursor:pointer;font-size:14px;font-weight:600">Historical backtests · 5 sports</summary>
+            <summary style="cursor:pointer;font-size:14px;font-weight:600">Historical backtests · 5 sports · 10 models</summary>
             <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">
               <select id="cx-h-sport" aria-label="Backtest sport" onchange="cxHistory()">
-                <option value="ALL">All sports</option><option>NFL</option><option>NCAAF</option><option>NBA</option><option>NHL</option><option>NCAAB</option>
+                <option value="ALL">All sports</option><option selected>NFL</option><option>NCAAF</option><option>NBA</option><option>NHL</option><option>NCAAB</option>
               </select>
               <select id="cx-h-source" aria-label="Backtest venue" onchange="cxHistory()"><option>PM prints</option><option>Kalshi quotes</option></select>
-              <select id="cx-h-method" aria-label="Backtest method" onchange="cxHistory()"><option value="worker">Codex</option><option value="blend">20% Codex blend</option><option value="learned">Rolling calibration</option><option value="archived">Archived Codex</option></select>
+              <select id="cx-h-method" aria-label="Backtest method" onchange="cxHistory()"><option value="worker">Codex</option><option value="hybrid">Score hybrid</option><option value="ridge">Score ridge</option><option value="agreement">Agreement</option><option value="anchor">30% hybrid</option><option value="adaptive">Fitted blend</option><option value="residual">Market correction</option><option value="blend">20% Codex blend</option><option value="learned">Rolling calibration</option><option value="archived">Archived Codex</option></select>
               <select id="cx-h-phase" aria-label="Backtest period" onchange="cxHistory()"><option value="later">Later dates</option><option value="early">Earlier dates</option><option value="all">All dates</option></select>
             </div>
             <div id="cx-h-output" role="status"></div>
             <div class="sub" id="cx-h-note"></div>
+            <details style="margin-top:10px" ontoggle="if(this.open)cxHistory()">
+              <summary style="cursor:pointer">Compare models by market</summary>
+              <select style="margin:8px 0" id="cx-h-kind" aria-label="Market to compare" onchange="cxHistory()"><option value="ml">Moneyline</option><option value="spread">Spread</option><option value="total">Total</option></select>
+              <div id="cx-h-compare"></div>
+              <div class="sub">Both periods shown for the selected sport and source. Counts and 3¢ stress use later dates. A dash means no priced picks. Models share games. Positive returns can reflect chance.</div>
+            </details>
           </details>
           <details class="sub" style="margin-top:6px"><summary>How to read these results</summary>
             Lower Brier scores mean better probabilities. Each game uses the last matched pregame forecast and the midpoint of its two-sided quote. ROI assumes one contract at the ask plus the rounded gross API fee when the estimated gap is at least two percentage points. No rebates or guaranteed fills. Ties, pushes and unusable quotes are excluded. Early results can change quickly.
@@ -3850,11 +3856,20 @@ async function cxHistory(){
  const data=cxHistoryRows.filter(r=>r.sport===val('sport')&&r.venue===val('source')&&r.method===val('method')&&r.phase===val('phase'));
  const pct=x=>x==null?'—':(100*x).toFixed(1)+'%';
  out.replaceChildren();
- function line(values,head){
+ function line(values,head,target=out){
   const row=document.createElement('div');
-  row.style.cssText='display:grid;grid-template-columns:1.3fr .8fr .7fr 1fr 1fr;gap:3px;padding:6px 0;font-size:12px;border-bottom:1px solid var(--border)';
+  row.style.cssText='display:grid;grid-template-columns:1.4fr 1fr 1fr .8fr 1fr;gap:3px;padding:6px 0;font-size:12px;border-bottom:1px solid var(--border)';
   values.forEach((v,i)=>{const c=document.createElement(head?'b':'span');c.style.textAlign=i?'right':'left';c.textContent=v;row.append(c);});
-  out.append(row);
+  target.append(row);
+ }
+ const compare=document.getElementById('cx-h-compare');
+ compare.replaceChildren();
+ line(['Model','Early','Later','Priced','Stress'],true,compare);
+ const group=cxHistoryRows.filter(x=>x.sport===val('sport')&&x.venue===val('source')&&x.kind===val('kind'));
+ for(const opt of document.getElementById('cx-h-method').options){
+  const pick=phase=>group.find(x=>x.method===opt.value&&x.phase===phase);
+  const later=pick('later');
+  if(later)line([opt.text,pct(pick('early')?.roi),pct(later.roi),later.n,pct(later.stress)],false,compare);
  }
  line(['Market','Lines','Priced','ROI','Stress'],true);
  for(const [k,label] of [['ml','Moneyline'],['spread','Spread'],['total','Total'],['all','All lines']]){

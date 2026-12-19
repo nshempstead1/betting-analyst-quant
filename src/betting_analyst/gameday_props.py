@@ -744,8 +744,9 @@ def build_gameday_nfl_hub(
                             injury_context_multiplier=inj_mult,
                             regime_override_decay=float(reg_d) if reg_d is not None else None,
                         )
-                        if res and res.get("prob_over") is not None:
-                            model_prob = round(float(res["prob_over"]), 4)
+                        p_yes = res.get("prob_yes") if res else None
+                        if p_yes is not None:
+                            model_prob = round(float(p_yes), 4)
                             proj_mean = round(float(res["proj_mean"]), 2)
                     except Exception:
                         pass

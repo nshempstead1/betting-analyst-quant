@@ -114,6 +114,10 @@ class TestNCAAFLiveIntegration(unittest.TestCase):
         self.assertIn("pts_diff_ewma_edge_home", feat_df.columns)
         self.assertIn("TENN", snaps)
         self.assertEqual(snaps["TENN"]["prior_games"], 2)
+        cfg = paper.load_model_config(paper.DEFAULT_SPORT_CONFIGS["NCAAF"])
+        state = paper._build_latest_sport_state(feat_df, "NCAAF", cfg)
+        self.assertIn("TENN", state["snaps"])
+        self.assertIn("IOWA", state["snaps"])
 
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)

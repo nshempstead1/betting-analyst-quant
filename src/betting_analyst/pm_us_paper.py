@@ -908,9 +908,9 @@ def _build_latest_sport_state(
                     nhl_xg5_hist.append((season_i, GameScoreObs(h_t, a_t, float(x5h), float(x5a), False)))
 
     r_cfg = config.get("ridge", {})
-    default_alpha = {"NFL": 12.0, "NBA": 18.0, "NHL": 26.0, "NCAAB": 10.0}[s]
-    default_hl = {"NFL": 55.0, "NBA": 160.0, "NHL": 200.0, "NCAAB": 950.0}[s]
-    default_win = {"NFL": 260, "NBA": 650, "NHL": 700, "NCAAB": 7000}[s]
+    default_alpha = {"NFL": 12.0, "NBA": 18.0, "NHL": 26.0, "NCAAB": 10.0, "NCAAF": 18.0}[s]
+    default_hl = {"NFL": 55.0, "NBA": 160.0, "NHL": 200.0, "NCAAB": 950.0, "NCAAF": 350.0}[s]
+    default_win = {"NFL": 260, "NBA": 650, "NHL": 700, "NCAAB": 7000, "NCAAF": 1400}[s]
 
     alpha = float(r_cfg.get("alpha", default_alpha))
     hl = float(r_cfg.get("decay_half_life", default_hl))
@@ -968,8 +968,8 @@ def _build_latest_sport_state(
                 xg5_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nhl_xg5_hist[-1000:], max_season, 0.25), alpha=26.0, decay_half_life=240.0)
 
     # Build baseline snapshots from work rows, then update with final-game results so EWMAs aren't 1-game stale
-    ewma_span_map = {"NFL": 10.0, "NBA": 18.0, "NHL": 22.0, "NCAAB": 14.0}
-    short_span_map = {"NFL": 4.0, "NBA": 6.0, "NHL": 7.0, "NCAAB": 5.0}
+    ewma_span_map = {"NFL": 10.0, "NBA": 18.0, "NHL": 22.0, "NCAAB": 14.0, "NCAAF": 7.33}
+    short_span_map = {"NFL": 4.0, "NBA": 6.0, "NHL": 7.0, "NCAAB": 5.0, "NCAAF": 3.44}
     alpha_l = 2.0 / (ewma_span_map.get(s, 14.0) + 1.0)
     alpha_s = 2.0 / (short_span_map.get(s, 5.0) + 1.0)
 
@@ -2479,6 +2479,10 @@ def _load_score_lookup(
         df = fetch_and_cache_nba(force_refresh=refresh_scores)
     elif s == "NHL":
         df = fetch_and_cache_nhl(force_refresh=refresh_scores)
+    elif s == "NCAAF":
+        from betting_analyst.ncaaf_data import fetch_and_cache_ncaaf
+
+        df = fetch_and_cache_ncaaf(force_refresh=refresh_scores)
     else:
         return lookup
 

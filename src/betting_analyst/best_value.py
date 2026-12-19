@@ -32,11 +32,12 @@ from betting_analyst.stage6_calibrate import blend_with_market
 # Default weight placed on our independent prediction model when Pinnacle/Sharp is present
 # (remainder goes to Pinnacle/Sharp; automatically tuned over time via Brier/Log-Loss feedback)
 DEFAULT_MODEL_WEIGHT_WITH_SHARP: dict[str, float] = {
-    "NCAAB": 0.40,      # ncaab_v5 + KenPom 365
-    "NFL": 0.35,        # nfl_v3
-    "NBA": 0.35,        # nba_v3
-    "NHL": 0.35,        # nhl_v3
-    "NFL_PROPS": 0.28,  # nfl_props_v3
+    "NCAAB": 0.40,      # ncaab_v9 + KenPom 365
+    "NCAAF": 0.25,      # ncaaf_v1
+    "NFL": 0.35,        # nfl_v6
+    "NBA": 0.35,        # nba_v6
+    "NHL": 0.35,        # nhl_v6
+    "NFL_PROPS": 0.28,  # nfl_props_v4
 }
 
 

@@ -2168,7 +2168,36 @@ DASHBOARD_HTML = """<!doctype html>
   .mx-crown {font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(99,230,192,0.18);color:var(--mint);border:1px solid rgba(99,230,192,0.45)}
   .wrap {grid-template-columns:minmax(0,1fr);padding-top:18px}
   .wrap>*,.desk-grid>*,.two-col>*,.ctrl-row,.bar>* {min-width:0}
-  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-results,#tab-positions {grid-template-columns:minmax(0,1fr)}
+  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-results,#tab-positions,#tab-gamenight {grid-template-columns:minmax(0,1fr)}
+  #tab-gamenight {display:grid;gap:14px}
+  .gn-top {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:linear-gradient(135deg,rgba(20,34,54,0.96),rgba(14,24,38,0.98));border:1px solid #2b4263;border-radius:14px;padding:12px 14px}
+  .gn-games {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .gn-gpill {padding:7px 12px;border-radius:10px;border:1px solid #314563;background:#121e30;color:#d6e3f5;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .gn-gpill.active {background:rgba(99,230,192,0.16);border-color:var(--mint);color:var(--mint)}
+  .gn-hero-btn {padding:8px 13px;border-radius:10px;border:1px solid rgba(250,204,21,0.55);background:rgba(250,204,21,0.13);color:#fde047;font-size:12.5px;font-weight:800;cursor:pointer}
+  .gn-hero-btn:hover {background:rgba(250,204,21,0.22)}
+  .gn-main {display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start}
+  .gn-ticket {position:sticky;top:76px;background:var(--surface);border:1px solid #2c4364;border-radius:14px;padding:13px;display:grid;gap:10px;max-height:calc(100vh - 94px);overflow:auto}
+  .gn-subtabs {display:flex;gap:6px;flex-wrap:wrap}
+  .gn-stab {padding:7px 13px;border-radius:9px;border:1px solid var(--border);background:var(--card);color:#c7d7eb;font-size:12.5px;font-weight:700;cursor:pointer}
+  .gn-stab.active {background:var(--mint);border-color:var(--mint);color:#0b2620}
+  .gn-chips {display:flex;gap:6px;flex-wrap:wrap}
+  .gn-chip {padding:5px 10px;border-radius:999px;border:1px solid #2e425e;background:#101b2b;color:#c8d8ee;font-size:11.5px;font-weight:600;cursor:pointer}
+  .gn-chip.active,.gn-chip.feat {border-color:rgba(99,230,192,0.55);background:rgba(99,230,192,0.12);color:var(--mint)}
+  .gn-rung-row {display:grid;grid-template-columns:28px 1.25fr 0.85fr 0.85fr 0.85fr 0.85fr;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:#0e1726;font-size:12.5px;font-variant-numeric:tabular-nums}
+  .gn-rung-row.on {border-color:rgba(99,230,192,0.5);background:rgba(99,230,192,0.06)}
+  .gn-payout-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}
+  .gn-pbox {padding:9px 10px;border-radius:10px;border:1px solid var(--border);background:#0d1624;font-variant-numeric:tabular-nums}
+  .gn-script-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+  .gn-script-card {padding:12px;border-radius:12px;border:1px solid #2a3f5d;background:#0e1828;display:grid;gap:8px}
+  .gn-side-btn {padding:5px 9px;border-radius:8px;border:1px solid #304562;background:#132135;color:#dce8f8;font-size:11.5px;font-weight:700;cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .gn-side-btn.on {background:rgba(99,230,192,0.2);border-color:var(--mint);color:var(--mint)}
+  .gn-leg-item {padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:#0d1624;display:grid;gap:5px;font-size:12px}
+  @media (max-width: 980px) {
+    .gn-main {grid-template-columns:minmax(0,1fr)}
+    .gn-ticket {position:static;max-height:none}
+    .gn-rung-row {grid-template-columns:24px 1fr 1fr;gap:6px}
+  }
   #tab-results,#tab-positions {display:grid;gap:18px}
   .gm-btn {border:1px solid var(--rule);background:var(--sheet)}
   .wrap h1 {font-size:26px;font-weight:700;letter-spacing:-0.8px;line-height:1.2;margin:0}
@@ -2242,7 +2271,7 @@ DASHBOARD_HTML = """<!doctype html>
     #trade-mode-pill:not(.hidden) {display:inline-flex!important}
     #hdr-bal-btn:not(.hidden) {display:flex;padding:5px 8px}
     #hdr-bal-btn span:first-child {display:none}
-    #mob-nav {grid-template-columns:repeat(5,minmax(0,1fr))}
+    #mob-nav {grid-template-columns:repeat(6,minmax(0,1fr))}
     #mob-nav .mn-btn {font-size:11px;min-height:46px}
     #mob-nav .mn-btn.active {background:#15322f;color:var(--mint)}
     .wrap {padding:16px 12px calc(86px + env(safe-area-inset-bottom))}
@@ -2310,6 +2339,7 @@ DASHBOARD_HTML = """<!doctype html>
     <nav class="nav-tabs" aria-label="Main">
       <button id="nt-picks" class="ntab active" onclick="showTab('picks')"><span>Plays</span><span id="bv-cnt" class="ntab-cnt">0</span></button>
       <button id="nt-games" class="ntab" onclick="showTab('games')"><span>Games</span></button>
+      <button id="nt-gamenight" class="ntab" onclick="showTab('gamenight')"><span>Props &amp; SGP</span></button>
       <button id="nt-proj" class="ntab" onclick="showTab('proj')"><span>Projections</span><span id="pr-cnt" class="ntab-cnt">0</span></button>
       <button id="nt-trade" class="ntab" onclick="showTab('trade')"><span>Trade</span></button>
       <button id="nt-record" class="ntab" onclick="showTab('record')"><span>Tracking</span></button>
@@ -3052,6 +3082,161 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
+  <!-- TAB GAMEDAY PROPS, LADDERS & SGP HUB -->
+  <section id="tab-gamenight" class="hidden">
+    <div class="gn-top">
+      <div style="display:grid;gap:6px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <b style="font-size:17px;">NFL Gameday Props, Ladders &amp; SGP</b>
+          <span id="gn-rebate-pill" class="badge b-ap">70% API Taker Rebate Active</span>
+          <span id="gn-checked-pill" class="pill">Live Polymarket US</span>
+        </div>
+        <div id="gn-game-pills" class="gn-games">
+          <span class="sub">Loading today&rsquo;s live NFL games...</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button id="gn-btn-devonta" class="gn-hero-btn" onclick="loadDevontaStarterLadder()">&#9889; DeVonta Smith 60&rarr;100 Ladder</button>
+        <button class="qbtn" onclick="loadGamedayHub(GN_CUR_SLUG, true)">&#8635; Refresh Odds</button>
+      </div>
+    </div>
+
+    <div class="gn-main">
+      <!-- LEFT: WORKSPACE (LADDER BUILDER / ALL PLAYER PROPS / SAME-GAME SGP) -->
+      <div style="display:grid;gap:12px;min-width:0;">
+        <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;">
+          <div class="gn-subtabs">
+            <button id="gn-st-ladder" class="gn-stab active" onclick="switchGnSubtab('ladder')">Ladder Builder</button>
+            <button id="gn-st-props" class="gn-stab" onclick="switchGnSubtab('props')">All Player Props (<span id="gn-prop-cnt">0</span>)</button>
+            <button id="gn-st-sgp" class="gn-stab" onclick="switchGnSubtab('sgp')">Same Game / SGP</button>
+          </div>
+          <span id="gn-ev-meta" class="sub" style="font-size:12px;">Select a game above</span>
+        </div>
+
+        <!-- SUB-VIEW 1: LADDER BUILDER -->
+        <div id="gn-pane-ladder" class="card" style="display:grid;gap:12px;">
+          <div style="display:grid;gap:6px;">
+            <div class="sub" style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;">One-Tap Star Ladders</div>
+            <div id="gn-quick-ladders" class="gn-chips"></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:#0d1624;">
+            <label style="display:grid;gap:4px;font-size:11.5px;color:var(--muted);">Player
+              <select id="gn-lad-player" onchange="onGnLadderPlayerChange()"></select>
+            </label>
+            <label style="display:grid;gap:4px;font-size:11.5px;color:var(--muted);">Stat Category
+              <select id="gn-lad-stat" onchange="onGnLadderStatChange()"></select>
+            </label>
+            <label style="display:grid;gap:4px;font-size:11.5px;color:var(--muted);">Total Ladder Stake ($)
+              <input id="gn-lad-budget" type="number" min="5" step="5" value="100" oninput="renderGamedayLadder()"/>
+            </label>
+            <label style="display:grid;gap:4px;font-size:11.5px;color:var(--muted);">Stake Curve
+              <select id="gn-lad-curve" onchange="renderGamedayLadder()">
+                <option value="front" selected>Front-Loaded (Safer Base)</option>
+                <option value="equal">Equal $ Per Rung</option>
+                <option value="payout">Equal Payout Per Rung</option>
+                <option value="edge">Model Edge Weighted</option>
+              </select>
+            </label>
+            <label style="display:grid;gap:4px;font-size:11.5px;color:var(--muted);">Execution &amp; Rebate Mode
+              <select id="gn-lad-style" onchange="renderGamedayLadder()">
+                <option value="ioc" selected>Instant IOC (70% API Rebate)</option>
+                <option value="maker">Resting Maker ($0 Fee)</option>
+                <option value="split">50/50 Split (IOC + $0 Maker)</option>
+              </select>
+            </label>
+          </div>
+
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span class="sub" style="font-size:11.5px;">Quick Budget:</span>
+            <button class="qbtn" onclick="setGnLadderBudget(25)">$25</button>
+            <button class="qbtn" onclick="setGnLadderBudget(50)">$50</button>
+            <button class="qbtn" onclick="setGnLadderBudget(100)">$100</button>
+            <button class="qbtn" onclick="setGnLadderBudget(250)">$250</button>
+            <span id="gn-lad-proj-badge" class="badge b-mod" style="margin-left:auto;"></span>
+          </div>
+
+          <div id="gn-lad-rungs" style="display:grid;gap:6px;"></div>
+
+          <div id="gn-lad-summary" class="m-box" style="border-color:rgba(99,230,192,0.35);display:grid;gap:8px;"></div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button id="gn-btn-preview-ladder" class="btn-primary" style="flex:1;min-width:220px;padding:11px 14px;font-size:13.5px;" onclick="previewGamedayLadder()">Preview All Selected Rungs (API Rebate) &rarr;</button>
+            <button class="qbtn" style="padding:10px 12px;" onclick="addSelectedLadderToTicket()">+ Send Rungs to Ticket</button>
+          </div>
+          <div class="sub" style="font-size:11px;">Opens Polymarket US official order preview (exact ticks, gross fees, 70% daily API rebate net cost, and buying power check). Nothing submits until you click Confirm.</div>
+        </div>
+
+        <!-- SUB-VIEW 2: ALL PLAYER PROPS -->
+        <div id="gn-pane-props" class="card hidden" style="display:grid;gap:10px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <div id="gn-team-pills" class="gn-chips"></div>
+            <input id="gn-prop-search" type="text" placeholder="Search player (Caleb, Swift, Odunze, DeVonta...)" oninput="renderGamedayProps()" style="flex:1;min-width:190px;"/>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#cbd5e1;cursor:pointer;">
+              <input id="gn-ev-only" type="checkbox" onchange="renderGamedayProps()"/> +EV Model Edge Only
+            </label>
+          </div>
+          <div id="gn-stat-pills" class="gn-chips"></div>
+          <div id="gn-props-list" style="display:grid;gap:8px;"></div>
+        </div>
+
+        <!-- SUB-VIEW 3: SAME GAME / SGP -->
+        <div id="gn-pane-sgp" class="card hidden" style="display:grid;gap:12px;">
+          <div style="display:grid;gap:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <b style="font-size:14px;">Correlated Same-Game Scripts (1-Tap Load)</b>
+              <span class="sub" style="font-size:11.5px;">Load into Ticket &rarr; Quote True SGP Combo RFQ or Preview Individual Legs w/ Rebates</span>
+            </div>
+            <div id="gn-scripts-grid" class="gn-script-grid"></div>
+          </div>
+          <div style="display:grid;gap:8px;border-top:1px solid var(--border);padding-top:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <b style="font-size:14px;">Game, Quarter, Half &amp; Special Markets</b>
+              <div id="gn-gmkt-pills" class="gn-chips"></div>
+            </div>
+            <div id="gn-gmkt-list" style="display:grid;gap:6px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: STICKY GAMEDAY TICKET (SGP COMBO RFQ OR 1-CLICK MULTI-LEG BATCH W/ REBATES) -->
+      <aside class="gn-ticket">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <b style="font-size:15px;">Gameday Ticket</b>
+            <div id="gn-ticket-sub" class="sub" style="font-size:11.5px;">Add props, ladders, or SGP scripts</div>
+          </div>
+          <button class="qbtn" onclick="clearGnTicket()">Clear (<span id="gn-ticket-cnt">0</span>)</button>
+        </div>
+
+        <div id="gn-ticket-legs" style="display:grid;gap:7px;">
+          <div class="sub" style="padding:12px;border:1px dashed var(--border);border-radius:10px;text-align:center;">Tap any <b>YES / NO</b> prop, game line, or <b>Load Script</b> to build your ticket.</div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);">Total Stake ($)
+            <input id="gn-ticket-stake" type="number" min="2" step="5" value="50" oninput="renderGamedayTicket()"/>
+          </label>
+          <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);">Leg Exec Mode
+            <select id="gn-ticket-style" onchange="renderGamedayTicket()">
+              <option value="ioc" selected>IOC (70% Rebate)</option>
+              <option value="maker">Maker ($0 Fee)</option>
+              <option value="split">50/50 Split</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="gn-ticket-math" class="m-box" style="font-size:12px;display:grid;gap:4px;"></div>
+
+        <div style="display:grid;gap:7px;">
+          <button id="gn-btn-ticket-preview" class="btn-primary" style="width:100%;padding:10px 12px;" onclick="previewGamedayTicketLegs()" disabled>Preview All Legs (API Rebate) &rarr;</button>
+          <button id="gn-btn-ticket-combo" class="qbtn" style="width:100%;padding:9px 12px;border-color:rgba(250,204,21,0.45);color:#fde047;" onclick="quoteGamedayTicketCombo()" disabled>Quote True SGP Combo (Polymarket RFQ)</button>
+        </div>
+        <div class="sub" style="font-size:10.5px;line-height:1.4;">All orders preview via Polymarket US API first and require your explicit Confirm click. Informational only &mdash; not betting advice.</div>
+      </aside>
+    </div>
+  </section>
+
   <!-- TAB TRACKING: MODEL TRACKING, CALIBRATION & RESULTS -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
@@ -3374,6 +3559,7 @@ function showTab(t) {
     document.getElementById('btn-best-only')?.classList.remove('active');
   }
   document.getElementById('tab-picks')?.classList.toggle('hidden', !isDesk);
+  document.getElementById('tab-gamenight')?.classList.toggle('hidden', t !== 'gamenight');
   document.getElementById('tab-proj')?.classList.toggle('hidden', t !== 'proj');
   document.getElementById('tab-mm')?.classList.toggle('hidden', t !== 'mm');
   document.getElementById('tab-claude')?.classList.toggle('hidden', t !== 'claude');
@@ -3382,10 +3568,12 @@ function showTab(t) {
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
   const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena'].includes(t) ? 'record' : t);
-  ['picks', 'games', 'proj', 'trade', 'record', 'account'].forEach(k => {
+  ['picks', 'games', 'gamenight', 'proj', 'trade', 'record', 'account'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === topActive);
+    document.getElementById('mn-' + k)?.classList.toggle('active', k === topActive);
   });
   if (isDesk) renderBestValue();
+  if (t === 'gamenight') loadGamedayHub(GN_CUR_SLUG, false);
   if (t === 'proj') loadProjections(false);
   if (t === 'mm') renderMarketMaker();
   if (t === 'claude') renderClaude();
@@ -8500,15 +8688,748 @@ async function installPwaApp() {
 if (!window.__STATIC_OVERVIEW__ && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
+
+// =========================================================================
+// GAMEDAY PROPS, LADDERS & SGP HUB (KEYLESS PUBLIC ODDS + API REBATE PREVIEW)
+// =========================================================================
+let GN_DATA = null;
+let GN_CUR_SLUG = '';
+let GN_SUBTAB = 'ladder';
+let GN_TEAM_FILTER = 'ALL';
+let GN_STAT_FILTER = 'ALL';
+let GN_GMKT_BUCKET = 'main';
+let GN_LAD_SELECTED = new Set();
+let GN_TICKET = []; // [{ market_slug, side, label, price_paid, best_bid, model_prob, category, matchup }]
+let GN_MARKET_INDEX = {};
+
+function _gnFmtCents(px) {
+  return (px == null || isNaN(px)) ? '—' : (Number(px) * 100).toFixed(1).replace(/\.0$/, '') + '¢';
+}
+function _gnFeePerContract(px, theta, rebateRate) {
+  if (!px || px <= 0 || px >= 1) return { gross: 0, rebate: 0, net: 0 };
+  const gross = Math.max(0, theta * px * (1 - px));
+  const rebate = gross * rebateRate;
+  return { gross, rebate, net: Math.max(0, gross - rebate) };
+}
+function _gnFmtTimeLocal(isoStr) {
+  if (!isoStr) return '';
+  try {
+    const d = new Date(isoStr);
+    return d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  } catch (_) { return isoStr; }
+}
+
+function switchGnSubtab(st) {
+  GN_SUBTAB = st;
+  ['ladder', 'props', 'sgp'].forEach(k => {
+    document.getElementById('gn-st-' + k)?.classList.toggle('active', k === st);
+    document.getElementById('gn-pane-' + k)?.classList.toggle('hidden', k !== st);
+  });
+  if (st === 'ladder') renderGamedayLadder();
+  if (st === 'props') renderGamedayProps();
+  if (st === 'sgp') renderGamedaySgp();
+}
+
+function setGnLadderBudget(v) {
+  const inp = document.getElementById('gn-lad-budget');
+  if (inp) inp.value = String(v);
+  renderGamedayLadder();
+}
+
+async function loadGamedayHub(eventSlug = '', force = false, afterCb = null) {
+  if (window.__STATIC_OVERVIEW__) {
+    const el = document.getElementById('gn-lad-rungs');
+    if (el) el.innerHTML = '<div class="sub">Gameday Props &amp; SGP requires the live dashboard server.</div>';
+    return;
+  }
+  const targetSlug = eventSlug || GN_CUR_SLUG || '';
+  if (!force && GN_DATA && GN_DATA.selected_event && (!targetSlug || GN_DATA.selected_event.event_slug === targetSlug)) {
+    renderGamedayAll();
+    if (afterCb) afterCb();
+    return;
+  }
+  const pillsEl = document.getElementById('gn-game-pills');
+  if (pillsEl && !GN_DATA) pillsEl.innerHTML = '<span class="sub">Fetching live Polymarket US prop markets...</span>';
+  try {
+    const qs = targetSlug ? ('?event_slug=' + encodeURIComponent(targetSlug) + (force ? '&force=1' : '')) : (force ? '?force=1' : '');
+    const r = await fetch('/api/gameday-props' + qs);
+    const data = await r.json();
+    if (!r.ok || !data.ok) throw new Error(data.error || r.statusText);
+    GN_DATA = data;
+    GN_CUR_SLUG = (data.selected_event && data.selected_event.event_slug) || targetSlug;
+    GN_TEAM_FILTER = 'ALL';
+    GN_STAT_FILTER = 'ALL';
+    GN_LAD_SELECTED = new Set();
+    _initGnLadderDefaults();
+    renderGamedayAll();
+    if (afterCb) afterCb();
+  } catch (err) {
+    if (pillsEl) pillsEl.innerHTML = `<span class="neg">Failed to load gameday markets: ${escHtml(String(err))}</span>`;
+  }
+}
+
+async function loadDevontaStarterLadder() {
+  switchGnSubtab('ladder');
+  const games = (GN_DATA && GN_DATA.games) || [];
+  const phiGame = games.find(g => g.is_eagles || (g.event_slug || '').includes('phi')) || { event_slug: 'nfl-sea-phi-2026-12-19' };
+  await loadGamedayHub(phiGame.event_slug, false, () => {
+    const preset = ((GN_DATA && GN_DATA.quick_ladders) || []).find(q => q.id === 'devonta-60-100')
+      || ((GN_DATA && GN_DATA.quick_ladders) || []).find(q => (q.player_norm || '').includes('devonta'));
+    if (preset) {
+      applyGnQuickLadder(preset.id);
+    }
+  });
+}
+
+function _initGnLadderDefaults() {
+  const players = (GN_DATA && GN_DATA.players) || [];
+  const selP = document.getElementById('gn-lad-player');
+  if (!selP) return;
+  const ladderPlayers = players.filter(p => Object.values(p.ladders || {}).some(g => (g.rungs || []).length >= 2));
+  const list = ladderPlayers.length ? ladderPlayers : players;
+  selP.innerHTML = list.map(p => `<option value="${escHtml(p.player_norm)}">${escHtml((p.team ? '[' + p.team + '] ' : '') + p.player_name + (p.position ? ' (' + p.position + ')' : ''))}</option>`).join('');
+  // Default to featured quick ladder if available
+  const qlist = (GN_DATA && GN_DATA.quick_ladders) || [];
+  const feat = qlist.find(q => q.featured) || qlist[0];
+  if (feat) {
+    selP.value = feat.player_norm;
+    _populateGnStatDropdown(feat.player_norm, feat.stat_key);
+    GN_LAD_SELECTED = new Set(feat.rung_slugs || []);
+  } else if (list.length) {
+    selP.value = list[0].player_norm;
+    _populateGnStatDropdown(list[0].player_norm, '');
+    _selectDefaultRungs();
+  }
+}
+
+function _populateGnStatDropdown(pnorm, preferredStat) {
+  const p = ((GN_DATA && GN_DATA.players) || []).find(x => x.player_norm === pnorm);
+  const selS = document.getElementById('gn-lad-stat');
+  if (!selS) return;
+  if (!p) { selS.innerHTML = ''; return; }
+  const stats = Object.values(p.ladders || {});
+  selS.innerHTML = stats.map(g => `<option value="${escHtml(g.stat_key)}">${escHtml(g.stat_label)} (${(g.rungs||[]).length})</option>`).join('');
+  if (preferredStat && p.ladders && p.ladders[preferredStat]) {
+    selS.value = preferredStat;
+  } else {
+    const multi = stats.find(g => (g.rungs || []).length >= 2) || stats[0];
+    if (multi) selS.value = multi.stat_key;
+  }
+}
+
+function _selectDefaultRungs() {
+  const grp = _getCurGnLadderGroup();
+  GN_LAD_SELECTED = new Set();
+  if (!grp) return;
+  const good = (grp.rungs || []).filter(r => r.yes_ask != null && r.yes_ask >= 0.14 && r.yes_ask <= 0.65);
+  const pick = good.length >= 2 ? good.slice(0, 5) : (grp.rungs || []).filter(r => r.yes_ask != null).slice(0, 5);
+  pick.forEach(r => GN_LAD_SELECTED.add(r.market_slug));
+}
+
+function onGnLadderPlayerChange() {
+  const pnorm = document.getElementById('gn-lad-player')?.value || '';
+  _populateGnStatDropdown(pnorm, '');
+  _selectDefaultRungs();
+  renderGamedayLadder();
+}
+
+function onGnLadderStatChange() {
+  _selectDefaultRungs();
+  renderGamedayLadder();
+}
+
+function applyGnQuickLadder(presetId) {
+  const preset = ((GN_DATA && GN_DATA.quick_ladders) || []).find(q => q.id === presetId);
+  if (!preset) return;
+  const selP = document.getElementById('gn-lad-player');
+  if (selP) selP.value = preset.player_norm;
+  _populateGnStatDropdown(preset.player_norm, preset.stat_key);
+  GN_LAD_SELECTED = new Set(preset.rung_slugs || []);
+  switchGnSubtab('ladder');
+}
+
+function jumpToPlayerLadder(pnorm, statKey) {
+  const selP = document.getElementById('gn-lad-player');
+  if (selP) selP.value = pnorm;
+  _populateGnStatDropdown(pnorm, statKey);
+  _selectDefaultRungs();
+  switchGnSubtab('ladder');
+}
+
+function toggleGnLadderRung(slug) {
+  if (GN_LAD_SELECTED.has(slug)) GN_LAD_SELECTED.delete(slug);
+  else GN_LAD_SELECTED.add(slug);
+  renderGamedayLadder();
+}
+
+function _getCurGnLadderGroup() {
+  const pnorm = document.getElementById('gn-lad-player')?.value || '';
+  const sk = document.getElementById('gn-lad-stat')?.value || '';
+  const p = ((GN_DATA && GN_DATA.players) || []).find(x => x.player_norm === pnorm);
+  if (!p || !p.ladders || !p.ladders[sk]) return null;
+  return { player: p, group: p.ladders[sk] };
+}
+
+function _computeGnLadderPlan() {
+  const cur = _getCurGnLadderGroup();
+  if (!cur) return { player: null, group: null, rungs: [], totalStake: 0, totalGrossFee: 0, totalRebate: 0, totalNetFee: 0 };
+  const budget = Math.max(5, parseFloat(document.getElementById('gn-lad-budget')?.value) || 100);
+  const curve = document.getElementById('gn-lad-curve')?.value || 'front';
+  const style = document.getElementById('gn-lad-style')?.value || 'ioc';
+  const theta = Number(GN_DATA?.gross_theta || 0.0695);
+  const rebRate = Number(GN_DATA?.api_rebate_pct || 70) / 100;
+
+  const chosen = (cur.group.rungs || []).filter(r => GN_LAD_SELECTED.has(r.market_slug) && (r.yes_ask != null || r.yes_bid != null));
+  if (!chosen.length) return { player: cur.player, group: cur.group, rungs: [], totalStake: 0, totalGrossFee: 0, totalRebate: 0, totalNetFee: 0 };
+
+  const n = chosen.length;
+  const rawW = chosen.map((r, i) => {
+    const px = style === 'maker' ? (r.yes_bid || r.yes_ask || 0.5) : (r.yes_ask || r.yes_bid || 0.5);
+    if (curve === 'equal') return 1.0;
+    if (curve === 'payout') return Math.max(0.05, px);
+    if (curve === 'edge') {
+      const e = style === 'maker' ? (r.edge_yes_mkr ?? 0) : (r.edge_yes_ioc ?? 0);
+      return Math.max(0.25, 1.0 + Math.max(0, e) / 8.0);
+    }
+    // front-loaded: heavier stake on safer lower rungs, smaller lottery stake on upper rungs
+    return (n - i) + 0.35;
+  });
+  const wSum = rawW.reduce((a, b) => a + b, 0) || 1;
+  let totGross = 0, totReb = 0, totNet = 0, totStake = 0;
+
+  const planned = chosen.map((r, i) => {
+    const stake = Math.max(1.0, Math.round((budget * (rawW[i] / wSum)) * 100) / 100);
+    const ask = r.yes_ask != null ? Number(r.yes_ask) : Number(r.yes_bid || 0.5);
+    const bid = r.yes_bid != null ? Number(r.yes_bid) : ask;
+    const effPx = style === 'maker' ? bid : (style === 'split' ? (0.5 * ask + 0.5 * bid) : ask);
+    const qty = Math.max(1, Math.floor(stake / Math.max(0.01, effPx)));
+    const actualStake = Math.round(qty * effPx * 100) / 100;
+    const iocFrac = style === 'ioc' ? 1.0 : (style === 'split' ? 0.5 : 0.0);
+    const fp = _gnFeePerContract(ask, theta, rebRate);
+    const grossFee = qty * iocFrac * fp.gross;
+    const rebate = qty * iocFrac * fp.rebate;
+    const netFee = qty * iocFrac * fp.net;
+    totStake += actualStake;
+    totGross += grossFee;
+    totReb += rebate;
+    totNet += netFee;
+    return { ...r, stake_usd: actualStake, eff_px: effPx, qty, gross_fee_usd: grossFee, rebate_usd: rebate, net_fee_usd: netFee, payout_usd: qty * 1.0 };
+  });
+  return { player: cur.player, group: cur.group, rungs: planned, totalStake: totStake, totalGrossFee: totGross, totalRebate: totReb, totalNetFee: totNet, style };
+}
+
+function renderGamedayAll() {
+  if (!GN_DATA) return;
+  const ev = GN_DATA.selected_event || {};
+  const rebPill = document.getElementById('gn-rebate-pill');
+  if (rebPill) rebPill.textContent = (GN_DATA.api_rebate_pct > 0) ? `${GN_DATA.api_rebate_pct}% API Taker Rebate Active` : 'Standard API Fees';
+  const chkPill = document.getElementById('gn-checked-pill');
+  if (chkPill) chkPill.textContent = `Checked ${GN_DATA.checked_utc || ''}`;
+  const evMeta = document.getElementById('gn-ev-meta');
+  if (evMeta) evMeta.textContent = `${ev.title || ''} • ${_gnFmtTimeLocal(ev.start_time)} • ${ev.open_markets_count || 0} live markets`;
+
+  // Game pills
+  const gpEl = document.getElementById('gn-game-pills');
+  if (gpEl) {
+    gpEl.innerHTML = (GN_DATA.games || []).map(g => {
+      const act = g.event_slug === GN_CUR_SLUG ? ' active' : '';
+      const tag = g.is_bears ? '🐻 ' : (g.is_eagles ? '🦅 ' : '');
+      const todayBadge = g.is_today ? ' <span style="font-size:10px;opacity:0.85;">TODAY</span>' : '';
+      return `<button class="gn-gpill${act}" onclick="loadGamedayHub('${escHtml(g.event_slug)}', false)">${tag}${escHtml(g.title)}${todayBadge}</button>`;
+    }).join('') || '<span class="sub">No active NFL events found.</span>';
+  }
+
+  // Count total player prop markets
+  const totalProps = (GN_DATA.players || []).reduce((acc, p) => acc + (p.total_markets || 0), 0);
+  const pcEl = document.getElementById('gn-prop-cnt');
+  if (pcEl) pcEl.textContent = String(totalProps);
+
+  // Quick ladders
+  const qlEl = document.getElementById('gn-quick-ladders');
+  if (qlEl) {
+    qlEl.innerHTML = (GN_DATA.quick_ladders || []).map(q => `<button class="gn-chip${q.featured ? ' feat' : ''}" onclick="applyGnQuickLadder('${escHtml(q.id)}')" title="${escHtml(q.subtitle)}">${escHtml(q.label)}</button>`).join('')
+      || '<span class="sub">Pick any player below to build a custom ladder.</span>';
+  }
+
+  renderGamedayLadder();
+  renderGamedayProps();
+  renderGamedaySgp();
+  renderGamedayTicket();
+}
+
+function renderGamedayLadder() {
+  const cur = _getCurGnLadderGroup();
+  const rEl = document.getElementById('gn-lad-rungs');
+  const sEl = document.getElementById('gn-lad-summary');
+  const bEl = document.getElementById('gn-lad-proj-badge');
+  const btn = document.getElementById('gn-btn-preview-ladder');
+  if (!rEl || !sEl) return;
+  if (!cur) {
+    rEl.innerHTML = '<div class="sub">No multi-rung player props available for this selection.</div>';
+    sEl.innerHTML = '';
+    if (btn) btn.disabled = true;
+    return;
+  }
+  const { player, group } = cur;
+  if (bEl) {
+    bEl.textContent = group.proj_mean != null
+      ? `nfl_props_v4 Model Proj: ${group.proj_mean} ${group.stat_label}`
+      : `${player.player_name} • ${group.stat_label}`;
+  }
+
+  const plan = _computeGnLadderPlan();
+  const planBySlug = {};
+  (plan.rungs || []).forEach(x => { planBySlug[x.market_slug] = x; });
+  const style = plan.style || 'ioc';
+
+  const hdr = `<div class="gn-rung-row" style="background:transparent;border:none;padding:2px 10px;font-size:11px;color:var(--muted);font-weight:700;">
+    <div></div><div>Rung</div><div>Bid / Ask</div><div>Model Fair</div><div>Net Edge</div><div>Stake &rarr; Pays</div>
+  </div>`;
+
+  const rows = (group.rungs || []).map(r => {
+    const on = GN_LAD_SELECTED.has(r.market_slug);
+    const pl = planBySlug[r.market_slug];
+    const edge = style === 'maker' ? r.edge_yes_mkr : r.edge_yes_ioc;
+    const edgeHtml = edge == null ? '<span class="sub">—</span>' : `<span class="${edge >= 0 ? 'pos' : 'neg'}">${edge >= 0 ? '+' : ''}${edge.toFixed(1)}¢</span>`;
+    const fairHtml = r.model_prob != null ? `<b>${(r.model_prob * 100).toFixed(1)}%</b>` : '<span class="sub">—</span>';
+    const stakeHtml = pl ? `<b>$${pl.stake_usd.toFixed(0)}</b> &rarr; <span class="pos">$${pl.payout_usd.toFixed(0)}</span>` : '<span class="sub">Off</span>';
+    return `<div class="gn-rung-row${on ? ' on' : ''}" onclick="toggleGnLadderRung('${escHtml(r.market_slug)}')" style="cursor:pointer;">
+      <input type="checkbox" ${on ? 'checked' : ''} onclick="event.stopPropagation();toggleGnLadderRung('${escHtml(r.market_slug)}')" />
+      <div><b>${escHtml(r.line_display)}</b> <span class="sub" style="font-size:11px;">${escHtml(group.stat_label)}</span></div>
+      <div><span class="sub">${_gnFmtCents(r.yes_bid)}</span> / <b>${_gnFmtCents(r.yes_ask)}</b></div>
+      <div>${fairHtml}</div>
+      <div>${edgeHtml}</div>
+      <div>${stakeHtml}</div>
+    </div>`;
+  }).join('');
+  rEl.innerHTML = hdr + rows;
+
+  if (!plan.rungs.length) {
+    sEl.innerHTML = '<div class="sub">Check 1 or more rungs above to calculate payout ladder &amp; API rebate savings.</div>';
+    if (btn) { btn.disabled = true; btn.textContent = 'Select at least 1 rung'; }
+    return;
+  }
+
+  // Cumulative outcome payout table: if stat hits rung K, rungs 0..K ALL pay $1/share!
+  let cumPay = 0;
+  const totalOutlayNet = plan.totalStake + plan.totalNetFee;
+  const boxes = plan.rungs.map(r => {
+    cumPay += r.payout_usd;
+    const netProfit = cumPay - totalOutlayNet;
+    const roi = totalOutlayNet > 0 ? (netProfit / totalOutlayNet) * 100 : 0;
+    return `<div class="gn-pbox">
+      <div style="font-size:11px;color:var(--muted);">If hits <b>${escHtml(r.line_display)}</b></div>
+      <div class="${netProfit >= 0 ? 'pos' : 'neg'}" style="font-size:15px;font-weight:800;">${netProfit >= 0 ? '+' : '-'}$${Math.abs(netProfit).toFixed(2)}</div>
+      <div class="sub" style="font-size:10.5px;">Pays $${cumPay.toFixed(0)} (${roi >= 0 ? '+' : ''}${roi.toFixed(0)}%)</div>
+    </div>`;
+  }).join('');
+
+  const feeLine = style === 'maker'
+    ? `<span class="pos"><b>$0.00 Maker Fee</b></span> (Post-Only GTC at Bid)`
+    : `Gross Fee $${plan.totalGrossFee.toFixed(2)} &minus; <span class="pos"><b>70% API Rebate $${plan.totalRebate.toFixed(2)}</b></span> = <b>$${plan.totalNetFee.toFixed(2)} Net Fee</b>`;
+
+  sEl.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div><b>${plan.rungs.length}-Rung Ladder Outlay: $${plan.totalStake.toFixed(2)}</b> &rarr; Max Payout <b class="pos">$${cumPay.toFixed(2)}</b></div>
+      <div style="font-size:12px;">${feeLine}</div>
+    </div>
+    <div class="gn-payout-grid">${boxes}</div>
+  `;
+
+  if (btn) {
+    btn.disabled = false;
+    const modeLbl = style === 'maker' ? '$0-Fee Maker' : (style === 'split' ? '50/50 Split w/ Rebate' : '70% API Rebate IOC');
+    btn.textContent = `Preview All ${plan.rungs.length} Rungs ($${plan.totalStake.toFixed(0)} • ${modeLbl}) →`;
+  }
+}
+
+async function previewGamedayLadder() {
+  const plan = _computeGnLadderPlan();
+  if (!plan.rungs.length) return;
+  const ev = GN_DATA?.selected_event || {};
+  const items = plan.rungs.map(r => ({
+    market_slug: r.market_slug,
+    side: 'YES',
+    stake_usd: r.stake_usd,
+    selection: r.label,
+    sport: 'NFL',
+    matchup: ev.title || ev.event_slug || 'NFL',
+    order_style: plan.style,
+  }));
+  const btn = document.getElementById('gn-btn-preview-ladder');
+  await _postCustomOrdersPreview(
+    items,
+    plan.style,
+    `${plan.player.player_name} ${plan.group.stat_label} Ladder (${plan.rungs.length} Rungs)`,
+    btn
+  );
+}
+
+function addSelectedLadderToTicket() {
+  const plan = _computeGnLadderPlan();
+  if (!plan.rungs.length) return;
+  const ev = GN_DATA?.selected_event || {};
+  plan.rungs.forEach(r => {
+    _upsertGnTicketLeg({
+      market_slug: r.market_slug,
+      side: 'YES',
+      label: r.label,
+      price_paid: r.yes_ask,
+      best_bid: r.yes_bid,
+      model_prob: r.model_prob,
+      category: plan.group.stat_label,
+      matchup: ev.title || 'NFL',
+    }, true);
+  });
+  renderGamedayTicket();
+}
+
+function renderGamedayProps() {
+  if (!GN_DATA) return;
+  const ev = GN_DATA.selected_event || {};
+  const players = GN_DATA.players || [];
+
+  // Team pills
+  const teams = ['ALL', ...Array.from(new Set(players.map(p => p.team).filter(Boolean)))];
+  const tpEl = document.getElementById('gn-team-pills');
+  if (tpEl) {
+    tpEl.innerHTML = teams.map(tm => `<button class="gn-chip${GN_TEAM_FILTER === tm ? ' active' : ''}" onclick="GN_TEAM_FILTER='${escHtml(tm)}';renderGamedayProps()">${tm === 'ALL' ? 'All Teams' : (tm === 'CHI' ? '🐻 CHI Bears' : (tm === 'PHI' ? '🦅 PHI Eagles' : tm))}</button>`).join('');
+  }
+
+  // Stat pills
+  const statChoices = [
+    ['ALL', 'All Stats'],
+    ['REC_YDS', 'Rec Yds'],
+    ['RUSH_YDS', 'Rush Yds'],
+    ['PASS_YDS', 'Pass Yds'],
+    ['REC', 'Receptions'],
+    ['ANYTIME_TD', '1+/2+ TD'],
+    ['FIRST_TD', 'First TD'],
+    ['TEAM_FIRST_TD', 'Team 1st TD'],
+    ['PPR_FPTS', 'PPR'],
+  ];
+  const spEl = document.getElementById('gn-stat-pills');
+  if (spEl) {
+    spEl.innerHTML = statChoices.map(([k, lbl]) => `<button class="gn-chip${GN_STAT_FILTER === k ? ' active' : ''}" onclick="GN_STAT_FILTER='${k}';renderGamedayProps()">${lbl}</button>`).join('');
+  }
+
+  const q = (document.getElementById('gn-prop-search')?.value || '').trim().toLowerCase();
+  const evOnly = Boolean(document.getElementById('gn-ev-only')?.checked);
+  const ticketKeys = new Set(GN_TICKET.map(x => x.market_slug + '|' + x.side));
+
+  const out = [];
+  players.forEach(p => {
+    if (GN_TEAM_FILTER !== 'ALL' && p.team !== GN_TEAM_FILTER) return;
+    if (q && !p.player_name.toLowerCase().includes(q) && !(p.team || '').toLowerCase().includes(q)) return;
+
+    const groupsHtml = [];
+    Object.values(p.ladders || {}).forEach(grp => {
+      if (GN_STAT_FILTER !== 'ALL' && grp.stat_key !== GN_STAT_FILTER) return;
+      let rungs = grp.rungs || [];
+      if (evOnly) {
+        rungs = rungs.filter(r => (r.edge_yes_ioc != null && r.edge_yes_ioc > 0) || (r.edge_no_ioc != null && r.edge_no_ioc > 0));
+      }
+      if (!rungs.length) return;
+      const rungChips = rungs.map(r => {
+        const yOn = ticketKeys.has(r.market_slug + '|YES') ? ' on' : '';
+        const nOn = ticketKeys.has(r.market_slug + '|NO') ? ' on' : '';
+        const fairTxt = r.model_prob != null ? ` · Mdl ${(r.model_prob * 100).toFixed(0)}%` : '';
+        const yEdge = r.edge_yes_ioc != null && r.edge_yes_ioc > 0 ? ` <span class="pos">+${r.edge_yes_ioc.toFixed(0)}¢</span>` : '';
+        const nEdge = r.edge_no_ioc != null && r.edge_no_ioc > 0 ? ` <span class="pos">+${r.edge_no_ioc.toFixed(0)}¢</span>` : '';
+        GN_MARKET_INDEX[r.market_slug] = {
+          market_slug: r.market_slug,
+          label: r.label,
+          yes_ask: r.yes_ask,
+          yes_bid: r.yes_bid,
+          no_ask: r.no_ask,
+          no_bid: r.no_bid,
+          model_prob: r.model_prob,
+          category: grp.stat_label,
+          matchup: ev.title || 'NFL',
+        };
+        return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:#0c1522;flex-wrap:wrap;">
+          <div style="font-size:12px;"><b>${escHtml(r.line_display)}</b> <span class="sub" style="font-size:11px;">${fairTxt}</span></div>
+          <div style="display:flex;gap:5px;">
+            ${r.yes_ask != null ? `<button class="gn-side-btn${yOn}" onclick="toggleGnTicketBySlug('${escHtml(r.market_slug)}','YES')">YES ${_gnFmtCents(r.yes_ask)}${yEdge}</button>` : ''}
+            ${r.no_ask != null ? `<button class="gn-side-btn${nOn}" onclick="toggleGnTicketBySlug('${escHtml(r.market_slug)}','NO')">NO ${_gnFmtCents(r.no_ask)}${nEdge}</button>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+      const ladBtn = (grp.rungs || []).length >= 2
+        ? `<button class="qbtn" style="padding:3px 8px;font-size:11px;" onclick="jumpToPlayerLadder('${escHtml(p.player_norm)}','${escHtml(grp.stat_key)}')">Ladder &rarr;</button>`
+        : '';
+      groupsHtml.push(`<div style="display:grid;gap:5px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <span style="font-size:12px;font-weight:700;color:#9cc2f5;">${escHtml(grp.stat_label)}${grp.proj_mean != null ? ' · Proj ' + grp.proj_mean : ''}</span>
+          ${ladBtn}
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:5px;">${rungChips}</div>
+      </div>`);
+    });
+
+    if (groupsHtml.length) {
+      out.push(`<div style="padding:11px 12px;border:1px solid #263954;border-radius:11px;background:#0e1726;display:grid;gap:9px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div><b style="font-size:14px;">${escHtml(p.player_name)}</b> <span class="badge b-spt">${escHtml(p.team || 'NFL')}${p.position ? ' · ' + escHtml(p.position) : ''}</span>${p.injury_status ? ' <span class="badge b-inj">' + escHtml(p.injury_status) + '</span>' : ''}</div>
+          <span class="sub" style="font-size:11px;">${p.total_markets} open markets</span>
+        </div>
+        ${groupsHtml.join('')}
+      </div>`);
+    }
+  });
+
+  const listEl = document.getElementById('gn-props-list');
+  if (listEl) listEl.innerHTML = out.length ? out.join('') : '<div class="sub" style="padding:14px;">No props match the current filters.</div>';
+}
+
+function renderGamedaySgp() {
+  if (!GN_DATA) return;
+  const ev = GN_DATA.selected_event || {};
+  const sEl = document.getElementById('gn-scripts-grid');
+  if (sEl) {
+    const scripts = GN_DATA.sgp_scripts || [];
+    sEl.innerHTML = scripts.length ? scripts.map(sc => `
+      <div class="gn-script-card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <b style="font-size:13.5px;color:#fff;">${escHtml(sc.title)}</b>
+          <span class="badge b-ap">${sc.leg_count} Legs · ~${sc.implied_parlay_mult}x</span>
+        </div>
+        <div class="sub" style="font-size:11.5px;line-height:1.4;">${escHtml(sc.angle)}</div>
+        <div style="display:grid;gap:4px;">
+          ${(sc.legs || []).map(l => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:4px 7px;background:#0a1220;border-radius:7px;">
+            <span><b>${escHtml(l.side)}</b> ${escHtml(l.selection)}</span>
+            <span class="pos" style="font-weight:700;">${_gnFmtCents(l.price_paid)}</span>
+          </div>`).join('')}
+        </div>
+        <button class="btn-primary" style="padding:8px 10px;font-size:12.5px;" onclick="loadGnScriptToTicket('${escHtml(sc.id)}')">Load ${sc.leg_count}-Leg Script into Ticket &rarr;</button>
+      </div>
+    `).join('') : '<div class="sub">Build any custom Same-Game ticket using the markets below.</div>';
+  }
+
+  // Game Market Buckets
+  const buckets = [
+    ['main', 'Main ML / Spread / Total'],
+    ['team_totals', 'Team Totals & TDs'],
+    ['halves', '1st / 2nd Half'],
+    ['quarters', 'Quarters (1Q–4Q)'],
+    ['specials', '1st TD / Race / Specials'],
+  ];
+  const pEl = document.getElementById('gn-gmkt-pills');
+  if (pEl) {
+    pEl.innerHTML = buckets.map(([k, lbl]) => {
+      const cnt = ((GN_DATA.game_markets || {})[k] || []).length;
+      return `<button class="gn-chip${GN_GMKT_BUCKET === k ? ' active' : ''}" onclick="GN_GMKT_BUCKET='${k}';renderGamedaySgp()">${lbl} (${cnt})</button>`;
+    }).join('');
+  }
+
+  const mkts = ((GN_DATA.game_markets || {})[GN_GMKT_BUCKET] || []).slice(0, 60);
+  const ticketKeys = new Set(GN_TICKET.map(x => x.market_slug + '|' + x.side));
+  const lEl = document.getElementById('gn-gmkt-list');
+  if (lEl) {
+    lEl.innerHTML = mkts.length ? mkts.map(m => {
+      const yOn = ticketKeys.has(m.market_slug + '|YES') ? ' on' : '';
+      const nOn = ticketKeys.has(m.market_slug + '|NO') ? ' on' : '';
+      GN_MARKET_INDEX[m.market_slug] = {
+        market_slug: m.market_slug,
+        label: m.label,
+        yes_ask: m.yes_ask,
+        yes_bid: m.yes_bid,
+        no_ask: m.no_ask,
+        no_bid: m.no_bid,
+        model_prob: null,
+        category: m.bucket_label,
+        matchup: ev.title || 'NFL',
+      };
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:9px;background:#0d1624;flex-wrap:wrap;">
+        <div style="font-size:12.5px;"><b>${escHtml(m.label)}</b> <span class="sub" style="font-size:11px;">${escHtml(m.bucket_label)}${m.is_main ? ' · MAIN' : ''}</span></div>
+        <div style="display:flex;gap:6px;">
+          ${m.yes_ask != null ? `<button class="gn-side-btn${yOn}" onclick="toggleGnTicketBySlug('${escHtml(m.market_slug)}','YES')">YES ${_gnFmtCents(m.yes_ask)}</button>` : ''}
+          ${m.no_ask != null ? `<button class="gn-side-btn${nOn}" onclick="toggleGnTicketBySlug('${escHtml(m.market_slug)}','NO')">NO ${_gnFmtCents(m.no_ask)}</button>` : ''}
+        </div>
+      </div>`;
+    }).join('') : '<div class="sub">No open markets in this bucket.</div>';
+  }
+}
+
+function toggleGnTicketBySlug(slug, side) {
+  const m = GN_MARKET_INDEX[slug];
+  if (!m) return;
+  const isYes = side === 'YES';
+  toggleGnTicketLeg({
+    market_slug: m.market_slug,
+    side,
+    label: m.label + ' (' + side + ')',
+    price_paid: isYes ? m.yes_ask : m.no_ask,
+    best_bid: isYes ? m.yes_bid : m.no_bid,
+    model_prob: m.model_prob == null ? null : (isYes ? m.model_prob : (1 - m.model_prob)),
+    category: m.category,
+    matchup: m.matchup,
+  });
+}
+
+function loadGnScriptToTicket(scriptId) {
+  const sc = ((GN_DATA && GN_DATA.sgp_scripts) || []).find(s => s.id === scriptId);
+  if (!sc) return;
+  const ev = GN_DATA?.selected_event || {};
+  GN_TICKET = (sc.legs || []).map(l => ({
+    market_slug: l.market_slug,
+    side: l.side,
+    label: l.selection + ' (' + l.side + ')',
+    price_paid: l.price_paid,
+    best_bid: l.best_bid,
+    model_prob: l.model_prob,
+    category: l.category || 'SGP',
+    matchup: ev.title || 'NFL',
+  }));
+  renderGamedayTicket();
+  renderGamedayProps();
+  renderGamedaySgp();
+}
+
+function _upsertGnTicketLeg(leg, keepOnly = false) {
+  const idx = GN_TICKET.findIndex(x => x.market_slug === leg.market_slug);
+  if (idx >= 0) {
+    if (!keepOnly && GN_TICKET[idx].side === leg.side) {
+      GN_TICKET.splice(idx, 1);
+      return;
+    }
+    GN_TICKET[idx] = leg;
+  } else {
+    GN_TICKET.push(leg);
+  }
+}
+
+function toggleGnTicketLeg(leg) {
+  _upsertGnTicketLeg(leg, false);
+  renderGamedayTicket();
+  renderGamedayProps();
+  renderGamedaySgp();
+}
+
+function removeGnTicketLeg(slug) {
+  GN_TICKET = GN_TICKET.filter(x => x.market_slug !== slug);
+  renderGamedayTicket();
+  renderGamedayProps();
+  renderGamedaySgp();
+}
+
+function clearGnTicket() {
+  GN_TICKET = [];
+  renderGamedayTicket();
+  renderGamedayProps();
+  renderGamedaySgp();
+}
+
+function renderGamedayTicket() {
+  const cntEl = document.getElementById('gn-ticket-cnt');
+  const legsEl = document.getElementById('gn-ticket-legs');
+  const mathEl = document.getElementById('gn-ticket-math');
+  const btnPrev = document.getElementById('gn-btn-ticket-preview');
+  const btnCombo = document.getElementById('gn-btn-ticket-combo');
+  if (cntEl) cntEl.textContent = String(GN_TICKET.length);
+  if (!legsEl || !mathEl) return;
+
+  if (!GN_TICKET.length) {
+    legsEl.innerHTML = '<div class="sub" style="padding:12px;border:1px dashed var(--border);border-radius:10px;text-align:center;">Tap any <b>YES / NO</b> prop, game line, or <b>Load Script</b> to build your ticket.</div>';
+    mathEl.innerHTML = '<div class="sub">Add legs to see exact API rebate savings &amp; SGP payout.</div>';
+    if (btnPrev) btnPrev.disabled = true;
+    if (btnCombo) btnCombo.disabled = true;
+    return;
+  }
+
+  const stake = Math.max(2, parseFloat(document.getElementById('gn-ticket-stake')?.value) || 50);
+  const style = document.getElementById('gn-ticket-style')?.value || 'ioc';
+  const theta = Number(GN_DATA?.gross_theta || 0.0695);
+  const rebRate = Number(GN_DATA?.api_rebate_pct || 70) / 100;
+  const eachStake = Math.max(1, Math.round((stake / GN_TICKET.length) * 100) / 100);
+
+  let totGross = 0, totReb = 0, totNet = 0, parlayProb = 1.0, maxIndivPayout = 0;
+  legsEl.innerHTML = GN_TICKET.map(l => {
+    const ask = Number(l.price_paid || 0.5);
+    const bid = Number(l.best_bid != null ? l.best_bid : ask);
+    const effPx = style === 'maker' ? bid : (style === 'split' ? (0.5 * ask + 0.5 * bid) : ask);
+    const qty = Math.max(1, Math.floor(eachStake / Math.max(0.01, effPx)));
+    const iocFrac = style === 'ioc' ? 1.0 : (style === 'split' ? 0.5 : 0.0);
+    const fp = _gnFeePerContract(ask, theta, rebRate);
+    totGross += qty * iocFrac * fp.gross;
+    totReb += qty * iocFrac * fp.rebate;
+    totNet += qty * iocFrac * fp.net;
+    maxIndivPayout += qty;
+    parlayProb *= Math.max(0.02, Math.min(0.98, ask));
+    return `<div class="gn-leg-item">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+        <div><b>${escHtml(l.label)}</b><div class="sub" style="font-size:10.5px;">${escHtml(l.category || '')}${l.model_prob != null ? ' · Model ' + (l.model_prob * 100).toFixed(1) + '%' : ''}</div></div>
+        <button class="slip-rm" onclick="removeGnTicketLeg('${escHtml(l.market_slug)}')">&times;</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);">
+        <span>${style === 'maker' ? 'Bid ' + _gnFmtCents(bid) : 'Ask ' + _gnFmtCents(ask)}</span>
+        <span>~$${eachStake.toFixed(0)} (${qty} sh &rarr; $${qty})</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  const sgpMult = 1 / Math.max(0.004, parlayProb);
+  const estSgpPay = stake * sgpMult;
+  mathEl.innerHTML = `
+    <div style="display:flex;justify-content:space-between;"><span>Individual Legs Sweep (${GN_TICKET.length}):</span><b>$${stake.toFixed(2)} &rarr; up to $${maxIndivPayout.toFixed(0)}</b></div>
+    <div style="display:flex;justify-content:space-between;"><span>Fee (${style === 'maker' ? '$0 Maker' : '70% API Rebate'}):</span><span class="pos"><b>$${totNet.toFixed(2)} net</b> ${style !== 'maker' ? '(saves $' + totReb.toFixed(2) + ')' : ''}</span></div>
+    ${GN_TICKET.length >= 2 ? `<div style="display:flex;justify-content:space-between;border-top:1px solid var(--border);padding-top:4px;margin-top:2px;"><span>Est. ${GN_TICKET.length}-Leg SGP Parlay:</span><b style="color:#fde047;">~${sgpMult.toFixed(1)}x ($${estSgpPay.toFixed(0)})</b></div>` : ''}
+  `;
+
+  if (btnPrev) {
+    btnPrev.disabled = false;
+    btnPrev.textContent = `Preview All ${GN_TICKET.length} Leg${GN_TICKET.length > 1 ? 's' : ''} (${style === 'maker' ? '$0 Maker' : '70% API Rebate'}) →`;
+  }
+  if (btnCombo) {
+    const canCombo = GN_TICKET.length >= 2 && GN_TICKET.length <= 6;
+    btnCombo.disabled = !canCombo;
+    btnCombo.textContent = canCombo ? `Quote ${GN_TICKET.length}-Leg SGP Combo (Polymarket RFQ)` : 'Quote True SGP Combo (Select 2–6 Legs)';
+  }
+}
+
+async function previewGamedayTicketLegs() {
+  if (!GN_TICKET.length) return;
+  const stake = Math.max(2, parseFloat(document.getElementById('gn-ticket-stake')?.value) || 50);
+  const style = document.getElementById('gn-ticket-style')?.value || 'ioc';
+  const each = Math.max(1, Math.round((stake / GN_TICKET.length) * 100) / 100);
+  const items = GN_TICKET.map(l => ({
+    market_slug: l.market_slug,
+    side: l.side,
+    stake_usd: each,
+    selection: l.label,
+    sport: 'NFL',
+    matchup: l.matchup || (GN_DATA?.selected_event?.title || 'NFL'),
+    order_style: style,
+  }));
+  await _postCustomOrdersPreview(
+    items,
+    style,
+    `Gameday Ticket (${GN_TICKET.length} Legs • ${style.toUpperCase()})`,
+    document.getElementById('gn-btn-ticket-preview')
+  );
+}
+
+async function quoteGamedayTicketCombo() {
+  if (GN_TICKET.length < 2 || GN_TICKET.length > 6) return;
+  const stake = Math.max(1, parseFloat(document.getElementById('gn-ticket-stake')?.value) || 50);
+  const legs = GN_TICKET.map(l => ({ market_slug: l.market_slug, side: l.side, selection: l.label }));
+  const lbl = `${legs.length}-Leg SGP: ` + legs.map(l => l.selection).join(' + ');
+  await _requestComboQuotes(
+    [{ label: lbl, legs, stake_usd: stake }],
+    `Live ${legs.length}-Leg Same-Game Parlay Quote`,
+    document.getElementById('gn-btn-ticket-combo')
+  );
+}
 </script>
 
 <!-- MOBILE NATIVE-STYLE BOTTOM TAB BAR (visible <= 860px) -->
 <nav id="mob-nav" class="mob-nav" aria-label="Mobile Navigation">
   <button id="mn-picks" class="mn-btn active" onclick="showTab('picks')"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg><span>Plays</span></button>
   <button id="mn-games" class="mn-btn" onclick="showTab('games')"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M8 2v4 M16 2v4 M8 14h2 M14 14h2"/></svg><span>Games</span></button>
-  <button id="mn-proj" class="mn-btn" onclick="showTab('proj')"><svg viewBox="0 0 24 24"><path d="M3 19h18 M4 15l5-6 4 4 7-9 M15 4h5v5"/></svg><span>Projections</span></button>
+  <button id="mn-gamenight" class="mn-btn" onclick="showTab('gamenight')"><svg viewBox="0 0 24 24"><path d="M4 18h4v-4h4v-4h4V6h4"/></svg><span>Props</span></button>
+  <button id="mn-proj" class="mn-btn" onclick="showTab('proj')"><svg viewBox="0 0 24 24"><path d="M3 19h18 M4 15l5-6 4 4 7-9 M15 4h5v5"/></svg><span>Proj</span></button>
   <button id="mn-trade" class="mn-btn" onclick="showTab('trade')"><svg viewBox="0 0 24 24"><path d="M7 10l5-5 5 5"/><path d="M17 14l-5 5-5-5"/></svg><span>Trade</span></button>
-  <button id="mn-account" class="mn-btn" onclick="showTab('account')"><svg viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 8 0 0 1 16 0"/></svg><span>Account</span></button>
+  <button id="mn-account" class="mn-btn" onclick="showTab('account')"><svg viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 8 0 0 1 16 0"/></svg><span>Acct</span></button>
 </nav>
 </body>
 </html>
@@ -8878,6 +9799,20 @@ def make_handler(
                         player_query=player_q,
                         custom_prop_type=ptype_q,
                         custom_line=ln_val,
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/gameday-props":
+                qs = parse_qs(parsed.query)
+                ev_slug = (qs.get("event_slug") or [""])[0].strip() or None
+                force_flag = (qs.get("force") or ["0"])[0].strip() in {"1", "true", "yes"}
+                try:
+                    from betting_analyst.gameday_props import build_gameday_nfl_hub
+
+                    res = build_gameday_nfl_hub(
+                        event_slug=ev_slug,
+                        cache_ttl_s=0.0 if force_flag else 15.0,
                     )
                     self._send_json(200, {"ok": True, **res})
                 except Exception as exc:

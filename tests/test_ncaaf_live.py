@@ -21,7 +21,7 @@ class TestNCAAFLiveIntegration(unittest.TestCase):
     def test_ncaaf_registries_and_dashboard_selectors(self) -> None:
         self.assertIn("NCAAF", paper.SUPPORTED_SPORTS)
         self.assertEqual(paper.SPORT_SERIES_MAP["NCAAF"], "225")
-        self.assertEqual(paper.DEFAULT_SPORT_CONFIGS["NCAAF"].name, "ncaaf_v1.json")
+        self.assertEqual(paper.DEFAULT_SPORT_CONFIGS["NCAAF"].name, "ncaaf_v2.json")
         self.assertTrue(paper.DEFAULT_SPORT_CONFIGS["NCAAF"].exists())
         self.assertEqual(paper.SPORT_CACHE_FILES["NCAAF"], "ncaaf_games.csv")
         self.assertEqual(PINNACLE_LEAGUE_IDS["NCAAF"], 880)
@@ -108,16 +108,59 @@ class TestNCAAFLiveIntegration(unittest.TestCase):
                 )
             ]
         )
-        feat_df, snaps = build_leak_free_ncaaf_features(raw)
+        mock_cfbd = {
+            "available": True,
+            "talent": {(2026, "TENN"): 886.0, (2026, "IOWA"): 723.0, (2026, "TEX"): 985.0, (2026, "BOIS"): 641.0},
+            "returning": {(2026, "TENN"): 0.55, (2026, "IOWA"): 0.62, (2026, "TEX"): 0.58, (2026, "BOIS"): 0.49},
+            "prior_sp": {
+                (2026, "TENN"): (15.0, 33.0, 18.0),
+                (2026, "IOWA"): (19.7, 30.0, 10.3),
+                (2026, "TEX"): (16.2, 35.0, 18.8),
+                (2026, "BOIS"): (3.1, 28.0, 24.9),
+            },
+            "p4_teams": {"TENN", "IOWA", "TEX", "MIA", "TTU"},
+            "ppa_by_game": {
+                ("1", "TENN"): {"off_overall": 0.25, "off_pass": 0.30, "off_rush": 0.18, "def_overall": 0.05, "def_pass": 0.06, "def_rush": 0.04},
+                ("1", "IOWA"): {"off_overall": 0.05, "off_pass": 0.06, "off_rush": 0.04, "def_overall": 0.25, "def_pass": 0.30, "def_rush": 0.18},
+            },
+            "lines_by_game": {},
+        }
+        feat_df, snaps = build_leak_free_ncaaf_features(raw, cfbd=mock_cfbd)
         self.assertEqual(len(feat_df), 5)
-        self.assertIn("elo_diff_home", feat_df.columns)
-        self.assertIn("pts_diff_ewma_edge_home", feat_df.columns)
+        cfg = paper.load_model_config(paper.DEFAULT_SPORT_CONFIGS["NCAAF"])
+        for feat_col in cfg["features"]:
+            self.assertIn(feat_col, feat_df.columns, f"Missing ncaaf_v2 feature column: {feat_col}")
         self.assertIn("TENN", snaps)
         self.assertEqual(snaps["TENN"]["prior_games"], 2)
-        cfg = paper.load_model_config(paper.DEFAULT_SPORT_CONFIGS["NCAAF"])
+        self.assertAlmostEqual(snaps["TENN"]["talent"], 8.86, places=2)
+        self.assertEqual(snaps["BOIS"]["is_p4"], 0)
+        self.assertEqual(snaps["TEX"]["is_p4"], 1)
         state = paper._build_latest_sport_state(feat_df, "NCAAF", cfg)
         self.assertIn("TENN", state["snaps"])
         self.assertIn("IOWA", state["snaps"])
+
+        # Verify live projection with ncaaf_v2 features produces finite probabilities and scores
+        from betting_analyst.model_lab import ConfigurableEnsemble
+        train_big = pd.concat([feat_df] * 12, ignore_index=True)
+        ens = ConfigurableEnsemble(cfg).fit(train_big)
+        proj = paper._project_sport_matchup(
+            "NCAAF",
+            "TENN",
+            "IOWA",
+            "2026-12-19",
+            False,
+            train_big,
+            ens,
+            state,
+            cfg,
+            spread_lines_home=[-5.5],
+            total_lines=[47.5],
+            seed=42,
+        )
+        self.assertGreater(proj["hybrid_home_prob"], 0.05)
+        self.assertLess(proj["hybrid_home_prob"], 0.95)
+        self.assertGreater(proj["exp_home"], 5.0)
+        self.assertGreater(proj["exp_away"], 5.0)
 
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)

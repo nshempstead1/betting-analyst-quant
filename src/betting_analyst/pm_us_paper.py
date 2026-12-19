@@ -109,7 +109,7 @@ DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
     "NBA": DEFAULT_CONFIGS_DIR / "nba_v6.json",
     "NHL": DEFAULT_CONFIGS_DIR / "nhl_v6.json",
     "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v9.json",
-    "NCAAF": DEFAULT_CONFIGS_DIR / "ncaaf_v1.json",
+    "NCAAF": DEFAULT_CONFIGS_DIR / "ncaaf_v2.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {
@@ -791,6 +791,12 @@ def _build_latest_sport_state(
     nhl_xg_hist: list[tuple[int, GameScoreObs]] = []
     nhl_xg5_hist: list[tuple[int, GameScoreObs]] = []
 
+    ncaaf_score_hist: list[tuple[int, GameScoreObs]] = []
+    ncaaf_cur_score_obs: list[GameScoreObs] = []
+    ncaaf_ppa_hist: list[tuple[int, GameScoreObs]] = []
+    ncaaf_pass_ppa_hist: list[tuple[int, GameScoreObs]] = []
+    ncaaf_rush_ppa_hist: list[tuple[int, GameScoreObs]] = []
+
     for _, r in work.iterrows():
         h_t, a_t = str(r["home_team"]), str(r["away_team"])
         h_s, a_s = float(r["home_score"]), float(r["away_score"])
@@ -906,6 +912,28 @@ def _build_latest_sport_state(
                 x5a = pd.to_numeric(r.get("raw_game_xg5_away"), errors="coerce")
                 if pd.notna(x5h) and pd.notna(x5a):
                     nhl_xg5_hist.append((season_i, GameScoreObs(h_t, a_t, float(x5h), float(x5a), False)))
+            elif s == "NCAAF":
+                tot_s = h_s + a_s
+                raw_m = h_s - a_s
+                damp_m = math.copysign(min(abs(raw_m), 28.0) + 0.25 * max(0.0, abs(raw_m) - 28.0), raw_m)
+                dh_s = max(0.0, 0.5 * (tot_s + damp_m))
+                da_s = max(0.0, 0.5 * (tot_s - damp_m))
+                s_obs = GameScoreObs(h_t, a_t, dh_s, da_s, neutral_site=neutral)
+                ncaaf_score_hist.append((season_i, s_obs))
+                if season_i == max_season:
+                    ncaaf_cur_score_obs.append(s_obs)
+                ph_p = pd.to_numeric(r.get("raw_game_ppa_home"), errors="coerce")
+                pa_p = pd.to_numeric(r.get("raw_game_ppa_away"), errors="coerce")
+                if pd.notna(ph_p) and pd.notna(pa_p):
+                    ncaaf_ppa_hist.append((season_i, GameScoreObs(h_t, a_t, float(ph_p), float(pa_p), neutral_site=neutral)))
+                pph = pd.to_numeric(r.get("raw_game_pass_ppa_home"), errors="coerce")
+                ppa_a = pd.to_numeric(r.get("raw_game_pass_ppa_away"), errors="coerce")
+                if pd.notna(pph) and pd.notna(ppa_a):
+                    ncaaf_pass_ppa_hist.append((season_i, GameScoreObs(h_t, a_t, float(pph), float(ppa_a), neutral_site=neutral)))
+                rph = pd.to_numeric(r.get("raw_game_rush_ppa_home"), errors="coerce")
+                rpa_a = pd.to_numeric(r.get("raw_game_rush_ppa_away"), errors="coerce")
+                if pd.notna(rph) and pd.notna(rpa_a):
+                    ncaaf_rush_ppa_hist.append((season_i, GameScoreObs(h_t, a_t, float(rph), float(rpa_a), neutral_site=neutral)))
 
     r_cfg = config.get("ridge", {})
     default_alpha = {"NFL": 12.0, "NBA": 18.0, "NHL": 26.0, "NCAAB": 10.0, "NCAAF": 18.0}[s]
@@ -926,6 +954,10 @@ def _build_latest_sport_state(
     pass_epa_ridge = None
     xg_ridge = None
     xg5_ridge = None
+    cur_score_ridge = None
+    ppa_ridge = None
+    pass_ppa_ridge = None
+    rush_ppa_ridge = None
     if s == "NCAAB":
         score_ridge = fit_ridge_efficiency(_reweight_by_season(ncaab_score_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl)
         ortg_ridge = fit_ridge_efficiency(_reweight_by_season(ortg_hist[-win:], max_season, prior_sw), alpha=alpha, decay_half_life=hl) if ortg_hist else None
@@ -944,7 +976,10 @@ def _build_latest_sport_state(
         orb_ridge = fit_ridge_efficiency(_reweight_by_season(orb_hist[-win:], max_season, prior_sw), alpha=18.0, decay_half_life=hl) if len(orb_hist) >= 150 else None
         ftr_ridge = fit_ridge_efficiency(_reweight_by_season(ftr_hist[-win:], max_season, prior_sw), alpha=18.0, decay_half_life=hl) if len(ftr_hist) >= 150 else None
     else:
-        score_ridge = fit_ridge_efficiency(score_obs[-win:], alpha=alpha, decay_half_life=hl)
+        if s == "NCAAF" and len(ncaaf_score_hist) >= 40:
+            score_ridge = fit_ridge_efficiency(_reweight_obs_by_season(ncaaf_score_hist[-win:], max_season, 0.45), alpha=alpha, decay_half_life=hl)
+        else:
+            score_ridge = fit_ridge_efficiency(score_obs[-win:], alpha=alpha, decay_half_life=hl)
         if len(eff_obs) >= 24:
             eff_ridge = fit_ridge_efficiency(eff_obs[-win:], alpha=alpha, decay_half_life=hl)
         ortg_ridge = cur_ortg_ridge = pace_ridge = conf_ridge = None
@@ -966,6 +1001,15 @@ def _build_latest_sport_state(
                 xg_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nhl_xg_hist[-1000:], max_season, 0.25), alpha=26.0, decay_half_life=240.0)
             if len(nhl_xg5_hist) >= 40:
                 xg5_ridge = fit_ridge_efficiency(_reweight_obs_by_season(nhl_xg5_hist[-1000:], max_season, 0.25), alpha=26.0, decay_half_life=240.0)
+        elif s == "NCAAF":
+            if len(ncaaf_cur_score_obs) >= 60:
+                cur_score_ridge = fit_ridge_efficiency(ncaaf_cur_score_obs, alpha=22.0, decay_half_life=500.0)
+            if len(ncaaf_ppa_hist) >= 40:
+                ppa_ridge = fit_ridge_efficiency(_reweight_obs_by_season(ncaaf_ppa_hist[-1400:], max_season, 0.40), alpha=16.0, decay_half_life=350.0)
+            if len(ncaaf_pass_ppa_hist) >= 40:
+                pass_ppa_ridge = fit_ridge_efficiency(_reweight_obs_by_season(ncaaf_pass_ppa_hist[-1400:], max_season, 0.40), alpha=20.0, decay_half_life=350.0)
+            if len(ncaaf_rush_ppa_hist) >= 40:
+                rush_ppa_ridge = fit_ridge_efficiency(_reweight_obs_by_season(ncaaf_rush_ppa_hist[-1400:], max_season, 0.40), alpha=20.0, decay_half_life=350.0)
 
     # Build baseline snapshots from work rows, then update with final-game results so EWMAs aren't 1-game stale
     ewma_span_map = {"NFL": 10.0, "NBA": 18.0, "NHL": 22.0, "NCAAB": 14.0, "NCAAF": 7.33}
@@ -1009,6 +1053,10 @@ def _build_latest_sport_state(
             snap["last_game_date"] = r["game_date"]
             if s == "NCAAB":
                 snap["conf"] = str(r.get(f"{side}_conf", "UNK"))
+            elif s == "NCAAF":
+                telo_col = f"talent_elo_{side}_pre"
+                if telo_col in work.columns and pd.notna(r.get(telo_col)):
+                    snap["talent_elo_pre"] = float(r[telo_col])
             latest[tm] = snap
             recent_dates.setdefault(tm, []).append(g_dt)
 
@@ -1071,6 +1119,10 @@ def _build_latest_sport_state(
         "pass_epa_ridge": pass_epa_ridge,
         "xg_ridge": xg_ridge,
         "xg5_ridge": xg5_ridge,
+        "cur_score_ridge": cur_score_ridge,
+        "ppa_ridge": ppa_ridge,
+        "pass_ppa_ridge": pass_ppa_ridge,
+        "rush_ppa_ridge": rush_ppa_ridge,
         "nba_last_loc": nba_last_loc,
         "nba_road_streak": nba_road_streak,
         "nba_home_streak": nba_home_streak,
@@ -1402,6 +1454,18 @@ def _project_sport_matchup(
             elif "xg_ridge_net_diff" in row:
                 row["xg5_ridge_net_diff"] = row["xg_ridge_net_diff"]
         elif s == "NCAAF":
+            h_prior_dts = [d for d in recent_dates.get(home, []) if d < ev_dt]
+            a_prior_dts = [d for d in recent_dates.get(away, []) if d < ev_dt]
+            h_rest_cfb = min(21.0, float((ev_dt - h_prior_dts[-1]).days)) if h_prior_dts else 7.0
+            a_rest_cfb = min(21.0, float((ev_dt - a_prior_dts[-1]).days)) if a_prior_dts else 7.0
+            row["home_rest_days"] = h_rest_cfb
+            row["away_rest_days"] = a_rest_cfb
+            row["rest_diff_home"] = h_rest_cfb - a_rest_cfb
+
+            eff_neutral = bool(game_override["neutral_site"]) if (game_override and "neutral_site" in game_override) else neutral_site
+            hca_elo = 0.0 if eff_neutral else float(config.get("elo", {}).get("home_advantage", 58.0))
+            row["elo_diff_home"] = round((float(row["elo_home_pre"]) + hca_elo) - float(row["elo_away_pre"]), 4)
+
             h_ew = float(row.get("home_pts_diff_ewma", 0.0) or 0.0)
             a_ew = float(row.get("away_pts_diff_ewma", 0.0) or 0.0)
             h_sh = float(row.get("home_pts_diff_short", 0.0) or 0.0)
@@ -1411,6 +1475,96 @@ def _project_sport_matchup(
             row["pts_diff_ewma_edge_home"] = round(h_ew - a_ew, 6)
             row["short_diff_edge_home"] = round(h_sh - a_sh, 6)
             row["pyth_luck_diff_home"] = round(h_pk - a_pk, 6)
+
+            # CFBD Preseason Structural Priors & Talent-Elo
+            h_tal = float(h_snap.get("talent", 6.80) if pd.notna(h_snap.get("talent", 6.80)) else 6.80)
+            a_tal = float(a_snap.get("talent", 6.80) if pd.notna(a_snap.get("talent", 6.80)) else 6.80)
+            h_p4 = int(h_snap.get("is_p4", 0) or 0)
+            a_p4 = int(a_snap.get("is_p4", 0) or 0)
+            h_sp = float(h_snap.get("prior_sp", 0.0) if pd.notna(h_snap.get("prior_sp", 0.0)) else 0.0)
+            a_sp = float(a_snap.get("prior_sp", 0.0) if pd.notna(a_snap.get("prior_sp", 0.0)) else 0.0)
+            h_sp_off = float(h_snap.get("prior_sp_off", 27.0) if pd.notna(h_snap.get("prior_sp_off", 27.0)) else 27.0)
+            a_sp_off = float(a_snap.get("prior_sp_off", 27.0) if pd.notna(a_snap.get("prior_sp_off", 27.0)) else 27.0)
+            h_sp_def = float(h_snap.get("prior_sp_def", 27.0) if pd.notna(h_snap.get("prior_sp_def", 27.0)) else 27.0)
+            a_sp_def = float(a_snap.get("prior_sp_def", 27.0) if pd.notna(a_snap.get("prior_sp_def", 27.0)) else 27.0)
+            h_ret = float(h_snap.get("returning_ppa", 0.50) if pd.notna(h_snap.get("returning_ppa", 0.50)) else 0.50)
+            a_ret = float(a_snap.get("returning_ppa", 0.50) if pd.notna(a_snap.get("returning_ppa", 0.50)) else 0.50)
+            h_sgp = int(h_snap.get("season_games", 10) if pd.notna(h_snap.get("season_games", 10)) else 10)
+            a_sgp = int(a_snap.get("season_games", 10) if pd.notna(a_snap.get("season_games", 10)) else 10)
+            min_sgp = min(h_sgp, a_sgp)
+            sp_decay = math.exp(-min_sgp / 8.0)
+
+            row["home_talent"] = round(h_tal, 4)
+            row["away_talent"] = round(a_tal, 4)
+            row["talent_diff_home"] = round(h_tal - a_tal, 4)
+            row["home_is_p4"] = h_p4
+            row["away_is_p4"] = a_p4
+            row["p4_diff_home"] = h_p4 - a_p4
+            row["home_prior_sp"] = round(h_sp, 3)
+            row["away_prior_sp"] = round(a_sp, 3)
+            row["prior_sp_diff_home"] = round(h_sp - a_sp, 3)
+            row["prior_sp_decayed_diff_home"] = round((h_sp - a_sp) * sp_decay, 3)
+            row["prior_sp_off_diff_home"] = round(h_sp_off - a_sp_off, 3)
+            row["prior_sp_def_diff_home"] = round(a_sp_def - h_sp_def, 3)
+            row["home_returning_ppa"] = round(h_ret, 4)
+            row["away_returning_ppa"] = round(a_ret, 4)
+            row["returning_ppa_diff_home"] = round(h_ret - a_ret, 4)
+            row["min_season_games"] = min_sgp
+
+            hte_raw = h_snap.get("talent_elo_pre")
+            ate_raw = a_snap.get("talent_elo_pre")
+            hte = float(hte_raw) if (hte_raw is not None and pd.notna(hte_raw)) else float(row["elo_home_pre"])
+            ate = float(ate_raw) if (ate_raw is not None and pd.notna(ate_raw)) else float(row["elo_away_pre"])
+            tediff = (hte + hca_elo) - ate
+            teprob = 1.0 / (1.0 + 10.0 ** (-tediff / 400.0))
+            row["talent_elo_home_pre"] = round(hte, 2)
+            row["talent_elo_away_pre"] = round(ate, 2)
+            row["talent_elo_diff_home"] = round(tediff, 2)
+            row["talent_elo_prob_home"] = round(teprob, 6)
+
+            # CFBD Play-by-Play PPA EWMAs & Live Opponent-Adjusted Ridges
+            h_po = float(h_snap.get("ppa_off_ewma", 0.05) if pd.notna(h_snap.get("ppa_off_ewma", 0.05)) else 0.05)
+            h_pd = float(h_snap.get("ppa_def_ewma", 0.05) if pd.notna(h_snap.get("ppa_def_ewma", 0.05)) else 0.05)
+            a_po = float(a_snap.get("ppa_off_ewma", 0.05) if pd.notna(a_snap.get("ppa_off_ewma", 0.05)) else 0.05)
+            a_pd = float(a_snap.get("ppa_def_ewma", 0.05) if pd.notna(a_snap.get("ppa_def_ewma", 0.05)) else 0.05)
+            h_pp = float(h_snap.get("pass_ppa_ewma", 0.05) if pd.notna(h_snap.get("pass_ppa_ewma", 0.05)) else 0.05)
+            a_pp = float(a_snap.get("pass_ppa_ewma", 0.05) if pd.notna(a_snap.get("pass_ppa_ewma", 0.05)) else 0.05)
+            h_rp = float(h_snap.get("rush_ppa_ewma", 0.05) if pd.notna(h_snap.get("rush_ppa_ewma", 0.05)) else 0.05)
+            a_rp = float(a_snap.get("rush_ppa_ewma", 0.05) if pd.notna(a_snap.get("rush_ppa_ewma", 0.05)) else 0.05)
+            row["home_ppa_off_ewma"] = round(h_po, 5)
+            row["home_ppa_def_ewma"] = round(h_pd, 5)
+            row["away_ppa_off_ewma"] = round(a_po, 5)
+            row["away_ppa_def_ewma"] = round(a_pd, 5)
+            row["ppa_net_ewma_diff_home"] = round((h_po - h_pd) - (a_po - a_pd), 5)
+            row["pass_ppa_ewma_diff_home"] = round(h_pp - a_pp, 5)
+            row["rush_ppa_ewma_diff_home"] = round(h_rp - a_rp, 5)
+
+            cur_sr = state.get("cur_score_ridge")
+            if cur_sr is not None and home in cur_sr.offense and away in cur_sr.offense:
+                row["cur_ridge_net_diff"] = round(cur_sr.net_rating(home) - cur_sr.net_rating(away), 4)
+            else:
+                row["cur_ridge_net_diff"] = row["ridge_net_diff"]
+
+            ppa_r = state.get("ppa_ridge")
+            if ppa_r is not None:
+                prh, pra = ppa_r.project_scores(home, away, neutral_site=eff_neutral)
+                row["ppa_ridge_home"] = round(prh, 5)
+                row["ppa_ridge_away"] = round(pra, 5)
+                row["ppa_ridge_net_diff"] = round(ppa_r.net_rating(home) - ppa_r.net_rating(away), 5)
+            else:
+                row["ppa_ridge_home"] = 0.08
+                row["ppa_ridge_away"] = 0.08
+                row["ppa_ridge_net_diff"] = 0.0
+
+            pass_pr = state.get("pass_ppa_ridge")
+            row["pass_ppa_ridge_net_diff"] = (
+                round(pass_pr.net_rating(home) - pass_pr.net_rating(away), 5) if pass_pr is not None else 0.0
+            )
+            rush_pr = state.get("rush_ppa_ridge")
+            row["rush_ppa_ridge_net_diff"] = (
+                round(rush_pr.net_rating(home) - rush_pr.net_rating(away), 5) if rush_pr is not None else 0.0
+            )
+
             ov_cfb = game_override or {}
             # Bowl season / CFP runs mid-December through January
             is_bowl_window = (ev_dt.month == 12 and ev_dt.day >= 13) or ev_dt.month == 1

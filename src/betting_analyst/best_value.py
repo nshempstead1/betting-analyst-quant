@@ -33,7 +33,7 @@ from betting_analyst.stage6_calibrate import blend_with_market
 # (remainder goes to Pinnacle/Sharp; automatically tuned over time via Brier/Log-Loss feedback)
 DEFAULT_MODEL_WEIGHT_WITH_SHARP: dict[str, float] = {
     "NCAAB": 0.40,      # ncaab_v9 + KenPom 365
-    "NCAAF": 0.25,      # ncaaf_v1
+    "NCAAF": 0.30,      # ncaaf_v2 (CFBD talent + prior SP+ + PPA Ridge)
     "NFL": 0.35,        # nfl_v6
     "NBA": 0.35,        # nba_v6
     "NHL": 0.35,        # nhl_v6

@@ -1,16 +1,19 @@
-"""Leak-Free NCAAF (FBS College Football) Historical Data, Feature Pipeline & Team Resolver.
+"""Leak-Free NCAAF (FBS College Football) Historical Data, CFBD Enricher, Feature Pipeline & Team Resolver.
 
 Downloads multi-season FBS college football results (regular season + bowls/CFP) from the
-free public ESPN College Football Scoreboard API (`groups=80` = FBS), computes strictly
-pre-game chronological features (zero lookahead), persists `ncaaf_games.csv` +
-`ncaaf_latest_state.json`, and resolves Polymarket US / Pinnacle college football team names
-to canonical ESPN abbreviations.
+free public ESPN College Football Scoreboard API (`groups=80` = FBS), optionally enriches
+with cached CFBD data (preseason 247Sports Talent Composite, preseason Returning Production,
+prior-season `season-1` SP+ ratings, chronological game-level PPA/EPA, and evaluation-only
+closing lines), computes strictly pre-game chronological features (zero lookahead), persists
+`ncaaf_games.csv` + `ncaaf_latest_state.json`, and resolves Polymarket US / Pinnacle college
+football team names to canonical ESPN abbreviations.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import time
 import urllib.request
@@ -32,8 +35,9 @@ ESPN_NCAAF_TEAMS_URL = (
     "https://site.api.espn.com/apis/site/v2/sports/football/college-football/teams"
     "?groups=80&limit=200"
 )
+CFBD_BASE_URL = "https://api.collegefootballdata.com"
 
-# Canonical ESPN FBS abbreviations -> aliases (school names, Polymarket labels, Pinnacle labels)
+# Canonical ESPN FBS abbreviations -> aliases (school names, Polymarket labels, Pinnacle labels, CFBD names)
 _STATIC_NCAAF_ALIASES: dict[str, str] = {
     "air force": "AFA", "air force falcons": "AFA", "falcons": "AFA",
     "akron": "AKR", "akron zips": "AKR",
@@ -133,7 +137,7 @@ _STATIC_NCAAF_ALIASES: dict[str, str] = {
     "rutgers": "RUTG", "rutgers scarlet knights": "RUTG",
     "sam houston": "SHSU", "sam houston state": "SHSU",
     "san diego state": "SDSU", "san diego st": "SDSU", "aztecs": "SDSU",
-    "san jose state": "SJSU", "san jose st": "SJSU",
+    "san jose state": "SJSU", "san jose st": "SJSU", "san jos state": "SJSU",
     "smu": "SMU", "southern methodist": "SMU", "smu mustangs": "SMU",
     "south alabama": "USA", "south alabama jaguars": "USA",
     "south carolina": "SC", "south carolina gamecocks": "SC",
@@ -145,7 +149,7 @@ _STATIC_NCAAF_ALIASES: dict[str, str] = {
     "temple": "TEM", "temple owls": "TEM",
     "tennessee": "TENN", "tennessee volunteers": "TENN", "volunteers": "TENN",
     "texas": "TEX", "university of texas": "TEX", "texas longhorns": "TEX", "longhorns": "TEX",
-    "texas a m": "TA&M", "texas am": "TA&M", "texas a&m": "TA&M", "aggies": "TA&M",
+    "texas a m": "TA&M", "texas am": "TA&M", "texas a&m": "TA&M", "texas a and m": "TA&M", "aggies": "TA&M",
     "texas state": "TXST", "texas st": "TXST", "texas state bobcats": "TXST",
     "texas tech": "TTU", "texas tech red raiders": "TTU", "red raiders": "TTU",
     "toledo": "TOL", "toledo rockets": "TOL", "rockets": "TOL",
@@ -173,7 +177,6 @@ _STATIC_NCAAF_ALIASES: dict[str, str] = {
     "wyoming": "WYO", "wyoming cowboys": "WYO",
 }
 
-# ESPN abbreviation synonym pairs (historical seasons sometimes used alternate abbrs)
 _CODE_SYNONYMS: dict[str, tuple[str, ...]] = {
     "JVST": ("JXST",),
     "JXST": ("JVST",),
@@ -182,6 +185,8 @@ _CODE_SYNONYMS: dict[str, tuple[str, ...]] = {
     "WIS": ("WISC",),
     "WISC": ("WIS",),
 }
+
+_P4_CONFERENCES: frozenset[str] = frozenset({"SEC", "Big Ten", "Big 12", "ACC"})
 
 _ESPN_TEAMS_MEM_CACHE: dict[str, str] | None = None
 
@@ -254,7 +259,7 @@ def resolve_ncaaf_team(
     *,
     cache_dir: Path = DEFAULT_CACHE_DIR,
 ) -> str | None:
-    """Resolve a Polymarket US / Pinnacle college football team label to an ESPN dataset code."""
+    """Resolve a Polymarket US / Pinnacle / CFBD college football team label to an ESPN dataset code."""
     known = {str(t).upper() for t in known_teams if str(t).strip()}
     raw = str(raw_name or "").strip()
     if not raw or not known:
@@ -265,10 +270,8 @@ def resolve_ncaaf_team(
     if hit:
         return hit
 
-    # Strip "University of " prefix if present (e.g. "University of Texas" -> "Texas")
     k_full = _norm_cfb_key(raw)
     k_no_uni = re.sub(r"^university of\s+", "", k_full).strip()
-    # Also handle raw with "&" kept as-is for Texas A&M
     raw_low = raw.lower().strip()
     for cand in (raw_low, k_full, k_no_uni):
         if cand in _STATIC_NCAAF_ALIASES:
@@ -276,7 +279,6 @@ def resolve_ncaaf_team(
             if hit:
                 return hit
 
-    # Try stripping trailing mascot words (e.g. "Iowa Hawkeyes" -> "iowa")
     tokens = k_no_uni.split()
     for drop in (1, 2):
         if len(tokens) > drop:
@@ -286,7 +288,6 @@ def resolve_ncaaf_team(
                 if hit:
                     return hit
 
-    # Check cached ESPN FBS directory
     espn_map = _load_espn_ncaaf_team_map(cache_dir=cache_dir)
     for cand in (k_full, k_no_uni):
         if cand in espn_map:
@@ -302,6 +303,232 @@ def resolve_ncaaf_team(
                     return hit
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# CFBD Disk-Cached Priors, Per-Game PPA & Evaluation-Only Closing Lines
+# ---------------------------------------------------------------------------
+def _cfbd_school_to_code(
+    school: str,
+    cfbd_school_map: dict[str, str],
+    known_teams: set[str],
+    cache_dir: Path,
+) -> str | None:
+    k = _norm_cfb_key(school)
+    if k in cfbd_school_map:
+        hit = _pick_known(cfbd_school_map[k], known_teams)
+        if hit:
+            return hit
+    return resolve_ncaaf_team(school, known_teams, cache_dir=cache_dir)
+
+
+def _refresh_cfbd_postseason_ppa_if_configured(cfbd_dir: Path, cur_season: int) -> None:
+    """Optionally refresh only current-season postseason PPA (1 API call) if CFBD_API_KEY is present and cache > 6h."""
+    api_key = os.environ.get("CFBD_API_KEY", "").strip() or os.environ.get("CBBD_API_KEY", "").strip()
+    if not api_key:
+        return
+    dest = cfbd_dir / f"ppa_post_{cur_season}.json"
+    if dest.exists() and (time.time() - dest.stat().st_mtime) < 6.0 * 3600.0:
+        return
+    try:
+        import requests
+
+        r = requests.get(
+            f"{CFBD_BASE_URL}/ppa/games",
+            params={"year": cur_season, "seasonType": "postseason"},
+            headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+            timeout=20,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, list):
+                cfbd_dir.mkdir(parents=True, exist_ok=True)
+                tmp = dest.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(data), encoding="utf-8")
+                tmp.replace(dest)
+    except Exception:
+        pass
+
+
+def load_cfbd_enrichment(
+    known_teams: Iterable[str],
+    *,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    seasons: tuple[int, ...] = (2022, 2023, 2024, 2025, 2026),
+) -> dict[str, Any]:
+    """Load strictly leak-free CFBD priors, per-game PPA/EPA, and eval-only closing lines from disk cache.
+
+    Never raises if CFBD cache is absent — gracefully returns empty maps for offline tests.
+    """
+    cdir = Path(cache_dir)
+    cfbd_dir = cdir / "cfbd"
+    known = {str(t).upper() for t in known_teams if str(t).strip()}
+    empty = {
+        "available": False,
+        "talent": {},
+        "returning": {},
+        "prior_sp": {},
+        "p4_teams": set(),
+        "ppa_by_game": {},
+        "lines_by_game": {},
+    }
+    if not cfbd_dir.exists():
+        return empty
+
+    now_dt = datetime.now(timezone.utc)
+    cur_season = now_dt.year if now_dt.month >= 8 else now_dt.year - 1
+    _refresh_cfbd_postseason_ppa_if_configured(cfbd_dir, cur_season)
+
+    # 1. Build CFBD school name -> canonical ESPN abbr + Power-4 conference set
+    cfbd_school_map: dict[str, str] = {}
+    p4_teams: set[str] = set()
+    teams_p = cfbd_dir / "teams_fbs_2026.json"
+    if teams_p.exists():
+        try:
+            for t in json.loads(teams_p.read_text(encoding="utf-8")):
+                abbr = str(t.get("abbreviation") or "").upper().strip()
+                school = str(t.get("school") or "").strip()
+                # Reconcile CFBD abbreviation to ESPN dataset code when they differ (e.g. M-OH, TA&M, JVST)
+                canon = _pick_known(abbr, known) if abbr else None
+                if not canon and school:
+                    canon = resolve_ncaaf_team(school, known, cache_dir=cdir)
+                if not canon:
+                    continue
+                for nm in [school, abbr] + list(t.get("alternateNames") or []):
+                    kn = _norm_cfb_key(str(nm or ""))
+                    if kn and kn not in cfbd_school_map:
+                        cfbd_school_map[kn] = canon
+                conf = str(t.get("conference") or "")
+                if conf in _P4_CONFERENCES or canon == "ND":
+                    p4_teams.add(canon)
+        except Exception:
+            pass
+
+    talent: dict[tuple[int, str], float] = {}
+    returning: dict[tuple[int, str], float] = {}
+    prior_sp: dict[tuple[int, str], tuple[float, float, float]] = {}
+    ppa_by_game: dict[tuple[str, str], dict[str, float]] = {}
+    lines_by_game: dict[str, tuple[float | None, float | None]] = {}
+
+    for y in seasons:
+        # Preseason 247Sports Talent Composite (published Aug before Week 1 of season y)
+        tp = cfbd_dir / f"talent_{y}.json"
+        if tp.exists():
+            try:
+                for row in json.loads(tp.read_text(encoding="utf-8")):
+                    code = _cfbd_school_to_code(str(row.get("team") or ""), cfbd_school_map, known, cdir)
+                    val = row.get("talent")
+                    if code and val is not None:
+                        talent[(y, code)] = float(val)
+            except Exception:
+                pass
+
+        # Preseason Returning Production (published before Week 1 of season y)
+        rp = cfbd_dir / f"returning_{y}.json"
+        if rp.exists():
+            try:
+                for row in json.loads(rp.read_text(encoding="utf-8")):
+                    code = _cfbd_school_to_code(str(row.get("team") or ""), cfbd_school_map, known, cdir)
+                    val = row.get("percentPPA")
+                    if code and val is not None:
+                        returning[(y, code)] = float(np.clip(float(val), 0.0, 1.2))
+            except Exception:
+                pass
+
+        # Strictly PRIOR-season (y - 1) final SP+ ratings -> preseason prior for season y (ZERO leakage!)
+        spp = cfbd_dir / f"sp_{y - 1}.json"
+        if spp.exists():
+            try:
+                for row in json.loads(spp.read_text(encoding="utf-8")):
+                    code = _cfbd_school_to_code(str(row.get("team") or ""), cfbd_school_map, known, cdir)
+                    ov = row.get("rating")
+                    off_r = (row.get("offense") or {}).get("rating")
+                    def_r = (row.get("defense") or {}).get("rating")
+                    if code and ov is not None:
+                        prior_sp[(y, code)] = (
+                            float(ov),
+                            float(off_r) if off_r is not None else 27.0,
+                            float(def_r) if def_r is not None else 27.0,
+                        )
+            except Exception:
+                pass
+
+        # Per-game PPA/EPA (joined by exact ESPN gameId, processed strictly chronologically!)
+        for st in ("reg", "post"):
+            pp = cfbd_dir / f"ppa_{st}_{y}.json"
+            if not pp.exists():
+                continue
+            try:
+                for row in json.loads(pp.read_text(encoding="utf-8")):
+                    gid = str(row.get("gameId") or "").strip()
+                    code = _cfbd_school_to_code(str(row.get("team") or ""), cfbd_school_map, known, cdir)
+                    off = row.get("offense") or {}
+                    defn = row.get("defense") or {}
+                    if not gid or not code:
+                        continue
+                    o_ov = off.get("overall")
+                    d_ov = defn.get("overall")
+                    if o_ov is None or d_ov is None:
+                        continue
+                    ppa_by_game[(gid, code)] = {
+                        "off_overall": float(o_ov),
+                        "off_pass": float(off.get("passing") if off.get("passing") is not None else o_ov),
+                        "off_rush": float(off.get("rushing") if off.get("rushing") is not None else o_ov),
+                        "def_overall": float(d_ov),
+                        "def_pass": float(defn.get("passing") if defn.get("passing") is not None else d_ov),
+                        "def_rush": float(defn.get("rushing") if defn.get("rushing") is not None else d_ov),
+                    }
+            except Exception:
+                pass
+
+        # Evaluation-only closing spreads & totals (NEVER used as model features!)
+        for st in ("reg", "post"):
+            lp = cfbd_dir / f"lines_{st}_{y}.json"
+            if not lp.exists():
+                continue
+            try:
+                for row in json.loads(lp.read_text(encoding="utf-8")):
+                    gid = str(row.get("id") or "").strip()
+                    lns = row.get("lines") or []
+                    if not gid or not lns:
+                        continue
+                    # Take median closing spread & total across providers (robust to single-book outliers)
+                    sp_vals = []
+                    tot_vals = []
+                    for ln in lns:
+                        sv = ln.get("spread")
+                        tv = ln.get("overUnder")
+                        if sv is not None:
+                            try:
+                                fv = float(sv)
+                                if abs(fv) <= 75.0:
+                                    sp_vals.append(fv)
+                            except Exception:
+                                pass
+                        if tv is not None:
+                            try:
+                                fv = float(tv)
+                                if 20.0 <= fv <= 110.0:
+                                    tot_vals.append(fv)
+                            except Exception:
+                                pass
+                    if sp_vals or tot_vals:
+                        lines_by_game[gid] = (
+                            float(np.median(sp_vals)) if sp_vals else None,
+                            float(np.median(tot_vals)) if tot_vals else None,
+                        )
+            except Exception:
+                pass
+
+    return {
+        "available": bool(talent or prior_sp or ppa_by_game),
+        "talent": talent,
+        "returning": returning,
+        "prior_sp": prior_sp,
+        "p4_teams": p4_teams,
+        "ppa_by_game": ppa_by_game,
+        "lines_by_game": lines_by_game,
+    }
 
 
 def _fetch_week(season: int, seasontype: int, week: int, timeout: int = 12) -> list[dict[str, Any]]:
@@ -335,7 +562,6 @@ def _fetch_week(season: int, seasontype: int, week: int, timeout: int = 12) -> l
         if hs == as_:
             continue
 
-        # Convert UTC kickoff to ET calendar date so late evening ET games stay on the right game day
         raw_dt = str(comp.get("date") or ev.get("date") or "")
         try:
             dt_str = (pd.Timestamp(raw_dt) - pd.Timedelta(hours=5)).date().isoformat()
@@ -401,8 +627,8 @@ def fetch_raw_ncaaf_games(
     jobs: list[tuple[int, int, int]] = []
     for s in seasons:
         for w in range(1, 17):
-            jobs.append((s, 2, w))  # regular season + conference championships
-        jobs.append((s, 3, 1))      # bowls / CFP
+            jobs.append((s, 2, w))
+        jobs.append((s, 3, 1))
 
     all_rows: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
@@ -412,23 +638,26 @@ def fetch_raw_ncaaf_games(
 
     if not all_rows:
         raise RuntimeError("No completed NCAAF games returned from ESPN API.")
-    df = (
+    return (
         pd.DataFrame(all_rows)
         .drop_duplicates(subset=["game_id"])
         .sort_values(["game_date", "game_id"])
         .reset_index(drop=True)
     )
-    return df
 
 
 def _fit_chronological_ridge(
     history: list[tuple[str, str, float, float, int, float]],
     teams: list[str],
     lam: float = 18.0,
+    damping_cap: float | None = 28.0,
+    default_base: float = 26.5,
+    base_clip: tuple[float, float] = (18.0, 36.0),
+    hca_clip: tuple[float, float] = (0.5, 5.5),
 ) -> tuple[dict[str, float], dict[str, float], float, float]:
     """Fit opponent-adjusted offensive & defensive Ridge ratings strictly on prior games."""
     if len(history) < 40 or len(teams) < 10:
-        return {}, {}, 26.5, 2.8
+        return {}, {}, default_base, 0.0 if hca_clip[0] <= 0 else 2.8
     idx = {t: i for i, t in enumerate(teams)}
     n_t = len(teams)
     n_g = len(history)
@@ -441,11 +670,14 @@ def _fit_chronological_ridge(
         ai = idx.get(at)
         if hi is None or ai is None:
             continue
-        tot = hs + as_
-        raw_m = hs - as_
-        damp_m = math.copysign(min(abs(raw_m), 28.0) + 0.25 * max(0.0, abs(raw_m) - 28.0), raw_m)
-        dh = max(0.0, 0.5 * (tot + damp_m))
-        da = max(0.0, 0.5 * (tot - damp_m))
+        if damping_cap is not None:
+            tot = hs + as_
+            raw_m = hs - as_
+            damp_m = math.copysign(min(abs(raw_m), damping_cap) + 0.25 * max(0.0, abs(raw_m) - damping_cap), raw_m)
+            dh = max(0.0, 0.5 * (tot + damp_m))
+            da = max(0.0, 0.5 * (tot - damp_m))
+        else:
+            dh, da = hs, as_
         hca_val = 0.0 if neu else 0.5
 
         r0 = 2 * k
@@ -480,20 +712,70 @@ def _fit_chronological_ridge(
 
     off_map = {t: float(beta[i]) for t, i in idx.items()}
     def_map = {t: float(beta[n_t + i]) for t, i in idx.items()}
-    base_pts = float(np.clip(beta[2 * n_t], 18.0, 36.0))
-    hca_pts = float(np.clip(beta[2 * n_t + 1], 0.5, 5.5))
+    base_pts = float(np.clip(beta[2 * n_t], base_clip[0], base_clip[1]))
+    hca_pts = float(np.clip(beta[2 * n_t + 1], hca_clip[0], hca_clip[1]))
     return off_map, def_map, base_pts, hca_pts
 
 
-def build_leak_free_ncaaf_features(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, dict[str, float]]]:
-    """Attach strictly pre-game chronological Elo, Ridge, EWMA, rest & Pythagorean luck features.
+def build_leak_free_ncaaf_features(
+    raw_df: pd.DataFrame,
+    *,
+    cfbd: dict[str, Any] | None = None,
+) -> tuple[pd.DataFrame, dict[str, dict[str, float]]]:
+    """Attach strictly pre-game chronological Elo, Talent-Elo, Ridge, PPA Ridge, SP+ priors & EWMA features.
 
+    Preserves 100% of original ncaaf_v1 columns while adding leak-free CFBD features for ncaaf_v2.
     Also returns exact post-final-game per-team snapshots for zero-drift live serving.
     """
     work = raw_df.sort_values(["game_date", "game_id"]).reset_index(drop=True).copy()
+    cfbd_d = cfbd or {}
+    talent_map: dict[tuple[int, str], float] = cfbd_d.get("talent") or {}
+    returning_map: dict[tuple[int, str], float] = cfbd_d.get("returning") or {}
+    prior_sp_map: dict[tuple[int, str], tuple[float, float, float]] = cfbd_d.get("prior_sp") or {}
+    p4_teams: set[str] = set(cfbd_d.get("p4_teams") or ())
+    ppa_by_game: dict[tuple[str, str], dict[str, float]] = cfbd_d.get("ppa_by_game") or {}
+    lines_by_game: dict[str, tuple[float | None, float | None]] = cfbd_d.get("lines_by_game") or {}
+
+    # Fill evaluation-only closing lines from CFBD where missing (NEVER a model feature)
+    if lines_by_game:
+        sp_col = work["market_spread_home"].to_numpy(dtype=float, copy=True) if "market_spread_home" in work.columns else np.full(len(work), np.nan)
+        tot_col = work["market_total"].to_numpy(dtype=float, copy=True) if "market_total" in work.columns else np.full(len(work), np.nan)
+        for idx_i, gid in enumerate(work["game_id"].astype(str)):
+            espn_id = gid.rsplit("_", 1)[-1]
+            ln = lines_by_game.get(espn_id)
+            if ln:
+                if np.isnan(sp_col[idx_i]) and ln[0] is not None:
+                    sp_col[idx_i] = float(ln[0])
+                if np.isnan(tot_col[idx_i]) and ln[1] is not None:
+                    tot_col[idx_i] = float(ln[1])
+        work["market_spread_home"] = sp_col
+        work["market_total"] = tot_col
+
+    def _team_talent(season_i: int, tm: str) -> float:
+        # Missing talent in CFBD is almost always an FCS opponent (~350 composite)
+        if not talent_map:
+            return 680.0
+        if (season_i, tm) in talent_map:
+            return float(talent_map[(season_i, tm)])
+        # Fallback to prior season talent if an FBS school had a missing row
+        if (season_i - 1, tm) in talent_map:
+            return float(talent_map[(season_i - 1, tm)])
+        return 350.0
+
+    def _team_prior_sp(season_i: int, tm: str) -> tuple[float, float, float]:
+        if not prior_sp_map:
+            return 0.0, 27.0, 27.0
+        if (season_i, tm) in prior_sp_map:
+            return prior_sp_map[(season_i, tm)]
+        return -22.0, 16.0, 38.0  # Unrated / FCS baseline in SP+ scale
+
+    def _team_returning(season_i: int, tm: str) -> float:
+        return float(returning_map.get((season_i, tm), 0.50))
 
     elo: dict[str, float] = {}
+    talent_elo: dict[str, float] = {}
     games_played: dict[str, int] = {}
+    season_games_played: dict[str, int] = {}
     wins: dict[str, int] = {}
     pts_for_sum: dict[str, float] = {}
     pts_ag_sum: dict[str, float] = {}
@@ -502,14 +784,39 @@ def build_leak_free_ncaaf_features(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, 
     short_diff: dict[str, float] = {}
     last_date: dict[str, pd.Timestamp] = {}
 
+    # Chronological PPA EWMAs
+    ewma_ppa_off: dict[str, float] = {}
+    ewma_ppa_def: dict[str, float] = {}
+    ewma_pass_ppa: dict[str, float] = {}
+    ewma_rush_ppa: dict[str, float] = {}
+    ppa_games_cnt: dict[str, int] = {}
+
     ridge_history: list[tuple[str, str, float, float, int, float]] = []
+    cur_season_ridge_hist: list[tuple[str, str, float, float, int, float]] = []
+    ppa_ridge_hist: list[tuple[str, str, float, float, int, float]] = []
+    pass_ppa_ridge_hist: list[tuple[str, str, float, float, int, float]] = []
+    rush_ppa_ridge_hist: list[tuple[str, str, float, float, int, float]] = []
+
     off_r: dict[str, float] = {}
     def_r: dict[str, float] = {}
     base_r = 26.5
     hca_r = 2.8
 
+    cur_off_r: dict[str, float] = {}
+    cur_def_r: dict[str, float] = {}
+
+    ppa_off_r: dict[str, float] = {}
+    ppa_def_r: dict[str, float] = {}
+    ppa_base_r = 0.08
+    ppa_hca_r = 0.03
+    pass_ppa_off_r: dict[str, float] = {}
+    pass_ppa_def_r: dict[str, float] = {}
+    rush_ppa_off_r: dict[str, float] = {}
+    rush_ppa_def_r: dict[str, float] = {}
+
     cur_season: int | None = None
     last_ridge_refit = -999
+    last_ppa_refit = -999
     feats: list[dict[str, float]] = []
 
     for i, row in work.iterrows():
@@ -517,19 +824,60 @@ def build_leak_free_ncaaf_features(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, 
         if cur_season is not None and season != cur_season:
             for t in list(elo.keys()):
                 elo[t] = 0.65 * elo[t] + 0.35 * 1500.0
+            for t in list(talent_elo.keys()):
+                t_anchor = 1500.0 + 0.65 * (_team_talent(season, t) - 680.0)
+                sp_ov, _, _ = _team_prior_sp(season, t)
+                prior_anchor = 0.60 * t_anchor + 0.40 * (1500.0 + 14.0 * sp_ov)
+                talent_elo[t] = 0.50 * talent_elo[t] + 0.50 * prior_anchor
+            season_games_played.clear()
             ridge_history = [(h, a, hs, as_, neu, wt * 0.45) for h, a, hs, as_, neu, wt in ridge_history[-1600:]]
+            ppa_ridge_hist = [(h, a, hp, ap, neu, wt * 0.40) for h, a, hp, ap, neu, wt in ppa_ridge_hist[-1600:]]
+            pass_ppa_ridge_hist = [(h, a, hp, ap, neu, wt * 0.40) for h, a, hp, ap, neu, wt in pass_ppa_ridge_hist[-1600:]]
+            rush_ppa_ridge_hist = [(h, a, hp, ap, neu, wt * 0.40) for h, a, hp, ap, neu, wt in rush_ppa_ridge_hist[-1600:]]
+            cur_season_ridge_hist = []
+            cur_off_r, cur_def_r = {}, {}
             last_ridge_refit = -999
+            last_ppa_refit = -999
         cur_season = season
 
         ht = str(row["home_team"])
         at = str(row["away_team"])
         neu = int(row["neutral_site"])
         gdate = pd.Timestamp(row["game_date"])
+        espn_id = str(row["game_id"]).rsplit("_", 1)[-1]
 
         if i - last_ridge_refit >= 45 and len(ridge_history) >= 40:
             teams_seen = sorted({h for h, *_ in ridge_history} | {a for _, a, *_ in ridge_history})
             off_r, def_r, base_r, hca_r = _fit_chronological_ridge(ridge_history[-1400:], teams_seen, lam=18.0)
+            if len(cur_season_ridge_hist) >= 60:
+                c_teams = sorted({h for h, *_ in cur_season_ridge_hist} | {a for _, a, *_ in cur_season_ridge_hist})
+                cur_off_r, cur_def_r, _, _ = _fit_chronological_ridge(cur_season_ridge_hist, c_teams, lam=22.0)
             last_ridge_refit = i
+
+        if i - last_ppa_refit >= 45 and len(ppa_ridge_hist) >= 40:
+            p_teams = sorted({h for h, *_ in ppa_ridge_hist} | {a for _, a, *_ in ppa_ridge_hist})
+            ppa_off_r, ppa_def_r, ppa_base_r, ppa_hca_r = _fit_chronological_ridge(
+                ppa_ridge_hist[-1400:], p_teams, lam=16.0, damping_cap=None, default_base=0.08,
+                base_clip=(-0.5, 0.6), hca_clip=(-0.05, 0.20),
+            )
+            pass_ppa_off_r, pass_ppa_def_r, _, _ = _fit_chronological_ridge(
+                pass_ppa_ridge_hist[-1400:], p_teams, lam=20.0, damping_cap=None, default_base=0.10,
+                base_clip=(-0.6, 0.7), hca_clip=(-0.05, 0.20),
+            )
+            rush_ppa_off_r, rush_ppa_def_r, _, _ = _fit_chronological_ridge(
+                rush_ppa_ridge_hist[-1400:], p_teams, lam=20.0, damping_cap=None, default_base=0.06,
+                base_clip=(-0.6, 0.7), hca_clip=(-0.05, 0.20),
+            )
+            last_ppa_refit = i
+
+        h_tal = _team_talent(season, ht)
+        a_tal = _team_talent(season, at)
+        h_sp, h_sp_off, h_sp_def = _team_prior_sp(season, ht)
+        a_sp, a_sp_off, a_sp_def = _team_prior_sp(season, at)
+        h_ret = _team_returning(season, ht)
+        a_ret = _team_returning(season, at)
+        h_p4 = 1 if ht in p4_teams else 0
+        a_p4 = 1 if at in p4_teams else 0
 
         he = elo.get(ht, 1500.0)
         ae = elo.get(at, 1500.0)
@@ -538,8 +886,19 @@ def build_leak_free_ncaaf_features(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, 
         eprob = 1.0 / (1.0 + 10.0 ** (-ediff / 400.0))
         emargin = ediff / 22.0
 
+        # Talent + Prior-SP+ anchored Elo
+        h_init_telo = 0.60 * (1500.0 + 0.65 * (h_tal - 680.0)) + 0.40 * (1500.0 + 14.0 * h_sp)
+        a_init_telo = 0.60 * (1500.0 + 0.65 * (a_tal - 680.0)) + 0.40 * (1500.0 + 14.0 * a_sp)
+        hte = talent_elo.get(ht, h_init_telo)
+        ate = talent_elo.get(at, a_init_telo)
+        tediff = (hte + hca_elo) - ate
+        teprob = 1.0 / (1.0 + 10.0 ** (-tediff / 400.0))
+
         h_gp = games_played.get(ht, 0)
         a_gp = games_played.get(at, 0)
+        h_sgp = season_games_played.get(ht, 0)
+        a_sgp = season_games_played.get(at, 0)
+        min_sgp = min(h_sgp, a_sgp)
         h_wp = wins.get(ht, 0) / h_gp if h_gp > 0 else 0.5
         a_wp = wins.get(at, 0) / a_gp if a_gp > 0 else 0.5
 
@@ -565,11 +924,49 @@ def build_leak_free_ncaaf_features(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, 
         h_hca_r = 0.0 if neu else 0.5 * hca_r
         rh_exp = max(6.0, base_r + off_r.get(ht, 0.0) + def_r.get(at, 0.0) + h_hca_r)
         ra_exp = max(6.0, base_r + off_r.get(at, 0.0) + def_r.get(ht, 0.0) - h_hca_r)
+        r_net_diff = (off_r.get(ht, 0.0) - def_r.get(ht, 0.0)) - (off_r.get(at, 0.0) - def_r.get(at, 0.0))
+        cur_r_net_diff = (
+            (cur_off_r.get(ht, 0.0) - cur_def_r.get(ht, 0.0)) - (cur_off_r.get(at, 0.0) - cur_def_r.get(at, 0.0))
+            if (ht in cur_off_r and at in cur_off_r)
+            else r_net_diff
+        )
+
+        # Pre-game PPA EWMAs & Opponent-Adjusted PPA Ridge
+        h_ppa_o = ewma_ppa_off.get(ht, 0.05)
+        h_ppa_d = ewma_ppa_def.get(ht, 0.05)
+        a_ppa_o = ewma_ppa_off.get(at, 0.05)
+        a_ppa_d = ewma_ppa_def.get(at, 0.05)
+        h_pass_p = ewma_pass_ppa.get(ht, 0.05)
+        a_pass_p = ewma_pass_ppa.get(at, 0.05)
+        h_rush_p = ewma_rush_ppa.get(ht, 0.05)
+        a_rush_p = ewma_rush_ppa.get(at, 0.05)
+
+        h_ppa_hca = 0.0 if neu else 0.5 * ppa_hca_r
+        ppa_rh = ppa_base_r + ppa_off_r.get(ht, 0.0) + ppa_def_r.get(at, 0.0) + h_ppa_hca
+        ppa_ra = ppa_base_r + ppa_off_r.get(at, 0.0) + ppa_def_r.get(ht, 0.0) - h_ppa_hca
+        ppa_r_net = (ppa_off_r.get(ht, 0.0) - ppa_def_r.get(ht, 0.0)) - (ppa_off_r.get(at, 0.0) - ppa_def_r.get(at, 0.0))
+        pass_ppa_r_net = (pass_ppa_off_r.get(ht, 0.0) - pass_ppa_def_r.get(ht, 0.0)) - (pass_ppa_off_r.get(at, 0.0) - pass_ppa_def_r.get(at, 0.0))
+        rush_ppa_r_net = (rush_ppa_off_r.get(ht, 0.0) - rush_ppa_def_r.get(ht, 0.0)) - (rush_ppa_off_r.get(at, 0.0) - rush_ppa_def_r.get(at, 0.0))
+
+        # Raw current-game PPA (recorded strictly for downstream live Ridge fitting, NEVER a model feature!)
+        h_gpa = ppa_by_game.get((espn_id, ht))
+        a_gpa = ppa_by_game.get((espn_id, at))
+        raw_ppa_h = float(h_gpa["off_overall"]) if h_gpa else (float(a_gpa["def_overall"]) if a_gpa else np.nan)
+        raw_ppa_a = float(a_gpa["off_overall"]) if a_gpa else (float(h_gpa["def_overall"]) if h_gpa else np.nan)
+        raw_pass_h = float(h_gpa["off_pass"]) if h_gpa else (float(a_gpa["def_pass"]) if a_gpa else np.nan)
+        raw_pass_a = float(a_gpa["off_pass"]) if a_gpa else (float(h_gpa["def_pass"]) if h_gpa else np.nan)
+        raw_rush_h = float(h_gpa["off_rush"]) if h_gpa else (float(a_gpa["def_rush"]) if a_gpa else np.nan)
+        raw_rush_a = float(a_gpa["off_rush"]) if a_gpa else (float(h_gpa["def_rush"]) if h_gpa else np.nan)
+
+        sp_decay = math.exp(-min_sgp / 8.0)
 
         feats.append(
             {
                 "home_prior_games": h_gp,
                 "away_prior_games": a_gp,
+                "home_season_games": h_sgp,
+                "away_season_games": a_sgp,
+                "min_season_games": min_sgp,
                 "home_prior_win_pct": h_wp,
                 "away_prior_win_pct": a_wp,
                 "home_rest_days": h_rest,
@@ -603,23 +1000,74 @@ def build_leak_free_ncaaf_features(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, 
                 "ridge_away_exp": ra_exp,
                 "ridge_margin_home": rh_exp - ra_exp,
                 "ridge_total_exp": rh_exp + ra_exp,
-                "ridge_net_diff": (off_r.get(ht, 0.0) - def_r.get(ht, 0.0)) - (off_r.get(at, 0.0) - def_r.get(at, 0.0)),
+                "ridge_net_diff": r_net_diff,
+                "cur_ridge_net_diff": cur_r_net_diff,
+                # CFBD Preseason Structural Priors (strictly pre-Week-1!)
+                "home_talent": round(h_tal / 100.0, 4),
+                "away_talent": round(a_tal / 100.0, 4),
+                "talent_diff_home": round((h_tal - a_tal) / 100.0, 4),
+                "home_is_p4": h_p4,
+                "away_is_p4": a_p4,
+                "p4_diff_home": h_p4 - a_p4,
+                "home_prior_sp": round(h_sp, 3),
+                "away_prior_sp": round(a_sp, 3),
+                "prior_sp_diff_home": round(h_sp - a_sp, 3),
+                "prior_sp_decayed_diff_home": round((h_sp - a_sp) * sp_decay, 3),
+                "prior_sp_off_diff_home": round(h_sp_off - a_sp_off, 3),
+                "prior_sp_def_diff_home": round(a_sp_def - h_sp_def, 3),  # lower SP+ def rating is better
+                "home_returning_ppa": round(h_ret, 4),
+                "away_returning_ppa": round(a_ret, 4),
+                "returning_ppa_diff_home": round(h_ret - a_ret, 4),
+                "talent_elo_home_pre": round(hte, 2),
+                "talent_elo_away_pre": round(ate, 2),
+                "talent_elo_diff_home": round(tediff, 2),
+                "talent_elo_prob_home": round(teprob, 6),
+                # Chronological PPA/EPA Efficiency Features (strictly prior games!)
+                "home_ppa_off_ewma": round(h_ppa_o, 5),
+                "home_ppa_def_ewma": round(h_ppa_d, 5),
+                "away_ppa_off_ewma": round(a_ppa_o, 5),
+                "away_ppa_def_ewma": round(a_ppa_d, 5),
+                "ppa_net_ewma_diff_home": round((h_ppa_o - h_ppa_d) - (a_ppa_o - a_ppa_d), 5),
+                "home_pass_ppa_ewma": round(h_pass_p, 5),
+                "away_pass_ppa_ewma": round(a_pass_p, 5),
+                "pass_ppa_ewma_diff_home": round(h_pass_p - a_pass_p, 5),
+                "home_rush_ppa_ewma": round(h_rush_p, 5),
+                "away_rush_ppa_ewma": round(a_rush_p, 5),
+                "rush_ppa_ewma_diff_home": round(h_rush_p - a_rush_p, 5),
+                "ppa_ridge_home": round(ppa_rh, 5),
+                "ppa_ridge_away": round(ppa_ra, 5),
+                "ppa_ridge_net_diff": round(ppa_r_net, 5),
+                "pass_ppa_ridge_net_diff": round(pass_ppa_r_net, 5),
+                "rush_ppa_ridge_net_diff": round(rush_ppa_r_net, 5),
+                # Raw per-game PPA (for live Ridge fitting ONLY, never a model feature)
+                "raw_game_ppa_home": raw_ppa_h,
+                "raw_game_ppa_away": raw_ppa_a,
+                "raw_game_pass_ppa_home": raw_pass_h,
+                "raw_game_pass_ppa_away": raw_pass_a,
+                "raw_game_rush_ppa_home": raw_rush_h,
+                "raw_game_rush_ppa_away": raw_rush_a,
             }
         )
 
-        # Post-game updates
+        # --- POST-GAME STATE UPDATES (strictly AFTER recording pre-game features) ---
         hs = float(row["home_score"])
         as_ = float(row["away_score"])
         hwin = float(row["home_win"])
         margin = hs - as_
         mov_mult = math.log(abs(margin) + 1.0) * (2.2 / ((abs(ediff) * 0.001) + 2.2))
-        k_elo = 24.0 * mov_mult
-        delta = k_elo * (hwin - eprob)
+        delta = 24.0 * mov_mult * (hwin - eprob)
         elo[ht] = he + delta
         elo[at] = ae - delta
 
+        t_mov = math.log(abs(margin) + 1.0) * (2.2 / ((abs(tediff) * 0.001) + 2.2))
+        t_delta = 24.0 * t_mov * (hwin - teprob)
+        talent_elo[ht] = hte + t_delta
+        talent_elo[at] = ate - t_delta
+
         games_played[ht] = h_gp + 1
         games_played[at] = a_gp + 1
+        season_games_played[ht] = h_sgp + 1
+        season_games_played[at] = a_sgp + 1
         wins[ht] = wins.get(ht, 0) + int(hwin)
         wins[at] = wins.get(at, 0) + int(1.0 - hwin)
         pts_for_sum[ht] = pts_for_sum.get(ht, 0.0) + hs
@@ -636,22 +1084,51 @@ def build_leak_free_ncaaf_features(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, 
         short_diff[ht] = margin if h_gp == 0 else (a_short * margin + (1 - a_short) * h_sh_d)
         short_diff[at] = -margin if a_gp == 0 else (a_short * (-margin) + (1 - a_short) * a_sh_d)
 
+        # Update chronological PPA EWMAs & PPA Ridge history when per-game PPA is available
+        a_ppa = 0.25
+        if np.isfinite(raw_ppa_h) and np.isfinite(raw_ppa_a):
+            hc_p = ppa_games_cnt.get(ht, 0)
+            ac_p = ppa_games_cnt.get(at, 0)
+            ewma_ppa_off[ht] = raw_ppa_h if hc_p == 0 else (a_ppa * raw_ppa_h + (1 - a_ppa) * h_ppa_o)
+            ewma_ppa_def[ht] = raw_ppa_a if hc_p == 0 else (a_ppa * raw_ppa_a + (1 - a_ppa) * h_ppa_d)
+            ewma_ppa_off[at] = raw_ppa_a if ac_p == 0 else (a_ppa * raw_ppa_a + (1 - a_ppa) * a_ppa_o)
+            ewma_ppa_def[at] = raw_ppa_h if ac_p == 0 else (a_ppa * raw_ppa_h + (1 - a_ppa) * a_ppa_d)
+            if np.isfinite(raw_pass_h) and np.isfinite(raw_pass_a):
+                ewma_pass_ppa[ht] = raw_pass_h if hc_p == 0 else (a_ppa * raw_pass_h + (1 - a_ppa) * h_pass_p)
+                ewma_pass_ppa[at] = raw_pass_a if ac_p == 0 else (a_ppa * raw_pass_a + (1 - a_ppa) * a_pass_p)
+                pass_ppa_ridge_hist.append((ht, at, float(raw_pass_h), float(raw_pass_a), neu, 1.0))
+            if np.isfinite(raw_rush_h) and np.isfinite(raw_rush_a):
+                ewma_rush_ppa[ht] = raw_rush_h if hc_p == 0 else (a_ppa * raw_rush_h + (1 - a_ppa) * h_rush_p)
+                ewma_rush_ppa[at] = raw_rush_a if ac_p == 0 else (a_ppa * raw_rush_a + (1 - a_ppa) * a_rush_p)
+                rush_ppa_ridge_hist.append((ht, at, float(raw_rush_h), float(raw_rush_a), neu, 1.0))
+            ppa_games_cnt[ht] = hc_p + 1
+            ppa_games_cnt[at] = ac_p + 1
+            ppa_ridge_hist.append((ht, at, float(raw_ppa_h), float(raw_ppa_a), neu, 1.0))
+
         last_date[ht] = gdate
         last_date[at] = gdate
         ridge_history.append((ht, at, hs, as_, neu, 1.0))
+        cur_season_ridge_hist.append((ht, at, hs, as_, neu, 1.0))
 
-    # Build exact post-final-game per-team snapshots
+    # Build exact post-final-game per-team snapshots for zero-drift live serving
+    max_s = int(work["season"].max()) if not work.empty else 2026
     team_snaps: dict[str, dict[str, float]] = {}
     for t in sorted(games_played.keys()):
         gp = games_played[t]
+        sgp = season_games_played.get(t, 0)
         wp = wins.get(t, 0) / gp if gp > 0 else 0.5
         pfa = pts_for_sum.get(t, 0.0) / gp if gp > 0 else 26.5
         paa = pts_ag_sum.get(t, 0.0) / gp if gp > 0 else 26.5
         pyth = (max(pfa, 1.0) ** 2.37) / (max(pfa, 1.0) ** 2.37 + max(paa, 1.0) ** 2.37)
         pf_e = ewma_pf.get(t, 26.5)
         pa_e = ewma_pa.get(t, 26.5)
+        t_tal = _team_talent(max_s, t)
+        t_sp, t_sp_off, t_sp_def = _team_prior_sp(max_s, t)
+        t_ret = _team_returning(max_s, t)
+        t_init_telo = 0.60 * (1500.0 + 0.65 * (t_tal - 680.0)) + 0.40 * (1500.0 + 14.0 * t_sp)
         team_snaps[t] = {
             "prior_games": gp,
+            "season_games": sgp,
             "prior_win_pct": round(wp, 6),
             "pts_for_avg": round(pfa, 4),
             "pts_against_avg": round(paa, 4),
@@ -661,6 +1138,17 @@ def build_leak_free_ncaaf_features(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, 
             "pts_diff_ewma": round(pf_e - pa_e, 4),
             "pts_diff_short": round(short_diff.get(t, 0.0), 4),
             "pyth_luck_pre": round(wp - pyth, 6),
+            "talent": round(t_tal / 100.0, 4),
+            "is_p4": 1 if t in p4_teams else 0,
+            "prior_sp": round(t_sp, 3),
+            "prior_sp_off": round(t_sp_off, 3),
+            "prior_sp_def": round(t_sp_def, 3),
+            "returning_ppa": round(t_ret, 4),
+            "talent_elo_pre": round(talent_elo.get(t, t_init_telo), 2),
+            "ppa_off_ewma": round(ewma_ppa_off.get(t, 0.05), 5),
+            "ppa_def_ewma": round(ewma_ppa_def.get(t, 0.05), 5),
+            "pass_ppa_ewma": round(ewma_pass_ppa.get(t, 0.05), 5),
+            "rush_ppa_ewma": round(ewma_rush_ppa.get(t, 0.05), 5),
         }
 
     feat_df = pd.DataFrame(feats)
@@ -684,7 +1172,6 @@ def fetch_and_cache_ncaaf(
         if age_h < 6.0:
             return pd.read_csv(csv_path)
 
-    # Fast incremental refresh if existing CSV has prior seasons; else full 5-season fetch
     now_dt = datetime.now(timezone.utc)
     cur_season = now_dt.year if now_dt.month >= 8 else now_dt.year - 1
     if csv_path.exists():
@@ -715,7 +1202,10 @@ def fetch_and_cache_ncaaf(
     else:
         raw_df = fetch_raw_ncaaf_games(seasons=seasons)
 
-    full_df, team_snaps = build_leak_free_ncaaf_features(raw_df)
+    known = set(raw_df["home_team"].dropna().astype(str)) | set(raw_df["away_team"].dropna().astype(str))
+    cfbd = load_cfbd_enrichment(known, cache_dir=cdir, seasons=seasons)
+    full_df, team_snaps = build_leak_free_ncaaf_features(raw_df, cfbd=cfbd)
+
     tmp_csv = csv_path.with_suffix(".csv.tmp")
     full_df.to_csv(tmp_csv, index=False)
     tmp_csv.replace(csv_path)
@@ -725,6 +1215,7 @@ def fetch_and_cache_ncaaf(
         "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "n_games": int(len(full_df)),
         "max_game_date": str(full_df["game_date"].max()) if not full_df.empty else "",
+        "cfbd_enriched": bool(cfbd.get("available")),
         "team_snaps": team_snaps,
     }
     tmp_st = state_path.with_suffix(".json.tmp")

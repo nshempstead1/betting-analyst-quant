@@ -1547,7 +1547,19 @@ def _project_sport_matchup(
 
             ppa_r = state.get("ppa_ridge")
             if ppa_r is not None:
-                prh, pra = ppa_r.project_scores(home, away, neutral_site=eff_neutral)
+                h_ppa_hca = 0.0 if eff_neutral else 0.5 * float(ppa_r.home_advantage_pts)
+                prh = (
+                    float(ppa_r.league_avg_score)
+                    + float(ppa_r.offense.get(home, 0.0))
+                    + float(ppa_r.defense.get(away, 0.0))
+                    + h_ppa_hca
+                )
+                pra = (
+                    float(ppa_r.league_avg_score)
+                    + float(ppa_r.offense.get(away, 0.0))
+                    + float(ppa_r.defense.get(home, 0.0))
+                    - h_ppa_hca
+                )
                 row["ppa_ridge_home"] = round(prh, 5)
                 row["ppa_ridge_away"] = round(pra, 5)
                 row["ppa_ridge_net_diff"] = round(ppa_r.net_rating(home) - ppa_r.net_rating(away), 5)
@@ -1684,7 +1696,7 @@ def _project_sport_matchup(
                 proj_pace = (1.0 - kp_w) * proj_pace + kp_w * kp_proj["kp_exp_tempo"]
         exp_h = max(38.0, base_h + h_adj)
         exp_a = max(38.0, base_a + a_adj)
-    elif s == "NFL":
+    elif s in {"NFL", "NCAAF"}:
         base_h = max(6.0, float(pred["exp_home_score"]))
         base_a = max(6.0, float(pred["exp_away_score"]))
         exp_h = max(6.0, base_h + h_adj)
@@ -1704,8 +1716,8 @@ def _project_sport_matchup(
     sim = _run_sport_sim(exp_h, exp_a, spread_lines_home, total_lines, n_sims, use_stoch=True)
 
     # Apply OOS-calibrated temperature scaling to Spread/Total MC cover probabilities (curbs overconfidence)
-    sp_temp = float(getattr(ens, "spread_cal_temp", float(sim_cfg.get("spread_cal_temp", 1.0))))
-    tot_temp = float(getattr(ens, "total_cal_temp", float(sim_cfg.get("total_cal_temp", 1.0))))
+    sp_temp = float(sim_cfg["spread_cal_temp"]) if "spread_cal_temp" in sim_cfg else float(getattr(ens, "spread_cal_temp", 1.0))
+    tot_temp = float(sim_cfg["total_cal_temp"]) if "total_cal_temp" in sim_cfg else float(getattr(ens, "total_cal_temp", 1.0))
     if abs(sp_temp - 1.0) > 1e-4 and isinstance(sim.get("spreads"), dict):
         for sp_k, sp_v in sim["spreads"].items():
             raw_hc = float(sp_v["home_cover_no_push"])

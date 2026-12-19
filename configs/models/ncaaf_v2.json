@@ -93,7 +93,9 @@
     "team_std_base": 11.8,
     "score_corr": 0.10,
     "student_t_df": 6.0,
-    "auto_calibrate_dispersion": true
+    "auto_calibrate_dispersion": true,
+    "spread_cal_temp": 0.85,
+    "total_cal_temp": 0.85
   },
   "paper_trading": {
     "min_ev_pct": 2.5,

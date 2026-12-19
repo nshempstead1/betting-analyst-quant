@@ -102,10 +102,13 @@ def save_daily_health_report(reports_dir: Path = REPORTS_DIR) -> Path:
 
 def run_morning_refresh_and_grade() -> dict[str, Any]:
     """Refresh all public historical caches and grade completed paper trades across all sports + NFL props."""
+    from betting_analyst.ncaaf_data import fetch_and_cache_ncaaf
+
     summary: dict[str, Any] = {"graded_counts": {}, "errors": []}
     for lbl, fn in (
         ("sports_cache", lambda: fetch_all_sports(force_refresh=True)),
         ("ncaab_cache", lambda: fetch_and_cache_ncaab(force_refresh=True)),
+        ("ncaaf_cache", lambda: fetch_and_cache_ncaaf(force_refresh=True)),
         ("nfl_player_weeks", lambda: fetch_and_cache_nfl_player_weeks(force_refresh=True)),
     ):
         try:

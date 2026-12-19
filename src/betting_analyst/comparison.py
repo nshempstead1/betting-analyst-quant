@@ -15,7 +15,7 @@ from research.providers.claude.models import board
 
 STATE = Path(os.environ.get("EDGE_COMPARISON_DIR", "/var/lib/edge-comparison"))
 CODEX = Path("/opt/quant-lab-v2/workspaces/openai/research/providers/openai")
-SPORTS = ("NFL", "NBA", "NHL", "NCAAB")
+SPORTS = ("NFL", "NBA", "NHL", "NCAAB", "NCAAF")
 
 
 def now():
@@ -28,7 +28,7 @@ def stamp():
 
 def events(sport, errors):
     start = now()
-    stop = start + timedelta(hours=board.HORIZON_HOURS[sport])
+    stop = start + timedelta(hours=board.HORIZON_HOURS.get(sport, 240))
     seen = set()
     with requests.Session() as client:
         def get(path, **params):
@@ -121,7 +121,11 @@ def scan(sport, errors):
     if not games:
         return []
     cache = STATE / "cache"
-    df = pd.read_csv(cache / paper.SPORT_CACHE_FILES[sport])
+    cache_csv = cache / paper.SPORT_CACHE_FILES[sport]
+    if sport == "NCAAF" and not cache_csv.exists():
+        from betting_analyst.ncaaf_data import fetch_and_cache_ncaaf
+        fetch_and_cache_ncaaf(force_refresh=False, cache_dir=cache)
+    df = pd.read_csv(cache_csv)
     intel = paper.load_pregame_intel(sport, cache_dir=cache)
     df_teams = set(df["home_team"].dropna().astype(str)) | set(df["away_team"].dropna().astype(str))
     neutral_pairs = paper.fetch_espn_neutral_site_pairs(
@@ -132,11 +136,23 @@ def scan(sport, errors):
     )
     for key in ("codex","original","claude"):
         try:
+            claude_ncaaf_mod = None
+            claude_ncaaf_filt = None
+            claude_ncaaf_lines = None
             if key == "claude":
-                model = board.LivePricer(sport, cache, version=board.MARKET_TEST[sport]["version"])
-                teams = model.teams
-                version = model.version
-                resolve = board.name_resolver(sport, teams) if sport=="NCAAB" else None
+                if sport == "NCAAF":
+                    from research.providers.claude.models import ncaaf as claude_ncaaf_mod
+                    cfb_games = claude_ncaaf_mod.refresh_games(cache, now())
+                    _, claude_ncaaf_filt = claude_ncaaf_mod.forecasts(cfb_games, claude_ncaaf_mod.params())
+                    claude_ncaaf_lines = claude_ncaaf_mod.Lines()
+                    teams = {t for (k_idx, t) in claude_ncaaf_filt.index if k_idx == "att"}
+                    version = claude_ncaaf_mod.VERSION
+                    resolve = None
+                else:
+                    model = board.LivePricer(sport, cache, version=board.MARKET_TEST[sport]["version"])
+                    teams = model.teams
+                    version = model.version
+                    resolve = board.name_resolver(sport, teams) if sport=="NCAAB" else None
             else:
                 path = CODEX/sport.lower()/"challenger_v1.json" if key=="codex" else paper.DEFAULT_SPORT_CONFIGS[sport]
                 cfg = paper.load_model_config(path)
@@ -160,7 +176,14 @@ def scan(sport, errors):
                 if not g["neutral"] and paper.is_neutral_site_game(sport, g.get("date"), away, home, neutral_pairs):
                     g["neutral"] = True
                 if key=="claude":
-                    fc = model.project(away,home,g["start"],g["neutral"])
+                    if sport == "NCAAF":
+                        fc = claude_ncaaf_mod.project(claude_ncaaf_filt, home, away, g["neutral"])
+                        claude_ncaaf_lines.margin_sd = fc["margin_sd"]
+                        claude_ncaaf_lines.total_sd = fc["total_sd"]
+                        claude_line_model = claude_ncaaf_lines
+                    else:
+                        fc = model.project(away,home,g["start"],g["neutral"])
+                        claude_line_model = model.model
                     if not fc:
                         raise ValueError("no forecast")
                 else:
@@ -174,7 +197,7 @@ def scan(sport, errors):
                                                         state,cfg,spreads,totals,seed,ov or None)
                 g["versions"][key] = version
                 for m in g["markets"]:
-                    p = float(board.yes_prob(m,fc,model.model) if key=="claude" else prob(proj,m))
+                    p = float(board.yes_prob(m,fc,claude_line_model) if key=="claude" else prob(proj,m))
                     if 0 <= p <= 1:
                         m["probabilities"][key] = round(p,6)
             except Exception as exc:

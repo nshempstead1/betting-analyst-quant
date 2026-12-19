@@ -94,13 +94,14 @@ GATEWAY_BASE = "https://gateway.polymarket.us"
 # Official Polymarket US API taker fee coefficient from https://docs.polymarket.us/fees.md
 DEFAULT_TAKER_FEE_THETA = 0.0695
 
-SUPPORTED_SPORTS: tuple[str, ...] = ("NFL", "NBA", "NHL", "NCAAB")
+SUPPORTED_SPORTS: tuple[str, ...] = ("NFL", "NBA", "NHL", "NCAAB", "NCAAF")
 
 SPORT_SERIES_MAP: dict[str, str] = {
     "NFL": "2",
     "NBA": "4",
     "NHL": "6",
     "NCAAB": "7",
+    "NCAAF": "225",
 }
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
@@ -108,6 +109,7 @@ DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
     "NBA": DEFAULT_CONFIGS_DIR / "nba_v6.json",
     "NHL": DEFAULT_CONFIGS_DIR / "nhl_v6.json",
     "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v9.json",
+    "NCAAF": DEFAULT_CONFIGS_DIR / "ncaaf_v1.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {
@@ -115,6 +117,7 @@ SPORT_CACHE_FILES: dict[str, str] = {
     "NBA": "nba_games.csv",
     "NHL": "nhl_games.csv",
     "NCAAB": "ncaab_games.csv",
+    "NCAAF": "ncaaf_games.csv",
 }
 
 # Polymarket US short-code quirks -> canonical dataset codes
@@ -517,6 +520,10 @@ def resolve_pm_us_team(
         if ncaab_matcher is None:
             ncaab_matcher = build_team_matcher(sorted(known_teams))
         return resolve_ncaab_team(raw_name, ncaab_matcher)
+    if s == "NCAAF":
+        from betting_analyst.ncaaf_data import resolve_ncaaf_team
+
+        return resolve_ncaaf_team(raw_name, known_teams)
 
     clean = str(raw_name or "").strip()
     if not clean:
@@ -1394,6 +1401,21 @@ def _project_sport_matchup(
                 row["xg5_ridge_net_diff"] = round(xg5_r.net_rating(home) - xg5_r.net_rating(away), 4)
             elif "xg_ridge_net_diff" in row:
                 row["xg5_ridge_net_diff"] = row["xg_ridge_net_diff"]
+        elif s == "NCAAF":
+            h_ew = float(row.get("home_pts_diff_ewma", 0.0) or 0.0)
+            a_ew = float(row.get("away_pts_diff_ewma", 0.0) or 0.0)
+            h_sh = float(row.get("home_pts_diff_short", 0.0) or 0.0)
+            a_sh = float(row.get("away_pts_diff_short", 0.0) or 0.0)
+            h_pk = float(row.get("home_pyth_luck_pre", 0.0) or 0.0)
+            a_pk = float(row.get("away_pyth_luck_pre", 0.0) or 0.0)
+            row["pts_diff_ewma_edge_home"] = round(h_ew - a_ew, 6)
+            row["short_diff_edge_home"] = round(h_sh - a_sh, 6)
+            row["pyth_luck_diff_home"] = round(h_pk - a_pk, 6)
+            ov_cfb = game_override or {}
+            # Bowl season / CFP runs mid-December through January
+            is_bowl_window = (ev_dt.month == 12 and ev_dt.day >= 13) or ev_dt.month == 1
+            row["is_postseason"] = int(ov_cfb.get("is_postseason", 1 if is_bowl_window else 0))
+            row["is_conference_game"] = int(ov_cfb.get("is_conference_game", 0))
 
     if game_override and "neutral_site" in game_override:
         row["neutral_site"] = int(bool(game_override["neutral_site"]))
@@ -1431,10 +1453,13 @@ def _project_sport_matchup(
                 n_sims=n_s,
                 seed=seed,
             )
-        if s == "NFL":
-            t_std = float(fit_team_std) if fit_team_std else float(sim_cfg.get("team_std_base", 9.9))
-            s_corr = float(fit_corr) if fit_corr is not None else float(sim_cfg.get("score_corr", 0.12))
-            df_t_val = sim_cfg.get("student_t_df", 8.0)
+        if s in {"NFL", "NCAAF"}:
+            def_std = 11.8 if s == "NCAAF" else 9.9
+            def_corr = 0.10 if s == "NCAAF" else 0.12
+            def_df = 6.0 if s == "NCAAF" else 8.0
+            t_std = float(fit_team_std) if fit_team_std else float(sim_cfg.get("team_std_base", def_std))
+            s_corr = float(fit_corr) if fit_corr is not None else float(sim_cfg.get("score_corr", def_corr))
+            df_t_val = sim_cfg.get("student_t_df", def_df)
             return simulate_nfl_game(
                 eh_v,
                 ea_v,
@@ -1815,6 +1840,10 @@ def run_paper_snapshot(
             fetch_and_cache_nhl(force_refresh=False)
         elif s == "NCAAB":
             fetch_and_cache_ncaab(force_refresh=False)
+        elif s == "NCAAF":
+            from betting_analyst.ncaaf_data import fetch_and_cache_ncaaf
+
+            fetch_and_cache_ncaaf(force_refresh=False)
     if not cache_file.exists():
         raise FileNotFoundError(f"Historical dataset cache missing: {cache_file}. Refresh data first.")
     df_hist = pd.read_csv(cache_file)
@@ -1826,7 +1855,7 @@ def run_paper_snapshot(
     sharp_injury_gap_pct = float(ext_cfg.get("sharp_injury_gap_pct", 28.0 if s == "NCAAB" else 20.0))
     sharp_map, sharp_src = load_live_sharp_consensus(
         s,
-        known_ncaab_teams=sorted(known_teams) if s == "NCAAB" else None,
+        known_ncaab_teams=sorted(known_teams) if s in {"NCAAB", "NCAAF"} else None,
     )
 
     events = fetch_live_pm_us_events(s, dates_filter=dates_filter, max_events=max_events)

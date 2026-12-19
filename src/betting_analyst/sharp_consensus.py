@@ -30,6 +30,7 @@ ODDS_API_SPORT_KEYS: dict[str, str] = {
     "NBA": "basketball_nba",
     "NHL": "icehockey_nhl",
     "NCAAB": "basketball_ncaab",
+    "NCAAF": "americanfootball_ncaaf",
 }
 
 # Direct read-only Pinnacle Arcadia guest API (real-time main + alt spreads/totals, 0 credits)
@@ -39,6 +40,7 @@ PINNACLE_LEAGUE_IDS: dict[str, int] = {
     "NBA": 487,
     "NHL": 1456,
     "NCAAB": 493,
+    "NCAAF": 880,
 }
 
 # Higher weight on true market-making / sharp books
@@ -833,6 +835,12 @@ def parse_pinnacle_direct_to_consensus(
         if s == "NCAAB":
             home = (resolve_ncaab_team(raw_home, ncaab_matcher) if ncaab_matcher is not None else None) or raw_home
             away = (resolve_ncaab_team(raw_away, ncaab_matcher) if ncaab_matcher is not None else None) or raw_away
+        elif s == "NCAAF":
+            from betting_analyst.ncaaf_data import _STATIC_NCAAF_ALIASES, resolve_ncaaf_team
+
+            known_cfb = set(known_ncaab_teams) if known_ncaab_teams else (set(_STATIC_NCAAF_ALIASES.values()) | {raw_home.upper(), raw_away.upper()})
+            home = resolve_ncaaf_team(raw_home, known_cfb) or raw_home.upper()
+            away = resolve_ncaaf_team(raw_away, known_cfb) or raw_away.upper()
         else:
             home = normalize_team_code(s, raw_home)
             away = normalize_team_code(s, raw_away)

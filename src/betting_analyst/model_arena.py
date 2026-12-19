@@ -64,7 +64,7 @@ DEFAULT_QUANT_LAB_EXPERIMENTS = DEFAULT_QUANT_LAB_ROOT / "state" / "shared" / "e
 ARENA_PROVIDERS: tuple[str, ...] = ("claude", "openai", "gemini", "incumbent")
 LLM_PROVIDERS: tuple[str, ...] = ("claude", "openai", "gemini")
 ALL_ARENA_BUCKETS: tuple[str, ...] = ("ensemble_3llm", "claude", "openai", "gemini", "incumbent")
-ARENA_SPORTS: tuple[str, ...] = ("NBA", "NHL", "NFL", "NCAAB")
+ARENA_SPORTS: tuple[str, ...] = ("NBA", "NHL", "NFL", "NCAAB", "NCAAF")
 PROVIDER_LABELS: dict[str, str] = {
     "ensemble_3llm": "3-LLM Ensemble",
     "claude": "Claude Quant",
@@ -620,6 +620,10 @@ def run_arena_snapshot(
                     fetch_and_cache_nhl(force_refresh=False)
                 elif sp == "NCAAB":
                     fetch_and_cache_ncaab(force_refresh=False)
+                elif sp == "NCAAF":
+                    from betting_analyst.ncaaf_data import fetch_and_cache_ncaaf
+
+                    fetch_and_cache_ncaaf(force_refresh=False)
             if not cache_file.exists():
                 errors.append(f"{sp}: historical cache missing")
                 continue
@@ -636,7 +640,7 @@ def run_arena_snapshot(
             for prov, cpath in prov_cfgs.items():
                 try:
                     cfg = load_model_config(cpath)
-                    # Keep MC sims crisp (2500) so 4 providers x 4 sports finishes comfortably in ~45-90s
+                    # Keep MC sims crisp (2500) so 4 providers x 5 sports finishes comfortably in ~60-90s
                     cfg = json.loads(json.dumps(cfg))
                     cfg.setdefault("monte_carlo", {})["n_sims"] = min(
                         int((cfg.get("monte_carlo") or {}).get("n_sims", 2500)), 2500
@@ -653,7 +657,7 @@ def run_arena_snapshot(
 
             ncaab_matcher = build_team_matcher(sorted(known_teams)) if sp == "NCAAB" else None
             sharp_map, _ = load_live_sharp_consensus(
-                sp, known_ncaab_teams=sorted(known_teams) if sp == "NCAAB" else None
+                sp, known_ncaab_teams=sorted(known_teams) if sp in {"NCAAB", "NCAAF"} else None
             )
 
             # Inverse OOS log-loss weights for 3-LLM ensemble (falls back to equal weights)

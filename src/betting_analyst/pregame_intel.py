@@ -814,6 +814,7 @@ def build_auto_game_override(
 
 ESPN_SCOREBOARD_URLS: dict[str, str] = {
     "NCAAB": "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard",
+    "NCAAF": "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard",
     "NBA": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
     "NFL": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
     "NHL": "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard",
@@ -878,6 +879,19 @@ def fetch_espn_neutral_site_pairs(
                     if hit:
                         return hit
             return str(cands[0] or cands[2] or "").strip() or None
+        if s == "NCAAF":
+            abbr = str(team_obj.get("abbreviation") or "").upper().strip()
+            if abbr:
+                return abbr
+            if known_teams:
+                from betting_analyst.ncaaf_data import resolve_ncaaf_team
+
+                for raw_n in cands:
+                    if raw_n:
+                        hit = resolve_ncaaf_team(str(raw_n), known_teams)
+                        if hit:
+                            return hit
+            return None
         for raw_n in cands:
             if not raw_n:
                 continue
@@ -906,6 +920,8 @@ def fetch_espn_neutral_site_pairs(
                 params: dict[str, Any] = {"dates": ymd, "limit": 500}
                 if s == "NCAAB":
                     params["groups"] = 50
+                elif s == "NCAAF":
+                    params["groups"] = 80
                 resp = requests.get(url, params=params, headers=HTTP_HEADERS, timeout=timeout)
                 resp.raise_for_status()
                 payload = resp.json() or {}
@@ -969,8 +985,8 @@ def is_neutral_site_game(
     if not neutral_pairs or not away_team or not home_team:
         return False
     s = str(sport or "").upper()
-    a_key = away_team if s == "NCAAB" else (normalize_team_code(s, away_team) or away_team)
-    h_key = home_team if s == "NCAAB" else (normalize_team_code(s, home_team) or home_team)
+    a_key = away_team if s in {"NCAAB", "NCAAF"} else (normalize_team_code(s, away_team) or away_team)
+    h_key = home_team if s in {"NCAAB", "NCAAF"} else (normalize_team_code(s, home_team) or home_team)
     pair = frozenset({a_key, h_key})
     d_str = str(event_date or "").strip()[:10]
     if (d_str, pair) in neutral_pairs:

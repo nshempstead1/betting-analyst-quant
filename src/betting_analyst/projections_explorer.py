@@ -41,13 +41,15 @@ DEFAULT_SPORT_STDS: dict[str, tuple[float, float]] = {
     "NBA": (12.2, 18.6),
     "NHL": (2.35, 2.25),
     "NCAAB": (11.4, 15.2),
+    "NCAAF": (15.5, 17.0),
 }
 
-# Student-t degrees of freedom by sport (NFL has heavier key-number tails)
+# Student-t degrees of freedom by sport (NFL/NCAAF have heavier key-number tails)
 SPORT_T_DF: dict[str, float | None] = {
     "NFL": 8.0,
     "NBA": 14.0,
     "NCAAB": 12.0,
+    "NCAAF": 6.0,
     "NHL": None,
 }
 
@@ -257,7 +259,7 @@ def build_full_game_projections(
             continue
         cg = cslot["game"]
         sp = str(cg.get("sport") or "").upper()
-        if sp not in {"NFL", "NBA", "NHL", "NCAAB"}:
+        if sp not in {"NFL", "NBA", "NHL", "NCAAB", "NCAAF"}:
             continue
         if not is_upcoming_play({"start_time": cg.get("start"), "event_date": cg.get("date")}):
             continue
@@ -271,7 +273,7 @@ def build_full_game_projections(
             p_away = (sum(vals) / len(vals)) if vals else 0.5
         sp_line = main_sp.get("line")
         tot_line = main_tot.get("line")
-        def_tot = {"NFL": 44.5, "NBA": 226.0, "NHL": 6.0, "NCAAB": 144.0}.get(sp, 140.0)
+        def_tot = {"NFL": 44.5, "NBA": 226.0, "NHL": 6.0, "NCAAB": 144.0, "NCAAF": 52.5}.get(sp, 140.0)
         tot_est = float(tot_line) if tot_line is not None else def_tot
         # Away spread line convention: -5.5 => away favored by 5.5 => away_margin = -sp_line
         away_mgn = (-float(sp_line)) if sp_line is not None else 0.0

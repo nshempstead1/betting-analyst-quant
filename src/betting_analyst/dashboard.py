@@ -2999,6 +2999,7 @@ DASHBOARD_HTML = """<!doctype html>
         <select id="pr-sport" onchange="renderProjections()">
           <option value="ALL">All Sports</option>
           <option value="NFL">NFL</option>
+          <option value="NCAAF">NCAAF</option>
           <option value="NBA">NBA</option>
           <option value="NHL">NHL</option>
           <option value="NCAAB">NCAAB</option>
@@ -4241,7 +4242,7 @@ function drawGames(){
     visible.sort((a,b)=>best(b)-best(a));
   }
   gm('count').textContent=visible.length;
-  gm('sports').innerHTML=['ALL','NFL','NBA','NHL','NCAAB'].map(s=>`<button aria-pressed="${s===gmSport}" onclick="gmSport='${s}';drawGames()">${s==='ALL'?'All':s}</button>`).join('');
+  gm('sports').innerHTML=['ALL','NFL','NCAAF','NBA','NHL','NCAAB'].map(s=>`<button aria-pressed="${s===gmSport}" onclick="gmSport='${s}';drawGames()">${s==='ALL'?'All':s}</button>`).join('');
   gm('toggle').innerHTML=gmSwitch();
   gm('board').innerHTML=visible.length?`<div class="gm-columns"><span>Game · ${slateSide===1?'Away':'Home'} side</span>${gmHeader()}</div>`+visible.map(gmRow).join(''):
     fullSlate?'<div class="gm-empty">No upcoming games match these filters. <button class="gm-btn" onclick="gmReset()">Reset filters</button></div>':'';

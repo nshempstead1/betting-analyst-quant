@@ -31,6 +31,7 @@ from betting_analyst.pm_us_props import (
     DEFAULT_PLAYER_CACHE,
     compute_live_prop_injury_modifiers,
     compute_position_defense_multipliers,
+    fetch_and_cache_nfl_player_weeks,
     load_nfl_prop_regimes,
     normalize_player_name,
     project_player_prop_prob,
@@ -170,12 +171,13 @@ def _load_nfl_player_model_context(
     if not player_cache_path.exists():
         return None
     try:
-        df = pd.read_parquet(player_cache_path)
+        df = fetch_and_cache_nfl_player_weeks(cache_path=player_cache_path, force_refresh=False)
         if df.empty:
             return None
         df = df.copy()
         df["team"] = df["team"].astype(str).str.upper()
-        df["player_norm"] = df["player_display_name"].map(normalize_player_name)
+        name_col = "player_display_name" if "player_display_name" in df.columns else "player_name"
+        df["player_norm"] = df[name_col].map(normalize_player_name)
         cfg: dict[str, Any] = {}
         if config_path.exists():
             cfg = json.loads(config_path.read_text(encoding="utf-8"))

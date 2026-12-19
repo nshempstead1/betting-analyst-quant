@@ -248,6 +248,11 @@ class TestGamedayPropsHub(unittest.TestCase):
             "previewGamedayLadder",
             "quoteGamedayTicketCombo",
             "toggleGnTicketBySlug",
+            "setGnRrPreset",
+            "toggleGnRrSize",
+            "_buildGnRrTickets",
+            'id="gn-rr-box"',
+            'id="gn-rr-stake-mode"',
         ):
             self.assertIn(token, DASHBOARD_HTML)
         m = re.search(r"<script>(.*)</script>", DASHBOARD_HTML, flags=re.DOTALL)

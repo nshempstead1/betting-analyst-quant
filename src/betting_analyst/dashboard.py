@@ -3213,15 +3213,37 @@ DASHBOARD_HTML = """<!doctype html>
           <div class="sub" style="padding:12px;border:1px dashed var(--border);border-radius:10px;text-align:center;">Tap any <b>YES / NO</b> prop, game line, or <b>Load Script</b> to build your ticket.</div>
         </div>
 
+        <div id="gn-rr-box" class="hidden" style="display:grid;gap:7px;padding:9px 10px;border:1px solid rgba(250,204,21,0.35);border-radius:10px;background:rgba(250,204,21,0.05);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <b style="font-size:12px;color:#fde047;">Round Robin &amp; Combos (IOC RFQ)</b>
+            <span id="gn-rr-cnt-badge" class="badge b-ap">0 combos</span>
+          </div>
+          <div id="gn-rr-presets" class="gn-chips"></div>
+          <div id="gn-rr-groups" class="gn-chips"></div>
+          <details id="gn-rr-details" style="font-size:11.5px;">
+            <summary style="cursor:pointer;color:#9cc2f5;font-weight:700;">View generated combo tickets (<span id="gn-rr-list-cnt">0</span>)</summary>
+            <div id="gn-rr-list" style="display:grid;gap:4px;margin-top:6px;max-height:180px;overflow:auto;"></div>
+          </details>
+        </div>
+
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);">Total Stake ($)
+          <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);"><span id="gn-stake-lbl">Total Stake ($)</span>
             <input id="gn-ticket-stake" type="number" min="2" step="5" value="50" oninput="renderGamedayTicket()"/>
           </label>
-          <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);">Leg Exec Mode
+          <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);">Combo Stake Mode
+            <select id="gn-rr-stake-mode" onchange="renderGamedayTicket()">
+              <option value="total" selected>Split Total Across Combos</option>
+              <option value="per_combo">$ Amount Per Combo</option>
+            </select>
+          </label>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr;gap:6px;">
+          <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);">Singles Execution Mode
             <select id="gn-ticket-style" onchange="renderGamedayTicket()">
-              <option value="ioc" selected>IOC (70% Rebate)</option>
-              <option value="maker">Maker ($0 Fee)</option>
-              <option value="split">50/50 Split</option>
+              <option value="ioc" selected>IOC (70% API Rebate)</option>
+              <option value="maker">Resting Maker ($0 Fee)</option>
+              <option value="split">50/50 Split (IOC + $0 Maker)</option>
             </select>
           </label>
         </div>
@@ -3229,10 +3251,10 @@ DASHBOARD_HTML = """<!doctype html>
         <div id="gn-ticket-math" class="m-box" style="font-size:12px;display:grid;gap:4px;"></div>
 
         <div style="display:grid;gap:7px;">
-          <button id="gn-btn-ticket-preview" class="btn-primary" style="width:100%;padding:10px 12px;" onclick="previewGamedayTicketLegs()" disabled>Preview All Legs (API Rebate) &rarr;</button>
-          <button id="gn-btn-ticket-combo" class="qbtn" style="width:100%;padding:9px 12px;border-color:rgba(250,204,21,0.45);color:#fde047;" onclick="quoteGamedayTicketCombo()" disabled>Quote True SGP Combo (Polymarket RFQ)</button>
+          <button id="gn-btn-ticket-combo" class="btn-primary" style="width:100%;padding:10px 12px;background:linear-gradient(135deg,#eab308,#ca8a04);color:#0b1220;font-weight:800;" onclick="quoteGamedayTicketCombo()" disabled>Quote Combos (Select 2+ Legs)</button>
+          <button id="gn-btn-ticket-preview" class="qbtn" style="width:100%;padding:9px 12px;border-color:rgba(99,230,192,0.45);color:var(--mint);" onclick="previewGamedayTicketLegs()" disabled>Preview Singles (IOC • 70% Rebate) &rarr;</button>
         </div>
-        <div class="sub" style="font-size:10.5px;line-height:1.4;">All orders preview via Polymarket US API first and require your explicit Confirm click. Informational only &mdash; not betting advice.</div>
+        <div class="sub" style="font-size:10.5px;line-height:1.4;">Combos execute as Polymarket US IOC RFQ fills (`restRemainder=false`); Singles execute as IOC/Maker limit orders with 70% API taker rebate. Always previews/quotes first before your Confirm click. Informational only &mdash; not betting advice.</div>
       </aside>
     </div>
   </section>
@@ -7256,7 +7278,7 @@ async function _postCustomOrdersPreview(items, orderStyle, heading, btnEl) {
     CUR_PREVIEW = data;
     renderOrderPreviewModal(data, heading);
   } catch (err) { alert('Preview failed: ' + err); }
-  finally { if (btnEl) btnEl.textContent = prev; renderBetSlip(); }
+  finally { if (btnEl) { btnEl.disabled = false; btnEl.textContent = prev; } renderBetSlip(); if (typeof renderGamedayTicket === 'function') renderGamedayTicket(); if (typeof renderGamedayLadder === 'function') renderGamedayLadder(); }
 }
 
 async function previewStraightSlip() {
@@ -7348,7 +7370,7 @@ async function _requestComboQuotes(tickets, heading, btnEl) {
     CUR_COMBO_QUOTE = data;
     renderComboQuoteModal(data, heading);
   } catch (err) { alert('Combo RFQ failed: ' + err); }
-  finally { if (btnEl) btnEl.textContent = prev; renderBetSlip(); }
+  finally { if (btnEl) { btnEl.disabled = false; btnEl.textContent = prev; } renderBetSlip(); if (typeof renderGamedayTicket === 'function') renderGamedayTicket(); }
 }
 
 async function requestParlayQuote() {
@@ -9320,20 +9342,141 @@ function clearGnTicket() {
   renderGamedaySgp();
 }
 
+let GN_RR_SIZES = null; // null = auto All Combos (2s..N up to 20 tickets), or Set of selected sizes e.g. Set([2,3,4])
+
+function _gnCombosOfSize(arr, k) {
+  const res = [];
+  if (k < 2 || k > arr.length) return res;
+  const cur = [];
+  function bt(start) {
+    if (cur.length === k) { res.push(cur.slice()); return; }
+    for (let i = start; i <= arr.length - (k - cur.length); i++) {
+      cur.push(arr[i]);
+      bt(i + 1);
+      cur.pop();
+    }
+  }
+  bt(0);
+  return res;
+}
+
+function _gnCombCount(n, k) {
+  if (k < 0 || k > n) return 0;
+  let num = 1, den = 1;
+  for (let i = 1; i <= k; i++) { num *= (n - i + 1); den *= i; }
+  return Math.round(num / den);
+}
+
+function _gnDefaultRrSizes(n) {
+  // Default to All Combos (2s + 3s + ... + N) up to the 20-ticket RFQ batch cap
+  const sizes = new Set();
+  if (n < 2) return sizes;
+  if (n <= 4) {
+    for (let k = 2; k <= n; k++) sizes.add(k);
+    return sizes; // n=2->1, n=3->4, n=4->11 (6x2s + 4x3s + 1x4)
+  }
+  // For 5+ legs, default to 2s + full N-leg parlay (fits comfortably in <=20)
+  sizes.add(2);
+  sizes.add(n);
+  return sizes;
+}
+
+function _gnActiveRrSizes(n) {
+  if (n < 2) return new Set();
+  if (!GN_RR_SIZES) return _gnDefaultRrSizes(n);
+  const valid = new Set(Array.from(GN_RR_SIZES).filter(k => k >= 2 && k <= n));
+  return valid.size ? valid : _gnDefaultRrSizes(n);
+}
+
+function setGnRrPreset(mode) {
+  const n = Math.min(6, GN_TICKET.length);
+  if (n < 2) return;
+  if (mode === 'all') {
+    const s = new Set();
+    let tot = 0;
+    for (let k = 2; k <= n; k++) {
+      const c = _gnCombCount(n, k);
+      if (tot + c <= 20) { s.add(k); tot += c; }
+    }
+    GN_RR_SIZES = s.size ? s : new Set([n]);
+  } else if (mode === 'full') {
+    GN_RR_SIZES = new Set([n]);
+  } else {
+    const k = parseInt(mode, 10);
+    if (k >= 2 && k <= n) GN_RR_SIZES = new Set([k]);
+  }
+  renderGamedayTicket();
+}
+
+function toggleGnRrSize(k) {
+  const n = Math.min(6, GN_TICKET.length);
+  const cur = new Set(_gnActiveRrSizes(n));
+  if (cur.has(k)) {
+    if (cur.size > 1) cur.delete(k);
+  } else {
+    cur.add(k);
+  }
+  GN_RR_SIZES = cur;
+  renderGamedayTicket();
+}
+
+function _buildGnRrTickets() {
+  const legs = GN_TICKET.slice(0, 6);
+  const n = legs.length;
+  if (n < 2) return { sizes: new Set(), tickets: [], totalStake: 0, overCap: false };
+  const sizes = _gnActiveRrSizes(n);
+  const sortedK = Array.from(sizes).sort((a, b) => a - b);
+  const rawCombos = [];
+  sortedK.forEach(k => {
+    _gnCombosOfSize(legs, k).forEach(group => rawCombos.push({ k, group }));
+  });
+  const stakeInp = Math.max(1, parseFloat(document.getElementById('gn-ticket-stake')?.value) || 50);
+  const stakeMode = document.getElementById('gn-rr-stake-mode')?.value || 'total';
+  const count = rawCombos.length;
+  const perCombo = stakeMode === 'per_combo'
+    ? Math.max(1, Math.round(stakeInp * 100) / 100)
+    : Math.max(1, Math.round((stakeInp / Math.max(1, count)) * 100) / 100);
+
+  const tickets = rawCombos.map((c, idx) => {
+    let p = 1.0;
+    c.group.forEach(l => { p *= Math.max(0.02, Math.min(0.98, Number(l.price_paid || 0.5))); });
+    const mult = 1 / Math.max(0.002, p);
+    const shortNames = c.group.map(l => l.label.replace(/\s*\((?:YES|NO)\)\s*$/i, ''));
+    return {
+      idx: idx + 1,
+      k: c.k,
+      label: `[${c.k}L] ` + shortNames.join(' + '),
+      legs: c.group.map(l => ({ market_slug: l.market_slug, side: l.side, selection: l.label })),
+      stake_usd: perCombo,
+      est_mult: mult,
+      est_payout: perCombo * mult,
+    };
+  });
+  const totalStake = Math.round(tickets.reduce((a, t) => a + t.stake_usd, 0) * 100) / 100;
+  return { sizes, sortedK, tickets, perCombo, totalStake, overCap: tickets.length > 20 };
+}
+
 function renderGamedayTicket() {
   const cntEl = document.getElementById('gn-ticket-cnt');
   const legsEl = document.getElementById('gn-ticket-legs');
   const mathEl = document.getElementById('gn-ticket-math');
   const btnPrev = document.getElementById('gn-btn-ticket-preview');
   const btnCombo = document.getElementById('gn-btn-ticket-combo');
+  const rrBox = document.getElementById('gn-rr-box');
+  const stakeLbl = document.getElementById('gn-stake-lbl');
   if (cntEl) cntEl.textContent = String(GN_TICKET.length);
   if (!legsEl || !mathEl) return;
 
+  const stakeMode = document.getElementById('gn-rr-stake-mode')?.value || 'total';
+  if (stakeLbl) stakeLbl.textContent = stakeMode === 'per_combo' ? 'Stake Per Combo ($)' : 'Total Budget ($)';
+
   if (!GN_TICKET.length) {
+    GN_RR_SIZES = null;
+    rrBox?.classList.add('hidden');
     legsEl.innerHTML = '<div class="sub" style="padding:12px;border:1px dashed var(--border);border-radius:10px;text-align:center;">Tap any <b>YES / NO</b> prop, game line, or <b>Load Script</b> to build your ticket.</div>';
-    mathEl.innerHTML = '<div class="sub">Add legs to see exact API rebate savings &amp; SGP payout.</div>';
+    mathEl.innerHTML = '<div class="sub">Add 2+ legs for Round Robin &amp; All-Combos (2s, 3s, 4s) or Singles IOC w/ 70% API rebate.</div>';
     if (btnPrev) btnPrev.disabled = true;
-    if (btnCombo) btnCombo.disabled = true;
+    if (btnCombo) { btnCombo.disabled = true; btnCombo.textContent = 'Quote Combos (Select 2+ Legs)'; }
     return;
   }
 
@@ -9341,21 +9484,20 @@ function renderGamedayTicket() {
   const style = document.getElementById('gn-ticket-style')?.value || 'ioc';
   const theta = Number(GN_DATA?.gross_theta || 0.0695);
   const rebRate = Number(GN_DATA?.api_rebate_pct || 70) / 100;
-  const eachStake = Math.max(1, Math.round((stake / GN_TICKET.length) * 100) / 100);
+  const eachSingleStake = Math.max(1, Math.round((stake / GN_TICKET.length) * 100) / 100);
 
-  let totGross = 0, totReb = 0, totNet = 0, parlayProb = 1.0, maxIndivPayout = 0;
+  let totGross = 0, totReb = 0, totNet = 0, maxIndivPayout = 0;
   legsEl.innerHTML = GN_TICKET.map(l => {
     const ask = Number(l.price_paid || 0.5);
     const bid = Number(l.best_bid != null ? l.best_bid : ask);
     const effPx = style === 'maker' ? bid : (style === 'split' ? (0.5 * ask + 0.5 * bid) : ask);
-    const qty = Math.max(1, Math.floor(eachStake / Math.max(0.01, effPx)));
+    const qty = Math.max(1, Math.floor(eachSingleStake / Math.max(0.01, effPx)));
     const iocFrac = style === 'ioc' ? 1.0 : (style === 'split' ? 0.5 : 0.0);
     const fp = _gnFeePerContract(ask, theta, rebRate);
     totGross += qty * iocFrac * fp.gross;
     totReb += qty * iocFrac * fp.rebate;
     totNet += qty * iocFrac * fp.net;
     maxIndivPayout += qty;
-    parlayProb *= Math.max(0.02, Math.min(0.98, ask));
     return `<div class="gn-leg-item">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
         <div><b>${escHtml(l.label)}</b><div class="sub" style="font-size:10.5px;">${escHtml(l.category || '')}${l.model_prob != null ? ' · Model ' + (l.model_prob * 100).toFixed(1) + '%' : ''}</div></div>
@@ -9363,27 +9505,78 @@ function renderGamedayTicket() {
       </div>
       <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);">
         <span>${style === 'maker' ? 'Bid ' + _gnFmtCents(bid) : 'Ask ' + _gnFmtCents(ask)}</span>
-        <span>~$${eachStake.toFixed(0)} (${qty} sh &rarr; $${qty})</span>
+        <span>Single ~$${eachSingleStake.toFixed(0)} (${qty} sh &rarr; $${qty})</span>
       </div>
     </div>`;
   }).join('');
 
-  const sgpMult = 1 / Math.max(0.004, parlayProb);
-  const estSgpPay = stake * sgpMult;
+  // Render Round Robin & All-Combos section when >= 2 legs
+  const nUse = Math.min(6, GN_TICKET.length);
+  let rr = { sizes: new Set(), sortedK: [], tickets: [], perCombo: 0, totalStake: 0, overCap: false };
+  if (nUse >= 2 && rrBox) {
+    rrBox.classList.remove('hidden');
+    rr = _buildGnRrTickets();
+    const allCount = Array.from({ length: nUse - 1 }, (_, i) => _gnCombCount(nUse, i + 2)).reduce((a, b) => a + b, 0);
+    const isAll = rr.sortedK.length === (nUse - 1) && allCount <= 20;
+    const isFull = rr.sortedK.length === 1 && rr.sortedK[0] === nUse;
+
+    const presEl = document.getElementById('gn-rr-presets');
+    if (presEl) {
+      const pBtns = [];
+      if (allCount <= 20) {
+        pBtns.push(`<button class="gn-chip${isAll ? ' active' : ''}" onclick="setGnRrPreset('all')">All Combos (${allCount})</button>`);
+      }
+      if (nUse >= 3) pBtns.push(`<button class="gn-chip${(rr.sortedK.length===1 && rr.sortedK[0]===2) ? ' active' : ''}" onclick="setGnRrPreset('2')">2s Only (${_gnCombCount(nUse, 2)})</button>`);
+      if (nUse >= 4) pBtns.push(`<button class="gn-chip${(rr.sortedK.length===1 && rr.sortedK[0]===3) ? ' active' : ''}" onclick="setGnRrPreset('3')">3s Only (${_gnCombCount(nUse, 3)})</button>`);
+      pBtns.push(`<button class="gn-chip${isFull ? ' active' : ''}" onclick="setGnRrPreset('full')">Full ${nUse}-Leg (1)</button>`);
+      presEl.innerHTML = pBtns.join('');
+    }
+
+    const grpEl = document.getElementById('gn-rr-groups');
+    if (grpEl) {
+      const gBtns = [];
+      for (let k = 2; k <= nUse; k++) {
+        const cnt = _gnCombCount(nUse, k);
+        const on = rr.sizes.has(k);
+        gBtns.push(`<label class="gn-chip${on ? ' active' : ''}" style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" ${on ? 'checked' : ''} onchange="toggleGnRrSize(${k})" style="margin:0;"/> ${k}s (${cnt})</label>`);
+      }
+      grpEl.innerHTML = gBtns.join('');
+    }
+
+    const bEl = document.getElementById('gn-rr-cnt-badge');
+    if (bEl) bEl.textContent = `${rr.tickets.length} combo${rr.tickets.length === 1 ? '' : 's'} • $${rr.totalStake.toFixed(0)}`;
+    const lcEl = document.getElementById('gn-rr-list-cnt');
+    if (lcEl) lcEl.textContent = String(rr.tickets.length);
+    const listEl = document.getElementById('gn-rr-list');
+    if (listEl) {
+      listEl.innerHTML = rr.tickets.map(t => `<div style="display:flex;justify-content:space-between;gap:6px;padding:4px 7px;background:#0a1220;border-radius:6px;font-variant-numeric:tabular-nums;">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>#${t.idx}</b> ${escHtml(t.label)}</span>
+        <span style="white-space:nowrap;color:#fde047;">$${t.stake_usd.toFixed(2)} &rarr; ~$${t.est_payout.toFixed(0)}</span>
+      </div>`).join('');
+    }
+  } else {
+    rrBox?.classList.add('hidden');
+  }
+
+  const maxRrPayout = rr.tickets.reduce((a, t) => a + t.est_payout, 0);
+  const groupTag = rr.sortedK.map(k => k + 's').join('+');
   mathEl.innerHTML = `
-    <div style="display:flex;justify-content:space-between;"><span>Individual Legs Sweep (${GN_TICKET.length}):</span><b>$${stake.toFixed(2)} &rarr; up to $${maxIndivPayout.toFixed(0)}</b></div>
-    <div style="display:flex;justify-content:space-between;"><span>Fee (${style === 'maker' ? '$0 Maker' : '70% API Rebate'}):</span><span class="pos"><b>$${totNet.toFixed(2)} net</b> ${style !== 'maker' ? '(saves $' + totReb.toFixed(2) + ')' : ''}</span></div>
-    ${GN_TICKET.length >= 2 ? `<div style="display:flex;justify-content:space-between;border-top:1px solid var(--border);padding-top:4px;margin-top:2px;"><span>Est. ${GN_TICKET.length}-Leg SGP Parlay:</span><b style="color:#fde047;">~${sgpMult.toFixed(1)}x ($${estSgpPay.toFixed(0)})</b></div>` : ''}
+    ${rr.tickets.length ? `<div style="display:flex;justify-content:space-between;"><span>Combos (${groupTag} = <b>${rr.tickets.length}</b> @ $${rr.perCombo.toFixed(2)}):</span><b style="color:#fde047;">$${rr.totalStake.toFixed(2)} &rarr; ~$${maxRrPayout.toFixed(0)}</b></div>` : ''}
+    ${rr.overCap ? `<div class="neg" style="font-size:11px;">Max 20 combos per Polymarket US RFQ batch &mdash; uncheck a group above.</div>` : ''}
+    <div style="display:flex;justify-content:space-between;${rr.tickets.length ? 'border-top:1px solid var(--border);padding-top:4px;margin-top:2px;' : ''}"><span>Singles IOC Sweep (${GN_TICKET.length}):</span><b>$${stake.toFixed(2)} &rarr; up to $${maxIndivPayout.toFixed(0)}</b></div>
+    <div style="display:flex;justify-content:space-between;"><span>Singles Fee (${style === 'maker' ? '$0 Maker' : '70% API Rebate'}):</span><span class="pos"><b>$${totNet.toFixed(2)} net</b> ${style !== 'maker' ? '(saves $' + totReb.toFixed(2) + ')' : ''}</span></div>
   `;
 
+  if (btnCombo) {
+    const canCombo = rr.tickets.length >= 1 && !rr.overCap;
+    btnCombo.disabled = !canCombo;
+    btnCombo.textContent = canCombo
+      ? `Quote ${rr.tickets.length} Combo${rr.tickets.length > 1 ? 's' : ''} (${groupTag} • $${rr.totalStake.toFixed(2)} IOC RFQ) →`
+      : (rr.overCap ? `Too Many Combos (${rr.tickets.length} > 20 max)` : 'Quote Combos (Select 2+ Legs)');
+  }
   if (btnPrev) {
     btnPrev.disabled = false;
-    btnPrev.textContent = `Preview All ${GN_TICKET.length} Leg${GN_TICKET.length > 1 ? 's' : ''} (${style === 'maker' ? '$0 Maker' : '70% API Rebate'}) →`;
-  }
-  if (btnCombo) {
-    const canCombo = GN_TICKET.length >= 2 && GN_TICKET.length <= 6;
-    btnCombo.disabled = !canCombo;
-    btnCombo.textContent = canCombo ? `Quote ${GN_TICKET.length}-Leg SGP Combo (Polymarket RFQ)` : 'Quote True SGP Combo (Select 2–6 Legs)';
+    btnPrev.textContent = `Preview ${GN_TICKET.length} Single${GN_TICKET.length > 1 ? 's' : ''} (${style === 'maker' ? '$0 Maker' : 'IOC • 70% Rebate'}) →`;
   }
 }
 
@@ -9404,19 +9597,23 @@ async function previewGamedayTicketLegs() {
   await _postCustomOrdersPreview(
     items,
     style,
-    `Gameday Ticket (${GN_TICKET.length} Legs • ${style.toUpperCase()})`,
+    `Gameday Singles (${GN_TICKET.length} Legs • ${style.toUpperCase()})`,
     document.getElementById('gn-btn-ticket-preview')
   );
 }
 
 async function quoteGamedayTicketCombo() {
-  if (GN_TICKET.length < 2 || GN_TICKET.length > 6) return;
-  const stake = Math.max(1, parseFloat(document.getElementById('gn-ticket-stake')?.value) || 50);
-  const legs = GN_TICKET.map(l => ({ market_slug: l.market_slug, side: l.side, selection: l.label }));
-  const lbl = `${legs.length}-Leg SGP: ` + legs.map(l => l.selection).join(' + ');
+  const rr = _buildGnRrTickets();
+  if (!rr.tickets.length || rr.overCap) return;
+  const groupTag = rr.sortedK.map(k => k + 's').join('+');
+  const payload = rr.tickets.map(t => ({
+    label: t.label,
+    legs: t.legs,
+    stake_usd: t.stake_usd,
+  }));
   await _requestComboQuotes(
-    [{ label: lbl, legs, stake_usd: stake }],
-    `Live ${legs.length}-Leg Same-Game Parlay Quote`,
+    payload,
+    `Live Round Robin / Combos (${groupTag} • ${rr.tickets.length} Tickets)`,
     document.getElementById('gn-btn-ticket-combo')
   );
 }
@@ -10078,8 +10275,8 @@ def make_handler(
                     if not isinstance(tickets_raw, list) or not tickets_raw:
                         self._send_json(400, {"ok": False, "error": "Provide tickets (or legs + stake_usd) to request Polymarket US Combo RFQ quotes."})
                         return
-                    if len(tickets_raw) > 10:
-                        self._send_json(400, {"ok": False, "error": "Maximum 10 combo/round-robin tickets per RFQ batch (1 req/sec Polymarket US combo rate limit)."})
+                    if len(tickets_raw) > 20:
+                        self._send_json(400, {"ok": False, "error": "Maximum 20 combo/round-robin tickets per RFQ batch (1 req/sec Polymarket US combo rate limit)."})
                         return
 
                     client = _get_client()
@@ -10099,6 +10296,7 @@ def make_handler(
                         )
                         return
 
+                    eff_poll_s = min(float(combo_poll_seconds), 1.8) if len(tickets_raw) > 5 else float(combo_poll_seconds)
                     quoted: list[dict[str, Any]] = []
                     unquoted: list[dict[str, Any]] = []
                     for idx, t in enumerate(tickets_raw):
@@ -10112,7 +10310,7 @@ def make_handler(
                                 client=client,
                                 legs=legs,
                                 stake_usd=stk,
-                                poll_seconds=combo_poll_seconds,
+                                poll_seconds=eff_poll_s,
                                 pace_seconds=combo_pace_seconds,
                                 audit_path=audit_path,
                             )

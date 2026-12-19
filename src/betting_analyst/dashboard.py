@@ -3145,6 +3145,13 @@ DASHBOARD_HTML = """<!doctype html>
                 <option value="split">50/50 Split (IOC + $0 Maker)</option>
               </select>
             </label>
+            <label style="display:grid;gap:4px;font-size:11.5px;color:var(--muted);">IOC Dust-Skip Sweep
+              <select id="gn-lad-sweep">
+                <option value="2" selected>Auto-Skip Dust (up to +2&cent;)</option>
+                <option value="3">Sweep Deeper (up to +3&cent;)</option>
+                <option value="0">Exact Top Ask Only (0&cent;)</option>
+              </select>
+            </label>
           </div>
 
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -3238,12 +3245,19 @@ DASHBOARD_HTML = """<!doctype html>
           </label>
         </div>
 
-        <div style="display:grid;grid-template-columns:1fr;gap:6px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);">Singles Execution Mode
             <select id="gn-ticket-style" onchange="renderGamedayTicket()">
               <option value="ioc" selected>IOC (70% API Rebate)</option>
               <option value="maker">Resting Maker ($0 Fee)</option>
               <option value="split">50/50 Split (IOC + $0 Maker)</option>
+            </select>
+          </label>
+          <label style="display:grid;gap:3px;font-size:11px;color:var(--muted);">IOC Dust-Skip Sweep
+            <select id="gn-ticket-sweep">
+              <option value="2" selected>Auto-Skip Dust (+2&cent;)</option>
+              <option value="3">Sweep Deeper (+3&cent;)</option>
+              <option value="0">Top Ask Only (0&cent;)</option>
             </select>
           </label>
         </div>
@@ -7268,11 +7282,11 @@ function openPlayModal(slug) {
 function closeModal() { CT = null; document.getElementById('modal-bg').classList.add('hidden'); }
 function closeOrderModal() { document.getElementById('order-modal-bg').classList.add('hidden'); }
 
-async function _postCustomOrdersPreview(items, orderStyle, heading, btnEl) {
+async function _postCustomOrdersPreview(items, orderStyle, heading, btnEl, sweepTicks = 2) {
   const prev = btnEl ? btnEl.textContent : '';
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = `Previewing ${items.length} order(s)...`; }
   try {
-    const r = await fetch('/api/order/preview-custom', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ items, order_style: orderStyle }) });
+    const r = await fetch('/api/order/preview-custom', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ items, order_style: orderStyle, sweep_ticks: sweepTicks }) });
     const data = await r.json();
     if (!r.ok || !data.ok) { alert('Preview error: ' + (data.error || r.statusText)); return; }
     CUR_PREVIEW = data;
@@ -7362,7 +7376,8 @@ async function previewPropLadder() {
 
 async function _requestComboQuotes(tickets, heading, btnEl) {
   const prev = btnEl ? btnEl.textContent : '';
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = `Quoting ${tickets.length} combo(s)...`; }
+  const eta = Math.max(3, Math.round(tickets.length * 2.1));
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = `Quoting ${tickets.length} combo(s) (~${eta}s)...`; }
   try {
     const r = await fetch('/api/combo/quote', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ tickets }) });
     const data = await r.json();
@@ -7381,7 +7396,7 @@ async function requestParlayQuote() {
 
 async function requestRoundRobinQuotes() {
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 3) return;
-  const combos = _getRRCombos(legs); if (!combos.length || combos.length > 10) return;
+  const combos = _getRRCombos(legs); if (!combos.length || combos.length > 20) return;
   const stk = Math.max(1, parseFloat(document.getElementById('rr-stake')?.value) || 25);
   await _requestComboQuotes(combos.map((c, i) => ({ label:`RR #${i+1}: ` + c.map(l=>cleanSelection(l.selection)).join(' + '), legs:c.map(l=>({ market_slug:l.market_slug, side:l.side, selection:cleanSelection(l.selection) })), stake_usd:stk })), `Live Round Robin Quotes (${combos.length})`, document.getElementById('btn-rr-rfq'));
 }
@@ -7389,14 +7404,14 @@ async function requestRoundRobinQuotes() {
 function renderComboQuoteModal(data, heading) {
   const quoted = data.quoted || [], unq = data.unquoted || [], armed = Boolean(data.trading_armed);
   document.getElementById('om-title').textContent = heading;
-  document.getElementById('om-sub').textContent = `${quoted.length} live RFQ quote(s) • Valid ~${data.expires_in_sec||30}s • Fees: https://docs.polymarket.us/fees.md`;
+  document.getElementById('om-sub').textContent = `${quoted.length} live RFQ quote(s) • Review window ${data.expires_in_sec||90}s • Stale quotes (>10s) auto-refresh w/ +15% price cap • Fees: https://docs.polymarket.us/fees.md`;
   const rows = quoted.map(q => `<tr><td><b>${escHtml(q.label||q.combo_id)}</b><div class="sub">${q.combo_id}</div></td><td class="num"><b>$${q.buy_price_str}</b></td><td class="num">${Number(q.contracts||0).toFixed(1)}</td><td class="num">$${Number(q.stake_usd||0).toFixed(2)}</td><td class="num pos"><b>$${Number(q.payout_usd||0).toFixed(2)}</b> (${Number(q.multiplier||0).toFixed(1)}x)</td></tr>`).join('');
   const unqHtml = unq.length ? `<div class="m-box"><b class="warn">Not Quoted (${unq.length}):</b><div class="sub" style="margin-top:4px;">${unq.map(u=>`&bull; ${escHtml(u.label)}: ${escHtml(u.reason||'No MM quote')}`).join('<br/>')}</div></div>` : '';
   const actHtml = !quoted.length
     ? `<div class="m-box"><b class="warn">No active Market-Maker quote returned.</b> You can still place these legs as $0-fee Straight Maker orders.</div>`
     : `<div class="m-box bar-row" style="border-color:${armed?'rgba(34,197,94,0.45)':'rgba(245,158,11,0.45)'};">
-        <div><b>Total Stake: $${Number(data.total_stake_usd||0).toFixed(2)}</b> &rarr; <b class="pos">Est. Payout: $${Number(data.total_est_payout_usd||0).toFixed(2)}</b><div class="sub">${armed?'Executes ONCE (no auto-retry).':'Dry-run mode.'}</div></div>
-        <button id="btn-confirm-combo" class="${armed?'btn-live':'btn-dry'}" onclick="acceptQuotedCombos()">${armed?`Confirm &amp; Accept ${quoted.length} Combo(s)`:`Simulate (${quoted.length})`}</button>
+        <div><b>Total Stake: $${Number(data.total_stake_usd||0).toFixed(2)}</b> &rarr; <b class="pos">Est. Payout: $${Number(data.total_est_payout_usd||0).toFixed(2)}</b><div class="sub">${armed?'Auto-refreshes any quote >10s old right before accepting (max +15% slippage guard; 1 accept per combo, never double-submits).':'Dry-run mode.'}</div></div>
+        <button id="btn-confirm-combo" class="${armed?'btn-live':'btn-dry'}" onclick="acceptQuotedCombos()">${armed?`Confirm &amp; Place All ${quoted.length} Combo(s)`:`Simulate (${quoted.length})`}</button>
       </div>`;
   document.getElementById('om-body').innerHTML = `${quoted.length?`<div class="scroll"><table><thead><tr><th>Combo</th><th class="num">Quote</th><th class="num">Qty</th><th class="num">Stake</th><th class="num">Payout</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}${unqHtml}${actHtml}<div id="om-results"></div>`;
   document.getElementById('order-modal-bg').classList.remove('hidden');
@@ -7405,14 +7420,31 @@ function renderComboQuoteModal(data, heading) {
 async function acceptQuotedCombos() {
   if (!CUR_COMBO_QUOTE?.combo_token) return;
   const armed = Boolean(CUR_COMBO_QUOTE.trading_armed);
-  if (armed && !window.confirm(`Accept ${(CUR_COMBO_QUOTE.quoted||[]).length} LIVE Combo quote(s) for $${Number(CUR_COMBO_QUOTE.total_stake_usd||0).toFixed(2)}?`)) return;
-  const btn = document.getElementById('btn-confirm-combo'); if (btn) { btn.disabled = true; btn.textContent = 'Submitting...'; }
+  const nCombos = (CUR_COMBO_QUOTE.quoted || []).length;
+  if (armed && !window.confirm(`Place ${nCombos} LIVE Combo bet(s) for $${Number(CUR_COMBO_QUOTE.total_stake_usd||0).toFixed(2)}?\n\nAny quote older than 10s will auto-refresh to a live Market-Maker quote under a strict +15% price cap before accepting.`)) return;
+  const eta = Math.max(3, Math.round(nCombos * 1.9));
+  const btn = document.getElementById('btn-confirm-combo'); if (btn) { btn.disabled = true; btn.textContent = `Placing ${nCombos} combo(s) w/ fresh quotes (~${eta}s)...`; }
   const tok = CUR_COMBO_QUOTE.combo_token; CUR_COMBO_QUOTE.combo_token = null;
   try {
     const r = await fetch('/api/combo/accept', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ combo_token:tok, confirm_live:true }) });
     const res = await r.json();
     if (!r.ok || !res.ok) { document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Error:</b> ${escHtml(res.error||r.statusText)}</div>`; return; }
-    document.getElementById('om-results').innerHTML = `<div class="m-box"><b>Results:</b><table><tbody>${(res.results||[]).map(x=>`<tr><td><b>${escHtml(x.label||x.combo_id)}</b></td><td><span class="badge ${x.submitted?'b-ap':'b-inj'}">${x.mode}</span></td><td class="sub">${x.submitted?(x.quote_status||'ACCEPTED')+' • '+(x.order_id||''):escHtml(x.reason||'')}</td></tr>`).join('')}</tbody></table></div>`;
+    const rows = res.results || [];
+    const placed = Number(res.placed_count != null ? res.placed_count : rows.filter(x => x.submitted).length);
+    const refreshed = Number(res.refreshed_count || 0);
+    const placedStake = Number(res.total_placed_stake || 0);
+    const placedPayout = Number(res.total_placed_payout || 0);
+    const summaryBanner = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:8px 10px;border-radius:8px;background:${placed===rows.length&&placed>0?'rgba(34,197,94,0.12)':'rgba(245,158,11,0.12)'};border:1px solid ${placed===rows.length&&placed>0?'rgba(34,197,94,0.4)':'rgba(245,158,11,0.4)'};">
+      <b>${placed} / ${rows.length} Combos Placed${refreshed ? ` (${refreshed} auto-refreshed)` : ''}</b>
+      ${placed > 0 ? `<span class="pos"><b>$${placedStake.toFixed(2)} &rarr; Est. $${placedPayout.toFixed(2)}</b></span>` : ''}
+    </div>`;
+    document.getElementById('om-results').innerHTML = `<div class="m-box">${summaryBanner}<div class="scroll"><table><tbody>${rows.map(x=>{
+      const pxTag = x.buy_price_str ? `$${x.buy_price_str}` : '';
+      const payTag = x.payout_usd != null ? ` &rarr; $${Number(x.payout_usd).toFixed(2)}` : '';
+      const refTag = x.refreshed ? ' • fresh quote' : '';
+      return `<tr><td><b>${escHtml(x.label||x.combo_id)}</b><div class="sub">${pxTag}${payTag}${refTag}</div></td><td><span class="badge ${x.submitted?'b-ap':'b-inj'}">${x.mode}</span></td><td class="sub">${x.submitted?(x.quote_status||'ACCEPTED')+' • '+(x.order_id||''):escHtml(x.reason||'')}</td></tr>`;
+    }).join('')}</tbody></table></div></div>`;
+    if (btn) btn.textContent = `Done (${placed}/${rows.length} Placed)`;
     refresh();
   } catch (err) { document.getElementById('om-results').innerHTML = `<div class="m-box"><b class="neg">Error:</b> ${err}</div>`; }
 }
@@ -7445,7 +7477,24 @@ function renderOrderPreviewModal(data, heading) {
   const orders = data.orders || [], skipped = data.skipped || [], armed = Boolean(data.trading_armed);
   document.getElementById('om-title').textContent = heading;
   document.getElementById('om-sub').textContent = `${orders.length} order(s) • Avail $${Number(data.buying_power||0).toFixed(2)} • Valid ${data.expires_in_sec||120}s • Fees: https://docs.polymarket.us/fees.md`;
-  const rows = orders.map(o => `<tr><td><b>${escHtml(cleanSelection(o.selection||o.market_slug))}</b><div class="sub">${o.market_slug}</div></td><td>${o.side}</td><td class="num"><b>$${o.price_paid_str}</b></td><td class="num">${o.quantity}</td><td>${o.post_only?'<span class="badge b-ap">MAKER $0</span>':'<span class="badge b-a">IOC</span>'}</td><td class="num"><b>$${Number(o.max_total_cost||o.max_cost_before_fees||0).toFixed(2)}</b></td></tr>`).join('');
+  const rows = orders.map(o => {
+    const d = o.l2_depth;
+    let depthLine = '';
+    if (!o.post_only && d && d.source === 'l2_book') {
+      const availSh = Number(d.avail_shares_at_limit || 0);
+      const availTxt = availSh >= 1000 ? `${(availSh/1000).toFixed(1)}k sh` : `${Math.round(availSh)} sh`;
+      if (d.dust_skipped) {
+        depthLine = `<div style="margin-top:3px;"><span class="badge b-ap" style="font-size:10px;">Skipped ${Number(d.top_ask_avail_shares||0).toFixed(2)} sh dust (+${d.ticks_crossed}&cent;) &bull; ${availTxt} avail</span></div>`;
+      } else if (d.thin_book) {
+        depthLine = `<div style="margin-top:3px;"><span class="badge b-inj" style="font-size:10px;">&#9888; Thin book (${availTxt} / ~${Number(d.est_fill_pct||0).toFixed(0)}% est fill)</span></div>`;
+      } else if (d.ticks_crossed > 0) {
+        depthLine = `<div class="sub" style="font-size:10.5px;">Swept +${d.ticks_crossed}&cent; &bull; ${availTxt} avail (~${Number(d.est_fill_pct||100).toFixed(0)}% fill)</div>`;
+      } else {
+        depthLine = `<div class="sub" style="font-size:10.5px;">L2 Depth: ${availTxt} avail at ask</div>`;
+      }
+    }
+    return `<tr><td><b>${escHtml(cleanSelection(o.selection||o.market_slug))}</b><div class="sub">${o.market_slug}</div>${depthLine}</td><td>${o.side}</td><td class="num"><b>$${o.price_paid_str}</b></td><td class="num">${o.quantity}</td><td>${o.post_only?'<span class="badge b-ap">MAKER $0</span>':'<span class="badge b-a">IOC</span>'}</td><td class="num"><b>$${Number(o.max_total_cost||o.max_cost_before_fees||0).toFixed(2)}</b></td></tr>`;
+  }).join('');
   const skHtml = skipped.length ? `<div class="m-box"><b class="warn">Skipped (${skipped.length}):</b><div class="sub" style="margin-top:4px;">${skipped.map(s=>`&bull; ${escHtml(cleanSelection(s.selection||s.market_slug))}: ${escHtml(s.reason)}`).join('<br/>')}</div></div>` : '';
   const gFee = Number(data.total_max_gross_fee || 0);
   const rebPct = Number(data.api_rebate_pct != null ? data.api_rebate_pct : 70);
@@ -9069,6 +9118,7 @@ async function previewGamedayLadder() {
   const plan = _computeGnLadderPlan();
   if (!plan.rungs.length) return;
   const ev = GN_DATA?.selected_event || {};
+  const sweepTicks = Math.max(0, Math.min(3, parseInt(document.getElementById('gn-lad-sweep')?.value ?? '2', 10) || 0));
   const items = plan.rungs.map(r => ({
     market_slug: r.market_slug,
     side: 'YES',
@@ -9077,13 +9127,15 @@ async function previewGamedayLadder() {
     sport: 'NFL',
     matchup: ev.title || ev.event_slug || 'NFL',
     order_style: plan.style,
+    sweep_ticks: sweepTicks,
   }));
   const btn = document.getElementById('gn-btn-preview-ladder');
   await _postCustomOrdersPreview(
     items,
     plan.style,
     `${plan.player.player_name} ${plan.group.stat_label} Ladder (${plan.rungs.length} Rungs)`,
-    btn
+    btn,
+    sweepTicks
   );
 }
 
@@ -9584,6 +9636,7 @@ async function previewGamedayTicketLegs() {
   if (!GN_TICKET.length) return;
   const stake = Math.max(2, parseFloat(document.getElementById('gn-ticket-stake')?.value) || 50);
   const style = document.getElementById('gn-ticket-style')?.value || 'ioc';
+  const sweepTicks = Math.max(0, Math.min(3, parseInt(document.getElementById('gn-ticket-sweep')?.value ?? '2', 10) || 0));
   const each = Math.max(1, Math.round((stake / GN_TICKET.length) * 100) / 100);
   const items = GN_TICKET.map(l => ({
     market_slug: l.market_slug,
@@ -9593,12 +9646,14 @@ async function previewGamedayTicketLegs() {
     sport: 'NFL',
     matchup: l.matchup || (GN_DATA?.selected_event?.title || 'NFL'),
     order_style: style,
+    sweep_ticks: sweepTicks,
   }));
   await _postCustomOrdersPreview(
     items,
     style,
     `Gameday Singles (${GN_TICKET.length} Legs • ${style.toUpperCase()})`,
-    document.getElementById('gn-btn-ticket-preview')
+    document.getElementById('gn-btn-ticket-preview'),
+    sweepTicks
   );
 }
 
@@ -9641,19 +9696,22 @@ def make_handler(
     *,
     include_account: bool = False,
     client_factory: Callable[[], Any] | None = None,
-    combo_pace_seconds: float = 1.05,
-    combo_poll_seconds: float = 3.5,
+    combo_pace_seconds: float = 1.15,
+    combo_poll_seconds: float = 3.2,
+    combo_stale_after_seconds: float = 10.0,
+    combo_max_slippage_pct: float = 0.15,
 ) -> type[BaseHTTPRequestHandler]:
     preview_lock = threading.Lock()
     preview_store: dict[str, dict[str, Any]] = {}
     combo_store: dict[str, dict[str, Any]] = {}
+    combo_id_cache: dict[tuple[tuple[str, str], ...], str] = {}
     refresh_lock = threading.Lock()
     refresh_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     book_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     mm_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     arena_scan_state: dict[str, Any] = {"running": False, "last_started_ts": 0.0, "last_finished_utc": None, "last_error": None}
     PREVIEW_TTL_SECONDS = 120.0
-    COMBO_TTL_SECONDS = 30.0
+    COMBO_TTL_SECONDS = 90.0
     REFRESH_COOLDOWN_SECONDS = 60.0
     BOOK_SCAN_COOLDOWN_SECONDS = 25.0
     MM_SCAN_COOLDOWN_SECONDS = 45.0
@@ -10111,6 +10169,7 @@ def make_handler(
                 prepare_and_preview_price_ladder,
                 prepare_and_preview_slate_orders,
                 read_account_snapshot,
+                refresh_combo_rfq_quote_by_id,
                 request_combo_rfq_quote,
                 retrieve_order_status,
             )
@@ -10187,6 +10246,7 @@ def make_handler(
                         self._send_json(400, {"ok": False, "error": "Maximum 25 custom orders per preview batch."})
                         return
                     style = str(req.get("order_style") or "maker").strip().lower()
+                    sweep_ticks_req = int(req.get("sweep_ticks", 2)) if req.get("sweep_ticks") not in (None, "") else 2
                     client = _get_client()
                     batch = prepare_and_preview_custom_orders(
                         client=client,
@@ -10194,6 +10254,7 @@ def make_handler(
                         order_style=style,
                         manual_indicator="MANUAL",
                         audit_path=audit_path,
+                        sweep_ticks=sweep_ticks_req,
                     )
                     token = uuid.uuid4().hex if batch.get("orders") else None
                     if token:
@@ -10296,7 +10357,7 @@ def make_handler(
                         )
                         return
 
-                    eff_poll_s = min(float(combo_poll_seconds), 1.8) if len(tickets_raw) > 5 else float(combo_poll_seconds)
+                    eff_poll_s = min(float(combo_poll_seconds), 1.6) if len(tickets_raw) > 5 else float(combo_poll_seconds)
                     quoted: list[dict[str, Any]] = []
                     unquoted: list[dict[str, Any]] = []
                     for idx, t in enumerate(tickets_raw):
@@ -10306,14 +10367,31 @@ def make_handler(
                         if idx > 0 and combo_pace_seconds > 0:
                             time.sleep(combo_pace_seconds)
                         try:
-                            q = request_combo_rfq_quote(
-                                client=client,
-                                legs=legs,
-                                stake_usd=stk,
-                                poll_seconds=eff_poll_s,
-                                pace_seconds=combo_pace_seconds,
-                                audit_path=audit_path,
-                            )
+                            try:
+                                q = request_combo_rfq_quote(
+                                    client=client,
+                                    legs=legs,
+                                    stake_usd=stk,
+                                    poll_seconds=eff_poll_s,
+                                    pace_seconds=combo_pace_seconds,
+                                    audit_path=audit_path,
+                                    combo_id_cache=combo_id_cache,
+                                )
+                            except Exception as first_exc:
+                                low_err = str(first_exc).lower()
+                                if ("429" in low_err or "rate limit" in low_err or "1015" in low_err) and combo_pace_seconds > 0:
+                                    time.sleep(2.5)
+                                    q = request_combo_rfq_quote(
+                                        client=client,
+                                        legs=legs,
+                                        stake_usd=stk,
+                                        poll_seconds=eff_poll_s,
+                                        pace_seconds=combo_pace_seconds,
+                                        audit_path=audit_path,
+                                        combo_id_cache=combo_id_cache,
+                                    )
+                                else:
+                                    raise
                             q["label"] = lbl
                             if q.get("quoted"):
                                 quoted.append(q)
@@ -10366,32 +10444,173 @@ def make_handler(
                     _prune_previews(now_ts)
                     batch = combo_store.pop(token, None)
                 if not batch:
-                    self._send_json(409, {"ok": False, "error": "Combo quote expired (>30s) or already submitted. Request a fresh live quote."})
+                    self._send_json(409, {"ok": False, "error": f"Combo quote expired (>{int(COMBO_TTL_SECONDS)}s) or already submitted. Request a fresh live quote."})
                     return
 
                 try:
                     client = _get_client()
+                    live_armed = is_live_trading_armed(include_account) and confirm_live
+                    quoted_list = list(batch.get("quoted") or [])
                     results: list[dict[str, Any]] = []
-                    for q in batch.get("quoted") or []:
+                    refreshed_count = 0
+                    last_rfq_ts = 0.0
+                    eff_refresh_poll = min(float(combo_poll_seconds), 2.8)
+
+                    for idx, q in enumerate(quoted_list):
+                        lbl = q.get("label") or q.get("combo_id")
+                        cid = str(q.get("combo_id") or "").strip()
+                        stk = float(q.get("stake_usd") or 0.0)
+                        use_rfq_id = str(q.get("rfq_id") or "")
+                        use_quote_id = str(q.get("quote_id") or "")
+                        use_px_str = q.get("buy_price_str")
+                        use_contracts = q.get("contracts")
+                        use_payout = q.get("payout_usd")
+                        refreshed = False
+
+                        # Polymarket US RFQ quotes expire in ~15-25s.
+                        # Before accepting a live quote older than `combo_stale_after_seconds`,
+                        # pull a 1-second-fresh quote for the already-resolved `combo_id`
+                        # and enforce a strict bounded slippage cap before accepting.
+                        q_ts = float(q.get("quoted_ts") or batch.get("created_ts") or 0.0)
+                        quote_age = time.time() - q_ts if q_ts > 0 else 999.0
+                        if live_armed and cid and quote_age > float(combo_stale_after_seconds):
+                            if combo_pace_seconds > 0 and last_rfq_ts > 0:
+                                wait_rfq = float(combo_pace_seconds) - (time.time() - last_rfq_ts)
+                                if wait_rfq > 0:
+                                    time.sleep(wait_rfq)
+                            try:
+                                try:
+                                    fresh = refresh_combo_rfq_quote_by_id(
+                                        client=client,
+                                        combo_id=cid,
+                                        stake_usd=stk,
+                                        poll_seconds=eff_refresh_poll,
+                                        legs=q.get("legs"),
+                                        audit_path=audit_path,
+                                    )
+                                except Exception as rfq_exc:
+                                    low_rfq_err = str(rfq_exc).lower()
+                                    if ("429" in low_rfq_err or "rate limit" in low_rfq_err or "1015" in low_rfq_err) and combo_pace_seconds > 0:
+                                        time.sleep(2.5)
+                                        fresh = refresh_combo_rfq_quote_by_id(
+                                            client=client,
+                                            combo_id=cid,
+                                            stake_usd=stk,
+                                            poll_seconds=eff_refresh_poll,
+                                            legs=q.get("legs"),
+                                            audit_path=audit_path,
+                                        )
+                                    else:
+                                        raise
+                                last_rfq_ts = time.time()
+                            except Exception as rfq_exc:
+                                last_rfq_ts = time.time()
+                                results.append(
+                                    {
+                                        "label": lbl,
+                                        "combo_id": cid,
+                                        "rfq_id": use_rfq_id,
+                                        "quote_id": use_quote_id,
+                                        "buy_price_str": use_px_str,
+                                        "contracts": use_contracts,
+                                        "stake_usd": stk,
+                                        "payout_usd": use_payout,
+                                        "refreshed": False,
+                                        "mode": "QUOTE_REFRESH_FAILED",
+                                        "submitted": False,
+                                        "quote_status": None,
+                                        "order_id": None,
+                                        "reason": f"Could not refresh live quote: {rfq_exc}",
+                                        "action_required": None,
+                                    }
+                                )
+                                if idx < len(quoted_list) - 1 and combo_pace_seconds > 0:
+                                    time.sleep(0.45)
+                                continue
+
+                            if not fresh.get("quoted"):
+                                results.append(
+                                    {
+                                        "label": lbl,
+                                        "combo_id": cid,
+                                        "rfq_id": fresh.get("rfq_id"),
+                                        "quote_id": None,
+                                        "buy_price_str": use_px_str,
+                                        "contracts": use_contracts,
+                                        "stake_usd": stk,
+                                        "payout_usd": use_payout,
+                                        "refreshed": False,
+                                        "mode": "NO_FRESH_QUOTE",
+                                        "submitted": False,
+                                        "quote_status": None,
+                                        "order_id": None,
+                                        "reason": fresh.get("reason") or "No fresh active Market-Maker quote available right now.",
+                                        "action_required": None,
+                                    }
+                                )
+                                if idx < len(quoted_list) - 1 and combo_pace_seconds > 0:
+                                    time.sleep(0.45)
+                                continue
+
+                            orig_px = float(q.get("buy_price") or 0.0)
+                            fresh_px = float(fresh.get("buy_price") or 0.0)
+                            max_allowed_px = (
+                                max(orig_px * (1.0 + float(combo_max_slippage_pct)), orig_px + 0.02)
+                                if orig_px > 0
+                                else 0.99
+                            )
+                            if fresh_px > max_allowed_px + 1e-9:
+                                results.append(
+                                    {
+                                        "label": lbl,
+                                        "combo_id": cid,
+                                        "rfq_id": fresh.get("rfq_id"),
+                                        "quote_id": fresh.get("quote_id"),
+                                        "buy_price_str": fresh.get("buy_price_str"),
+                                        "contracts": fresh.get("contracts"),
+                                        "stake_usd": stk,
+                                        "payout_usd": fresh.get("payout_usd"),
+                                        "refreshed": True,
+                                        "mode": "PRICE_MOVED",
+                                        "submitted": False,
+                                        "quote_status": None,
+                                        "order_id": None,
+                                        "reason": f"Live quote moved ${orig_px:.4f} -> ${fresh_px:.4f} (above +{int(round(float(combo_max_slippage_pct) * 100))}% protection cap; skipped).",
+                                        "action_required": None,
+                                    }
+                                )
+                                if idx < len(quoted_list) - 1 and combo_pace_seconds > 0:
+                                    time.sleep(0.45)
+                                continue
+
+                            use_rfq_id = str(fresh.get("rfq_id") or "")
+                            use_quote_id = str(fresh.get("quote_id") or "")
+                            use_px_str = fresh.get("buy_price_str")
+                            use_contracts = fresh.get("contracts")
+                            use_payout = fresh.get("payout_usd")
+                            refreshed = True
+                            refreshed_count += 1
+
                         res = accept_combo_rfq_quote_gateway(
                             client=client,
-                            rfq_id=str(q.get("rfq_id") or ""),
-                            quote_id=str(q.get("quote_id") or ""),
-                            combo_id=str(q.get("combo_id") or ""),
-                            stake_usd=float(q.get("stake_usd") or 0.0),
+                            rfq_id=use_rfq_id,
+                            quote_id=use_quote_id,
+                            combo_id=cid,
+                            stake_usd=stk,
                             confirm_live=confirm_live,
                             audit_path=audit_path,
                         )
                         results.append(
                             {
-                                "label": q.get("label") or q.get("combo_id"),
-                                "combo_id": q.get("combo_id"),
-                                "rfq_id": q.get("rfq_id"),
-                                "quote_id": q.get("quote_id"),
-                                "buy_price_str": q.get("buy_price_str"),
-                                "contracts": q.get("contracts"),
-                                "stake_usd": q.get("stake_usd"),
-                                "payout_usd": q.get("payout_usd"),
+                                "label": lbl,
+                                "combo_id": cid,
+                                "rfq_id": use_rfq_id,
+                                "quote_id": use_quote_id,
+                                "buy_price_str": use_px_str,
+                                "contracts": use_contracts,
+                                "stake_usd": stk,
+                                "payout_usd": use_payout,
+                                "refreshed": refreshed,
                                 "mode": res.get("mode"),
                                 "submitted": bool(res.get("submitted", False)),
                                 "quote_status": res.get("quote_status"),
@@ -10400,13 +10619,22 @@ def make_handler(
                                 "action_required": res.get("action_required"),
                             }
                         )
-                        if res.get("submitted"):
-                            time.sleep(0.30)
+                        # Always pace between accepts (success OR error) to avoid HTTP 429 bursts
+                        if idx < len(quoted_list) - 1 and combo_pace_seconds > 0:
+                            err_txt = str(res.get("error") or res.get("reason") or "").lower()
+                            time.sleep(2.0 if ("429" in err_txt or "rate limit" in err_txt or "1015" in err_txt) else 0.45)
+
+                    placed_rows = [r for r in results if r.get("submitted")]
                     self._send_json(
                         200,
                         {
                             "ok": True,
                             "trading_armed": is_live_trading_armed(include_account),
+                            "placed_count": len(placed_rows),
+                            "failed_count": len(results) - len(placed_rows),
+                            "refreshed_count": refreshed_count,
+                            "total_placed_stake": round(sum(float(r.get("stake_usd") or 0.0) for r in placed_rows), 2),
+                            "total_placed_payout": round(sum(float(r.get("payout_usd") or 0.0) for r in placed_rows), 2),
                             "results": results,
                         },
                     )

@@ -856,19 +856,133 @@ def _live_side_price_from_bbo(
     return Decimal("1") - bb
 
 
+def _snap_price_to_tick(price: Decimal, tick: Decimal) -> Decimal:
+    if tick <= 0:
+        return max(Decimal("0.01"), min(Decimal("0.99"), price))
+    steps = (price / tick).quantize(Decimal("1"), rounding=ROUND_CEILING)
+    snapped = steps * tick
+    return max(Decimal("0.01"), min(Decimal("0.99"), snapped))
+
+
+def _resolve_l2_ioc_sweep_price(
+    client: Any,
+    market_slug: str,
+    side: str,
+    bbo: dict[str, Any],
+    tick: Decimal,
+    target_usd: float,
+    sweep_ticks: int = 2,
+) -> tuple[Decimal | None, dict[str, Any] | None]:
+    """Walk Polymarket US L2 order book up to `sweep_ticks` (capped 0..3) to skip tiny dust asks on IOC fills.
+
+    Never exceeds `bestAsk + cap_ticks * tick` (YES) or `noBestAsk + cap_ticks * tick` (NO).
+    Falls back cleanly to top-of-book BBO if `client.markets.book()` is unavailable.
+    """
+    top_px = _live_side_price_from_bbo(side, bbo, tick, post_only=False)
+    if top_px is None:
+        return None, None
+
+    cap_ticks = max(0, min(3, int(sweep_ticks)))
+    max_px = min(Decimal("0.99"), top_px + tick * Decimal(str(cap_ticks)))
+    target_notional = max(0.0, float(target_usd))
+
+    levels: list[tuple[Decimal, float]] = []
+    try:
+        book_fn = getattr(getattr(client, "markets", None), "book", None)
+        if callable(book_fn):
+            raw_book = book_fn(market_slug) or {}
+            md = raw_book.get("marketData") or raw_book
+            if side == "YES":
+                raw_side = md.get("offers") or []
+                for row in raw_side:
+                    px_val = (row.get("px") or {}).get("value")
+                    qty_val = float(row.get("qty") or 0.0)
+                    if px_val is not None and qty_val > 0:
+                        px_dec = Decimal(str(px_val))
+                        if Decimal("0.01") <= px_dec <= Decimal("0.99"):
+                            levels.append((px_dec, qty_val))
+            else:
+                raw_side = md.get("bids") or []
+                for row in raw_side:
+                    px_val = (row.get("px") or {}).get("value")
+                    qty_val = float(row.get("qty") or 0.0)
+                    if px_val is not None and qty_val > 0:
+                        no_px_dec = Decimal("1") - Decimal(str(px_val))
+                        if Decimal("0.01") <= no_px_dec <= Decimal("0.99"):
+                            levels.append((no_px_dec, qty_val))
+    except Exception:
+        levels = []
+
+    if not levels:
+        return top_px, {
+            "source": "bbo_only",
+            "top_ask_px": float(top_px),
+            "top_ask_avail_shares": None,
+            "limit_px": float(top_px),
+            "avail_shares_at_limit": None,
+            "avail_usd_at_limit": None,
+            "ticks_crossed": 0,
+            "cap_ticks": cap_ticks,
+            "dust_skipped": False,
+            "est_fill_pct": None,
+            "thin_book": False,
+        }
+
+    levels.sort(key=lambda x: x[0])
+    # Filter to actionable levels at or above top_px (guard against stale crossed prints)
+    valid_levels = [(p, q) for p, q in levels if p >= top_px - Decimal("1e-9")]
+    if not valid_levels:
+        valid_levels = levels
+
+    top_level_qty = sum(q for p, q in valid_levels if p <= top_px + Decimal("1e-9"))
+    chosen_px = top_px
+    cum_shares = 0.0
+    cum_usd = 0.0
+
+    for px_dec, qty in valid_levels:
+        if px_dec > max_px + Decimal("1e-9"):
+            break
+        cum_shares += qty
+        cum_usd += qty * float(px_dec)
+        chosen_px = max(top_px, min(max_px, _snap_price_to_tick(px_dec, tick)))
+        if target_notional > 0 and cum_usd >= target_notional - 1e-6:
+            break
+
+    ticks_crossed = int(round(float((chosen_px - top_px) / tick))) if tick > 0 else 0
+    desired_shares = target_notional / max(float(top_px), 0.01) if target_notional > 0 else 0.0
+    dust_skipped = bool(ticks_crossed > 0 and top_level_qty < max(5.0, desired_shares * 0.25))
+    est_fill_pct = min(100.0, round((cum_usd / max(target_notional, 0.01)) * 100.0, 1)) if target_notional > 0 else 100.0
+    thin_book = bool(target_notional > 0 and cum_usd < target_notional * 0.85)
+
+    return chosen_px, {
+        "source": "l2_book",
+        "top_ask_px": float(top_px),
+        "top_ask_avail_shares": round(top_level_qty, 2),
+        "limit_px": float(chosen_px),
+        "avail_shares_at_limit": round(cum_shares, 2),
+        "avail_usd_at_limit": round(cum_usd, 2),
+        "ticks_crossed": ticks_crossed,
+        "cap_ticks": cap_ticks,
+        "dust_skipped": dust_skipped,
+        "est_fill_pct": est_fill_pct,
+        "thin_book": thin_book,
+    }
+
+
 def prepare_and_preview_custom_orders(
     client: Any,
     items: list[dict[str, Any]],
     order_style: str = "maker",
     manual_indicator: str = "MANUAL",
     audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+    sweep_ticks: int = 2,
 ) -> dict[str, Any]:
     """Preview an exact user-selected list of bets with explicit per-bet USD stakes (places NO orders).
 
     Supports `order_style`:
       - `'maker'` : Resting Post-Only GTC limit ($0 fee)
-      - `'ioc'`   : Immediate-or-Cancel limit at live Ask
-      - `'split'` : Hybrid 50/50 (50% Instant IOC at Ask + 50% $0-fee Maker GTC at Bid)
+      - `'ioc'`   : Immediate-or-Cancel limit with bounded L2 dust-skip sweep (default +2 ticks, capped <= 3)
+      - `'split'` : Hybrid 50/50 (50% Instant IOC at L2 sweep Ask + 50% $0-fee Maker GTC at Bid)
     """
     from betting_analyst.pm_us_paper import polymarket_us_net_api_taker_theta
 
@@ -876,6 +990,7 @@ def prepare_and_preview_custom_orders(
     if style not in {"maker", "ioc", "split"}:
         raise ValueError("order_style must be 'maker', 'ioc', or 'split'.")
 
+    default_sweep = max(0, min(3, int(sweep_ticks)))
     acct = read_account_snapshot(client)
     buying_power = float(acct.get("buying_power", 0.0) or 0.0)
     remaining_bp = buying_power
@@ -895,6 +1010,7 @@ def prepare_and_preview_custom_orders(
         item_style = str(item.get("order_style") or style).strip().lower()
         if item_style not in {"maker", "ioc", "split"}:
             item_style = style
+        item_sweep = default_sweep if item.get("sweep_ticks") in (None, "") else max(0, min(3, int(item["sweep_ticks"])))
 
         if not slug or stake_usd < 0.50:
             skipped.append({"market_slug": slug, "selection": sel_lbl, "reason": "Stake must be >= $0.50"})
@@ -924,17 +1040,31 @@ def prepare_and_preview_custom_orders(
             for post_only, tif_code, leg_stake, leg_label, leg_custom_px in legs:
                 if leg_stake < 0.50:
                     continue
+                target_usd = min(leg_stake, remaining_bp)
+                l2_meta: dict[str, Any] | None = None
                 if leg_custom_px not in (None, ""):
                     live_px = Decimal(str(leg_custom_px))
+                elif not post_only:
+                    live_px, l2_meta = _resolve_l2_ioc_sweep_price(
+                        client=client,
+                        market_slug=slug,
+                        side=side,
+                        bbo=bbo,
+                        tick=tick,
+                        target_usd=target_usd,
+                        sweep_ticks=item_sweep,
+                    )
+                    if live_px is None:
+                        skipped.append({"market_slug": slug, "selection": leg_label, "reason": "Live BBO unavailable"})
+                        continue
                 else:
-                    live_px = _live_side_price_from_bbo(side, bbo, tick, post_only=post_only)
+                    live_px = _live_side_price_from_bbo(side, bbo, tick, post_only=True)
                     if live_px is None:
                         skipped.append({"market_slug": slug, "selection": leg_label, "reason": "Live BBO unavailable"})
                         continue
 
                 fee_1 = Decimal("0") if post_only else (Decimal(str(DEFAULT_TAKER_FEE_THETA)) * live_px * (Decimal("1") - live_px))
                 eff_1 = float(live_px + fee_1)
-                target_usd = min(leg_stake, remaining_bp)
                 qty = int(math.floor(target_usd / max(eff_1, 0.01)))
                 while qty >= int(math.ceil(min_qty)):
                     c_base = (Decimal(str(qty)) * live_px).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
@@ -964,6 +1094,8 @@ def prepare_and_preview_custom_orders(
                 prev["selection"] = leg_label
                 prev["sport"] = str(item.get("sport") or "")
                 prev["matchup"] = str(item.get("matchup") or "")
+                if l2_meta is not None:
+                    prev["l2_depth"] = l2_meta
                 previewed.append(prev)
                 total_before_fees += Decimal(str(prev["max_cost_before_fees"]))
                 total_fees += Decimal(str(prev["max_gross_fee"]))
@@ -978,6 +1110,7 @@ def prepare_and_preview_custom_orders(
         "checked_utc": _utc_now(),
         "buying_power": buying_power,
         "order_style": style,
+        "sweep_ticks": default_sweep,
         "tif": "SPLIT (IOC + GTC)" if style == "split" else VALID_TIFS["GTC" if style == "maker" else "IOC"],
         "post_only": style == "maker",
         "api_rebate_pct": int(round(active_rebate_rate * 100)),
@@ -1119,52 +1252,32 @@ def _pm_signed_request(client: Any, method: str, path: str, *, query: dict[str, 
     raise RuntimeError(f"Client does not support authenticated {method} {path}.")
 
 
-def request_combo_rfq_quote(
+def refresh_combo_rfq_quote_by_id(
     client: Any,
-    legs: list[dict[str, Any]],
+    combo_id: str,
     stake_usd: float,
-    poll_seconds: float = 3.5,
-    pace_seconds: float = 1.05,
+    poll_seconds: float = 2.8,
+    legs: list[dict[str, Any]] | None = None,
     audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
 ) -> dict[str, Any]:
-    """Create canonical Polymarket US Combo & request a live Market-Maker RFQ quote (does NOT accept/trade)."""
-    if len(legs) < 2 or len(legs) > 20:
-        raise ValueError("A Polymarket US Combo / Parlay requires between 2 and 20 legs.")
+    """Request a fresh live Market-Maker RFQ quote for an already-resolved `combo_id` (skips POST /v1/combos; places NO trade)."""
+    cid = str(combo_id or "").strip()
+    if not cid:
+        raise ValueError("combo_id is required to refresh a Combo RFQ quote.")
     stake = round(float(stake_usd), 2)
     if stake < 1.0:
         raise ValueError("Parlay / Combo stake must be at least $1.00.")
 
-    api_legs = [
-        {
-            "symbol": str(lg["market_slug"]).strip(),
-            "side": "SIDE_BUY" if str(lg.get("side") or "YES").strip().upper() == "YES" else "SIDE_SELL",
-        }
-        for lg in legs
-    ]
-
-    # 1. Create or retrieve canonical combo instrument (POST /v1/combos)
-    combo_resp = _pm_signed_request(client, "POST", "/v1/combos", body={"legs": api_legs}) or {}
-    combo = combo_resp.get("combo") or combo_resp
-    combo_id = str(combo.get("id") or "").strip()
-    if not combo_id:
-        raise RuntimeError(f"Failed to resolve Polymarket US combo instrument: {combo_resp}")
-
-    # Strictly respect 1 req/sec shared rate limit on POST /v1/combos & POST /v1/rfqs
-    if pace_seconds > 0:
-        time.sleep(pace_seconds)
-
-    # 2. Request live cash RFQ quote (POST /v1/rfqs)
     rfq_resp = _pm_signed_request(
         client,
         "POST",
         "/v1/rfqs",
-        body={"symbol": combo_id, "cashOrderQty": f"{stake:.2f}", "restRemainder": False},
+        body={"symbol": cid, "cashOrderQty": f"{stake:.2f}", "restRemainder": False},
     ) or {}
     rfq_id = str(rfq_resp.get("rfqId") or "").strip()
     if not rfq_id:
-        raise RuntimeError(f"Failed to create Polymarket US RFQ for combo {combo_id}: {rfq_resp}")
+        raise RuntimeError(f"Failed to create Polymarket US RFQ for combo {cid}: {rfq_resp}")
 
-    # 3. Poll active market-maker quotes for this RFQ
     deadline = time.time() + max(0.1, float(poll_seconds))
     best_quote: dict[str, Any] | None = None
     while True:
@@ -1182,18 +1295,20 @@ def request_combo_rfq_quote(
             break
         if time.time() >= deadline:
             break
-        time.sleep(0.6)
+        time.sleep(0.4)
 
     checked_utc = _utc_now()
+    quoted_ts = time.time()
     if not best_quote:
         out = {
             "checked_utc": checked_utc,
+            "quoted_ts": quoted_ts,
             "quoted": False,
-            "combo_id": combo_id,
+            "combo_id": cid,
             "rfq_id": rfq_id,
             "quote_id": None,
             "stake_usd": stake,
-            "legs": legs,
+            "legs": legs or [],
             "reason": "No active market-maker quote returned within timeout (market makers may not quote this leg combination right now).",
         }
         _append_audit({"event": "combo_rfq_no_quote", **out}, audit_path)
@@ -1205,8 +1320,9 @@ def request_combo_rfq_quote(
     mult = round(est_payout / stake, 2) if stake > 0 else 0.0
     out = {
         "checked_utc": checked_utc,
+        "quoted_ts": quoted_ts,
         "quoted": True,
-        "combo_id": combo_id,
+        "combo_id": cid,
         "rfq_id": rfq_id,
         "quote_id": str(best_quote["id"]),
         "buy_price": buy_px,
@@ -1216,10 +1332,70 @@ def request_combo_rfq_quote(
         "payout_usd": est_payout,
         "multiplier": mult,
         "quote_status": best_quote.get("status"),
-        "legs": legs,
+        "legs": legs or [],
     }
     _append_audit({"event": "combo_rfq_quoted", **out}, audit_path)
     return out
+
+
+def request_combo_rfq_quote(
+    client: Any,
+    legs: list[dict[str, Any]],
+    stake_usd: float,
+    poll_seconds: float = 3.5,
+    pace_seconds: float = 1.05,
+    audit_path: Path = DEFAULT_ORDER_AUDIT_LOG,
+    combo_id_cache: dict[tuple[tuple[str, str], ...], str] | None = None,
+) -> dict[str, Any]:
+    """Create canonical Polymarket US Combo & request a live Market-Maker RFQ quote (does NOT accept/trade)."""
+    if len(legs) < 2 or len(legs) > 20:
+        raise ValueError("A Polymarket US Combo / Parlay requires between 2 and 20 legs.")
+    stake = round(float(stake_usd), 2)
+    if stake < 1.0:
+        raise ValueError("Parlay / Combo stake must be at least $1.00.")
+
+    api_legs = [
+        {
+            "symbol": str(lg["market_slug"]).strip(),
+            "side": "SIDE_BUY" if str(lg.get("side") or "YES").strip().upper() == "YES" else "SIDE_SELL",
+        }
+        for lg in legs
+    ]
+    cache_key = tuple(sorted((lg["symbol"], lg["side"]) for lg in api_legs))
+
+    combo_id = ""
+    cache_hit = False
+    if combo_id_cache is not None:
+        cached = combo_id_cache.get(cache_key)
+        if cached:
+            combo_id = str(cached).strip()
+            cache_hit = bool(combo_id)
+
+    # 1. Create or retrieve canonical combo instrument (POST /v1/combos) if not cached
+    if not combo_id:
+        combo_resp = _pm_signed_request(client, "POST", "/v1/combos", body={"legs": api_legs}) or {}
+        combo = combo_resp.get("combo") or combo_resp
+        combo_id = str(combo.get("id") or "").strip()
+        if not combo_id:
+            raise RuntimeError(f"Failed to resolve Polymarket US combo instrument: {combo_resp}")
+        if combo_id_cache is not None:
+            combo_id_cache[cache_key] = combo_id
+        # Strictly respect 1 req/sec shared rate limit on POST /v1/combos & POST /v1/rfqs
+        if pace_seconds > 0:
+            time.sleep(pace_seconds)
+
+    # 2. Request live cash RFQ quote (POST /v1/rfqs) & poll active MM quotes
+    out = refresh_combo_rfq_quote_by_id(
+        client=client,
+        combo_id=combo_id,
+        stake_usd=stake,
+        poll_seconds=poll_seconds,
+        legs=legs,
+        audit_path=audit_path,
+    )
+    out["combo_cache_hit"] = cache_hit
+    return out
+
 
 
 def accept_combo_rfq_quote_gateway(

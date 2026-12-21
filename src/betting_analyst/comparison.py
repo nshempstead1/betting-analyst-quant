@@ -139,6 +139,7 @@ def scan(sport, errors):
             claude_ncaaf_mod = None
             claude_ncaaf_filt = None
             claude_ncaaf_lines = None
+            custom_ncaab_mod = None
             if key == "claude":
                 if sport == "NCAAF":
                     from research.providers.claude.models import ncaaf as claude_ncaaf_mod
@@ -148,13 +149,32 @@ def scan(sport, errors):
                     teams = {t for (k_idx, t) in claude_ncaaf_filt.index if k_idx == "att"}
                     version = claude_ncaaf_mod.VERSION
                     resolve = None
+                elif sport == "NCAAB" and len(df) >= 120:
+                    from betting_analyst.ncaab_challengers import ClaudeBayesRidgeNCAAB
+                    custom_ncaab_mod = ClaudeBayesRidgeNCAAB().fit(df)
+                    teams = set(custom_ncaab_mod.known_teams)
+                    version = custom_ncaab_mod.model_version
+                    resolve = board.name_resolver(sport, teams)
                 else:
                     model = board.LivePricer(sport, cache, version=board.MARKET_TEST[sport]["version"])
                     teams = model.teams
                     version = model.version
                     resolve = board.name_resolver(sport, teams) if sport=="NCAAB" else None
+            elif key == "codex" and sport == "NCAAB" and len(df) >= 120:
+                from betting_analyst.ncaab_challengers import OpenAIKalmanNCAAB
+                custom_ncaab_mod = OpenAIKalmanNCAAB().fit(df)
+                teams = set(custom_ncaab_mod.known_teams)
+                version = custom_ncaab_mod.model_version
+                resolve = board.name_resolver(sport, teams)
             else:
-                path = CODEX/sport.lower()/"challenger_v1.json" if key=="codex" else paper.DEFAULT_SPORT_CONFIGS[sport]
+                if key == "codex":
+                    sp_dir = CODEX / sport.lower()
+                    path = next(
+                        (sp_dir / fn for fn in ("challenger_v2.json", "challenger_v1.json") if (sp_dir / fn).exists()),
+                        sp_dir / "challenger_v2.json",
+                    )
+                else:
+                    path = paper.DEFAULT_SPORT_CONFIGS[sport]
                 cfg = paper.load_model_config(path)
                 version = cfg["model_version"]
                 ens = paper.ConfigurableEnsemble(cfg).fit(df)
@@ -175,7 +195,18 @@ def scan(sport, errors):
                     raise ValueError("team mismatch")
                 if not g["neutral"] and paper.is_neutral_site_game(sport, g.get("date"), away, home, neutral_pairs):
                     g["neutral"] = True
-                if key=="claude":
+                if custom_ncaab_mod is not None:
+                    spreads = sorted({-m["line"] for m in g["markets"] if m["market_type"]=="SPREAD"})
+                    totals = sorted({m["line"] for m in g["markets"] if m["market_type"]=="TOTAL"})
+                    proj = custom_ncaab_mod.predict_game(
+                        away=away,
+                        home=home,
+                        neutral_site=g["neutral"],
+                        spread_lines_home=spreads,
+                        total_lines=totals,
+                        event_date=g["date"],
+                    )
+                elif key=="claude":
                     if sport == "NCAAF":
                         fc = claude_ncaaf_mod.project(claude_ncaaf_filt, home, away, g["neutral"])
                         claude_ncaaf_lines.margin_sd = fc["margin_sd"]
@@ -197,7 +228,7 @@ def scan(sport, errors):
                                                         state,cfg,spreads,totals,seed,ov or None)
                 g["versions"][key] = version
                 for m in g["markets"]:
-                    p = float(board.yes_prob(m,fc,claude_line_model) if key=="claude" else prob(proj,m))
+                    p = float(board.yes_prob(m,fc,claude_line_model) if (key=="claude" and custom_ncaab_mod is None) else prob(proj,m))
                     if 0 <= p <= 1:
                         m["probabilities"][key] = round(p,6)
             except Exception as exc:

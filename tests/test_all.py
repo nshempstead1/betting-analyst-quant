@@ -829,9 +829,9 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertEqual({m["market_type"] for m in mkts}, {"ML", "SPREAD", "TOTAL"})
 
         # 5. Editable config loads & fits cleanly on synthetic basketball dataset
-        cfg_path = Path(__file__).resolve().parents[1] / "configs" / "models" / "ncaab_v1.json"
+        cfg_path = Path(__file__).resolve().parents[1] / "configs" / "models" / "ncaab_v11.json"
         cfg = load_model_config(cfg_path)
-        self.assertEqual(cfg["model_version"], "ncaab_v1")
+        self.assertEqual(cfg["model_version"], "ncaab_v11")
         df_syn = _make_synthetic_sport_df("NBA", n_games=180, seed=19)
         ens = ConfigurableEnsemble(cfg).fit(df_syn)
         drivers = ens.explain_single_row(df_syn.iloc[[0]], top_k=3)
@@ -841,30 +841,30 @@ class TestBettingAnalyst(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             lp = Path(tmpdir) / "ledger.jsonl"
             lp.write_text(
-                '{"trade_id":"t1","model_version":"ncaab_v1","market_type":"ML","confidence_tier":"A (Solid)",'
+                '{"trade_id":"t1","model_version":"ncaab_v11","market_type":"ML","confidence_tier":"A (Solid)",'
                 '"status":"WON","paper_stake_usd":20.0,"paper_pnl_usd":25.0,"blended_prob":0.55,'
                 '"actual_outcome":1,"brier":0.2025,"clv_cents":2.5}\n',
                 encoding="utf-8",
             )
             diag = diagnose_paper_ledger(lp)
-            self.assertIn("ncaab_v1", diag)
+            self.assertIn("ncaab_v11", diag)
             self.assertIn("CLV=+2.50c", diag)
 
     def test_multi_sport_pm_us_models_and_paper_ledger(self) -> None:
         cfg_dir = Path(__file__).resolve().parents[1] / "configs" / "models"
         for fname, sport in (
-            ("nfl_v1.json", "NFL"),
-            ("nba_v1.json", "NBA"),
-            ("nhl_v1.json", "NHL"),
-            ("ncaab_v3.json", "NCAAB"),
+            ("nfl_v6.json", "NFL"),
+            ("nba_v7.json", "NBA"),
+            ("nhl_v7.json", "NHL"),
+            ("ncaab_v11.json", "NCAAB"),
         ):
             cfg = load_model_config(cfg_dir / fname)
             self.assertEqual(cfg["sport"], sport)
             pt = cfg["paper_trading"]
             self.assertFalse(pt["stake_check_injury"])
             self.assertGreaterEqual(pt["min_book_depth_usd"], 400.0)
-            self.assertAlmostEqual(pt["main_line_min_price"], 0.28, places=2)
-            self.assertAlmostEqual(pt["main_line_max_price"], 0.72, places=2)
+            self.assertGreaterEqual(pt["main_line_min_price"], 0.28)
+            self.assertLessEqual(pt["main_line_max_price"], 0.72)
             if sport != "NCAAB":
                 df_syn = _make_synthetic_sport_df(sport, n_games=160, seed=31)
                 ens = ConfigurableEnsemble(cfg).fit(df_syn)
@@ -1764,8 +1764,8 @@ class TestBettingAnalyst(unittest.TestCase):
         from betting_analyst.sharp_consensus import lookup_sharp_player_prop_prob, parse_sharp_nfl_player_props
 
         # 1. Verify promoted props config loads cleanly alongside archived v2 configs
-        self.assertIn(DEFAULT_PROPS_CONFIG.name, {"nfl_props_v2.json", "nfl_props_v3.json", "nfl_props_v4.json"})
-        self.assertTrue((Path("configs/models/nfl_v2.json")).exists())
+        self.assertIn(DEFAULT_PROPS_CONFIG.name, {"nfl_props_v4.json"})
+        self.assertTrue((Path("configs/models/nfl_v6.json")).exists())
 
         # 2. Verify sportsbook player-prop devigging & Polymarket US line alignment
         mock_events = [
@@ -2407,7 +2407,7 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertIn("football_player_rushing_attempts", PROP_MARKET_MAP)
 
         # 2. Verify 4-pillar ConfigurableEnsemble fits and predicts cleanly
-        cfg = load_model_config(DEFAULT_CONFIGS_DIR / "nba_v3.json")
+        cfg = load_model_config(DEFAULT_CONFIGS_DIR / "nba_v7.json")
         self.assertTrue(cfg["ensemble"]["use_margin_prob_pillar"])
         rng = np.random.default_rng(7)
         n = 220

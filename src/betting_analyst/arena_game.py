@@ -92,7 +92,7 @@ def _nfl(event, payload, root):
                 item = injuries.setdefault(key, dict(team=t, name=name, status="No cache entry"))
                 item["official"] = status
     payload["injuries"] = sorted(injuries.values(), key=lambda i: ("official" not in i, i["team"], i["name"]))
-    config = json.loads((root / "configs/models/nfl_props_v3.json").read_text())
+    config = json.loads((root / "configs/models/nfl_props_v4.json").read_text())
     cfg = config["projection"]
     pos, generic = props.compute_position_defense_multipliers(
         df, shrinkage=cfg["opp_defense_shrinkage"], clip_min=cfg["opp_defense_clip_min"],

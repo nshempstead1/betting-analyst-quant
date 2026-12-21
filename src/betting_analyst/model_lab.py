@@ -843,9 +843,9 @@ class ConfigurableEnsemble:
 
     def predict_frame(self, df_eval: pd.DataFrame) -> pd.DataFrame:
         work = derive_sport_features(df_eval, self.sport)
-        x = work[self.feature_cols].to_numpy(dtype=np.float64)
+        x = work.reindex(columns=self.feature_cols).to_numpy(dtype=np.float64)
         tot_cols = self.total_feature_cols or self.feature_cols
-        x_tot = x if tot_cols == self.feature_cols else work[tot_cols].to_numpy(dtype=np.float64)
+        x_tot = x if tot_cols == self.feature_cols else work.reindex(columns=tot_cols).to_numpy(dtype=np.float64)
 
         p_struct = np.clip(work["elo_prob_home"].to_numpy(dtype=np.float64), 0.02, 0.98)
         p_lin = np.clip(self.win_linear.predict_proba(x)[:, 1], 0.02, 0.98)
@@ -892,7 +892,7 @@ class ConfigurableEnsemble:
     def explain_single_row(self, row_df: pd.DataFrame, top_k: int = 5) -> list[dict[str, float | str]]:
         """Explain top standardized feature contributions pushing a single game's win probability."""
         work = derive_sport_features(row_df, self.sport)
-        x = work[self.feature_cols].to_numpy(dtype=np.float64)
+        x = work.reindex(columns=self.feature_cols).to_numpy(dtype=np.float64)
         x_imp = self.win_linear.named_steps["imputer"].transform(x)
         x_std = self.win_linear.named_steps["scaler"].transform(x_imp)[0]
         coefs = self.win_linear.named_steps["clf"].coef_[0]

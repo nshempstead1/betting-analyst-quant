@@ -564,7 +564,7 @@ def build_nfl_player_prop_projections(
             return hit[1]
 
     df = fetch_and_cache_nfl_player_weeks(cache_path=p_cache, force_refresh=False)
-    cfg_p = Path(config_path) if Path(config_path).exists() else (DEFAULT_CONFIGS_DIR / "nfl_props_v3.json")
+    cfg_p = Path(config_path) if Path(config_path).exists() else (DEFAULT_CONFIGS_DIR / "nfl_props_v4.json")
     proj_cfg = load_model_config(cfg_p).get("projection", {})
     pos_m, team_m = compute_position_defense_multipliers(
         df,

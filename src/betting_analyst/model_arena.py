@@ -325,6 +325,42 @@ def _is_provider_own_pick(r: dict[str, Any], min_own_ev_pct: float = 2.5) -> boo
         return False
 
 
+def _extract_maker_clv_cents(r: dict[str, Any]) -> float | None:
+    """Extract settled Maker CLV in cents: (closing_market_prob - maker_bid_price) * 100."""
+    # Exclude un-updated entry placeholders where closing_captured_utc == snapshot_utc and taker CLV is 0/None
+    c_val = r.get("clv_cents")
+    same_ts = bool(
+        r.get("closing_captured_utc")
+        and r.get("snapshot_utc")
+        and str(r.get("closing_captured_utc")) == str(r.get("snapshot_utc"))
+    )
+    if r.get("maker_clv_cents") is not None:
+        try:
+            mv = float(r["maker_clv_cents"])
+            if same_ts and (c_val is None or float(c_val) == 0.0) and mv == 0.0:
+                return None
+            return mv
+        except (TypeError, ValueError):
+            pass
+
+    close_mid = r.get("closing_market_prob")
+    mkr_bid = r.get("maker_bid_price")
+    if close_mid is None or mkr_bid is None:
+        return None
+    try:
+        cm = float(close_mid)
+        mb = float(mkr_bid)
+    except (TypeError, ValueError):
+        return None
+    if not (0.0 < cm < 1.0 and 0.0 < mb < 1.0):
+        return None
+    entry_mid = r.get("entry_market_mid")
+    if same_ts and (c_val is None or float(c_val) == 0.0):
+        if entry_mid is None or abs(cm - float(entry_mid)) < 1e-6:
+            return None
+    return round((cm - mb) * 100.0, 2)
+
+
 def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct: float = 2.5) -> dict[str, Any]:
     """Compute per-provider live forward W-L/ROI/CLV (own +EV picks) and paired Brier/Log-Loss."""
     settled_all = [r for r in records if r.get("status") in {"WON", "LOST"}]
@@ -358,23 +394,29 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct:
     if mkt_briers and sum(mkt_briers) > 1e-9:
         brier_skill_vs_mkt = round(1.0 - (sum(mod_briers_paired) / sum(mkt_briers)), 4)
 
-    # Strictly settled-only CLV on THIS provider's own picks (never include pending/upcoming 0.0 rows!)
+    # Strictly settled-only Taker CLV & Maker CLV on THIS provider's own picks (never include pending/upcoming 0.0 rows!)
     clvs: list[float] = []
+    maker_clvs: list[float] = []
     for r in own_settled:
         c_val = r.get("clv_cents")
-        if c_val is None:
-            continue
-        # Exclude un-updated entry placeholders where closing_captured_utc == snapshot_utc and clv == 0
-        if (
-            float(c_val) == 0.0
-            and r.get("closing_captured_utc")
-            and r.get("snapshot_utc")
-            and str(r.get("closing_captured_utc")) == str(r.get("snapshot_utc"))
-        ):
-            continue
-        clvs.append(float(c_val))
+        if c_val is not None:
+            # Exclude un-updated entry placeholders where closing_captured_utc == snapshot_utc and clv == 0
+            if not (
+                float(c_val) == 0.0
+                and r.get("closing_captured_utc")
+                and r.get("snapshot_utc")
+                and str(r.get("closing_captured_utc")) == str(r.get("snapshot_utc"))
+            ):
+                clvs.append(float(c_val))
+        mc_val = _extract_maker_clv_cents(r)
+        if mc_val is not None:
+            maker_clvs.append(mc_val)
     mean_clv = round(float(sum(clvs) / len(clvs)), 2) if clvs else None
     beat_close_pct = round(100.0 * sum(1 for c in clvs if c > 0.0) / len(clvs), 1) if clvs else None
+    mean_maker_clv = round(float(sum(maker_clvs) / len(maker_clvs)), 2) if maker_clvs else None
+    maker_beat_close_pct = (
+        round(100.0 * sum(1 for c in maker_clvs if c > 0.0) / len(maker_clvs), 1) if maker_clvs else None
+    )
 
     staked = sum(float(r.get("paper_stake_usd") or 0.0) for r in own_settled)
     taker_pnl = sum(float(r.get("paper_pnl_usd") or 0.0) for r in own_settled)
@@ -402,6 +444,9 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct:
         "clv_count": len(clvs),
         "mean_clv_cents": mean_clv,
         "beat_close_pct": beat_close_pct,
+        "maker_clv_count": len(maker_clvs),
+        "mean_maker_clv_cents": mean_maker_clv,
+        "maker_beat_close_pct": maker_beat_close_pct,
         "staked_usd": round(staked, 2),
         "taker_pnl_usd": round(taker_pnl, 2),
         "taker_roi_pct": round(100.0 * taker_pnl / staked, 2) if staked > 0 else None,
@@ -472,7 +517,7 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
         if not n:
             return {"settled": 0}
         wins = sum(1 for r in rlist if str(r.get("status")) == "WON")
-        b_mod, b_mkt, ll_mod, ll_mkt, preds, clvs = [], [], [], [], [], []
+        b_mod, b_mkt, ll_mod, ll_mkt, preds, clvs, maker_clvs = [], [], [], [], [], [], []
         t_pnl, m_pnl, tn, mn = 0.0, 0.0, 0, 0
         e5_rows: list[dict[str, Any]] = []
         for r in rlist:
@@ -494,6 +539,9 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
                     and str(r.get("closing_captured_utc")) == str(r.get("snapshot_utc"))
                 ):
                     clvs.append(float(c_val))
+            mc_val = _extract_maker_clv_cents(r)
+            if mc_val is not None:
+                maker_clvs.append(mc_val)
             ask = r.get("price_paid")
             bid = r.get("maker_bid_price")
             if ask is not None and 0.01 <= float(ask) <= 0.99:
@@ -519,12 +567,16 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
         e5_w = sum(1 for r in e5_rows if str(r.get("status")) == "WON")
         e5_b = [(_clip_prob(float(r.get("model_prob") or 0.5)) - (1.0 if str(r.get("status")) == "WON" else 0.0)) ** 2 for r in e5_rows]
         e5_t, e5_m = 0.0, 0.0
+        e5_mclvs: list[float] = []
         for r in e5_rows:
             y = 1.0 if str(r.get("status")) == "WON" else 0.0
             a_f = float(r.get("price_paid") or 0.5)
             b_f = float(r.get("maker_bid_price") or a_f)
             e5_t += ((1.0 / a_f) - 1.0) if y == 1.0 else -1.0
             e5_m += ((1.0 / b_f) - 1.0) if y == 1.0 else -1.0
+            mc_e5 = _extract_maker_clv_cents(r)
+            if mc_e5 is not None:
+                e5_mclvs.append(mc_e5)
 
         win_pct = round(100.0 * wins / n, 2)
         exp_pct = round(100.0 * sum(preds) / len(preds), 2)
@@ -543,6 +595,12 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
             "market_log_loss": round(llmk_avg, 5) if llmk_avg is not None else None,
             "clv_count": len(clvs),
             "mean_clv_cents": round(sum(clvs) / len(clvs), 2) if clvs else None,
+            "beat_close_pct": round(100.0 * sum(1 for c in clvs if c > 0.0) / len(clvs), 1) if clvs else None,
+            "maker_clv_count": len(maker_clvs),
+            "mean_maker_clv_cents": round(sum(maker_clvs) / len(maker_clvs), 2) if maker_clvs else None,
+            "maker_beat_close_pct": (
+                round(100.0 * sum(1 for c in maker_clvs if c > 0.0) / len(maker_clvs), 1) if maker_clvs else None
+            ),
             "taker_roi_pct": round(100.0 * t_pnl / tn, 2) if tn else None,
             "maker_roi_pct": round(100.0 * m_pnl / mn, 2) if mn else None,
             "edge5c_n": len(e5_rows),
@@ -552,6 +610,7 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
             "edge5c_brier": round(sum(e5_b) / len(e5_b), 4) if e5_b else None,
             "edge5c_taker_roi_pct": round(100.0 * e5_t / len(e5_rows), 1) if e5_rows else None,
             "edge5c_maker_roi_pct": round(100.0 * e5_m / len(e5_rows), 1) if e5_rows else None,
+            "edge5c_maker_clv_cents": round(sum(e5_mclvs) / len(e5_mclvs), 2) if e5_mclvs else None,
         }
 
     m_by_prov: dict[str, dict[str, Any]] = {}
@@ -786,12 +845,15 @@ def run_arena_snapshot(
     existing = _load_ledger(ledger_path)
     idx_by_id = {str(r.get("arena_id")): i for i, r in enumerate(existing) if r.get("arena_id")}
     added_by_provider: dict[str, int] = {p: 0 for p in ALL_ARENA_BUCKETS}
+    providers_active_report: dict[str, dict[str, str]] = {
+        sp: {p: str(cp) for p, cp in pm.items()} for sp, pm in cfg_map.items()
+    }
     errors: list[str] = []
 
     for sp_raw in sports:
         sp = sp_raw.strip().upper()
         prov_cfgs = cfg_map.get(sp) or {}
-        if not prov_cfgs:
+        if not prov_cfgs and sp != "NCAAB":
             continue
 
         try:
@@ -819,10 +881,30 @@ def run_arena_snapshot(
                 continue
             pregame_intel = load_pregame_intel(sp)
 
+            # Live NCAAB Round-2 custom challenger architectures (Kalman filter for OpenAI,
+            # 6-target Bayesian opponent-adjusted Ridge + heteroscedastic stack for Claude).
+            # Only enabled when historical dataset has >=120 completed games so tiny fixtures fall back cleanly.
+            custom_models: dict[str, Any] = {}
+            known_teams: set[str] = set()
+            if sp == "NCAAB" and len(df_hist) >= 120:
+                from betting_analyst.ncaab_challengers import ClaudeBayesRidgeNCAAB, OpenAIKalmanNCAAB
+
+                for prov_k, cls_k in (("openai", OpenAIKalmanNCAAB), ("claude", ClaudeBayesRidgeNCAAB)):
+                    try:
+                        c_mod = cls_k().fit(df_hist)
+                        custom_models[prov_k] = c_mod
+                        known_teams.update(c_mod.known_teams)
+                        providers_active_report.setdefault(sp, {})[prov_k] = (
+                            f"ncaab_challengers:{cls_k.__name__} ({c_mod.model_version})"
+                        )
+                    except Exception as exc:
+                        errors.append(f"{sp}/{prov_k} challenger fit: {exc}")
+
             # Fit each provider's champion config once on the shared sport dataset
             fitted: dict[str, tuple[dict[str, Any], ConfigurableEnsemble, dict[str, Any]]] = {}
-            known_teams: set[str] = set()
             for prov, cpath in prov_cfgs.items():
+                if prov in custom_models:
+                    continue
                 try:
                     cfg = load_model_config(cpath)
                     # Keep MC sims crisp (2500) so 4 providers x 5 sports finishes comfortably in ~60-90s
@@ -837,7 +919,7 @@ def run_arena_snapshot(
                 except Exception as exc:
                     errors.append(f"{sp}/{prov} fit: {exc}")
 
-            if not fitted:
+            if not fitted and not custom_models:
                 continue
 
             ncaab_matcher = build_team_matcher(sorted(known_teams)) if sp == "NCAAB" else None
@@ -853,7 +935,7 @@ def run_arena_snapshot(
                 if pr in LLM_PROVIDERS and ll and float(ll) > 0:
                     llm_weights[pr] = 1.0 / float(ll)
 
-            ref_state = next(iter(fitted.values()))[2]
+            ref_state = next(iter(fitted.values()))[2] if fitted else {"recent_dates": {}, "snaps": {}}
             espn_neutral_pairs = fetch_espn_neutral_site_pairs(
                 sp,
                 {str(ev.get("startTime") or "")[:10] for ev in events if ev.get("startTime")},
@@ -903,29 +985,46 @@ def run_arena_snapshot(
                     manual_override=None,
                 ) or None
 
-                # Project this game with every fitted provider
+                # Project this game with every active provider (custom Round-2 challengers + JSON ensemble configs)
                 projs: dict[str, dict[str, Any]] = {}
-                for prov, (cfg, ens, state) in fitted.items():
-                    if away_c not in state["snaps"] or home_c not in state["snaps"]:
-                        continue
-                    try:
-                        projs[prov] = _project_sport_matchup(
-                            sport=sp,
-                            away=away_c,
-                            home=home_c,
-                            event_date=mkts[0]["event_date"],
-                            neutral_site=is_neutral,
-                            df_hist=df_hist,
-                            ens=ens,
-                            state=state,
-                            config=cfg,
-                            spread_lines_home=sp_home_lines,
-                            total_lines=tot_lines,
-                            seed=5000 + ev_idx,
-                            game_override=game_ov,
-                        )
-                    except Exception:
-                        continue
+                all_active_provs = list(dict.fromkeys([*custom_models.keys(), *fitted.keys()]))
+                for prov in all_active_provs:
+                    c_mod = custom_models.get(prov)
+                    if c_mod is not None and away_c in c_mod.known_teams and home_c in c_mod.known_teams:
+                        try:
+                            projs[prov] = c_mod.predict_game(
+                                away=away_c,
+                                home=home_c,
+                                neutral_site=is_neutral,
+                                spread_lines_home=sp_home_lines,
+                                total_lines=tot_lines,
+                                event_date=mkts[0]["event_date"],
+                            )
+                            continue
+                        except Exception:
+                            pass
+                    if prov in fitted:
+                        cfg, ens, state = fitted[prov]
+                        if away_c not in state["snaps"] or home_c not in state["snaps"]:
+                            continue
+                        try:
+                            projs[prov] = _project_sport_matchup(
+                                sport=sp,
+                                away=away_c,
+                                home=home_c,
+                                event_date=mkts[0]["event_date"],
+                                neutral_site=is_neutral,
+                                df_hist=df_hist,
+                                ens=ens,
+                                state=state,
+                                config=cfg,
+                                spread_lines_home=sp_home_lines,
+                                total_lines=tot_lines,
+                                seed=5000 + ev_idx,
+                                game_override=game_ov,
+                            )
+                        except Exception:
+                            continue
 
                 if not projs:
                     continue
@@ -1050,15 +1149,25 @@ def run_arena_snapshot(
                                     c_side = ya if side == "YES" else round(1.0 - yb, 4)
                                     prev_r["clv_cents"] = round((c_side - float(prev_r.get("price_paid") or ask_px)) * 100.0, 2)
                                     prev_r["closing_market_prob"] = round(mid_side, 4)
+                                    prev_mb = prev_r.get("maker_bid_price")
+                                    if prev_mb is not None and 0.0 < float(prev_mb) < 1.0:
+                                        prev_r["maker_clv_cents"] = round((mid_side - float(prev_mb)) * 100.0, 2)
                                     prev_r["sharp_prob"] = sharp_p
                                 continue
 
+                            mod_ver = (
+                                str(projs[prov].get("model_version"))
+                                if (prov in projs and projs[prov].get("model_version"))
+                                else (
+                                    str(fitted[prov][0].get("model_version"))
+                                    if prov in fitted
+                                    else "ensemble_3llm_v1"
+                                )
+                            )
                             rec = {
                                 "arena_id": arena_id,
                                 "provider": prov,
-                                "model_version": (
-                                    str(fitted[prov][0].get("model_version")) if prov in fitted else "ensemble_3llm_v1"
-                                ),
+                                "model_version": mod_ver,
                                 "sport": sp,
                                 "event_slug": mkts[0]["event_slug"],
                                 "event_date": mkts[0]["event_date"],
@@ -1092,6 +1201,7 @@ def run_arena_snapshot(
                                 "closing_captured_utc": now_utc,
                                 "closing_market_prob": round(mid_side, 4),
                                 "clv_cents": None,
+                                "maker_clv_cents": None,
                                 "status": "PENDING",
                             }
                             existing.append(rec)
@@ -1105,7 +1215,7 @@ def run_arena_snapshot(
         ledger_path=ledger_path,
         quant_lab_experiments_path=Path(quant_lab_root) / "state" / "shared" / "experiments.jsonl",
         report_path=report_path,
-        providers_active={sp: {p: str(cp) for p, cp in pm.items()} for sp, pm in cfg_map.items()},
+        providers_active=providers_active_report,
         save_report=True,
     )
     payload["added_by_provider"] = added_by_provider
@@ -1150,6 +1260,9 @@ def capture_arena_clv(
         r["closing_captured_utc"] = str(ws.get("received_utc") or now_utc)
         r["closing_market_prob"] = mid_side
         r["clv_cents"] = round((c_side - float(r.get("price_paid") or c_side)) * 100.0, 2)
+        mb = r.get("maker_bid_price")
+        if mb is not None and 0.0 < float(mb) < 1.0:
+            r["maker_clv_cents"] = round((mid_side - float(mb)) * 100.0, 2)
         updated += 1
 
     if updated > 0:

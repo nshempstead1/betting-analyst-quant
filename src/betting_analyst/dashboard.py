@@ -1167,6 +1167,24 @@ def _summarize_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
     lls = [float(x["log_loss"]) for x in settled if x.get("log_loss") is not None]
     clvs = [float(x["clv_cents"]) for x in with_clv]
     beat_close = round(100.0 * sum(1 for c in clvs if c > 0) / len(clvs), 1) if clvs else None
+    maker_clvs: list[float] = []
+    for x in items:
+        mc = x.get("maker_clv_cents")
+        if mc is not None:
+            try:
+                maker_clvs.append(float(mc))
+                continue
+            except (TypeError, ValueError):
+                pass
+        if x.get("clv_cents") is not None and x.get("closing_market_prob") is not None and x.get("maker_bid_price") is not None:
+            try:
+                cm = float(x["closing_market_prob"])
+                mb = float(x["maker_bid_price"])
+                if 0.0 < cm < 1.0 and 0.0 < mb < 1.0:
+                    maker_clvs.append(round((cm - mb) * 100.0, 2))
+            except (TypeError, ValueError):
+                pass
+    maker_beat_close = round(100.0 * sum(1 for c in maker_clvs if c > 0) / len(maker_clvs), 1) if maker_clvs else None
 
     return {
         "total": len(items),
@@ -1192,6 +1210,9 @@ def _summarize_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
         "clv_count": len(clvs),
         "mean_clv_cents": round(statistics.mean(clvs), 2) if clvs else None,
         "beat_close_pct": beat_close,
+        "maker_clv_count": len(maker_clvs),
+        "mean_maker_clv_cents": round(statistics.mean(maker_clvs), 2) if maker_clvs else None,
+        "maker_beat_close_pct": maker_beat_close,
     }
 
 
@@ -3306,6 +3327,10 @@ DASHBOARD_HTML = """<!doctype html>
         <select id="tr-btype" onchange="renderModelTracking()"><option value="ALL">All Bet Types</option><option value="ML">Moneyline (ML)</option><option value="SPREAD">Spread</option><option value="TOTAL">Total (O/U)</option><option value="PROPS">Player Props</option></select>
         <select id="tr-tier" onchange="renderModelTracking()"><option value="ALL">All Graded</option><option value="CLEAN">Standard Plays (A+/A/B)</option><option value="CHECK_INJURY">Flagged Outliers Only</option></select>
         <select id="tr-date" onchange="renderModelTracking()"><option value="CURRENT">Current Models</option><option value="ALL">All History</option><option value="LATEST">Latest Day</option></select>
+        <select id="tr-arena-scope" onchange="renderModelTracking()" title="Compare AI models on identical settled markets (Matched H2H) or full logged coverage">
+          <option value="MATCHED" selected>Matched H2H (Fair)</option>
+          <option value="ALL">All Logged Coverage</option>
+        </select>
         <button class="qbtn" onclick="resetTrackingFilters()">Reset</button>
       </div>
     </div>
@@ -4731,19 +4756,23 @@ function renderArena() {
       </div>
       <div class="scroll"><table>
         <thead><tr>
-          <th>Provider</th><th class="num">Brier</th><th class="num">vs Mkt</th><th class="num">Log-Loss</th><th class="num">&ge;5&cent; Edge (N)</th><th class="num">&ge;5&cent; W-L</th><th class="num">&ge;5&cent; Taker ROI</th><th class="num">&ge;5&cent; Maker ROI</th>
+          <th>Provider</th><th class="num">Brier</th><th class="num">vs Mkt</th><th class="num">Log-Loss</th><th class="num">Maker CLV</th><th class="num">Taker CLV</th><th class="num">&ge;5&cent; Edge (N)</th><th class="num">&ge;5&cent; W-L</th><th class="num">&ge;5&cent; Taker ROI</th><th class="num">&ge;5&cent; Maker ROI</th>
         </tr></thead>
         <tbody>${mItems.map(({ po, ms }, idx) => {
           const medal = idx === 0 ? '🥇 ' : (idx === 1 ? '🥈 ' : (idx === 2 ? '🥉 ' : ''));
           const dB = ms.brier_vs_market;
           const dBCls = dB != null && dB < 0 ? 'pos' : (dB != null && dB > 0 ? 'neg' : 'sub');
           const dBTxt = dB != null ? `${dB >= 0 ? '+' : ''}${Number(dB).toFixed(4)}` : '—';
+          const mClvTxt = ms.mean_maker_clv_cents != null ? `${ms.mean_maker_clv_cents >= 0 ? '+' : ''}${Number(ms.mean_maker_clv_cents).toFixed(2)}¢` : '—';
+          const tClvTxt = ms.mean_clv_cents != null ? `${ms.mean_clv_cents >= 0 ? '+' : ''}${Number(ms.mean_clv_cents).toFixed(2)}¢` : '—';
           const e5Rec = ms.edge5c_n > 0 ? `${ms.edge5c_wins}-${ms.edge5c_losses} (${ms.edge5c_win_rate_pct}%)` : '—';
           return `<tr>
             <td><b>${medal}${po.title}</b></td>
             <td class="num"><b>${ms.brier != null ? Number(ms.brier).toFixed(4) : '—'}</b></td>
             <td class="num ${dBCls}"><b>${dBTxt}</b></td>
             <td class="num">${ms.log_loss != null ? Number(ms.log_loss).toFixed(4) : '—'}</td>
+            <td class="num ${ms.mean_maker_clv_cents > 0 ? 'pos' : (ms.mean_maker_clv_cents < 0 ? 'neg' : 'sub')}"><b>${mClvTxt}</b></td>
+            <td class="num ${ms.mean_clv_cents > 0 ? 'pos' : (ms.mean_clv_cents < 0 ? 'neg' : 'sub')}">${tClvTxt}</td>
             <td class="num">${ms.edge5c_n || 0}</td>
             <td class="num">${e5Rec}</td>
             <td class="num ${Number(ms.edge5c_taker_roi_pct || 0) >= 0 ? 'pos' : 'neg'}"><b>${_arFmtPct(ms.edge5c_taker_roi_pct, true)}</b></td>
@@ -4757,6 +4786,7 @@ function renderArena() {
     const s = spFilt === 'ALL' ? (byProv[po.key] || {}) : ((byProvSp[po.key] || {})[spFilt] || {});
     const rec = s.settled > 0 ? `${s.wins}-${s.losses}` : '0-0';
     const bss = s.brier_skill_vs_market != null ? `${s.brier_skill_vs_market >= 0 ? '+' : ''}${(Number(s.brier_skill_vs_market) * 100).toFixed(1)}%` : '—';
+    const mclv = s.mean_maker_clv_cents != null ? `${s.mean_maker_clv_cents >= 0 ? '+' : ''}${Number(s.mean_maker_clv_cents).toFixed(2)}¢` : '—';
     const clv = s.mean_clv_cents != null ? `${s.mean_clv_cents >= 0 ? '+' : ''}${Number(s.mean_clv_cents).toFixed(2)}¢` : '—';
     return `<tr>
       <td><b>${po.title}</b></td>
@@ -4766,8 +4796,9 @@ function renderArena() {
       <td class="num ${s.calibration_gap_pct >= 0 ? 'pos' : 'neg'}">${_arFmtPct(s.calibration_gap_pct, true)}</td>
       <td class="num">${s.brier != null ? Number(s.brier).toFixed(4) : '—'}</td>
       <td class="num ${s.brier_skill_vs_market > 0 ? 'pos' : (s.brier_skill_vs_market < 0 ? 'neg' : 'sub')}"><b>${bss}</b></td>
-      <td class="num ${s.mean_clv_cents > 0 ? 'pos' : (s.mean_clv_cents < 0 ? 'neg' : 'sub')}"><b>${clv}</b></td>
-      <td class="num">${_arFmtPct(s.beat_close_pct, false)}</td>
+      <td class="num ${s.mean_maker_clv_cents > 0 ? 'pos' : (s.mean_maker_clv_cents < 0 ? 'neg' : 'sub')}"><b>${mclv}</b></td>
+      <td class="num ${s.mean_clv_cents > 0 ? 'pos' : (s.mean_clv_cents < 0 ? 'neg' : 'sub')}">${clv}</td>
+      <td class="num">${_arFmtPct(s.maker_beat_close_pct != null ? s.maker_beat_close_pct : s.beat_close_pct, false)}</td>
       <td class="num ${s.maker_roi_pct >= 0 ? 'pos' : 'neg'}"><b>${_arFmtPct(s.maker_roi_pct, true)}</b></td>
       <td class="num ${s.taker_roi_pct >= 0 ? 'pos' : 'neg'}">${_arFmtPct(s.taker_roi_pct, true)}</td>
     </tr>`;
@@ -4779,7 +4810,7 @@ function renderArena() {
     </div>
     <div class="scroll"><table>
       <thead><tr>
-        <th>Provider</th><th class="num">Record</th><th class="num">Win %</th><th class="num">Exp %</th><th class="num">Cal Gap</th><th class="num">Brier</th><th class="num">Skill vs Mkt</th><th class="num">Mean CLV</th><th class="num">Beat Close</th><th class="num">Maker ROI</th><th class="num">Taker ROI</th>
+        <th>Provider</th><th class="num">Record</th><th class="num">Win %</th><th class="num">Exp %</th><th class="num">Cal Gap</th><th class="num">Brier</th><th class="num">Skill vs Mkt</th><th class="num">Maker CLV</th><th class="num">Taker CLV</th><th class="num">Mkr Beat Close</th><th class="num">Maker ROI</th><th class="num">Taker ROI</th>
       </tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;
@@ -7636,6 +7667,8 @@ function resetTrackingFilters() {
   if (tiEl) tiEl.value = 'ALL';
   const dtEl = document.getElementById('tr-date');
   if (dtEl) dtEl.value = 'CURRENT';
+  const arScopeEl = document.getElementById('tr-arena-scope');
+  if (arScopeEl) arScopeEl.value = 'MATCHED';
   renderModelTracking();
 }
 
@@ -7840,6 +7873,7 @@ function renderModelTracking() {
   const btF = document.getElementById('tr-btype')?.value || 'ALL';
   const tiF = document.getElementById('tr-tier')?.value || 'ALL';
   const dtF = document.getElementById('tr-date')?.value || 'CURRENT';
+  const arScope = document.getElementById('tr-arena-scope')?.value || 'MATCHED';
   const dates = [...new Set(all.map(t => String(t.event_date || '').slice(0, 10)).filter(Boolean))].sort().reverse();
   const latestDate = dates[0] || '';
 
@@ -7848,14 +7882,29 @@ function renderModelTracking() {
 
   const liveByPAll = DATA?.model_arena?.live_leaderboard?.by_provider || {};
   const liveByPSAll = DATA?.model_arena?.live_leaderboard?.by_provider_sport || {};
+  const matchedH2H = DATA?.model_arena?.live_leaderboard?.matched_head_to_head || {};
+  const mByP = matchedH2H.by_provider || {};
+  const mByPS = matchedH2H.by_provider_sport || {};
   const _arenaStatFor = (provKey, sportFilter) => {
     if (sportFilter && sportFilter !== 'ALL') {
-      return (liveByPSAll[provKey] || {})[sportFilter] || { settled: 0, wins: 0, losses: 0, pending: 0, clv_count: 0, mean_clv_cents: null, beat_close_pct: null };
+      return (liveByPSAll[provKey] || {})[sportFilter] || { settled: 0, wins: 0, losses: 0, pending: 0, clv_count: 0, mean_clv_cents: null, beat_close_pct: null, maker_clv_count: 0, mean_maker_clv_cents: null, maker_beat_close_pct: null };
     }
-    return liveByPAll[provKey] || { settled: 0, wins: 0, losses: 0, pending: 0, clv_count: 0, mean_clv_cents: null, beat_close_pct: null };
+    return liveByPAll[provKey] || { settled: 0, wins: 0, losses: 0, pending: 0, clv_count: 0, mean_clv_cents: null, beat_close_pct: null, maker_clv_count: 0, mean_maker_clv_cents: null, maker_beat_close_pct: null };
+  };
+  const _matchedStatFor = (provKey, sportFilter) => {
+    if (sportFilter && sportFilter !== 'ALL') {
+      return (mByPS[provKey] || {})[sportFilter] || null;
+    }
+    return mByP[provKey] || null;
+  };
+  const _fmtClvSpan = (val, label) => {
+    if (val == null || !Number.isFinite(Number(val))) return '';
+    const nVal = Number(val);
+    const cCls = nVal > 0 ? 'pos' : (nVal < 0 ? 'neg' : '');
+    return `<span class="${cCls}">${label} ${nVal >= 0 ? '+' : ''}${nVal.toFixed(2)}c</span>`;
   };
 
-  // Explicit 4-card Live Record Strip — all 4 cards reconcile directly with the 3x5 Arena matrix (own +EV contracts)
+  // Explicit 4-card Live Record Strip — supports Matched Head-to-Head (Fair) OR All Logged Coverage + Maker/Taker CLV
   const stripEl = document.getElementById('tr-live-strip');
   if (stripEl) {
     const agCurAll = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim()));
@@ -7869,15 +7918,32 @@ function renderModelTracking() {
     const agPendCnt = (DATA?.pending_plays || []).length || (DATA?.model_plays || []).length;
     const pCard = (title, key, subFallback) => {
       const st = _arenaStatFor(key, spF);
+      const mst = _matchedStatFor(key, spF);
+      if (arScope === 'MATCHED' && mst && Number(mst.settled || 0) > 0) {
+        const hasE5 = Number(mst.edge5c_n || 0) > 0;
+        const recVal = hasE5
+          ? `${mst.edge5c_wins}W&ndash;${mst.edge5c_losses}L <span style="font-size:12px;color:var(--muted);">(&ge;5c)</span>`
+          : `${mst.wins}W&ndash;${mst.losses}L`;
+        const bTxt = mst.brier != null ? `Brier <b>${Number(mst.brier).toFixed(4)}</b>` : '';
+        const mRoiVal = hasE5 ? mst.edge5c_maker_roi_pct : mst.maker_roi_pct;
+        const mRoiTxt = mRoiVal != null ? ` &bull; Mkr ROI <span class="${Number(mRoiVal)>=0?'pos':'neg'}">${Number(mRoiVal)>=0?'+':''}${Number(mRoiVal).toFixed(1)}%</span>` : '';
+        const mClvTxt = _fmtClvSpan(mst.mean_maker_clv_cents, 'Mkr CLV');
+        const tClvTxt = _fmtClvSpan(mst.mean_clv_cents, 'Tkr CLV');
+        const clvLine = [mClvTxt, tClvTxt].filter(Boolean).join(' &bull; ');
+        const sub = `Matched ${mst.settled} mkts &bull; ${bTxt}${mRoiTxt}${clvLine ? `<br>${clvLine}` : ''}`;
+        return [`${title} <span class="badge b-ap" style="font-size:9px;padding:1px 5px;vertical-align:middle;">H2H</span>`, recVal, sub, key];
+      }
       const settled = Number(st.settled || 0);
       const pending = Number(st.pending || 0);
       if (key === 'gemini' && settled === 0 && pending === 0 && agCurAll.length > 0 && spF === 'ALL') {
         return [title, `${agW}W&ndash;${agL}L`, `${agCur.length} paper contracts &bull; ${agPendCnt} live`, key];
       }
       const rec = settled > 0 ? `${st.wins}W&ndash;${st.losses}L` : '0W&ndash;0L';
-      const clvS = (st.clv_count > 0 && st.mean_clv_cents != null) ? ` &bull; CLV ${st.mean_clv_cents >= 0 ? '+' : ''}${Number(st.mean_clv_cents).toFixed(2)}c` : '';
+      const mClvTxt = _fmtClvSpan(st.mean_maker_clv_cents, 'Mkr CLV');
+      const tClvTxt = _fmtClvSpan(st.mean_clv_cents, 'Tkr CLV');
+      const clvLine = [mClvTxt, tClvTxt].filter(Boolean).join(' &bull; ');
       const sub = settled > 0
-        ? `${settled} graded contracts &bull; ${pending} live${clvS}`
+        ? `${settled} graded &bull; ${pending} live${clvLine ? `<br>${clvLine}` : ''}`
         : `${pending} live contracts &bull; ${subFallback}`;
       return [title, rec, sub, key];
     };
@@ -7900,7 +7966,9 @@ function renderModelTracking() {
 
   const provLabels = { ALL_3: 'All 3 Models', gemini: 'Antigravity (Gemini)', openai: 'Codex (OpenAI)', claude: 'Claude' };
   const isArenaOnlyProv = (modF === 'openai' || modF === 'claude');
-  const liveStat = isArenaOnlyProv ? _arenaStatFor(modF, spF) : _arenaStatFor(modF === 'ALL_3' ? 'ensemble_3llm' : modF, spF);
+  const provKeyForStat = modF === 'ALL_3' ? 'ensemble_3llm' : modF;
+  const liveStat = _arenaStatFor(provKeyForStat, spF);
+  const matchedStat = _matchedStatFor(provKeyForStat, spF);
   const shown = isArenaOnlyProv ? [] : all.filter(t => {
     const mv = String(t.model_version || '').trim() || '(unknown)';
     if (dtF === 'CURRENT' && !(t.is_active_model || activeSet.has(mv))) return false;
@@ -7925,8 +7993,12 @@ function renderModelTracking() {
   const bannerEl = document.getElementById('tr-chart-banner');
   if (bannerEl) {
     const spLbl = spF === 'ALL' ? 'all 5 sports' : spF;
+    const scopeLbl = arScope === 'MATCHED' ? 'Matched Head-to-Head' : 'All Logged Coverage';
     if (isArenaOnlyProv) {
-      bannerEl.innerHTML = `<span><b>Inspecting <span style="color:var(--mint);">${escHtml(provLabels[modF])}</span> (${escHtml(spLbl)}):</b> OOS walk-forward benchmark &amp; live Arena tracking (${liveStat.wins || 0}W&ndash;${liveStat.losses || 0}L own +EV contracts graded &bull; ${liveStat.pending || 0} live contracts).</span>`;
+      const mNote = (arScope === 'MATCHED' && matchedStat && matchedStat.settled > 0)
+        ? `Matched H2H (${matchedStat.settled} identical mkts): Brier <b>${Number(matchedStat.brier).toFixed(4)}</b>, Maker CLV <b>${matchedStat.mean_maker_clv_cents != null ? (matchedStat.mean_maker_clv_cents >= 0 ? '+' : '') + Number(matchedStat.mean_maker_clv_cents).toFixed(2) + 'c' : '—'}</b>.`
+        : `${liveStat.wins || 0}W&ndash;${liveStat.losses || 0}L own +EV contracts graded &bull; ${liveStat.pending || 0} live contracts.`;
+      bannerEl.innerHTML = `<span><b>Inspecting <span style="color:var(--mint);">${escHtml(provLabels[modF])}</span> (${escHtml(spLbl)} &bull; ${scopeLbl}):</b> OOS walk-forward benchmark &amp; live Arena tracking (${mNote})</span>`;
     } else if (shown.length === 0) {
       const arNote = (liveStat.settled || 0) > 0
         ? ` Arena live record (${escHtml(spLbl)}): <b>${liveStat.wins}W&ndash;${liveStat.losses}L</b> (${liveStat.settled} contracts).`
@@ -7935,9 +8007,9 @@ function renderModelTracking() {
     } else {
       const agVersTxt = [...new Set(shown.map(t => t.model_version).filter(Boolean))].sort().join(', ');
       const tierTxt = tiF === 'CLEAN' ? 'standard plays only' : (tiF === 'CHECK_INJURY' ? 'flagged outliers only' : 'all graded plays');
-      const arNote = (liveStat.settled || 0) > 0
-        ? ` &bull; Arena own +EV (${escHtml(spLbl)}): <b>${liveStat.wins}W&ndash;${liveStat.losses}L</b>`
-        : '';
+      const arNote = (arScope === 'MATCHED' && matchedStat && matchedStat.settled > 0)
+        ? ` &bull; Matched H2H (${matchedStat.settled} mkts): Brier <b>${Number(matchedStat.brier).toFixed(4)}</b>`
+        : ((liveStat.settled || 0) > 0 ? ` &bull; Arena own +EV (${escHtml(spLbl)}): <b>${liveStat.wins}W&ndash;${liveStat.losses}L</b>` : '');
       bannerEl.innerHTML = `<span><b>Charts &amp; KPIs below:</b> <b style="color:var(--mint);">Antigravity Paper Ledger</b> (${shown.length} graded contracts &bull; ${tierTxt} &bull; ${escHtml(agVersTxt || 'current production')})${arNote}.</span>`;
     }
   }
@@ -7945,6 +8017,7 @@ function renderModelTracking() {
   const scopeParts = [
     provLabels[modF] || modF,
     spF !== 'ALL' ? spF : '5 Sports',
+    arScope === 'MATCHED' ? 'Matched H2H' : 'All Coverage',
     btF !== 'ALL' ? btF : null,
     tiF === 'CLEAN' ? 'Standard Plays' : (tiF === 'CHECK_INJURY' ? 'Flagged Outliers' : null),
     dtF === 'CURRENT' ? 'Current Models' : (dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : 'All History')),
@@ -7964,12 +8037,21 @@ function renderModelTracking() {
       const mine = rs.find(r => String(r.provider || '').toLowerCase() === modF);
       return mine && Math.abs(Number(mine.log_loss) - best) < 1e-6;
     }).length;
+    const activeArenaSt = (arScope === 'MATCHED' && matchedStat && matchedStat.settled > 0) ? matchedStat : liveStat;
+    const mkrClvV = activeArenaSt.mean_maker_clv_cents;
+    const tkrClvV = activeArenaSt.mean_clv_cents;
+    const clvValHtml = mkrClvV != null
+      ? `<span class="${cls(mkrClvV)}">${mkrClvV >= 0 ? '+' : ''}${Number(mkrClvV).toFixed(2)}c</span>`
+      : (tkrClvV != null ? `<span class="${cls(tkrClvV)}">${tkrClvV >= 0 ? '+' : ''}${Number(tkrClvV).toFixed(2)}c</span>` : '&mdash;');
+    const clvSubHtml = mkrClvV != null
+      ? `Maker beat close ${activeArenaSt.maker_beat_close_pct != null ? Number(activeArenaSt.maker_beat_close_pct).toFixed(1) + '%' : '—'} &bull; Taker CLV ${tkrClvV != null ? (tkrClvV >= 0 ? '+' : '') + Number(tkrClvV).toFixed(2) + 'c' : '—'}`
+      : (activeArenaSt.beat_close_pct != null ? `Beat close ${Number(activeArenaSt.beat_close_pct).toFixed(1)}% (${activeArenaSt.clv_count || 0} settled contracts)` : 'Awaiting settled close quotes');
     if (scopeBadge) scopeBadge.textContent = `${scopeParts.join(' • ')} (${liveStat.settled || 0} graded / ${liveStat.pending || 0} live contracts)`;
     document.getElementById('kpis').innerHTML = [
       ['OOS Log-Loss (Walk-Forward)', avgLL != null ? avgLL.toFixed(4) : '&mdash;', `${oosHits.length}/${oosSports.length} sport(s) verified &bull; #1 in ${wins1}/${oosSports.length}`],
       ['OOS Brier Score', avgBr != null ? avgBr.toFixed(4) : '&mdash;', 'Lower is better (walk-forward out-of-sample)'],
       ['Live Graded Record', (liveStat.settled || 0) > 0 ? `${liveStat.wins}W&ndash;${liveStat.losses}L` : `0 graded`, `${liveStat.pending || 0} live upcoming contracts tracked`],
-      ['Live Closing Line Value', liveStat.mean_clv_cents != null ? `<span class="${cls(liveStat.mean_clv_cents)}">${liveStat.mean_clv_cents >= 0 ? '+' : ''}${Number(liveStat.mean_clv_cents).toFixed(2)}c</span>` : '&mdash;', liveStat.beat_close_pct != null ? `Beat close ${Number(liveStat.beat_close_pct).toFixed(1)}% (${liveStat.clv_count || 0} settled contracts)` : 'Awaiting settled close quotes'],
+      ['Maker / Taker CLV', clvValHtml, clvSubHtml],
     ].map(([lbl, v, s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
   } else {
     if (scopeBadge) scopeBadge.textContent = `${scopeParts.join(' • ')} (${shown.length} graded contracts)`;
@@ -7996,6 +8078,16 @@ function renderModelTracking() {
   const clvRows = shown.filter(t => t.clv_cents != null && Number.isFinite(Number(t.clv_cents)));
   const meanClv = clvRows.length ? (clvRows.reduce((a, t) => a + Number(t.clv_cents), 0) / clvRows.length) : null;
   const beatClose = clvRows.length ? (100 * clvRows.filter(t => Number(t.clv_cents) > 0).length / clvRows.length) : null;
+  const mkrClvVals = shown.map(t => {
+    if (t.maker_clv_cents != null && Number.isFinite(Number(t.maker_clv_cents))) return Number(t.maker_clv_cents);
+    if (t.clv_cents != null && t.closing_market_prob != null && t.maker_bid_price != null) {
+      const cm = Number(t.closing_market_prob), mb = Number(t.maker_bid_price);
+      if (cm > 0 && cm < 1 && mb > 0 && mb < 1) return (cm - mb) * 100.0;
+    }
+    return null;
+  }).filter(v => v != null);
+  const meanMkrClv = mkrClvVals.length ? (mkrClvVals.reduce((a, v) => a + v, 0) / mkrClvVals.length) : null;
+  const mkrBeatClose = mkrClvVals.length ? (100 * mkrClvVals.filter(v => v > 0).length / mkrClvVals.length) : null;
 
   // Score projection accuracy across unique games with sim + actual scores
   const gameSeen = new Set();
@@ -8015,10 +8107,16 @@ function renderModelTracking() {
   // 1. Dynamic KPI Strip (when All 3 or Gemini selected)
   if (!isArenaOnlyProv) {
     const wrDeltaHtml = wrDelta != null ? ` (<span class="${wrDelta >= 0 ? 'pos' : 'neg'}">${wrDelta >= 0 ? '+' : ''}${wrDelta.toFixed(1)}%</span>)` : '';
+    const clvPrimary = meanMkrClv != null
+      ? `<span class="${cls(meanMkrClv)}">${meanMkrClv >= 0 ? '+' : ''}${meanMkrClv.toFixed(2)}c</span> <span style="font-size:12px;color:var(--muted);">mkr</span>`
+      : (meanClv != null ? `<span class="${cls(meanClv)}">${meanClv >= 0 ? '+' : ''}${meanClv.toFixed(2)}c</span>` : '&mdash;');
+    const clvSub = meanMkrClv != null
+      ? `Mkr beat close ${mkrBeatClose.toFixed(0)}% (${mkrClvVals.length}) &bull; Taker CLV ${meanClv != null ? `<span class="${cls(meanClv)}">${meanClv >= 0 ? '+' : ''}${meanClv.toFixed(2)}c</span>` : '—'}`
+      : (clvRows.length ? `Beat close ${beatClose.toFixed(0)}% across ${clvRows.length}/${n} plays` : 'No pre-tipoff closing lines saved yet');
     document.getElementById('kpis').innerHTML = [
       ['Record vs Expected Win Rate', n ? `${w}W&ndash;${l}L` : '&mdash;', n ? `${wrPct.toFixed(1)}% actual vs ${expWrPct != null ? expWrPct.toFixed(1) + '%' : '—'} exp${wrDeltaHtml}` : 'No plays in filter'],
       ['ROI (At My Bid / Fill Now)', mRoi != null ? `<span class="${cls(mRoi)}">${fmtPct(mRoi)}</span>` : '&mdash;', mRoi != null ? `Bid ${fmt$(mPnl)} &bull; Fill now <span class="${cls(tRoi)}">${fmtPct(tRoi)}</span> (${fmt$(tPnl)})` : 'No staked plays'],
-      ['Closing Line Value (CLV)', meanClv != null ? `<span class="${cls(meanClv)}">${meanClv >= 0 ? '+' : ''}${meanClv.toFixed(2)}c</span>` : '&mdash;', clvRows.length ? `Beat close ${beatClose.toFixed(0)}% across ${clvRows.length}/${n} plays` : 'No pre-tipoff closing lines saved yet'],
+      ['Closing Line Value (Maker / Taker)', clvPrimary, clvSub],
       ['Projection Accuracy (MAE)', mMae != null ? `${mMae.toFixed(1)} <span style="font-size:13px;color:var(--muted);">pts</span>` : '&mdash;', mMae != null ? `Margin MAE ${mMae.toFixed(1)} &bull; Total MAE ${tMae.toFixed(1)} (${marginErrs.length} games)` : 'No final game scores in filter'],
     ].map(([lbl, v, s]) => `<div class="kpi"><div class="kpi-l">${lbl}</div><div class="kpi-v">${v}</div><div class="kpi-s">${s}</div></div>`).join('');
   }

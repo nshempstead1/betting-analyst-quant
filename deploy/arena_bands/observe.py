@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pricing import D, buy
+from reference import latest, match
 
 providers = {"openai": "Codex", "claude": "Claude", "gemini": "Antigravity (Gemini)"}
 bands = ["0–<2", "2–<5", "5–<10", "10–<15", "15+", "10+"]
@@ -128,7 +129,7 @@ def report(data, grades):
             band = bands[sum(edge >= n for n in [2, 5, 10, 15])]
             for label in [band, "10+"] if edge >= 10 else [band]:
                 for sp in ["All", r["sport"]]:
-                    row = stats[providers[provider], sp, label]
+                    row = stats[providers.get(provider, "Reference blend"), sp, label]
                     row[0] += 1
                     if result:
                         row[1] += 1
@@ -150,6 +151,7 @@ def report(data, grades):
     return {
         "asof": now().isoformat(),
         "pairs": live,
+        "references": sum("reference" in r for r in data.values()),
         "valid": valid,
         "settled": settled,
         "rows": rows,
@@ -162,6 +164,7 @@ def main():
     )
     file = Path("pairs.json")
     data = json.loads(file.read_text()) if file.exists() else {}
+    earlier = set()
     waiting = defaultdict(dict)
     grades = defaultdict(set)
     start = now()
@@ -179,7 +182,12 @@ def main():
             and 600 < (ts(r["start_time"]) - start).total_seconds() <= 3600
         ):
             waiting[key][r["provider"]] = r
+        elif r["status"] == "PENDING" and key not in data:
+            minutes = (ts(r["start_time"]) - start).total_seconds() / 60
+            if any(t - 5 < minutes <= t for t in (180, 120, 90, 75, 65)):
+                earlier.add(r["market_slug"])
     pending = {}
+    caches = {}
     for key, t in waiting.items():
         if (
             set(t) != set(providers)
@@ -197,6 +205,16 @@ def main():
             "prob": {k: v["model_prob"] for k, v in t.items()},
             "versions": {k: v["model_version"] for k, v in t.items()},
         }
+        sport = r["sport"]
+        if sport not in caches:
+            try:
+                caches[sport] = latest(sport, start)
+            except (ValueError, KeyError, OSError, TypeError):
+                caches[sport] = {}
+        ref = match(caches[sport], r)
+        if ref:
+            pending[key]["reference"] = ref
+            pending[key]["prob"]["blend"] = 0.8 * ref["prob"] + 0.2 * r["model_prob"]
     if pending:
         first = gather({r["slug"] for r in pending.values()})
         time.sleep(5)
@@ -206,6 +224,13 @@ def main():
         save(file, data)
     summary = report(data, grades)
     save(Path("summary.json"), summary)
+    # Lower-priority input collection follows the paired decision snapshots.
+    if earlier:
+        with Path(start.date().isoformat() + "-history.jsonl").open("a") as tape:
+            tape.writelines(
+                json.dumps(dict(slug=slug, **q)) + "\n"
+                for slug, q in gather(earlier).items()
+            )
     print(
         "New sides",
         len(pending),

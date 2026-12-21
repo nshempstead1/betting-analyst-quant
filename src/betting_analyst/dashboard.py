@@ -3344,10 +3344,22 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
 
     <div id="tr-live-strip" class="kpi-grid"></div>
+    <details class="card" id="mmotion" style="margin:12px 0;min-width:0" ontoggle="if(this.open)showMotion()">
+      <summary style="cursor:pointer;font-weight:650">Codex · Line movement and matchup tests</summary>
+      <p class="sub">Historical Kalshi offers · 2026. Signals at 60 minutes before start, repriced a minute later. No confirmed fills.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
+        <select id="mm-period" aria-label="Evaluation dates" onchange="showMotion()"><option value="December">Dec 1–14</option><option value="November">Nov 15–30</option></select>
+        <select id="mm-sp" aria-label="Test sport" onchange="showMotion()"><option value="All">All sports</option><option>NFL</option><option>NBA</option><option>NHL</option><option>NCAAB</option><option>NCAAF</option></select>
+        <select id="mm-kind" aria-label="Test market" onchange="showMotion()"><option value="all">All lines</option><option value="ml">Moneylines</option><option value="spread">Spreads</option><option value="total">Totals</option></select>
+      </div>
+      <div id="mm-result" role="status"></div>
+      <p class="sub">Signals require a 2¢ advantage after gross fees. Priced picks must have a follow-up offer no more than 1¢ worse. Stress adds another 2¢. Estimated returns use up to $25 per pick. A dash means no priced picks. Small samples are unstable.</p>
+      <div id="mm-pin" class="sub"></div>
+    </details>
     <details class="card" id="edge-bands" style="margin:12px 0;min-width:0" ontoggle="if(this.open)showBands()">
       <summary style="cursor:pointer;font-weight:650">Edge breakdown · history and forward test</summary>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">
-        <select aria-label="Edge sample" id="bands-src" onchange="showBands()"><option value="PM prints">Codex · Polymarket trades</option><option value="Kalshi quotes">Codex · Kalshi quotes</option><option value="Codex">Forward · Codex</option><option value="Antigravity (Gemini)">Forward · Antigravity</option><option value="Claude">Forward · Claude</option></select>
+        <select aria-label="Edge sample" id="bands-src" onchange="showBands()"><option value="PM prints">Codex · Polymarket trades</option><option value="Kalshi quotes">Codex · Kalshi quotes</option><option value="Reference blend">Forward · 80% Pinnacle + 20% Codex</option><option value="Codex">Forward · Codex</option><option value="Antigravity (Gemini)">Forward · Antigravity</option><option value="Claude">Forward · Claude</option></select>
         <select aria-label="Edge sport" id="bands-sp" onchange="showBands()"><option value="All">All sports</option><option>NFL</option><option>NBA</option><option>NHL</option><option>NCAAB</option><option>NCAAF</option></select>
       </div>
       <div id="bands-status" class="sub"></div>
@@ -7902,6 +7914,34 @@ function renderGradingNext(modF, spF, btF, tiF) {
     : `<tbody><tr><td style="color:var(--muted);padding:12px;">No pending plays matching current filter (${escHtml(spF === 'ALL' ? 'all sports' : spF)}).</td></tr></tbody>`;
 }
 
+let motionArchive;
+async function showMotion(){
+ const el=k=>document.getElementById('mm-'+k),out=el('result');
+ try{
+  if(!motionArchive){
+   const res=await fetch('/api/arena/motion',{cache:'no-store'});
+   if(!res.ok)throw Error();
+   motionArchive=await res.json();
+  }
+  const sport=el('sp').value,kind=el('kind').value,period=el('period').value;
+  const rows=motionArchive.scores.filter(r=>r.period===period&&r.sport===sport&&r.kind===kind);
+  out.replaceChildren();
+  const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
+  function row(values,head=false){
+   const box=document.createElement('div');
+   box.style.cssText='display:grid;grid-template-columns:1.55fr .85fr .75fr 1fr 1fr;gap:3px;padding:6px 0;font-size:12px;border-bottom:1px solid var(--border)';
+   values.forEach((v,i)=>{const c=document.createElement(head?'b':'span');c.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:'+(i?'right':'left');c.textContent=v;box.append(c);});out.append(box);
+  }
+  row(['Model','Signals','Priced','ROI','Stress'],true);
+  for(const [key,label] of Object.entries({worker:'Codex',motion:'Movement',matchups:'Matchups',combined:'Combined',trees:'Trees',conservative:'Agreement',cross:'US trades'})){
+   const r=rows.find(x=>x.method===key);
+   if(r)row([label,r.signals,r.priced,pct(r.roi),pct(r.stress)]);
+  }
+  if(!rows.length)out.textContent='No matched lines in this selection.';
+  const b=motionArchive.reference.find(r=>r.sport===sport&&r.model==='blend');
+  el('pin').textContent=b?'Separate Polymarket US replay · Dec 17–21 · all market types. 80% Pinnacle + 20% Codex had '+b.priced+' picks on '+b.lines+' matched lines. Estimated ROI '+pct(b.roi)+' at recorded offers. Without the best game: '+pct(b.without_best_game)+'. Size unknown. See Edge breakdown for forward tracking.':'No matching Pinnacle sample for this sport.';
+ }catch{out.textContent='Test data unavailable.';}
+}
 async function showBands(){
  const e=k=>document.getElementById('bands-'+k),out=e('table');
  try{
@@ -7909,7 +7949,7 @@ async function showBands(){
   if(!res.ok)throw Error();
   const d=await res.json(),s=e('src').value,sp=e('sp').value,live=!['PM prints','Kalshi quotes'].includes(s),f=d.forward;
   const rows=(live?(f?.rows||[]):d.history).filter(r=>r.sport===sp&&(live?r.model:r.venue)===s);
-  e('status').textContent=live?(f?f.pairs+' paired sides · '+f.valid+' fresh · '+f.settled+' settled across all sports as of '+f.asof.slice(0,16).replace('T',' ')+' UTC.':'Awaiting first check.'):'Historical model replay through Dec 14, 2026. Separate from the Dec 17–20 sample.';
+  e('status').textContent=live?(f?(s==='Reference blend'?f.references+' exact reference matches. ':'')+f.pairs+' paired sides · '+f.valid+' fresh · '+f.settled+' settled across all sports as of '+f.asof.slice(0,16).replace('T',' ')+' UTC.':'Awaiting first check.'):'Historical model replay through Dec 14, 2026. Separate from the Dec 17–20 sample.';
   out.replaceChildren();
   function line(vals,head=false){
    const row=document.createElement('div');
@@ -10231,6 +10271,12 @@ def make_handler(
                 with refresh_lock:
                     st = dict(mm_scan_state)
                 self._send_json(200, {"ok": True, **st})
+            elif parsed.path == "/api/arena/motion":
+                try:
+                    file = Path(__file__).resolve().parents[2] / "deploy/market_motion/results.json"
+                    self._send_json(200, json.loads(file.read_text(encoding="utf-8")))
+                except (OSError, ValueError):
+                    self._send_json(503, {"ok": False})
             elif parsed.path == "/api/arena/bands":
                 try:
                     folder = Path(__file__).resolve().parents[2] / "deploy/arena_bands"

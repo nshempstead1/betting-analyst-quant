@@ -1,0 +1,7 @@
+[Unit]
+Description=Check pending main lines and grade prior observations
+[Timer]
+OnCalendar=*-*-* *:0/5:00
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

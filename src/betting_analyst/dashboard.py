@@ -3344,6 +3344,16 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
 
     <div id="tr-live-strip" class="kpi-grid"></div>
+    <details class="card" id="edge-bands" style="margin:12px 0;min-width:0" ontoggle="if(this.open)showBands()">
+      <summary style="cursor:pointer;font-weight:650">Edge breakdown · history and forward test</summary>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">
+        <select aria-label="Edge sample" id="bands-src" onchange="showBands()"><option value="PM prints">Codex · Polymarket trades</option><option value="Kalshi quotes">Codex · Kalshi quotes</option><option value="Codex">Forward · Codex</option><option value="Antigravity (Gemini)">Forward · Antigravity</option><option value="Claude">Forward · Claude</option></select>
+        <select aria-label="Edge sport" id="bands-sp" onchange="showBands()"><option value="All">All sports</option><option>NFL</option><option>NBA</option><option>NHL</option><option>NCAAB</option><option>NCAAF</option></select>
+      </div>
+      <div id="bands-status" class="sub"></div>
+      <div id="bands-table" role="status"></div>
+      <div id="bands-info" class="sub"></div>
+    </details>
     <div class="card" id="arena-replay" style="margin:12px 0;min-width:0">
       <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
         <h2 style="margin:0">After-fee replay · 2¢ vs 5¢</h2>
@@ -7892,6 +7902,30 @@ function renderGradingNext(modF, spF, btF, tiF) {
     : `<tbody><tr><td style="color:var(--muted);padding:12px;">No pending plays matching current filter (${escHtml(spF === 'ALL' ? 'all sports' : spF)}).</td></tr></tbody>`;
 }
 
+async function showBands(){
+ const e=k=>document.getElementById('bands-'+k),out=e('table');
+ try{
+  const res=await fetch('/api/arena/bands',{cache:'no-store'});
+  if(!res.ok)throw Error();
+  const d=await res.json(),s=e('src').value,sp=e('sp').value,live=!['PM prints','Kalshi quotes'].includes(s),f=d.forward;
+  const rows=(live?(f?.rows||[]):d.history).filter(r=>r.sport===sp&&(live?r.model:r.venue)===s);
+  e('status').textContent=live?(f?f.pairs+' paired sides · '+f.valid+' fresh · '+f.settled+' settled across all sports as of '+f.asof.slice(0,16).replace('T',' ')+' UTC.':'Awaiting first check.'):'Historical model replay through Dec 14, 2026. Separate from the Dec 17–20 sample.';
+  out.replaceChildren();
+  function line(vals,head=false){
+   const row=document.createElement('div');
+   row.style.cssText='display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1.2fr;gap:3px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px';
+   vals.forEach((v,i)=>{const c=document.createElement(head?'b':'span');c.textContent=v;c.style.textAlign=i?'right':'left';row.append(c);});
+   out.append(row);
+  }
+  line(['Edge','Signals','Priced','Games','ROI'],true);
+  for(const band of ['0–<2','2–<5','5–<10','10–<15','15+','10+']){
+   const r=rows.find(x=>x.band===band);
+   if(r)line([band+'¢',r.signals,r.priced,r.games,r.roi==null?'—':(100*r.roi).toFixed(1)+'%'],band==='10+');
+  }
+  if(!rows.length)out.textContent='No graded signals for this selection yet.';
+  e('info').textContent=(live?'Two public book checks in the last hour before start. Estimate at the second offer, capped at 1¢ worse, using size shown at both checks.':s==='PM prints'?'Signal at 60–90 minutes. Priced at a later trade 15–45 minutes before start plus 1¢. Size unknown.':'Hourly bid and ask closes 60–120 minutes before start plus 1¢. Size unknown.')+' Up to $25 including gross fees. Estimated returns only. The 10¢+ row combines the last two bands. Games and venues overlap.';
+ }catch{out.textContent='Edge data unavailable.';}
+}
 let replayCache;
 async function arenaReplay(){
  const el=k=>document.getElementById('atrep-'+k),out=el('output');
@@ -10197,6 +10231,18 @@ def make_handler(
                 with refresh_lock:
                     st = dict(mm_scan_state)
                 self._send_json(200, {"ok": True, **st})
+            elif parsed.path == "/api/arena/bands":
+                try:
+                    folder = Path(__file__).resolve().parents[2] / "deploy/arena_bands"
+                    history = json.loads((folder / "history.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    self._send_json(503, {"ok": False})
+                else:
+                    try:
+                        forward = json.loads(Path("/var/lib/edge-arena-books/summary.json").read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        forward = None
+                    self._send_json(200, {"history": history, "forward": forward})
             elif parsed.path == "/api/arena/replay":
                 try:
                     path = Path(__file__).resolve().parents[2] / "deploy/arena_replay/summary.json"

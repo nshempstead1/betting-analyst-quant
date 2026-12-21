@@ -3344,6 +3344,36 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
 
     <div id="tr-live-strip" class="kpi-grid"></div>
+    <div class="card" id="arena-replay" style="margin:12px 0;min-width:0">
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+        <h2 style="margin:0">After-fee replay · 2¢ vs 5¢</h2>
+        <span class="pill">Dec 17–20, 2026 UTC</span>
+      </div>
+      <p class="sub">Fixed sample of 733 matched market sides. Realized ROI unavailable. The ledger has offers and outcomes, without confirmed fills or size.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <select style="max-width:100%" id="atrep-scope" aria-label="Replay timing" onchange="arenaReplay()">
+          <option value="exact">Original sample · 158 Codex picks at 5¢</option>
+          <option value="pregame">Pregame only · 140 Codex picks at 5¢</option>
+        </select>
+        <select style="max-width:100%" id="atrep-sport" aria-label="Replay sport" onchange="arenaReplay()">
+          <option value="All">All sports</option><option>NFL</option><option>NBA</option><option>NHL</option><option>NCAAB</option><option>NCAAF</option>
+        </select>
+        <select style="max-width:100%" id="atrep-price" aria-label="Replay entry" onchange="arenaReplay()">
+          <option value="offer">Recorded offer · gross fees</option>
+          <option value="plus1">1¢ worse · gross fees</option>
+          <option value="plus3">3¢ worse · gross fees</option>
+          <option value="rebate">Offer · 70% API rebate scenario</option>
+          <option value="delayed">Later offer · 1¢ price limit</option>
+        </select>
+      </div>
+      <div id="atrep-output" role="status" style="font-variant-numeric:tabular-nums"></div>
+      <p id="atrep-context" class="sub"></p>
+      <details><summary style="cursor:pointer">Pricing and coverage</summary>
+        <p class="sub">These controls apply only to this replay. The original 5¢ Codex sample includes 18 entries at or after scheduled start. NCAAF had no matched results. The Arena labels Gemini as Antigravity here.</p>
+        <p class="sub">Select picks using forecast minus offer before fees. YES uses bestAsk, NO uses 1 − bestBid. Each estimate assumes a single fill of whole contracts up to $25 including gross API fees. The rebate scenario credits 70% of fees against the same spend. Bid-based maker returns above assume a passive fill.</p>
+        <p class="sub">Later offer uses the last saved pregame quote if available, which can be hours later. Only offers within 1¢ of entry or cheaper count. This subset has incomplete coverage and no size verification.</p>
+      </details>
+    </div>
     <div id="tr-chart-banner" class="bar" style="background:rgba(20,32,51,0.7);border:1px solid var(--border);border-radius:10px;padding:8px 13px;font-size:12.5px;"></div>
     <div class="kpi-grid hidden" id="kpis"></div>
 
@@ -7862,7 +7892,48 @@ function renderGradingNext(modF, spF, btF, tiF) {
     : `<tbody><tr><td style="color:var(--muted);padding:12px;">No pending plays matching current filter (${escHtml(spF === 'ALL' ? 'all sports' : spF)}).</td></tr></tbody>`;
 }
 
+let replayCache;
+async function arenaReplay(){
+ const el=k=>document.getElementById('atrep-'+k),out=el('output');
+ if(!out)return;
+ try{
+  if(!replayCache){
+   const res=await fetch('/api/arena/replay',{cache:'no-store'});
+   if(!res.ok)throw Error();
+   replayCache=await res.json();
+  }
+  const mode=el('price').value,scope=el('scope').value,sport=el('sport').value;
+  const rows=replayCache[scope].filter(r=>r.sport===sport);
+  out.replaceChildren();
+  const line=(cells,head=false)=>{
+   const row=document.createElement('div');
+   row.style.cssText='display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:6px;border-bottom:1px solid var(--border);padding:8px 0;font-size:13px;align-items:center';
+   cells.forEach((v,i)=>{
+    const cell=document.createElement(head?'strong':'div');
+    cell.style.cssText='min-width:0;overflow-wrap:anywhere;text-align:'+(i?'right':'left');
+    if(i&&!head){
+     const value=v[mode],n=mode==='delayed'?v.within:v.picks;
+     const num=document.createElement('strong');
+     num.textContent=value==null?'—':(value>0?'+':'')+(100*value).toFixed(2)+'%';
+     if(value!=null)num.className=value>0?'pos':value<0?'neg':'';
+     const note=document.createElement('div');
+     note.className='sub';note.textContent=mode==='delayed'?n+' of '+v.checked+' priced':n+' picks';
+     cell.append(num,note);
+    }else cell.textContent=v;
+    row.append(cell);
+   });
+   out.append(row);
+  };
+  line(['Model','2¢ ROI','5¢ ROI'],true);
+  for(const name of new Set(rows.map(r=>r.model)))line([name,...[2,5].map(t=>rows.find(r=>r.model===name&&r.edge===t))]);
+  const c=rows.find(r=>r.model==='Codex'&&r.edge===5);
+  el('context').textContent=!c.lines?'No matched results for this sport.':mode==='delayed'?
+   'Codex 5¢ · '+c.checked+' of '+c.picks+' picks had a later pregame quote. '+c.within+' met the price limit. Size unknown.':
+   'Codex 5¢ · '+c.wins+' wins, '+(c.picks-c.wins)+' losses.'+(mode==='offer'?' Estimated net $'+c.net.toFixed(2)+' on $'+c.spent.toFixed(2)+' spent, including $'+c.fees.toFixed(2)+' fees.':'');
+ }catch{out.textContent='After-fee replay unavailable.';}
+}
 function renderModelTracking() {
+  arenaReplay();
   const all = (DATA && Array.isArray(DATA.all_graded_plays))
     ? DATA.all_graded_plays
     : ((DATA && Array.isArray(DATA.recent_settled)) ? DATA.recent_settled : ((DATA && DATA.graded_plays) ? DATA.graded_plays : []));
@@ -7926,7 +7997,7 @@ function renderModelTracking() {
           : `${mst.wins}W&ndash;${mst.losses}L`;
         const bTxt = mst.brier != null ? `Brier <b>${Number(mst.brier).toFixed(4)}</b>` : '';
         const mRoiVal = hasE5 ? mst.edge5c_maker_roi_pct : mst.maker_roi_pct;
-        const mRoiTxt = mRoiVal != null ? ` &bull; Mkr ROI <span class="${Number(mRoiVal)>=0?'pos':'neg'}">${Number(mRoiVal)>=0?'+':''}${Number(mRoiVal).toFixed(1)}%</span>` : '';
+        const mRoiTxt = mRoiVal != null ? ` &bull; Assumed maker ROI before fees <span class="${Number(mRoiVal)>=0?'pos':'neg'}">${Number(mRoiVal)>=0?'+':''}${Number(mRoiVal).toFixed(1)}%</span>` : '';
         const mClvTxt = _fmtClvSpan(mst.mean_maker_clv_cents, 'Mkr CLV');
         const tClvTxt = _fmtClvSpan(mst.mean_clv_cents, 'Tkr CLV');
         const clvLine = [mClvTxt, tClvTxt].filter(Boolean).join(' &bull; ');
@@ -10126,6 +10197,12 @@ def make_handler(
                 with refresh_lock:
                     st = dict(mm_scan_state)
                 self._send_json(200, {"ok": True, **st})
+            elif parsed.path == "/api/arena/replay":
+                try:
+                    path = Path(__file__).resolve().parents[2] / "deploy/arena_replay/summary.json"
+                    self._send_json(200, json.loads(path.read_text(encoding="utf-8")))
+                except (OSError, ValueError):
+                    self._send_json(503, {"ok": False})
             elif parsed.path == "/api/arena/status":
                 with refresh_lock:
                     st = dict(arena_scan_state)

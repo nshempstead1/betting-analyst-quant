@@ -37,6 +37,12 @@
     "max_price": 0.82,
     "min_book_depth_usd": 250.0,
     "max_raw_disagreement_pct": 16.0,
+    "quarantined_prop_types": [
+      "PASS_COMP",
+      "PASS_YDS",
+      "RUSH_YDS",
+      "PPR_FPTS"
+    ],
     "stake_check_injury": false,
     "taker_fee_theta": 0.0695,
     "kelly_fraction": 0.20,

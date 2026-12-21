@@ -4707,6 +4707,52 @@ function renderArena() {
   // ARENA_VIEW === 'live'
   const byProv = live.by_provider || {};
   const byProvSp = live.by_provider_sport || {};
+  const matched = live.matched_head_to_head || {};
+  const mByProv = matched.by_provider || {};
+  const mByProvSp = matched.by_provider_sport || {};
+  const mItems = provOrder.map(po => {
+    const ms = spFilt === 'ALL' ? (mByProv[po.key] || null) : ((mByProvSp[po.key] || {})[spFilt] || null);
+    return ms && ms.settled > 0 ? { po, ms } : null;
+  }).filter(Boolean).sort((a, b) => (Number(a.ms.brier ?? 9) - Number(b.ms.brier ?? 9)));
+  const mCount = mItems.length ? mItems[0].ms.settled : 0;
+  const mMktBrier = mItems.length ? mItems[0].ms.market_brier : matched.market_brier;
+  const mPair = matched.pairwise_mean_diff_pp || {};
+  const mPairTxt = Object.keys(mPair).length
+    ? ` &bull; Inter-model spread: ${Object.entries(mPair).map(([k, v]) => `${k.replace('_vs_', ' vs ')} ${Number(v).toFixed(2)}pp`).join(', ')}`
+    : '';
+  const matchedHtml = mCount > 0 ? `
+    <div style="margin-bottom:14px;padding:12px;border:1px solid rgba(99,230,192,0.35);border-radius:12px;background:rgba(99,230,192,0.04);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+        <div>
+          <b style="font-size:14px;color:var(--mint);">Matched Head-to-Head (${mCount.toLocaleString()} Exact Same Markets &bull; ${escHtml(spFilt)})</b>
+          <div class="sub">Zero selection bias &mdash; every provider scored on the exact same settled markets${mMktBrier != null ? ` (Market Mid Brier: <b>${Number(mMktBrier).toFixed(4)}</b>)` : ''}${mPairTxt}</div>
+        </div>
+        <span class="badge b-ap">Apples-to-Apples</span>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr>
+          <th>Provider</th><th class="num">Brier</th><th class="num">vs Mkt</th><th class="num">Log-Loss</th><th class="num">&ge;5&cent; Edge (N)</th><th class="num">&ge;5&cent; W-L</th><th class="num">&ge;5&cent; Taker ROI</th><th class="num">&ge;5&cent; Maker ROI</th>
+        </tr></thead>
+        <tbody>${mItems.map(({ po, ms }, idx) => {
+          const medal = idx === 0 ? '🥇 ' : (idx === 1 ? '🥈 ' : (idx === 2 ? '🥉 ' : ''));
+          const dB = ms.brier_vs_market;
+          const dBCls = dB != null && dB < 0 ? 'pos' : (dB != null && dB > 0 ? 'neg' : 'sub');
+          const dBTxt = dB != null ? `${dB >= 0 ? '+' : ''}${Number(dB).toFixed(4)}` : '—';
+          const e5Rec = ms.edge5c_n > 0 ? `${ms.edge5c_wins}-${ms.edge5c_losses} (${ms.edge5c_win_rate_pct}%)` : '—';
+          return `<tr>
+            <td><b>${medal}${po.title}</b></td>
+            <td class="num"><b>${ms.brier != null ? Number(ms.brier).toFixed(4) : '—'}</b></td>
+            <td class="num ${dBCls}"><b>${dBTxt}</b></td>
+            <td class="num">${ms.log_loss != null ? Number(ms.log_loss).toFixed(4) : '—'}</td>
+            <td class="num">${ms.edge5c_n || 0}</td>
+            <td class="num">${e5Rec}</td>
+            <td class="num ${Number(ms.edge5c_taker_roi_pct || 0) >= 0 ? 'pos' : 'neg'}"><b>${_arFmtPct(ms.edge5c_taker_roi_pct, true)}</b></td>
+            <td class="num ${Number(ms.edge5c_maker_roi_pct || 0) >= 0 ? 'pos' : 'neg'}"><b>${_arFmtPct(ms.edge5c_maker_roi_pct, true)}</b></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>
+    </div>` : '';
+
   const rows = provOrder.map(po => {
     const s = spFilt === 'ALL' ? (byProv[po.key] || {}) : ((byProvSp[po.key] || {})[spFilt] || {});
     const rec = s.settled > 0 ? `${s.wins}-${s.losses}` : '0-0';
@@ -4726,10 +4772,10 @@ function renderArena() {
       <td class="num ${s.taker_roi_pct >= 0 ? 'pos' : 'neg'}">${_arFmtPct(s.taker_roi_pct, true)}</td>
     </tr>`;
   }).join('');
-  bodyEl.innerHTML = `
+  bodyEl.innerHTML = `${matchedHtml}
     <div>
-      <b style="font-size:14px;">Live Forward Graded Paper Arena (${escHtml(spFilt)} &bull; ${live.total_records || 0} Logged Predictions)</b>
-      <div class="sub">Paired live Polymarket US paper bets graded nightly against final scores and closing WebSocket L2 prices. Positive <b>Brier Skill vs Market</b> &amp; <b>Mean CLV</b> prove real alpha.</div>
+      <b style="font-size:14px;">All Logged Coverage &mdash; Live Forward Paper Arena (${escHtml(spFilt)} &bull; ${live.total_records || 0} Total Predictions)</b>
+      <div class="sub">Includes unmatched markets (e.g. extra small-school NCAAB games). Compare providers fairly using the <b>Matched Head-to-Head</b> table above.</div>
     </div>
     <div class="scroll"><table>
       <thead><tr>

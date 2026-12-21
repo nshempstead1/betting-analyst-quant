@@ -737,6 +737,7 @@ def run_nfl_props_snapshot(
     min_depth_usd = float(pt.get("min_book_depth_usd", 200.0))
     max_gap_pct = float(pt.get("max_raw_disagreement_pct", 18.0))
     stake_check_inj = bool(pt.get("stake_check_injury", False))
+    quarantined_prop_types = {str(x).strip().upper() for x in (pt.get("quarantined_prop_types") or []) if str(x).strip()}
     bankroll = float(pt.get("default_bankroll_usd", 1000.0))
     k_mult = float(pt.get("kelly_fraction", 0.20))
     max_bet = float(pt.get("max_bet_pct", 0.02))
@@ -986,9 +987,17 @@ def run_nfl_props_snapshot(
                         continue
                 raw_gap = abs(raw_p - mid_side) * 100.0
                 raw_sharp_gap = abs(raw_p - sharp_p) * 100.0 if sharp_p is not None else 0.0
+                prop_type_u = str(p["prop_type"] or "").strip().upper()
+                is_prop_quarantined = prop_type_u in quarantined_prop_types
+                is_gap_quarantined = raw_gap > max_gap_pct or (sharp_p is not None and raw_sharp_gap > sharp_gap_pct)
+                quarantine_reason = (
+                    f"NFL Prop {prop_type_u} quarantined (monitor-only; $0 stake)"
+                    if is_prop_quarantined
+                    else (f"Raw prop prob vs market/sharp gap ({raw_gap:.1f}%)" if is_gap_quarantined else None)
+                )
                 tier = (
                     "CHECK INJURY"
-                    if (raw_gap > max_gap_pct or (sharp_p is not None and raw_sharp_gap > sharp_gap_pct))
+                    if (is_prop_quarantined or is_gap_quarantined)
                     else ("A+ (Strong)" if ev_pct >= 6.0 else ("A (Solid)" if ev_pct >= 3.5 else "B (Lean)"))
                 )
 
@@ -1055,6 +1064,7 @@ def run_nfl_props_snapshot(
                     "sharp_has_tier1": sharp_tier1,
                     "blended_prob": round(blended_p, 4),
                     "pregame_notes": inj_note,
+                    "quarantine_reason": quarantine_reason,
                     "edge_cents": round(edge_c, 2),
                     "fee_adj_ev_pct": round(ev_pct, 2),
                     "proj_mean": proj["proj_mean"],

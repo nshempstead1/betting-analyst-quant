@@ -1120,9 +1120,12 @@ def evaluate_ghost_book(
 
 def _classify_market_universe(sport: str, event_slug: str, smt: str, is_single_game: bool) -> tuple[str, str]:
     """Return `(universe, market_label)` in {GAMES_ALTS, NFL_PROPS, FUTURES_AWARDS}."""
+    s = str(sport or "").strip().upper()
     smt_l = str(smt or "").lower()
     if "player" in smt_l:
-        return "NFL_PROPS", "NFL_PROP"
+        if s == "NFL" or "football_player" in smt_l:
+            return "NFL_PROPS", "NFL_PROP"
+        return "GAMES_ALTS", f"{s or 'OTHER'}_PROP"
     if not is_single_game:
         return "FUTURES_AWARDS", "FUTURES"
     if smt_l.endswith("_team_full_game_winner"):
@@ -1143,7 +1146,7 @@ def _build_display_title(ev_title: str, market: Mapping[str, Any], universe: str
     sub = str(market.get("subtitle") or "").strip()
     line = market.get("line")
 
-    if universe == "NFL_PROPS":
+    if universe == "NFL_PROPS" or str(mtype).endswith("_PROP"):
         return q or f"{ev_title} • {t_short}"
     if universe == "FUTURES_AWARDS":
         # Extract the team/player subject cleanly from titleShort/question
@@ -1198,7 +1201,7 @@ def _fetch_universe_candidates(
                 continue
             smt = str(m.get("sportsMarketType") or "")
             universe, mtype = _classify_market_universe(s, ev_slug, smt, is_single_game=is_single_game)
-            if universe == "NFL_PROPS" and not include_props:
+            if (universe == "NFL_PROPS" or mtype.endswith("_PROP")) and not include_props:
                 continue
             if universe == "FUTURES_AWARDS" and not include_futures:
                 continue
@@ -1222,7 +1225,14 @@ def _fetch_universe_candidates(
             question = _build_display_title(ev_title, m, universe, mtype)
             title_short = str(m.get("titleShort") or m.get("title") or question)
             seen_slugs.add(mslug)
-            sport_group = "NFL_FUTURES" if universe == "FUTURES_AWARDS" else ("NFL_PROPS" if universe == "NFL_PROPS" else s)
+            if universe == "FUTURES_AWARDS":
+                sport_group = f"{s}_FUTURES" if s else "NFL_FUTURES"
+            elif universe == "NFL_PROPS":
+                sport_group = "NFL_PROPS"
+            elif mtype.endswith("_PROP"):
+                sport_group = f"{s}_PROPS" if s else "OTHER_PROPS"
+            else:
+                sport_group = s
             candidates.append(
                 {
                     "universe": universe,

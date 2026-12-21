@@ -410,8 +410,192 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct:
     }
 
 
+def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Apples-to-apples comparison on the exact common settled (market_slug, side) intersection across core providers."""
+    core_order = ("openai", "ensemble_3llm", "claude", "gemini", "incumbent")
+    settled = [r for r in records if str(r.get("status") or "") in {"WON", "LOST"}]
+    by_key: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+    present_provs: set[str] = set()
+    for r in settled:
+        prov = str(r.get("provider") or "")
+        if prov not in core_order:
+            continue
+        slug = str(r.get("market_slug") or "")
+        side = str(r.get("side") or "")
+        if not slug or not side:
+            continue
+        present_provs.add(prov)
+        by_key.setdefault((slug, side), {})[prov] = r
+
+    active_core = [p for p in core_order if p in present_provs]
+    if len(active_core) < 2:
+        return {
+            "common_markets_count": 0,
+            "providers_matched": active_core,
+            "market_brier": None,
+            "market_log_loss": None,
+            "by_provider": {},
+            "by_provider_sport": {},
+            "pairwise_mean_diff_pp": {},
+        }
+
+    common_keys = [k for k, m in by_key.items() if all(p in m for p in active_core)]
+    if not common_keys:
+        return {
+            "common_markets_count": 0,
+            "providers_matched": active_core,
+            "market_brier": None,
+            "market_log_loss": None,
+            "by_provider": {},
+            "by_provider_sport": {},
+            "pairwise_mean_diff_pp": {},
+        }
+
+    def _entry_mid(r: dict[str, Any]) -> float | None:
+        mp = r.get("entry_market_mid")
+        if mp is None:
+            mp = r.get("market_mid_prob")
+        if mp is None:
+            ask = r.get("price_paid")
+            bid = r.get("maker_bid_price")
+            if ask is not None and bid is not None:
+                mp = 0.5 * (float(ask) + float(bid))
+            elif ask is not None:
+                mp = float(ask)
+        if mp is None:
+            return None
+        val = float(mp)
+        return _clip_prob(val) if 0.0 < val < 1.0 else None
+
+    def _eval_subset(rlist: list[dict[str, Any]]) -> dict[str, Any]:
+        n = len(rlist)
+        if not n:
+            return {"settled": 0}
+        wins = sum(1 for r in rlist if str(r.get("status")) == "WON")
+        b_mod, b_mkt, ll_mod, ll_mkt, preds, clvs = [], [], [], [], [], []
+        t_pnl, m_pnl, tn, mn = 0.0, 0.0, 0, 0
+        e5_rows: list[dict[str, Any]] = []
+        for r in rlist:
+            y = 1.0 if str(r.get("status")) == "WON" else 0.0
+            p = _clip_prob(float(r.get("model_prob") or 0.5))
+            preds.append(p)
+            b_mod.append((p - y) ** 2)
+            ll_mod.append(-(y * math.log(p) + (1.0 - y) * math.log(1.0 - p)))
+            mid = _entry_mid(r)
+            if mid is not None:
+                b_mkt.append((mid - y) ** 2)
+                ll_mkt.append(-(y * math.log(mid) + (1.0 - y) * math.log(1.0 - mid)))
+            c_val = r.get("clv_cents")
+            if c_val is not None:
+                if not (
+                    float(c_val) == 0.0
+                    and r.get("closing_captured_utc")
+                    and r.get("snapshot_utc")
+                    and str(r.get("closing_captured_utc")) == str(r.get("snapshot_utc"))
+                ):
+                    clvs.append(float(c_val))
+            ask = r.get("price_paid")
+            bid = r.get("maker_bid_price")
+            if ask is not None and 0.01 <= float(ask) <= 0.99:
+                a_f = float(ask)
+                t_pnl += ((1.0 / a_f) - 1.0) if y == 1.0 else -1.0
+                tn += 1
+                if (p - a_f) >= 0.05:
+                    e5_rows.append(r)
+            if bid is not None and 0.01 <= float(bid) <= 0.99:
+                b_f = float(bid)
+                m_pnl += ((1.0 / b_f) - 1.0) if y == 1.0 else -1.0
+                mn += 1
+
+        bm_avg = sum(b_mod) / len(b_mod) if b_mod else None
+        bmk_avg = sum(b_mkt) / len(b_mkt) if b_mkt else None
+        llm_avg = sum(ll_mod) / len(ll_mod) if ll_mod else None
+        llmk_avg = sum(ll_mkt) / len(ll_mkt) if ll_mkt else None
+        skill = (
+            round(1.0 - (bm_avg / bmk_avg), 4)
+            if (bm_avg is not None and bmk_avg is not None and bmk_avg > 1e-9)
+            else None
+        )
+        e5_w = sum(1 for r in e5_rows if str(r.get("status")) == "WON")
+        e5_b = [(_clip_prob(float(r.get("model_prob") or 0.5)) - (1.0 if str(r.get("status")) == "WON" else 0.0)) ** 2 for r in e5_rows]
+        e5_t, e5_m = 0.0, 0.0
+        for r in e5_rows:
+            y = 1.0 if str(r.get("status")) == "WON" else 0.0
+            a_f = float(r.get("price_paid") or 0.5)
+            b_f = float(r.get("maker_bid_price") or a_f)
+            e5_t += ((1.0 / a_f) - 1.0) if y == 1.0 else -1.0
+            e5_m += ((1.0 / b_f) - 1.0) if y == 1.0 else -1.0
+
+        win_pct = round(100.0 * wins / n, 2)
+        exp_pct = round(100.0 * sum(preds) / len(preds), 2)
+        return {
+            "settled": n,
+            "wins": wins,
+            "losses": n - wins,
+            "win_rate_pct": win_pct,
+            "exp_win_rate_pct": exp_pct,
+            "calibration_gap_pct": round(win_pct - exp_pct, 2),
+            "brier": round(bm_avg, 5) if bm_avg is not None else None,
+            "market_brier": round(bmk_avg, 5) if bmk_avg is not None else None,
+            "brier_vs_market": round(bm_avg - bmk_avg, 5) if (bm_avg is not None and bmk_avg is not None) else None,
+            "brier_skill_vs_market": skill,
+            "log_loss": round(llm_avg, 5) if llm_avg is not None else None,
+            "market_log_loss": round(llmk_avg, 5) if llmk_avg is not None else None,
+            "clv_count": len(clvs),
+            "mean_clv_cents": round(sum(clvs) / len(clvs), 2) if clvs else None,
+            "taker_roi_pct": round(100.0 * t_pnl / tn, 2) if tn else None,
+            "maker_roi_pct": round(100.0 * m_pnl / mn, 2) if mn else None,
+            "edge5c_n": len(e5_rows),
+            "edge5c_wins": e5_w,
+            "edge5c_losses": len(e5_rows) - e5_w,
+            "edge5c_win_rate_pct": round(100.0 * e5_w / len(e5_rows), 1) if e5_rows else None,
+            "edge5c_brier": round(sum(e5_b) / len(e5_b), 4) if e5_b else None,
+            "edge5c_taker_roi_pct": round(100.0 * e5_t / len(e5_rows), 1) if e5_rows else None,
+            "edge5c_maker_roi_pct": round(100.0 * e5_m / len(e5_rows), 1) if e5_rows else None,
+        }
+
+    m_by_prov: dict[str, dict[str, Any]] = {}
+    m_by_ps: dict[str, dict[str, dict[str, Any]]] = {}
+    mkt_brier_ref: float | None = None
+    mkt_ll_ref: float | None = None
+    for prov in active_core:
+        p_rows = [by_key[k][prov] for k in common_keys]
+        st = _eval_subset(p_rows)
+        st["provider"] = prov
+        st["label"] = PROVIDER_LABELS.get(prov, prov)
+        m_by_prov[prov] = st
+        if mkt_brier_ref is None and st.get("market_brier") is not None:
+            mkt_brier_ref = st["market_brier"]
+            mkt_ll_ref = st["market_log_loss"]
+        sports_here = sorted({str(r.get("sport") or "").upper() for r in p_rows if r.get("sport")})
+        m_by_ps[prov] = {
+            sp: _eval_subset([r for r in p_rows if str(r.get("sport") or "").upper() == sp])
+            for sp in sports_here
+        }
+
+    pairwise: dict[str, float] = {}
+    for a, b in (("gemini", "claude"), ("gemini", "openai"), ("claude", "openai")):
+        if a in active_core and b in active_core:
+            diffs = [
+                abs(float(by_key[k][a].get("model_prob") or 0.5) - float(by_key[k][b].get("model_prob") or 0.5)) * 100.0
+                for k in common_keys
+            ]
+            if diffs:
+                pairwise[f"{a}_vs_{b}"] = round(sum(diffs) / len(diffs), 2)
+
+    return {
+        "common_markets_count": len(common_keys),
+        "providers_matched": active_core,
+        "market_brier": mkt_brier_ref,
+        "market_log_loss": mkt_ll_ref,
+        "by_provider": m_by_prov,
+        "by_provider_sport": m_by_ps,
+        "pairwise_mean_diff_pp": pairwise,
+    }
+
+
 def build_live_arena_summary(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Build per-provider, per-sport, and per-market-type live forward Arena leaderboard."""
+    """Build per-provider, per-sport, per-market-type, and matched head-to-head live Arena leaderboard."""
     by_provider: dict[str, dict[str, Any]] = {}
     by_provider_sport: dict[str, dict[str, dict[str, Any]]] = {}
     by_provider_market: dict[str, dict[str, dict[str, Any]]] = {}
@@ -440,6 +624,7 @@ def build_live_arena_summary(records: Sequence[dict[str, Any]]) -> dict[str, Any
         "by_provider": by_provider,
         "by_provider_sport": by_provider_sport,
         "by_provider_market": by_provider_market,
+        "matched_head_to_head": _summarize_matched_head_to_head(records),
         "total_records": len(records),
     }
 

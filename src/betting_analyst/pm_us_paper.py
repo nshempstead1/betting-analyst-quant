@@ -108,7 +108,7 @@ DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
     "NFL": DEFAULT_CONFIGS_DIR / "nfl_v6.json",
     "NBA": DEFAULT_CONFIGS_DIR / "nba_v6.json",
     "NHL": DEFAULT_CONFIGS_DIR / "nhl_v6.json",
-    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v9.json",
+    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v10.json",
     "NCAAF": DEFAULT_CONFIGS_DIR / "ncaaf_v2.json",
 }
 
@@ -1988,8 +1988,11 @@ def run_paper_snapshot(
     ml_min_p = float(pt.get("ml_min_price", 0.15))
     ml_max_p = float(pt.get("ml_max_price", 0.85))
     min_depth_usd = float(pt.get("min_book_depth_usd", 400.0))
-    max_gap_pct = float(pt.get("max_raw_disagreement_pct", 30.0 if s == "NCAAB" else 25.0))
+    max_gap_pct = float(pt.get("max_raw_disagreement_pct", 18.0 if s == "NCAAB" else 20.0))
     stake_check_inj = bool(pt.get("stake_check_injury", False))
+    quarantined_mtypes = {str(x).strip().upper() for x in (pt.get("quarantined_market_types") or []) if str(x).strip()}
+    quarantine_taker = bool(pt.get("quarantine_taker", False))
+    max_abs_spread = float(pt["max_abs_spread"]) if pt.get("max_abs_spread") not in (None, "") else None
     bankroll = float(pt.get("default_bankroll_usd", 1000.0))
     k_mult = float(pt.get("kelly_fraction", 0.25))
     max_bet = float(pt.get("max_bet_pct", 0.03))
@@ -2219,6 +2222,8 @@ def run_paper_snapshot(
                 req_slug = allowed_main_slugs.get(mt)
                 if not req_slug or str(m.get("market_slug") or "") != req_slug:
                     continue
+            if mt == "SPREAD" and line is not None and max_abs_spread is not None and abs(float(line)) > max_abs_spread + 1e-9:
+                continue
 
             if mt == "ML":
                 raw_yes = proj["hybrid_away_prob"]
@@ -2295,9 +2300,16 @@ def run_paper_snapshot(
                 sharp_gap = abs(raw_p - sharp_prob) * 100.0 if sharp_prob is not None else 0.0
                 sharp_edge_c = round((sharp_prob - (price_paid + fee_c)) * 100.0, 2) if sharp_prob is not None else None
                 is_injury_flag = (raw_gap > max_gap_pct) or (sharp_prob is not None and sharp_gap > sharp_injury_gap_pct)
+                quarantine_reason = ""
+                if quarantine_taker:
+                    quarantine_reason = f"{s} Taker quarantined (monitor-only; $0 stake)"
+                elif mt in quarantined_mtypes:
+                    quarantine_reason = f"{s} {mt} quarantined (monitor-only; $0 stake)"
+                elif is_injury_flag:
+                    quarantine_reason = f"Raw model vs market/sharp gap ({raw_gap:.1f}%)"
                 tier = (
                     "CHECK INJURY"
-                    if is_injury_flag
+                    if (is_injury_flag or bool(quarantine_reason))
                     else ("A+ (Strong)" if ev_pct >= 6.0 else ("A (Solid)" if ev_pct >= 3.5 else "B (Lean)"))
                 )
 
@@ -2346,6 +2358,7 @@ def run_paper_snapshot(
                     "rest_away": proj["rest_away"],
                     "rest_home": proj["rest_home"],
                     "confidence_tier": tier,
+                    "quarantine_reason": quarantine_reason or None,
                     "drivers_summary": drivers_txt,
                     "drivers": proj["drivers"],
                     "tick": m["tick"],
@@ -2621,6 +2634,64 @@ def capture_closing_prices(ledger_path: Path = DEFAULT_LEDGER_DIR / "ncaab_paper
     return updated
 
 
+def _fetch_espn_nfl_recent_scores(
+    days_back: int = 5,
+    timeout_s: float = 8.0,
+) -> dict[tuple[str, str, str], tuple[float, float, int]]:
+    """Free keyless ESPN NFL scoreboard gap-fill for recent completed games (bridges 24h nflverse lag)."""
+    import requests
+
+    aliases = PM_US_PREFIX_ALIASES.get("NFL", {})
+    out: dict[tuple[str, str, str], tuple[float, float, int]] = {}
+    today_utc = datetime.now(timezone.utc).date()
+    for d_off in range(0, max(1, int(days_back)) + 1):
+        day = today_utc - timedelta(days=d_off)
+        ymd = day.strftime("%Y%m%d")
+        try:
+            resp = requests.get(
+                "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
+                params={"dates": ymd},
+                timeout=timeout_s,
+            )
+            if resp.status_code != 200:
+                continue
+            payload = resp.json() or {}
+        except Exception:
+            continue
+        for ev in payload.get("events") or []:
+            comps = ev.get("competitions") or []
+            if not comps:
+                continue
+            comp = comps[0]
+            st = comp.get("status") or {}
+            st_type = st.get("type") or {}
+            if not st_type.get("completed"):
+                continue
+            cs = comp.get("competitors") or []
+            hm = next((c for c in cs if c.get("homeAway") == "home"), None)
+            aw = next((c for c in cs if c.get("homeAway") == "away"), None)
+            if not hm or not aw:
+                continue
+            try:
+                h_sc = float(hm.get("score"))
+                a_sc = float(aw.get("score"))
+            except (TypeError, ValueError):
+                continue
+            raw_a = str((aw.get("team") or {}).get("abbreviation") or "").strip().upper()
+            raw_h = str((hm.get("team") or {}).get("abbreviation") or "").strip().upper()
+            if not raw_a or not raw_h:
+                continue
+            a_code = aliases.get(raw_a, raw_a)
+            h_code = aliases.get(raw_h, raw_h)
+            ev_dt_raw = str(ev.get("date") or "")[:10]
+            g_date = ev_dt_raw if len(ev_dt_raw) == 10 else day.strftime("%Y-%m-%d")
+            went_ot = 1 if int(st.get("period") or 4) > 4 else 0
+            out[(g_date, a_code, h_code)] = (a_sc, h_sc, went_ot)
+            # Also store query day key for late Sunday night UTC rollover games
+            out[(day.strftime("%Y-%m-%d"), a_code, h_code)] = (a_sc, h_sc, went_ot)
+    return out
+
+
 def _load_score_lookup(
     sport: str,
     season: int = 2027,
@@ -2659,6 +2730,15 @@ def _load_score_lookup(
             float(row["home_score"]),
             went_ot,
         )
+
+    if s == "NFL":
+        try:
+            for k_espn, v_espn in _fetch_espn_nfl_recent_scores(days_back=5).items():
+                if k_espn not in lookup:
+                    lookup[k_espn] = v_espn
+        except Exception:
+            pass
+
     return lookup
 
 
@@ -2668,19 +2748,24 @@ def _lookup_game_result(
     away: str,
     home: str,
 ) -> tuple[float, float, int] | None:
-    """Exact date lookup with +/-1 day tolerance for UTC vs US Eastern midnight rollovers."""
-    res = lookup.get((event_date, away, home))
-    if res is not None:
-        return res
+    """Exact date lookup with +/-1 day tolerance and reversed neutral-site (home, away) swap fallback."""
+    cand_dates = [event_date]
     try:
         dt = datetime.strptime(event_date, "%Y-%m-%d")
         for delta in (-1, 1):
-            alt = (dt + timedelta(days=delta)).strftime("%Y-%m-%d")
-            res = lookup.get((alt, away, home))
-            if res is not None:
-                return res
+            cand_dates.append((dt + timedelta(days=delta)).strftime("%Y-%m-%d"))
     except ValueError:
         pass
+
+    for d_str in cand_dates:
+        res = lookup.get((d_str, away, home))
+        if res is not None:
+            return res
+    # Neutral-site / provider home-away ordering flip: swap scores back to (away, home) orientation
+    for d_str in cand_dates:
+        rev = lookup.get((d_str, home, away))
+        if rev is not None:
+            return (float(rev[1]), float(rev[0]), int(rev[2]))
     return None
 
 

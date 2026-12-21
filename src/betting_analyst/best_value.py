@@ -299,6 +299,41 @@ def _load_all_pending_records(
     return list(by_key.values())
 
 
+_ACTIVE_QUARANTINES_CACHE: dict[str, dict[str, Any]] | None = None
+
+
+def _get_active_market_quarantines() -> dict[str, dict[str, Any]]:
+    """Load config-driven quarantines keyed by `(sport, model_version)` from active production configs."""
+    global _ACTIVE_QUARANTINES_CACHE
+    if _ACTIVE_QUARANTINES_CACHE is not None:
+        return _ACTIVE_QUARANTINES_CACHE
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        from betting_analyst.model_lab import DEFAULT_CONFIGS_DIR, load_model_config
+        from betting_analyst.pm_us_paper import DEFAULT_SPORT_CONFIGS
+
+        cfg_paths: list[tuple[str, Path]] = [(sp.upper(), Path(p)) for sp, p in DEFAULT_SPORT_CONFIGS.items()]
+        props_p = DEFAULT_CONFIGS_DIR / "nfl_props_v4.json"
+        if props_p.exists():
+            cfg_paths.append(("NFL_PROPS", props_p))
+        for sp, cp in cfg_paths:
+            if not cp.exists():
+                continue
+            cfg = load_model_config(cp)
+            ver = str(cfg.get("model_version") or cp.stem)
+            pt = cfg.get("paper_trading") or {}
+            out[f"{sp}|{ver}"] = {
+                "quarantined_market_types": {str(x).strip().upper() for x in (pt.get("quarantined_market_types") or []) if str(x).strip()},
+                "quarantined_prop_types": {str(x).strip().upper() for x in (pt.get("quarantined_prop_types") or []) if str(x).strip()},
+                "quarantine_taker": bool(pt.get("quarantine_taker", False)),
+                "max_abs_spread": float(pt["max_abs_spread"]) if pt.get("max_abs_spread") not in (None, "") else None,
+            }
+    except Exception:
+        pass
+    _ACTIVE_QUARANTINES_CACHE = out
+    return out
+
+
 def score_best_value_play(
     rec: dict[str, Any],
     *,
@@ -309,8 +344,8 @@ def score_best_value_play(
 ) -> dict[str, Any]:
     """Combine Prediction Model + Pinnacle Sharp into one unified fair prob, signal tag & Value Score."""
     sport = str(rec.get("sport") or "").upper()
-    eff_sharp_gap = float(sharp_injury_gap_pct) if sharp_injury_gap_pct is not None else (28.0 if sport == "NCAAB" else 20.0)
-    eff_pm_gap = float(pm_injury_gap_pct) if pm_injury_gap_pct is not None else (30.0 if sport == "NCAAB" else 25.0)
+    eff_sharp_gap = float(sharp_injury_gap_pct) if sharp_injury_gap_pct is not None else (15.0 if sport == "NCAAB" else 18.0)
+    eff_pm_gap = float(pm_injury_gap_pct) if pm_injury_gap_pct is not None else (18.0 if sport == "NCAAB" else 20.0)
     side = str(rec.get("side") or "YES").upper()
     tick = _safe_float(rec.get("tick"), 0.01) or 0.01
     ask = _safe_float(rec.get("price_paid"), 0.5) or 0.5
@@ -371,10 +406,31 @@ def score_best_value_play(
     raw_vs_pm_gap = abs(raw_model - pm_mid) * 100.0
     raw_vs_sharp_gap = (abs(raw_model - float(sharp_prob)) * 100.0) if has_sharp else 0.0
     orig_tier = str(rec.get("confidence_tier") or "")
+    mt_upper = str(rec.get("market_type") or "").strip().upper()
+    model_ver = str(rec.get("model_version") or "").strip()
+    q_rule = _get_active_market_quarantines().get(f"{sport}|{model_ver}") or {}
+    explicit_q_reason = str(rec.get("quarantine_reason") or "").strip()
+    cfg_q_reason = ""
+    if q_rule:
+        if q_rule.get("quarantine_taker"):
+            cfg_q_reason = f"{sport} Taker quarantined (monitor-only; $0 stake)"
+        elif mt_upper and mt_upper in (q_rule.get("quarantined_market_types") or set()):
+            cfg_q_reason = f"{sport} {mt_upper} quarantined (monitor-only; $0 stake)"
+        elif mt_upper and mt_upper in (q_rule.get("quarantined_prop_types") or set()):
+            cfg_q_reason = f"NFL Prop {mt_upper} quarantined (monitor-only; $0 stake)"
+        elif (
+            mt_upper == "SPREAD"
+            and rec.get("line") is not None
+            and q_rule.get("max_abs_spread") is not None
+            and abs(float(rec["line"])) > float(q_rule["max_abs_spread"]) + 1e-9
+        ):
+            cfg_q_reason = f"{sport} blowout spread ({rec['line']}) exceeds cap"
 
-    # Quarantine only on extreme unmodeled injury/goalie/data outliers (NCAAB has no starting lineups; NBA/NFL/NHL already price live injuries & goalies)
+    # Quarantine on extreme unmodeled injury/goalie/data outliers OR config-quarantined bleeding markets
     is_quarantined = (
         orig_tier == "CHECK INJURY"
+        or bool(explicit_q_reason)
+        or bool(cfg_q_reason)
         or raw_vs_pm_gap > eff_pm_gap
         or (has_sharp and raw_vs_sharp_gap > eff_sharp_gap)
     )
@@ -383,9 +439,13 @@ def score_best_value_play(
         signal = "CHECK INJURY"
         signal_rank = 0
         reason = (
-            f"Model ({raw_model*100:.1f}%) vs Sharp ({float(sharp_prob)*100:.1f}%) gap {raw_vs_sharp_gap:.1f}%"
-            if (has_sharp and raw_vs_sharp_gap > eff_sharp_gap)
-            else f"Model ({raw_model*100:.1f}%) vs PM Mid ({pm_mid*100:.1f}%) gap {raw_vs_pm_gap:.1f}%"
+            explicit_q_reason
+            or cfg_q_reason
+            or (
+                f"Model ({raw_model*100:.1f}%) vs Sharp ({float(sharp_prob)*100:.1f}%) gap {raw_vs_sharp_gap:.1f}%"
+                if (has_sharp and raw_vs_sharp_gap > eff_sharp_gap)
+                else f"Model ({raw_model*100:.1f}%) vs PM Mid ({pm_mid*100:.1f}%) gap {raw_vs_pm_gap:.1f}%"
+            )
         )
     elif has_sharp and (sharp_edge_c is not None and sharp_edge_c > 0.0) and model_edge_c > 0.0:
         signal = "GOLD: MODEL+SHARP"

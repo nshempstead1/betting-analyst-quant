@@ -223,6 +223,10 @@ def main() -> None:
         errors["NCAAF"] = f"{type(exc).__name__}: {exc}"[:200]
         if "NCAAF" in old.get("sports", {}):
             sports["NCAAF"] = old["sports"]["NCAAF"]
+    else:
+        for g in sports["NCAAF"]["games"]:
+            if utc(g["start_utc"]) > now:  # never overwrite a pre-game forecast once the game has started
+                log[f"NCAAF|{g['start_utc'][:10]}|{g['away']}|{g['home']}"] = g
     write_json(log_path, log)
     record = {}
     for s in SPORTS:
@@ -230,6 +234,10 @@ def main() -> None:
             record[s] = grade_board([g for g in log.values() if g["sport"] == s and g.get("version", "claude_v1") == MARKET_TEST[s]["version"]], s, a.cache)
         except Exception as exc:
             errors[f"{s} record"] = f"{type(exc).__name__}: {exc}"[:200]
+    try:
+        record["NCAAF"] = grade_board([g for g in log.values() if g["sport"] == "NCAAF"], "NCAAF", a.cache, ncaaf.results(a.cache), hours_back=5)
+    except Exception as exc:
+        errors["NCAAF record"] = f"{type(exc).__name__}: {exc}"[:200]
     paper_bids = old.get("maker")
     try:
         paper_bids = track_maker(a.out / "claude_maker_bids.json", {s: sports[s] for s in SPORTS if s in sports}, [s for s in SPORTS if s in sports and s not in errors], a.cache, errors)

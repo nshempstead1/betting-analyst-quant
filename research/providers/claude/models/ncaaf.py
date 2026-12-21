@@ -207,6 +207,14 @@ def _week(season: int, seasontype: int, week: int) -> list[dict]:
     return r.json().get("events", [])
 
 
+def results(cache: Path) -> pd.DataFrame:
+    """Finished games in the shape the board's grader reads. Dates are the start minus five hours, as saved."""
+    g = pd.read_csv(Path(cache) / GAMES_FILE)
+    g["margin_home"], g["total_points"] = g["home_score"] - g["away_score"], g["home_score"] + g["away_score"]
+    g["home_win"] = (g["margin_home"] > 0).astype(int)
+    return g
+
+
 def _event_row(e: dict) -> dict:
     c = e["competitions"][0]
     t = {x["homeAway"]: x for x in c["competitors"]}

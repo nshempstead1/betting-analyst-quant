@@ -57,13 +57,16 @@ def won(m: dict, margin_home: float, total: float) -> float | None:
     return float((value > 0) == (m["side"] == "YES"))
 
 
-def grade_board(games: list[dict], sport: str, cache: Path) -> dict:
-    """Grade the live board: probabilities against Pinnacle, and paper results of each verdict."""
+def grade_board(games: list[dict], sport: str, cache: Path, results: pd.DataFrame | None = None, hours_back: float | None = None) -> dict:
+    """Grade the live board: probabilities against Pinnacle, and paper results of each verdict.
+
+    `results` replaces the platform's results file; `hours_back` is how that table dates a game (start minus so many hours)."""
     if not games:
         return {"finished_games": 0}
     df = pd.DataFrame(games)
-    df["game_date"] = pd.to_datetime(df["start_utc"], utc=True).dt.tz_convert(ZoneInfo("America/New_York")).dt.date.astype(str)
-    g = df.merge(load_games(sport, cache)[["game_date", "home_team", "away_team", "home_win", "margin_home", "total_points"]],
+    start = pd.to_datetime(df["start_utc"], utc=True)
+    df["game_date"] = ((start - pd.Timedelta(hours=hours_back)).dt.date if hours_back is not None else start.dt.tz_convert(ZoneInfo("America/New_York")).dt.date).astype(str)
+    g = df.merge((load_games(sport, cache) if results is None else results)[["game_date", "home_team", "away_team", "home_win", "margin_home", "total_points"]],
                  left_on=["game_date", "home", "away"], right_on=["game_date", "home_team", "away_team"])
     ours, pin, y, paper = [], [], [], {}
     for r in g.itertuples():

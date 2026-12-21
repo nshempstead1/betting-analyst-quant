@@ -186,3 +186,25 @@ class Board(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Record(unittest.TestCase):
+    def test_saved_forecast_is_graded_against_the_final_score(self):
+        import tempfile
+        from pathlib import Path
+
+        import pandas as pd
+
+        from research.providers.claude.models import ncaaf
+        from research.providers.claude.models.grade import grade_board
+
+        with tempfile.TemporaryDirectory() as d:
+            pd.DataFrame([{"game_id": "x", "season": 2026, "game_date": "2026-12-19", "home_team": "AAA", "away_team": "BBB", "home_score": 30.0, "away_score": 20.0, "neutral_site": 1}]).to_csv(Path(d) / ncaaf.GAMES_FILE, index=False)
+            ml = {"type": "ML", "side": "NO", "line": None, "model": 0.6, "pinnacle": 0.7, "ask": 0.65, "fee": 0.01, "edge": -0.06, "verdict": "NO_EDGE"}
+            spread = {"type": "SPREAD", "side": "YES", "line": 12.5, "model": 0.6, "pinnacle": 0.5, "ask": 0.5, "fee": 0.02, "edge": 0.08, "verdict": "MODEL_ONLY"}
+            game = {"sport": "NCAAF", "start_utc": "2026-12-20T02:30:00Z", "away": "BBB", "home": "AAA", "markets": [ml, spread]}  # 9:30 pm Eastern on the 19th
+            out = grade_board([game], "NCAAF", Path(d), ncaaf.results(Path(d)), hours_back=5)
+        self.assertEqual(out["finished_games"], 1)
+        self.assertEqual(out["moneyline"]["n"], 1)
+        self.assertLess(out["moneyline"]["pinnacle"], out["moneyline"]["claude_v1"])  # home won, Pinnacle had it higher
+        self.assertEqual(out["paper"], {"MODEL_ONLY": {"bets": 1, "wins": 1, "roi_pct": round(100 * 0.48 / 0.52, 1)}})  # away +12.5 covered in a 10-point loss

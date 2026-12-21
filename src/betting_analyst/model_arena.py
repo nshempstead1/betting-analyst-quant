@@ -900,20 +900,54 @@ def run_arena_snapshot(
                     except Exception as exc:
                         errors.append(f"{sp}/{prov_k} challenger fit: {exc}")
 
-            # Fit each provider's champion config once on the shared sport dataset
-            fitted: dict[str, tuple[dict[str, Any], ConfigurableEnsemble, dict[str, Any]]] = {}
+            # Precompute SportKalman features once per sport so all providers share the same O(N) pass
+            df_fit = df_hist
+            shared_k_state: Any = None
+            loaded_cfgs: dict[str, dict[str, Any]] = {}
+            any_needs_kalman = False
             for prov, cpath in prov_cfgs.items():
                 if prov in custom_models:
                     continue
                 try:
-                    cfg = load_model_config(cpath)
+                    cfg_i = json.loads(json.dumps(load_model_config(cpath)))
+                    loaded_cfgs[prov] = cfg_i
+                    req_cols = list(cfg_i.get("features") or []) + list(cfg_i.get("total_features") or [])
+                    if not cfg_i.get("kalman") and any(str(c).startswith("kalman_") for c in req_cols):
+                        any_needs_kalman = True
+                except Exception as exc:
+                    errors.append(f"{sp}/{prov} load: {exc}")
+
+            if (
+                any_needs_kalman
+                and len(df_hist) >= 2
+                and {"home_team", "away_team", "home_score", "away_score"}.issubset(df_hist.columns)
+            ):
+                try:
+                    from betting_analyst.ncaab_challengers import compute_sport_kalman_features
+
+                    df_fit, shared_k_state = compute_sport_kalman_features(df_hist, sp)
+                except Exception as exc:
+                    errors.append(f"{sp} shared kalman: {exc}")
+
+            # Fit each provider's champion config once on the shared sport dataset
+            fitted: dict[str, tuple[dict[str, Any], ConfigurableEnsemble, dict[str, Any]]] = {}
+            for prov, cfg in loaded_cfgs.items():
+                try:
                     # Keep MC sims crisp (2500) so 4 providers x 5 sports finishes comfortably in ~60-90s
-                    cfg = json.loads(json.dumps(cfg))
+                    cfg.setdefault("simulation", {})["n_sims"] = min(
+                        int((cfg.get("simulation") or {}).get("n_sims", 2500)), 2500
+                    )
                     cfg.setdefault("monte_carlo", {})["n_sims"] = min(
                         int((cfg.get("monte_carlo") or {}).get("n_sims", 2500)), 2500
                     )
-                    ens = ConfigurableEnsemble(cfg).fit(df_hist)
-                    state = _build_latest_sport_state(df_hist, sp, cfg)
+                    use_shared_k = shared_k_state is not None and not cfg.get("kalman")
+                    ens = ConfigurableEnsemble(cfg).fit(df_fit if use_shared_k else df_hist)
+                    state = _build_latest_sport_state(
+                        df_fit if use_shared_k else df_hist,
+                        sp,
+                        cfg,
+                        precomputed_kalman_state=(shared_k_state if use_shared_k else None),
+                    )
                     known_teams.update(state["snaps"].keys())
                     fitted[prov] = (cfg, ens, state)
                 except Exception as exc:

@@ -30,7 +30,7 @@ from research.providers.claude.models.ratings import RatingParams, run_ratings
 from research.providers.claude.models.tune_ratings import SIGNALS
 
 HERE = Path(__file__).resolve().parent
-FEATURE_CONFIG = {"NFL": "nfl_v4", "NBA": "nba_v4", "NHL": "nhl_v4", "NCAAB": "ncaab_v6"}
+FEATURE_CONFIG = {"NFL": "nfl_v6", "NBA": "nba_v7", "NHL": "nhl_v7", "NCAAB": "ncaab_v11"}
 # The core view uses ratings plus the one roster fact that matters most in each sport.
 ROSTER = {"NFL": ["qb_value_diff_home"], "NBA": ["rot_missed_edge_home", "fatigue_edge_home"],
           "NHL": ["goalie_gsax_diff_home", "fatigue_edge_home"], "NCAAB": []}
@@ -62,7 +62,8 @@ class ClaudeGameModel:
         self.version = "claude_v2" if past_lines else "claude_v1"
         self.signals = {k: v for k, v in SIGNALS[self.sport].items() if k != "line" or uses_lines}
         self.line_weight = line_weight if uses_lines else 0.0
-        self.features = json.loads((Path(feature_dir) / f"{FEATURE_CONFIG[self.sport]}.json").read_text())["features"]
+        raw_feats = json.loads((Path(feature_dir) / f"{FEATURE_CONFIG[self.sport]}.json").read_text())["features"]
+        self.features = [f for f in raw_feats if not str(f).startswith("kalman_")]
         self.rating_cfg = json.loads((HERE / "rating_params.json").read_text())[self.sport]
         self.filters: dict[str, Any] = {}
         signals = list(self.signals)

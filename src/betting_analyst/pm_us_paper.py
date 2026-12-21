@@ -731,6 +731,8 @@ def _build_latest_sport_state(
     df: pd.DataFrame,
     sport: str,
     config: dict[str, Any],
+    *,
+    precomputed_kalman_state: Any = None,
 ) -> dict[str, Any]:
     """Compute up-to-date post-last-night team ratings, Ridge models & rolling snapshots for any sport."""
     s = sport.strip().upper()
@@ -1135,15 +1137,19 @@ def _build_latest_sport_state(
         "kenpom_ratings": kenpom_ratings,
         "kenpom_source": kenpom_source,
         "kalman_state": (
-            (lambda: __import__("betting_analyst.ncaab_challengers", fromlist=["compute_sport_kalman_features"]).compute_sport_kalman_features(df, s, overrides=config.get("kalman"))[1])()
-            if (
-                len(df) >= 2
-                and any(
-                    str(c).startswith("kalman_")
-                    for c in (list(config.get("features") or []) + list(config.get("total_features") or []))
+            precomputed_kalman_state
+            if precomputed_kalman_state is not None
+            else (
+                (lambda: __import__("betting_analyst.ncaab_challengers", fromlist=["compute_sport_kalman_features"]).compute_sport_kalman_features(df, s, overrides=config.get("kalman"))[1])()
+                if (
+                    len(df) >= 2
+                    and any(
+                        str(c).startswith("kalman_")
+                        for c in (list(config.get("features") or []) + list(config.get("total_features") or []))
+                    )
                 )
+                else None
             )
-            else None
         ),
     }
 

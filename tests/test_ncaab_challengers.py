@@ -74,7 +74,7 @@ class TestNCAABChallengers(unittest.TestCase):
         cls.bayes = ClaudeBayesRidgeNCAAB().fit(cls.df)
 
     def test_openai_kalman_predictions_and_monotonicity(self) -> None:
-        self.assertEqual(self.kalman.model_version, "openai_ncaab_kalman_v2")
+        self.assertEqual(self.kalman.model_version, "openai_ncaab_kalman_v3")
         self.assertGreaterEqual(len(self.kalman.known_teams), 16)
 
         home_p = self.kalman.predict_game(
@@ -110,7 +110,7 @@ class TestNCAABChallengers(unittest.TestCase):
         self.assertGreater(ov_vals[0], ov_vals[-1])
 
     def test_claude_bayes_ridge_predictions_and_monotonicity(self) -> None:
-        self.assertEqual(self.bayes.model_version, "claude_ncaab_bayes_v2")
+        self.assertEqual(self.bayes.model_version, "claude_ncaab_bayes_v3")
         self.assertGreaterEqual(len(self.bayes.known_teams), 16)
 
         home_p = self.bayes.predict_game(
@@ -156,6 +156,38 @@ class TestNCAABChallengers(unittest.TestCase):
         p1 = k1.predict_game(away="Team_10", home="Team_03", event_date="2025-04-01")["hybrid_home_prob"]
         p2 = k2.predict_game(away="Team_10", home="Team_03", event_date="2025-04-01")["hybrid_home_prob"]
         self.assertAlmostEqual(p1, p2, places=6)
+
+    def test_sport_kalman_prefix_invariance_and_serve_parity(self) -> None:
+        from betting_analyst.ncaab_challengers import compute_sport_kalman_features
+
+        df_base = self.df.copy()
+        df_base["game_id"] = [f"G{i:04d}" for i in range(len(df_base))]
+        # Mutate the last 30 games' scores wildly — earlier games must remain 100% identical!
+        df_mut = df_base.copy()
+        df_mut.loc[df_mut.index[-30:], "home_score"] = 140.0
+        df_mut.loc[df_mut.index[-30:], "away_score"] = 30.0
+        f1, _ = compute_sport_kalman_features(df_base, "NCAAB")
+        f2, _ = compute_sport_kalman_features(df_mut, "NCAAB")
+        early_n = len(df_base) - 35
+        for col in ("kalman_net_diff", "kalman_var", "kalman_host_bonus", "kalman_prob_home", "kalman_total_exp"):
+            np.testing.assert_allclose(f1[col].iloc[:early_n], f2[col].iloc[:early_n], atol=1e-9)
+
+        # Live serving parity: SportKalmanState built on df[:-1] must match the last row's pre-game features!
+        last_date = df_base["game_date"].iloc[-1]
+        prefix = df_base[df_base["game_date"] < last_date].copy()
+        last_row = df_base[df_base["game_date"] == last_date].iloc[0]
+        full_df, _ = compute_sport_kalman_features(df_base, "NCAAB")
+        _, state = compute_sport_kalman_features(prefix, "NCAAB")
+        live_k = state.predict_matchup(
+            away=str(last_row["away_team"]),
+            home=str(last_row["home_team"]),
+            neutral_site=bool(int(last_row["neutral_site"])),
+            home_conf=str(last_row["home_conf"]),
+            away_conf=str(last_row["away_conf"]),
+        )
+        idx_last = df_base[df_base["game_date"] == last_date].index[0]
+        self.assertAlmostEqual(live_k["kalman_net_diff"], float(full_df.loc[idx_last, "kalman_net_diff"]), places=4)
+        self.assertAlmostEqual(live_k["kalman_prob_home"], float(full_df.loc[idx_last, "kalman_prob_home"]), places=4)
 
 
 class TestMakerCLVAndMatchedTracking(unittest.TestCase):

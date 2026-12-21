@@ -395,7 +395,7 @@ class TestProjectionsExplorer(unittest.TestCase):
             settled_rows = [
                 {
                     "trade_id": "s_active_post_clv",
-                    "model_version": "ncaab_v10",
+                    "model_version": "ncaab_v11",
                     "sport": "NCAAB",
                     "event_date": "2026-12-16",
                     "start_time": "2026-12-17T00:00:00Z",
@@ -448,7 +448,7 @@ class TestProjectionsExplorer(unittest.TestCase):
                 configs_dir=Path("configs/models"),
                 include_account=False,
             )
-            self.assertIn("ncaab_v10", payload["active_models"])
+            self.assertIn("ncaab_v11", payload["active_models"])
             self.assertNotIn("ncaab_v2", payload["active_models"])
             by_id = {g["trade_id"]: g for g in payload["graded_plays"]}
             self.assertTrue(by_id["s_active_post_clv"]["is_active_model"])

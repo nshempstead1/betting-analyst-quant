@@ -572,10 +572,19 @@ class ConfigurableEnsemble:
     def _select_features(self, df: pd.DataFrame) -> tuple[pd.DataFrame, list[str], list[str]]:
         work = derive_sport_features(df, self.sport)
         requested = list(self.config.get("features", []))
+        req_tot = list(self.config.get("total_features") or [])
+        all_req = requested + req_tot
+        if (
+            len(work) >= 2
+            and any(str(c).startswith("kalman_") and c not in work.columns for c in all_req)
+            and {"home_team", "away_team", "home_score", "away_score"}.issubset(work.columns)
+        ):
+            from betting_analyst.ncaab_challengers import compute_sport_kalman_features
+
+            work, _ = compute_sport_kalman_features(work, self.sport, overrides=self.config.get("kalman"))
         cols = [c for c in requested if c in work.columns]
         if not cols:
             raise ValueError(f"None of the configured features for {self.model_version} exist in dataset.")
-        req_tot = list(self.config.get("total_features") or [])
         tot_cols = [c for c in req_tot if c in work.columns] if req_tot else list(cols)
         if not tot_cols:
             tot_cols = list(cols)
@@ -909,6 +918,15 @@ def evaluate_config_walk_forward(
     """Run strict chronological walk-forward validation for an editable JSON model config."""
     sport = str(config["sport"]).strip().upper()
     work = df.sort_values(["game_date", "game_id"]).reset_index(drop=True).copy()
+    req_all = list(config.get("features") or []) + list(config.get("total_features") or [])
+    if (
+        len(work) >= 20
+        and any(str(c).startswith("kalman_") and c not in work.columns for c in req_all)
+        and {"home_team", "away_team", "home_score", "away_score"}.issubset(work.columns)
+    ):
+        from betting_analyst.ncaab_challengers import compute_sport_kalman_features
+
+        work, _ = compute_sport_kalman_features(work, sport, overrides=config.get("kalman"))
     if "home_prior_games" in work.columns and "away_prior_games" in work.columns:
         eval_eligible = (work["home_prior_games"] >= 4) & (work["away_prior_games"] >= 4)
     else:

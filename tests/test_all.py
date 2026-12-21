@@ -1474,9 +1474,9 @@ class TestBettingAnalyst(unittest.TestCase):
 
     def test_ncaab_v5_config_and_tempo_free_features(self) -> None:
         cfg_path = DEFAULT_SPORT_CONFIGS["NCAAB"]
-        self.assertEqual(cfg_path.name, "ncaab_v10.json")
+        self.assertEqual(cfg_path.name, "ncaab_v11.json")
         cfg = load_model_config(cfg_path)
-        self.assertEqual(cfg["model_version"], "ncaab_v10")
+        self.assertEqual(cfg["model_version"], "ncaab_v11")
         self.assertEqual(cfg["sport"], "NCAAB")
         self.assertAlmostEqual(float(cfg["paper_trading"]["market_blend_weight"]), 0.14, places=4)
         self.assertGreaterEqual(float(cfg["ensemble"]["mc_blend_weight"]), 0.30)
@@ -2398,8 +2398,8 @@ class TestBettingAnalyst(unittest.TestCase):
         )
 
         # 1. Verify promoted v6 configs are active cleanly
-        self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v6.json")
-        self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v6.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v7.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v7.json")
         self.assertEqual(DEFAULT_SPORT_CONFIGS["NFL"].name, "nfl_v6.json")
         self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v4.json")
         self.assertEqual(len(PROP_MARKET_MAP), 12)

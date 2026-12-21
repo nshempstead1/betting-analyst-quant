@@ -106,10 +106,10 @@ SPORT_SERIES_MAP: dict[str, str] = {
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
     "NFL": DEFAULT_CONFIGS_DIR / "nfl_v6.json",
-    "NBA": DEFAULT_CONFIGS_DIR / "nba_v6.json",
-    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v6.json",
-    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v10.json",
-    "NCAAF": DEFAULT_CONFIGS_DIR / "ncaaf_v2.json",
+    "NBA": DEFAULT_CONFIGS_DIR / "nba_v7.json",
+    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v7.json",
+    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v11.json",
+    "NCAAF": DEFAULT_CONFIGS_DIR / "ncaaf_v3.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {
@@ -1134,6 +1134,17 @@ def _build_latest_sport_state(
         "ncaab_roster_priors": ncaab_roster_priors,
         "kenpom_ratings": kenpom_ratings,
         "kenpom_source": kenpom_source,
+        "kalman_state": (
+            (lambda: __import__("betting_analyst.ncaab_challengers", fromlist=["compute_sport_kalman_features"]).compute_sport_kalman_features(df, s, overrides=config.get("kalman"))[1])()
+            if (
+                len(df) >= 2
+                and any(
+                    str(c).startswith("kalman_")
+                    for c in (list(config.get("features") or []) + list(config.get("total_features") or []))
+                )
+            )
+            else None
+        ),
     }
 
 
@@ -1245,6 +1256,18 @@ def _project_sport_matchup(
         "ridge_total_exp": rh + ra,
         "ridge_net_diff": score_ridge.net_rating(home) - score_ridge.net_rating(away),
     }
+
+    kalman_state = state.get("kalman_state")
+    if kalman_state is not None:
+        row.update(
+            kalman_state.predict_matchup(
+                away=away,
+                home=home,
+                neutral_site=neutral_site,
+                home_conf=str(h_snap.get("conf", "")),
+                away_conf=str(a_snap.get("conf", "")),
+            )
+        )
 
     for k, v in h_snap.items():
         if k not in {"last_game_date", "conf"} and f"home_{k}" not in row:

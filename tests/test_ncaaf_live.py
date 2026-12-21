@@ -21,7 +21,7 @@ class TestNCAAFLiveIntegration(unittest.TestCase):
     def test_ncaaf_registries_and_dashboard_selectors(self) -> None:
         self.assertIn("NCAAF", paper.SUPPORTED_SPORTS)
         self.assertEqual(paper.SPORT_SERIES_MAP["NCAAF"], "225")
-        self.assertEqual(paper.DEFAULT_SPORT_CONFIGS["NCAAF"].name, "ncaaf_v2.json")
+        self.assertEqual(paper.DEFAULT_SPORT_CONFIGS["NCAAF"].name, "ncaaf_v3.json")
         self.assertTrue(paper.DEFAULT_SPORT_CONFIGS["NCAAF"].exists())
         self.assertEqual(paper.SPORT_CACHE_FILES["NCAAF"], "ncaaf_games.csv")
         self.assertEqual(PINNACLE_LEAGUE_IDS["NCAAF"], 880)
@@ -129,7 +129,9 @@ class TestNCAAFLiveIntegration(unittest.TestCase):
         self.assertEqual(len(feat_df), 5)
         cfg = paper.load_model_config(paper.DEFAULT_SPORT_CONFIGS["NCAAF"])
         for feat_col in cfg["features"]:
-            self.assertIn(feat_col, feat_df.columns, f"Missing ncaaf_v2 feature column: {feat_col}")
+            if str(feat_col).startswith("kalman_"):
+                continue
+            self.assertIn(feat_col, feat_df.columns, f"Missing ncaaf_v3 feature column: {feat_col}")
         self.assertIn("TENN", snaps)
         self.assertEqual(snaps["TENN"]["prior_games"], 2)
         self.assertAlmostEqual(snaps["TENN"]["talent"], 8.86, places=2)
@@ -138,11 +140,13 @@ class TestNCAAFLiveIntegration(unittest.TestCase):
         state = paper._build_latest_sport_state(feat_df, "NCAAF", cfg)
         self.assertIn("TENN", state["snaps"])
         self.assertIn("IOWA", state["snaps"])
+        self.assertIsNotNone(state.get("kalman_state"))
 
-        # Verify live projection with ncaaf_v2 features produces finite probabilities and scores
+        # Verify live projection with ncaaf_v3 features (incl. Kalman) produces finite probabilities and scores
         from betting_analyst.model_lab import ConfigurableEnsemble
         train_big = pd.concat([feat_df] * 12, ignore_index=True)
         ens = ConfigurableEnsemble(cfg).fit(train_big)
+        self.assertIn("kalman_net_diff", ens.feature_cols)
         proj = paper._project_sport_matchup(
             "NCAAF",
             "TENN",

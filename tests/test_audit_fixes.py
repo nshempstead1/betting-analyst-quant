@@ -80,9 +80,9 @@ class TestAuditFixes(unittest.TestCase):
 
         bv._ACTIVE_QUARANTINES_CACHE = None
         q_map = _get_active_market_quarantines()
-        self.assertIn("NBA|nba_v6", q_map)
-        self.assertIn("TOTAL", q_map["NBA|nba_v6"]["quarantined_market_types"])
-        self.assertTrue(q_map["NHL|nhl_v6"]["quarantine_taker"])
+        self.assertIn("NBA|nba_v7", q_map)
+        self.assertIn("TOTAL", q_map["NBA|nba_v7"]["quarantined_market_types"])
+        self.assertTrue(q_map["NHL|nhl_v7"]["quarantine_taker"])
         self.assertIn("PASS_YDS", q_map["NFL_PROPS|nfl_props_v4"]["quarantined_prop_types"])
 
         base_play = {
@@ -97,16 +97,16 @@ class TestAuditFixes(unittest.TestCase):
             "confidence_tier": "A (Solid)",
             "status": "PENDING",
         }
-        # Quarantined: NBA TOTAL on nba_v6, NHL ML on nhl_v6, NFL PASS_YDS on nfl_props_v4
-        nba_tot = score_best_value_play({**base_play, "sport": "NBA", "model_version": "nba_v6", "market_type": "TOTAL"})
-        nhl_ml = score_best_value_play({**base_play, "sport": "NHL", "model_version": "nhl_v6", "market_type": "ML"})
+        # Quarantined: NBA TOTAL on nba_v7, NHL ML on nhl_v7, NFL PASS_YDS on nfl_props_v4
+        nba_tot = score_best_value_play({**base_play, "sport": "NBA", "model_version": "nba_v7", "market_type": "TOTAL"})
+        nhl_ml = score_best_value_play({**base_play, "sport": "NHL", "model_version": "nhl_v7", "market_type": "ML"})
         prop_py = score_best_value_play({**base_play, "sport": "NFL_PROPS", "model_version": "nfl_props_v4", "market_type": "PASS_YDS"})
         self.assertEqual(nba_tot["signal"], "CHECK INJURY")
         self.assertEqual(nhl_ml["signal"], "CHECK INJURY")
         self.assertEqual(prop_py["signal"], "CHECK INJURY")
 
-        # Allowed: NBA SPREAD on nba_v6 and NFL ANYTIME_TD on nfl_props_v4
-        nba_sp = score_best_value_play({**base_play, "sport": "NBA", "model_version": "nba_v6", "market_type": "SPREAD"})
+        # Allowed: NBA SPREAD on nba_v7 and NFL ANYTIME_TD on nfl_props_v4
+        nba_sp = score_best_value_play({**base_play, "sport": "NBA", "model_version": "nba_v7", "market_type": "SPREAD"})
         prop_td = score_best_value_play({**base_play, "sport": "NFL_PROPS", "model_version": "nfl_props_v4", "market_type": "ANYTIME_TD"})
         self.assertNotEqual(nba_sp["signal"], "CHECK INJURY")
         self.assertNotEqual(prop_td["signal"], "CHECK INJURY")

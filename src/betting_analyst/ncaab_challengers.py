@@ -128,10 +128,320 @@ class _KalmanFilter:
             self.cov[i, i] += drift
 
 
-class OpenAIKalmanNCAAB:
-    """Live point-in-time port of `openai_ncaab_r2_duckdb_v2` (0.5195 OOS LL)."""
+SPORT_KALMAN_DEFAULTS: dict[str, dict[str, float]] = {
+    "NCAAB": {"hca_pts": 3.1, "sd_base": 11.45, "drift": 0.002, "carry": 0.70, "cap": 38.0, "prec": 6.0, "tot_prior_avg": 145.0},
+    "NBA": {"hca_pts": 2.4, "sd_base": 13.5, "drift": 0.008, "carry": 0.68, "cap": 28.0, "prec": 5.0, "tot_prior_avg": 224.0},
+    "NHL": {"hca_pts": 0.18, "sd_base": 2.2, "drift": 0.005, "carry": 0.65, "cap": 5.0, "prec": 8.0, "tot_prior_avg": 6.0},
+    "NFL": {"hca_pts": 2.0, "sd_base": 13.6, "drift": 0.025, "carry": 0.62, "cap": 24.0, "prec": 4.0, "tot_prior_avg": 45.0},
+    "NCAAF": {"hca_pts": 2.8, "sd_base": 16.5, "drift": 0.015, "carry": 0.72, "cap": 32.0, "prec": 5.0, "tot_prior_avg": 52.0},
+}
 
-    model_version: str = "openai_ncaab_kalman_v2"
+
+class SportKalmanState:
+    """Read-only end-of-history Kalman state for live serving parity with `compute_sport_kalman_features`."""
+
+    def __init__(
+        self,
+        *,
+        sport: str,
+        params: dict[str, float],
+        use_conf: bool,
+        kf: _KalmanFilter,
+        sf: _KalmanFilter,
+        pf: _KalmanFilter | None,
+        ic: int,
+        pic: int,
+        teams: dict[str, tuple[int, int, int, int, str]],
+        prior: dict[str, float],
+        tot_prior: dict[str, float],
+        conf_prior: dict[str, float],
+        team_last_conf: dict[str, str],
+        med_tot: float,
+    ) -> None:
+        self.sport = sport
+        self.params = dict(params)
+        self.use_conf = bool(use_conf)
+        self.kf = kf
+        self.sf = sf
+        self.pf = pf
+        self.ic = ic
+        self.pic = pic
+        self.teams = teams
+        self.prior = prior
+        self.tot_prior = tot_prior
+        self.conf_prior = conf_prior
+        self.team_last_conf = team_last_conf
+        self.med_tot = float(med_tot)
+
+    def _team_ro(self, team: str, conf_hint: str = "") -> tuple[float, float, float, float, float, float, str, int | None, int | None]:
+        if team in self.teams:
+            i, j, s, pk, ck = self.teams[team]
+            c_m = float(self.kf.mean[j]) if j >= 0 else 0.0
+            c_v = float(self.kf.cov[j, j]) if j >= 0 else 0.0
+            p_m = float(self.pf.mean[pk]) if (self.pf is not None and pk >= 0) else 0.0
+            return (
+                float(self.kf.mean[i]),
+                c_m,
+                float(self.kf.cov[i, i]),
+                c_v,
+                float(self.sf.mean[s]),
+                p_m,
+                ck,
+                i,
+                j if j >= 0 else None,
+            )
+        ck = str(conf_hint or "").strip() or self.team_last_conf.get(team, "CONF_UNK")
+        cv = self.conf_prior.get(ck, 0.0) if self.use_conf else 0.0
+        old_r = self.prior.get(team, cv)
+        carry = float(self.params["carry"])
+        prec = float(self.params["prec"])
+        center = (cv + carry * (old_r - cv)) if self.use_conf else (carry * old_r)
+        pt = prec if self.prior else 4.0
+        pc = 16.0 if self.prior else 2.0
+        return (center, 0.0, 1.0 / pt, (1.0 / pc) if self.use_conf else 0.0, 0.45 * self.tot_prior.get(team, 0.0), 0.0, ck, None, None)
+
+    def predict_matchup(
+        self,
+        *,
+        away: str,
+        home: str,
+        neutral_site: bool = False,
+        home_conf: str = "",
+        away_conf: str = "",
+    ) -> dict[str, float]:
+        hm_t, hm_c, hv_t, hv_c, hs_m, hp_m, hc, hi, hci = self._team_ro(home, home_conf)
+        am_t, am_c, av_t, av_c, as_m, ap_m, ac, ai, aci = self._team_ro(away, away_conf)
+
+        if self.use_conf and hi is not None and ai is not None and hci is not None and aci is not None:
+            idx = [hi, ai, hci, aci]
+            x = np.array([1.0, -1.0, 1.0, -1.0], dtype=np.float64)
+            net = float(self.kf.mean[idx] @ x)
+            var = max(0.0, float(x @ self.kf.cov[np.ix_(idx, idx)] @ x))
+        elif (not self.use_conf) and hi is not None and ai is not None:
+            idx = [hi, ai]
+            x = np.array([1.0, -1.0], dtype=np.float64)
+            net = float(self.kf.mean[idx] @ x)
+            var = max(0.0, float(x @ self.kf.cov[np.ix_(idx, idx)] @ x))
+        else:
+            net = (hm_t + hm_c) - (am_t + am_c)
+            var = max(0.0, hv_t + av_t + (0.0 if (not self.use_conf or hc == ac) else (hv_c + av_c)))
+
+        ptot = float(hs_m + as_m + float(self.sf.mean[self.ic]))
+        hp = 0.0 if neutral_site else float(self.params["hca_pts"])
+        sd_base = float(self.params["sd_base"])
+        if self.use_conf:
+            is_conf = (hc == ac) and (hc != "CONF_UNK")
+            hbon = float((not neutral_site) and (not is_conf)) * min(3.0, 6.0 * var)
+            ppace = float(np.clip(hp_m + ap_m + (float(self.pf.mean[self.pic]) if self.pf is not None else 68.5), 56.0, 82.0))
+            pm = net * 0.685 + hp + hbon
+            sd = sd_base * math.sqrt(1.0 + var) * ((ppace / 68.5) ** 0.50)
+        else:
+            hbon = 0.0
+            pm = net + hp
+            sd = sd_base * math.sqrt(1.0 + var)
+
+        return {
+            "kalman_net_diff": round(net, 5),
+            "kalman_var": round(var, 5),
+            "kalman_host_bonus": round(hbon, 5),
+            "kalman_prob_home": round(float(np.clip(ndtr(pm / max(0.5, sd)), 0.002, 0.998)), 5),
+            "kalman_total_exp": round(ptot, 3),
+        }
+
+
+def compute_sport_kalman_features(
+    df: pd.DataFrame,
+    sport: str,
+    *,
+    overrides: dict[str, float] | None = None,
+) -> tuple[pd.DataFrame, SportKalmanState]:
+    """Attach strictly day-by-day point-in-time Kalman features (zero future leakage) and return live serving state."""
+    s = sport.strip().upper()
+    params = dict(SPORT_KALMAN_DEFAULTS.get(s, SPORT_KALMAN_DEFAULTS["NBA"]))
+    if overrides:
+        params.update({k: float(v) for k, v in overrides.items() if k in params})
+
+    work = df.copy()
+    orig_index = work.index
+    sort_cols = [c for c in ("game_date", "game_id") if c in work.columns]
+    if sort_cols:
+        order = work.sort_values(sort_cols, kind="mergesort").index.to_numpy()
+    else:
+        order = np.arange(len(work))
+    d = work.loc[order].reset_index(drop=True)
+
+    dt = pd.to_datetime(d["game_date"], errors="coerce") if "game_date" in d.columns else pd.Series(pd.NaT, index=d.index)
+    if "season" in d.columns and d["season"].notna().any():
+        seas_col = d["season"].ffill().bfill().astype(int)
+    else:
+        seas_col = pd.Series(np.where(dt.dt.month >= 8, dt.dt.year + 1, dt.dt.year), index=d.index).fillna(2026).astype(int)
+    d["_seas"] = seas_col
+
+    # Strictly fixed sport-level prior (never uses full-dataset median, guaranteeing exact prefix invariance!)
+    med_tot = float(params.get("tot_prior_avg", 145.0))
+    use_conf = bool(s == "NCAAB" and "home_conf" in d.columns)
+
+    hca_pts = float(params["hca_pts"])
+    sd_base = float(params["sd_base"])
+    drift = float(params["drift"])
+    carry = float(params["carry"])
+    cap = float(params["cap"])
+    prec = float(params["prec"])
+
+    prior: dict[str, float] = {}
+    tot_prior: dict[str, float] = {}
+    conf_prior: dict[str, float] = {}
+    team_last_conf: dict[str, str] = {}
+
+    k_net = np.zeros(len(d), dtype=np.float64)
+    k_var = np.zeros(len(d), dtype=np.float64)
+    k_host = np.zeros(len(d), dtype=np.float64)
+    k_prob = np.full(len(d), 0.5, dtype=np.float64)
+    k_tot = np.full(len(d), med_tot, dtype=np.float64)
+
+    seasons = sorted(seas_col.dropna().unique().tolist())
+    max_seas = seasons[-1] if seasons else 2026
+    final_kf = _KalmanFilter(capacity=128)
+    final_sf = _KalmanFilter(capacity=128)
+    final_pf: _KalmanFilter | None = _KalmanFilter(capacity=128) if use_conf else None
+    final_ic = final_sf.add("__avg__", med_tot, 25.0)
+    final_pic = final_pf.add("__pace__", 68.5, 40.0) if final_pf is not None else 0
+    final_teams: dict[str, tuple[int, int, int, int, str]] = {}
+
+    for seas in seasons:
+        sub = d[d["_seas"] == seas]
+        n_est = max(64, len(set(sub["home_team"].astype(str)) | set(sub["away_team"].astype(str))) + 40)
+        kf = _KalmanFilter(capacity=n_est * 2 if use_conf else n_est)
+        sf = _KalmanFilter(capacity=n_est)
+        pf = _KalmanFilter(capacity=n_est) if use_conf else None
+        ic = sf.add("__avg__", med_tot, 25.0)
+        pic = pf.add("__pace__", 68.5, 40.0) if pf is not None else 0
+        teams: dict[str, tuple[int, int, int, int, str]] = {}
+
+        def _reg(t: str, c: str = "CONF_UNK") -> tuple[int, int, int, int, str]:
+            if t in teams:
+                return teams[t]
+            ck = str(c or "CONF_UNK").strip() or "CONF_UNK"
+            cv = conf_prior.get(ck, 0.0) if use_conf else 0.0
+            old_r = prior.get(t, cv)
+            center = (cv + carry * (old_r - cv)) if use_conf else (carry * old_r)
+            i = kf.add(("T", t), center, prec if prior else 4.0)
+            j = kf.add(("C", ck), 0.0, 16.0 if prior else 2.0) if use_conf else -1
+            si = sf.add(("T", t), 0.45 * tot_prior.get(t, 0.0), 10.0)
+            pk = pf.add(("T", t), 0.0, 12.0) if pf is not None else -1
+            teams[t] = (i, j, si, pk, ck)
+            team_last_conf[t] = ck
+            return teams[t]
+
+        group_col = "game_date" if "game_date" in sub.columns else None
+        groups = sub.groupby(group_col, sort=True) if group_col else [(None, sub)]
+        for _, day_df in groups:
+            ups: list[tuple[list[int], np.ndarray, list[int], list[int] | None, float, float, float]] = []
+            for idx_r, g in day_df.iterrows():
+                ht, at = str(g["home_team"]), str(g["away_team"])
+                hc = str(g.get("home_conf") or "") if use_conf else "CONF_UNK"
+                ac = str(g.get("away_conf") or "") if use_conf else "CONF_UNK"
+                if not hc or hc == "nan":
+                    hc = team_last_conf.get(ht, "CONF_UNK")
+                if not ac or ac == "nan":
+                    ac = team_last_conf.get(at, "CONF_UNK")
+                hi, hci, hs, hpk, _ = _reg(ht, hc)
+                ai, aci, as_, apk, _ = _reg(at, ac)
+                if use_conf:
+                    idx = [hi, ai, hci, aci]
+                    x = np.array([1.0, -1.0, 1.0, -1.0], dtype=np.float64)
+                else:
+                    idx = [hi, ai]
+                    x = np.array([1.0, -1.0], dtype=np.float64)
+                net = float(kf.mean[idx] @ x)
+                var = max(0.0, float(x @ kf.cov[np.ix_(idx, idx)] @ x))
+                ptot = float(sf.mean[[hs, as_, ic]].sum())
+                neut = bool(int(g.get("neutral_site") or 0)) if "neutral_site" in g and pd.notna(g.get("neutral_site")) else False
+                hp = 0.0 if neut else hca_pts
+                if use_conf:
+                    is_conf = (hc == ac) and (hc != "CONF_UNK")
+                    hbon = float((not neut) and (not is_conf)) * min(3.0, 6.0 * var)
+                    ppace = float(np.clip(pf.mean[[hpk, apk, pic]].sum(), 56.0, 82.0)) if pf is not None else 68.5
+                    pm = net * 0.685 + hp + hbon
+                    sd = sd_base * math.sqrt(1.0 + var) * ((ppace / 68.5) ** 0.50)
+                else:
+                    hbon = 0.0
+                    pm = net + hp
+                    sd = sd_base * math.sqrt(1.0 + var)
+                k_net[idx_r] = net
+                k_var[idx_r] = var
+                k_host[idx_r] = hbon
+                k_prob[idx_r] = float(np.clip(ndtr(pm / max(0.5, sd)), 0.002, 0.998))
+                k_tot[idx_r] = ptot
+
+                if pd.notna(g.get("home_score")) and pd.notna(g.get("away_score")):
+                    hs_v, as_v = float(g["home_score"]), float(g["away_score"])
+                    if use_conf:
+                        poss = float(g["actual_pace"]) if (pd.notna(g.get("actual_pace")) and 45.0 <= float(g["actual_pace"]) <= 105.0) else 68.5
+                        obs = (hs_v - as_v - hp) * (100.0 / poss)
+                        ups.append((idx, x, [hs, as_, ic], [hpk, apk, pic], obs, hs_v + as_v, poss))
+                    else:
+                        ups.append((idx, x, [hs, as_, ic], None, (hs_v - as_v) - hp, hs_v + as_v, 0.0))
+
+            for idx, x, pair, ppair, obs, atot, poss in ups:
+                kf.update(idx, x, obs, drift, cap)
+                sf.update(pair, np.ones(3, dtype=np.float64), atot, 0.0008 if use_conf else drift * 0.4, 36.0 if use_conf else cap * 1.3)
+                if pf is not None and ppair is not None:
+                    pf.update(ppair, np.ones(3, dtype=np.float64), poss, 0.001, 18.0)
+
+        if seas == max_seas:
+            final_kf, final_sf, final_pf = kf, sf, pf
+            final_ic, final_pic, final_teams = ic, pic, teams
+        else:
+            by_c: dict[str, list[float]] = defaultdict(list)
+            new_p: dict[str, float] = {}
+            new_tp: dict[str, float] = {}
+            for tm, (i, j, si, _, ck) in teams.items():
+                rv = float(kf.mean[i] + (kf.mean[j] if j >= 0 else 0.0))
+                new_p[tm] = rv
+                new_tp[tm] = float(sf.mean[si])
+                if use_conf:
+                    by_c[ck].append(rv)
+            prior = new_p
+            tot_prior = new_tp
+            if use_conf:
+                conf_prior = {ck: 0.96 * float(np.mean(vs)) for ck, vs in by_c.items() if len(vs) >= 3}
+
+    # Map computed arrays back onto caller's original index order
+    out = work.copy()
+    for col_name, arr in (
+        ("kalman_net_diff", k_net),
+        ("kalman_var", k_var),
+        ("kalman_host_bonus", k_host),
+        ("kalman_prob_home", k_prob),
+        ("kalman_total_exp", k_tot),
+    ):
+        s_vals = pd.Series(arr, index=order)
+        out[col_name] = s_vals.reindex(orig_index).to_numpy(dtype=np.float64)
+
+    state = SportKalmanState(
+        sport=s,
+        params=params,
+        use_conf=use_conf,
+        kf=final_kf,
+        sf=final_sf,
+        pf=final_pf,
+        ic=final_ic,
+        pic=final_pic,
+        teams=final_teams,
+        prior=prior,
+        tot_prior=tot_prior,
+        conf_prior=conf_prior,
+        team_last_conf=team_last_conf,
+        med_tot=med_tot,
+    )
+    return out, state
+
+
+class OpenAIKalmanNCAAB:
+    """Live point-in-time `openai_ncaab_kalman_v3` (OpenAI Kalman + Claude pace-scaled heteroscedastic SD + regularized temp)."""
+
+    model_version: str = "openai_ncaab_kalman_v3"
 
     def __init__(
         self,
@@ -139,12 +449,14 @@ class OpenAIKalmanNCAAB:
         team_precision: float = 6.0,
         drift: float = 0.002,
         carry: float = 0.70,
+        pace_sd_gamma: float = 0.50,
         spread_cal_temp: float = 0.52,
         total_cal_temp: float = 0.58,
     ) -> None:
         self.team_precision = float(team_precision)
         self.drift = float(drift)
         self.carry = float(carry)
+        self.pace_sd_gamma = float(pace_sd_gamma)
         self.spread_cal_temp = float(spread_cal_temp)
         self.total_cal_temp = float(total_cal_temp)
 
@@ -152,10 +464,12 @@ class OpenAIKalmanNCAAB:
         self.total_sd: float = 17.0
         self.strength: _KalmanFilter | None = None
         self.scoring: _KalmanFilter | None = None
+        self.pace_filter: _KalmanFilter | None = None
         self.intercept_idx: int = 0
-        self.teams: dict[str, tuple[int, int, int, str]] = {}
+        self.pace_intercept_idx: int = 0
+        self.teams: dict[str, tuple[int, int, int, int, str]] = {}
         self.team_last_conf: dict[str, str] = {}
-        self.prior: dict[str, tuple[float, float]] = {}
+        self.prior: dict[str, tuple[float, float, float]] = {}
         self.conf_prior: dict[str, float] = {}
         self.known_teams: set[str] = set()
         self.is_fitted: bool = False
@@ -184,7 +498,7 @@ class OpenAIKalmanNCAAB:
 
         seasons = sorted(df["season"].dropna().astype(int).unique().tolist())
         max_season = seasons[-1]
-        prior: dict[str, tuple[float, float]] = {}
+        prior: dict[str, tuple[float, float, float]] = {}
         conf_prior: dict[str, float] = {}
         team_last_conf: dict[str, str] = {}
 
@@ -195,54 +509,61 @@ class OpenAIKalmanNCAAB:
 
         final_strength: _KalmanFilter | None = None
         final_scoring: _KalmanFilter | None = None
+        final_pace: _KalmanFilter | None = None
         final_intercept = 0
-        final_teams: dict[str, tuple[int, int, int, str]] = {}
+        final_pace_intercept = 0
+        final_teams: dict[str, tuple[int, int, int, int, str]] = {}
 
         for seas in seasons:
             sub = df[df["season"].astype(int) == seas]
             n_est = max(600, len(set(sub["home_team"]) | set(sub["away_team"])) + 120)
             strength = _KalmanFilter(capacity=n_est)
             scoring = _KalmanFilter(capacity=n_est)
+            pace_f = _KalmanFilter(capacity=n_est)
             intercept = scoring.add("__average__", 148.0, 30.0)
-            teams: dict[str, tuple[int, int, int, str]] = {}
+            pace_ic = pace_f.add("__pace__", 68.5, 40.0)
+            teams: dict[str, tuple[int, int, int, int, str]] = {}
 
-            def register(team: str, conf: str) -> tuple[int, int, int, str]:
+            def register(team: str, conf: str) -> tuple[int, int, int, int, str]:
                 if team in teams:
                     return teams[team]
                 c_key = str(conf or "CONF_UNK").strip() or "CONF_UNK"
                 c_val = conf_prior.get(c_key, 0.0)
-                old_r, old_p = prior.get(team, (c_val, 0.0))
+                old_r, old_p, old_pc = prior.get(team, (c_val, 0.0, 0.0))
                 center = c_val + self.carry * (old_r - c_val)
                 i = strength.add(("T", team), center, self.team_precision if prior else 4.0)
                 j = strength.add(("C", c_key), 0.0, 16.0 if prior else 2.0)
                 k = scoring.add(("T", team), 0.45 * old_p, 10.0)
-                teams[team] = (i, j, k, c_key)
+                pk = pace_f.add(("T", team), 0.50 * old_pc, 12.0)
+                teams[team] = (i, j, k, pk, c_key)
                 team_last_conf[team] = c_key
                 return teams[team]
 
             # Process day-by-day so all games on the same date predict BEFORE any same-day update (strictly leak-free)
             for _, day_df in sub.groupby("game_date", sort=True):
-                day_updates: list[tuple[list[int], list[int], float, float]] = []
+                day_updates: list[tuple[list[int], list[int], list[int], float, float, float]] = []
                 for g in day_df.itertuples(index=False):
                     ht = str(g.home_team)
                     at = str(g.away_team)
                     hc = str(g.home_conf) if pd.notna(g.home_conf) and str(g.home_conf).strip() else team_last_conf.get(ht, "CONF_UNK")
                     ac = str(g.away_conf) if pd.notna(g.away_conf) and str(g.away_conf).strip() else team_last_conf.get(at, "CONF_UNK")
-                    h, ch, th, _ = register(ht, hc)
-                    a, ca, ta, _ = register(at, ac)
+                    h, ch, th, ph, _ = register(ht, hc)
+                    a, ca, ta, pa, _ = register(at, ac)
                     idx = [h, a, ch, ca]
                     pair = [th, ta, intercept]
+                    ppair = [ph, pa, pace_ic]
                     x = np.array([1.0, -1.0, 1.0, -1.0], dtype=np.float64)
 
                     net = float(strength.mean[idx] @ x)
                     variance = max(0.0, float(x @ strength.cov[np.ix_(idx, idx)] @ x))
                     pred_total = float(scoring.mean[pair].sum())
+                    pred_pace = float(np.clip(pace_f.mean[ppair].sum(), 56.0, 82.0))
                     neut = bool(int(g.neutral_site)) if pd.notna(g.neutral_site) else False
                     home_pts = 0.0 if neut else 3.1
                     is_conf_game = (hc == ac) and (hc != "CONF_UNK")
                     host = float((not neut) and (not is_conf_game))
                     pred_margin = net * 0.685 + home_pts + host * min(3.0, 6.0 * variance)
-                    sd = 11.45 * math.sqrt(1.0 + variance)
+                    sd = 11.45 * math.sqrt(1.0 + variance) * ((pred_pace / 68.5) ** self.pace_sd_gamma)
                     raw_p = float(np.clip(ndtr(pred_margin / sd), 0.001, 0.999))
 
                     h_sc = float(g.home_score)
@@ -256,34 +577,37 @@ class OpenAIKalmanNCAAB:
                     hist_raw_p.append(raw_p)
                     hist_y.append(1.0 if h_sc > a_sc else 0.0)
                     hist_tot_err.append(act_total - pred_total)
-                    day_updates.append((idx, pair, net_obs, act_total))
+                    day_updates.append((idx, pair, ppair, net_obs, act_total, poss))
 
                 # Batch-update Kalman filter AFTER all games on that date are scored
                 x_upd = np.array([1.0, -1.0, 1.0, -1.0], dtype=np.float64)
                 x_tot = np.ones(3, dtype=np.float64)
-                for idx, pair, net_obs, act_total in day_updates:
+                for idx, pair, ppair, net_obs, act_total, poss in day_updates:
                     strength.update(idx, x_upd, net_obs, self.drift, 38.0)
                     scoring.update(pair, x_tot, act_total, 0.0008, 36.0)
+                    pace_f.update(ppair, x_tot, poss, 0.001, 18.0)
 
             if seas == max_season:
                 final_strength = strength
                 final_scoring = scoring
+                final_pace = pace_f
                 final_intercept = intercept
+                final_pace_intercept = pace_ic
                 final_teams = teams
             else:
                 by_conf: dict[str, list[float]] = defaultdict(list)
-                next_prior: dict[str, tuple[float, float]] = {}
-                for tm, (i, j, k, c_key) in teams.items():
+                next_prior: dict[str, tuple[float, float, float]] = {}
+                for tm, (i, j, k, pk, c_key) in teams.items():
                     rating = float(strength.mean[i] + strength.mean[j])
-                    next_prior[tm] = (rating, float(scoring.mean[k]))
+                    next_prior[tm] = (rating, float(scoring.mean[k]), float(pace_f.mean[pk]))
                     by_conf[c_key].append(rating)
                 prior = next_prior
                 conf_prior = {c: float(np.mean(v)) * 0.96 for c, v in by_conf.items() if len(v) >= 5}
 
-        # Fit OpenAI's joint Log-Loss + 2*Brier temperature parameter on post-warmup history
+        # Fit regularized joint Log-Loss + 2*Brier temperature on post-warmup history (curbs cold-start over-sharpening)
         dts = pd.Series(hist_dates)
         min_dt = dts.min()
-        mask = (dts >= (min_dt + pd.Timedelta(days=35))).to_numpy()
+        mask = (dts >= (min_dt + pd.Timedelta(days=45))).to_numpy()
         if int(mask.sum()) < 50:
             mask = np.ones(len(hist_raw_p), dtype=bool)
         z = logit(np.asarray(hist_raw_p, dtype=np.float64)[mask])
@@ -291,16 +615,18 @@ class OpenAIKalmanNCAAB:
 
         def _cal_loss(t: float) -> float:
             p = expit(z / t)
-            return float(np.mean(np.logaddexp(0.0, z / t) - y * (z / t) + 2.0 * (p - y) ** 2) + 0.03 * (t - 1.0) ** 2)
+            return float(np.mean(np.logaddexp(0.0, z / t) - y * (z / t) + 2.0 * (p - y) ** 2) + 0.06 * (t - 1.0) ** 2)
 
-        res = minimize_scalar(_cal_loss, bounds=(0.75, 1.35), method="bounded")
+        res = minimize_scalar(_cal_loss, bounds=(0.93, 1.15), method="bounded")
         self.temperature = float(res.x) if res.success else 1.0
         tot_errs = np.asarray(hist_tot_err, dtype=np.float64)[mask]
         self.total_sd = float(np.clip(np.std(tot_errs), 12.0, 22.0)) if len(tot_errs) >= 30 else 17.0
 
         self.strength = final_strength
         self.scoring = final_scoring
+        self.pace_filter = final_pace
         self.intercept_idx = final_intercept
+        self.pace_intercept_idx = final_pace_intercept
         self.teams = final_teams
         self.team_last_conf = team_last_conf
         self.prior = prior
@@ -309,28 +635,30 @@ class OpenAIKalmanNCAAB:
         self.is_fitted = True
         return self
 
-    def _team_state_readonly(self, team: str) -> tuple[float, float, float, float, float, str, int | None, int | None]:
-        """Return (mean_t, mean_c, var_t, var_c, score_mean, conf, idx_t, idx_c) without mutating filter."""
+    def _team_state_readonly(self, team: str) -> tuple[float, float, float, float, float, float, str, int | None, int | None]:
+        """Return (mean_t, mean_c, var_t, var_c, score_mean, pace_mean, conf, idx_t, idx_c) without mutating filter."""
         assert self.strength is not None and self.scoring is not None
         if team in self.teams:
-            i, j, k, c_key = self.teams[team]
+            i, j, k, pk, c_key = self.teams[team]
+            p_m = float(self.pace_filter.mean[pk]) if self.pace_filter is not None else 0.0
             return (
                 float(self.strength.mean[i]),
                 float(self.strength.mean[j]),
                 float(self.strength.cov[i, i]),
                 float(self.strength.cov[j, j]),
                 float(self.scoring.mean[k]),
+                p_m,
                 c_key,
                 i,
                 j,
             )
         c_key = self.team_last_conf.get(team, "CONF_UNK")
         c_val = self.conf_prior.get(c_key, 0.0)
-        old_r, old_p = self.prior.get(team, (c_val, 0.0))
+        old_r, old_p, old_pc = self.prior.get(team, (c_val, 0.0, 0.0))
         center = c_val + self.carry * (old_r - c_val)
         prec_t = self.team_precision if self.prior else 4.0
         prec_c = 16.0 if self.prior else 2.0
-        return (center, 0.0, 1.0 / prec_t, 1.0 / prec_c, 0.45 * old_p, c_key, None, None)
+        return (center, 0.0, 1.0 / prec_t, 1.0 / prec_c, 0.45 * old_p, 0.50 * old_pc, c_key, None, None)
 
     def predict_game(
         self,
@@ -345,8 +673,8 @@ class OpenAIKalmanNCAAB:
         if not self.is_fitted or self.strength is None or self.scoring is None:
             raise RuntimeError("OpenAIKalmanNCAAB must be fitted before calling predict_game().")
 
-        hm_t, hm_c, hv_t, hv_c, hs_m, hc, hi, hci = self._team_state_readonly(home)
-        am_t, am_c, av_t, av_c, as_m, ac, ai, aci = self._team_state_readonly(away)
+        hm_t, hm_c, hv_t, hv_c, hs_m, hp_m, hc, hi, hci = self._team_state_readonly(home)
+        am_t, am_c, av_t, av_c, as_m, ap_m, ac, ai, aci = self._team_state_readonly(away)
 
         if hi is not None and ai is not None and hci is not None and aci is not None:
             idx = [hi, ai, hci, aci]
@@ -358,11 +686,13 @@ class OpenAIKalmanNCAAB:
             variance = max(0.0, hv_t + av_t + (0.0 if hc == ac else (hv_c + av_c)))
 
         pred_total = float(np.clip(hs_m + as_m + float(self.scoring.mean[self.intercept_idx]), 105.0, 195.0))
+        pace_ic = float(self.pace_filter.mean[self.pace_intercept_idx]) if self.pace_filter is not None else 68.5
+        pred_pace = float(np.clip(hp_m + ap_m + pace_ic, 56.0, 82.0))
         home_pts = 0.0 if neutral_site else 3.1
         is_conf_game = (hc == ac) and (hc != "CONF_UNK")
         host = float((not neutral_site) and (not is_conf_game))
         pred_margin = net * 0.685 + home_pts + host * min(3.0, 6.0 * variance)
-        sd = 11.45 * math.sqrt(1.0 + variance)
+        sd = 11.45 * math.sqrt(1.0 + variance) * ((pred_pace / 68.5) ** self.pace_sd_gamma)
         raw_p = float(np.clip(ndtr(pred_margin / sd), 0.001, 0.999))
         cal_home_p = _clip_p(float(expit(float(logit(raw_p)) / self.temperature)))
 
@@ -390,7 +720,7 @@ class OpenAIKalmanNCAAB:
             "model_uncertainty": round(float(np.clip(0.03 * math.sqrt(1.0 + variance), 0.015, 0.12)), 4),
             "drivers": [
                 {"feature": "kalman_net_diff", "logit_contribution_home": round(net * 0.10, 3)},
-                {"feature": "kalman_uncertainty_sd", "logit_contribution_home": round(sd, 2)},
+                {"feature": "kalman_pace_adj_sd", "logit_contribution_home": round(sd, 2)},
                 {"feature": "kalman_temp", "logit_contribution_home": round(self.temperature, 3)},
             ],
             "simulation": sim,
@@ -507,9 +837,9 @@ def _solve_tempo_ridge(
 
 
 class ClaudeBayesRidgeNCAAB:
-    """Live point-in-time port of `claude_ncaab_duckdb_challenger_v2` (0.5220 OOS LL)."""
+    """Live point-in-time `claude_ncaab_bayes_v3` (Claude 6-target Bayes-Ridge + OpenAI non-conf host uncertainty + joint LL/Brier temp)."""
 
-    model_version: str = "claude_ncaab_bayes_v2"
+    model_version: str = "claude_ncaab_bayes_v3"
 
     FEATURE_COLS: tuple[str, ...] = (
         "c_margin_core",
@@ -520,6 +850,7 @@ class ClaudeBayesRidgeNCAAB:
         "c_hca_pts",
         "c_site",
         "c_team_hca",
+        "c_nonconf_host",
         "c_form_diff",
         "c_vol_sum",
         "c_unc",
@@ -688,6 +1019,7 @@ class ClaudeBayesRidgeNCAAB:
         prev_conf_em: np.ndarray,
         prev_team_hca: np.ndarray,
         roster_prior_diff: float = 0.0,
+        is_conf_game: bool = False,
     ) -> dict[str, float]:
         site = 0.0 if neut else 1.0
         off, de, mu, hca = st["off"], st["def"], st["mu"], st["hca"]
@@ -711,6 +1043,7 @@ class ClaudeBayesRidgeNCAAB:
         rest_h = float(np.clip(day_now - int(last_day[h]), 1, 10)) if int(last_day[h]) > -10**8 else 7.0
         rest_a = float(np.clip(day_now - int(last_day[a]), 1, 10)) if int(last_day[a]) > -10**8 else 7.0
         unc = math.sqrt(1.0 / (float(st["n_eff"][h]) + float(st["lam"][h])) + 1.0 / (float(st["n_eff"][a]) + float(st["lam"][a])))
+        nonconf_host = float((not neut) and (not is_conf_game)) * min(3.0, 6.0 * (unc ** 2))
         thca_h = (float(st["team_hca"][h]) * float(st["n_raw"][h]) + float(prev_team_hca[h]) * 10.0) / (float(st["n_raw"][h]) + 10.0)
         thca_a = (float(st["team_hca"][a]) * float(st["n_raw"][a]) + float(prev_team_hca[a]) * 10.0) / (float(st["n_raw"][a]) + 10.0)
         warm_h, warm_a = float(has_prior[h]), float(has_prior[a])
@@ -725,6 +1058,7 @@ class ClaudeBayesRidgeNCAAB:
             "c_hca_pts": float(hca_eff * pace / 100.0),
             "c_site": site,
             "c_team_hca": float((thca_h + thca_a) * site),
+            "c_nonconf_host": float(nonconf_host),
             "c_form_diff": float(st["form"][h] - st["form"][a]),
             "c_vol_sum": float(st["vol"][h] + st["vol"][a] - 2.0 * st["lg_vol"]),
             "c_unc": float(unc),
@@ -880,11 +1214,15 @@ class ClaudeBayesRidgeNCAAB:
                 for gi in range(g_cut, g_end):
                     h_i, a_i = int(g_hi[gi]), int(g_ai[gi])
                     d_i = int(g_day[gi])
+                    hc_g = str(sub["home_conf"].iat[gi] or "").strip() or team_last_conf.get(h_i, "CONF_UNK")
+                    ac_g = str(sub["away_conf"].iat[gi] or "").strip() or team_last_conf.get(a_i, "CONF_UNK")
+                    is_conf_g = bool(hc_g and ac_g and hc_g != "CONF_UNK" and hc_g == ac_g)
                     feat_rows.append(
                         self._build_game_row(
                             st, h_i, a_i, bool(g_neut[gi]), d_i, last_day,
                             has_prior, prev_final_em, prev_conf_em, prev_team_hca,
                             roster_prior_diff=float(rp_diff[gi]),
+                            is_conf_game=is_conf_g,
                         )
                     )
                     y_win.append(1 if h_sc[gi] > a_sc[gi] else 0)
@@ -994,9 +1332,13 @@ class ClaudeBayesRidgeNCAAB:
             y_va = y_w[split_i:].astype(float)
 
             def _t_loss(t: float) -> float:
-                return float(np.mean(np.logaddexp(0.0, z_va / t) - y_va * (z_va / t)) + 0.02 * (t - 1.0) ** 2)
+                p_cal = expit(z_va / t)
+                return float(
+                    np.mean(np.logaddexp(0.0, z_va / t) - y_va * (z_va / t) + 2.0 * (p_cal - y_va) ** 2)
+                    + 0.04 * (t - 1.0) ** 2
+                )
 
-            tres = minimize_scalar(_t_loss, bounds=(0.70, 1.40), method="bounded")
+            tres = minimize_scalar(_t_loss, bounds=(0.90, 1.18), method="bounded")
             self.temperature = float(tres.x) if tres.success else 1.0
         else:
             self.temperature = 1.0
@@ -1052,10 +1394,14 @@ class ClaudeBayesRidgeNCAAB:
                 day_now = int(np.datetime64(str(event_date)[:10], "D").astype(np.int64))
             except Exception:
                 pass
+        hc_now = self.team_last_conf.get(h, "CONF_UNK")
+        ac_now = self.team_last_conf.get(a, "CONF_UNK")
+        is_conf_now = bool(hc_now and ac_now and hc_now != "CONF_UNK" and hc_now == ac_now)
         row = self._build_game_row(
             self.latest_state, h, a, bool(neutral_site), day_now, self.last_day,
             self.has_prior, self.prev_final_em, self.prev_conf_em, self.prev_team_hca,
             roster_prior_diff=0.0,
+            is_conf_game=is_conf_now,
         )
         X_raw = np.array([[row[c] for c in self.FEATURE_COLS]], dtype=np.float64)
         X_s = self.scaler.transform(X_raw)

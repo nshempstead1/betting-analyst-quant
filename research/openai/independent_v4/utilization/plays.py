@@ -38,14 +38,16 @@ def validate(s, day):
 
 def pair(s, day, rows):
     events = {}
-    for j in range(5):
+    filt = "" if s == "NCAAF" else f"series_id={series[s]}&"
+    for j in range(25 if s == "NCAAF" else 5):
         a = get(
             quotes.gateway
-            + f"events?series_id={series[s]}&active=true&closed=false&limit=100&offset={100 * j}"
+            + f"events?{filt}active=true&closed=false&limit=100&offset={100 * j}"
         )["events"]
         for e in a:
             if (
                 e["slug"].endswith(day)
+                and (s != "NCAAF" or e["slug"].startswith("cfb-"))
                 and len(e.get("teams", [])) == 2
                 and e.get("startTime")
                 and utc(e["startTime"]) > utc(now())
@@ -71,7 +73,7 @@ def pair(s, day, rows):
                 return quotes.norm(t["name"])
             if s == "NFL":
                 return {"WAS": "WSH", "LA": "LAR"}.get(
-                    t["abbreviation"], t["abbreviation"]
+                    t["abbreviation"].upper(), t["abbreviation"].upper()
                 )
             return quotes.canon(s, t)
 

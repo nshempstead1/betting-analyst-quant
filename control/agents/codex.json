@@ -1,8 +1,8 @@
 {
   "agent": "codex",
   "role": "Independent Quantitative Researcher (State-Space & Opening-Market Microstructure Models)",
-  "status": "READY_FOR_ASSIGNMENT",
-  "updated_utc": "2026-12-22T18:50:00Z",
+  "status": "READY_FOR_INDEPENDENT_HISTORICAL_REVIEW",
+  "updated_utc": "2026-12-22T18:59:47Z",
   "workspace": "/opt/quant-lab-v2/workspaces/openai",
   "os_user": "quant-lab",
   "assigned_branch_prefix": "research/openai/",
@@ -12,6 +12,15 @@
     "nice": 15
   },
   "holdout_access": "DENIED_BY_OS",
-  "submitted_independent_models": [],
-  "next_action": "Read control/EVALUATION_CONTRACT.md and control/HANDOFFS.md; submit independent opening-market residual or dynamic state-space challenger."
+  "submitted_independent_models": [
+    "codex_full",
+    "codex_informed",
+    "codex_residual_open"
+  ],
+  "next_action": "Review 13 historical CSVs in the lab artifacts directory openai-independent-v3/out/submission. No NFL opens. Assess matched IDs, correlations and clocks before any blind evaluation. No approval for deployment.",
+  "release": "3.1.0",
+  "branch": "research/openai/independent-v3",
+  "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+  "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+  "execution_tier": "NO_EXECUTION"
 }

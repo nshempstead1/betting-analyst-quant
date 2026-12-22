@@ -310,8 +310,16 @@ def _collect_public_polymarket_depth_and_trades(
                 last_trade_px = m.get("lastTradePrice") or (book_depth or {}).get("last_trade_px")
                 shares_traded = (book_depth or {}).get("shares_traded")
 
-                # Skip completely unpriced prop shells to prevent multi-GB bloat of null records
-                if not is_game_mkt and ws is None and book_depth is None and best_bid is None and best_ask is None:
+                # Skip completely unpriced prop/alt shells to prevent multi-GB bloat of null records
+                # (100% of main lines and 100% of priced/depth/traded markets are preserved)
+                if (
+                    not is_main_mkt
+                    and ws is None
+                    and book_depth is None
+                    and best_bid is None
+                    and best_ask is None
+                    and last_trade_px is None
+                ):
                     continue
 
                 rec = {

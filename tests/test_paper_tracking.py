@@ -1,4 +1,17 @@
-"""Unit tests enforcing every DEC-011 recording rule in control/PAPER_TRACKING.md."""
+"""Comprehensive regression tests for DEC-011 Official Model Plays, Settlement & CLV Engine.
+
+Covers every defect and verification requirement:
+1. Automatic settlement: WON / LOST / PUSH / VOID across ML (incl. OT), Spread, Total,
+   Alternate lines, Player Props (Polymarket official resolution), postponements & cancellations.
+2. Withdrawn selections remain permanently counted AND automatically graded on original terms.
+3. Post-start durable persistence (`LATE_PERSISTENCE`, OpenAI synthetic defect) and full
+   chronological ordering (`CHRONOLOGY_VIOLATION`).
+4. Stale quote detection (`STALE_QUOTE`) and pre-issuance live Polymarket book refresh + edge recompute.
+5. Independent pre-start CLV capture (strictly `closing_quote_utc < scheduled_start_utc`; missing CLV = None).
+6. Duplicate prevention, opposite-side deduplication, consensus/disagreement tracking, and
+   dashboard scoreboard reconciliation (Daily / Weekly / Monthly / All-Time).
+7. Hard refusal if `POLYMARKET_LIVE_TRADING=1`.
+"""
 
 from __future__ import annotations
 
@@ -7,122 +20,298 @@ import os
 import pathlib
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from betting_analyst.paper_tracking import (
-    DEC_011_CUTOVER_UTC,
+    _refresh_play_quote_before_issue,
+    capture_clv_and_settle,
     compute_paper_scoreboard,
+    evaluate_record_integrity,
+    grade_play_from_pm_market,
+    grade_play_from_scores,
     record_durable_issues,
     run_paper_tracking_tick,
 )
 
 
 class TestPaperTrackingDEC011(unittest.TestCase):
-    def test_replay_adds_no_duplicate_and_withdrawn_play_stays_counted(self) -> None:
-        play_a = {
+    def test_post_start_durable_persistence_fails_pregame_validation(self) -> None:
+        """Reproduces OpenAI synthetic test: pregame issue_utc + post-start durable_write_utc."""
+        rec = {
+            "provider": "codex",
+            "model_version": "codex_nhl_informed_paper_v4.1",
+            "sport": "NHL",
+            "selection": "STL ML (YES)",
+            "side": "YES",
+            "displayed_price": 0.40,
+            "probability": 0.48,
+            "feature_availability_utc": "2026-12-22T20:20:00Z",
+            "prediction_utc": "2026-12-22T20:25:00Z",
+            "quote_utc": "2026-12-22T20:58:00Z",
+            "issue_utc": "2026-12-22T20:59:00Z",          # pre-start!
+            "durable_write_utc": "2026-12-22T21:00:05Z",  # AFTER 21:00 start!
+            "scheduled_start_utc": "2026-12-22T21:00:00Z",
+        }
+        flags, qage = evaluate_record_integrity(rec)
+        self.assertIn("LATE_PERSISTENCE", flags)
+        self.assertNotIn("LATE_ISSUE", flags)
+        self.assertEqual(qage, 60.0)
+
+        with tempfile.TemporaryDirectory() as td:
+            pdir = pathlib.Path(td)
+            record_durable_issues(
+                paper_dir=pdir,
+                plays=[rec],
+                durable_write_utc="2026-12-22T21:00:05Z",
+            )
+            sb = compute_paper_scoreboard(paper_dir=pdir, prod_data_dir=pdir, as_of_utc="2026-12-22T21:05:00Z")
+            # Retained in total official ledger, excluded from pregame_valid_totals!
+            self.assertEqual(sb["windows"]["all_time"]["totals"]["issued_plays"], 1)
+            self.assertEqual(sb["windows"]["all_time"]["totals"]["late_persistence_exceptions"], 1)
+            self.assertEqual(sb["windows"]["all_time"]["pregame_valid_totals"]["issued_plays"], 0)
+
+    def test_chronology_violation_and_stale_quote_detection(self) -> None:
+        stale_and_bad_order = {
+            "provider": "antigravity",
+            "model_version": "ncaaf_v4",
+            "sport": "NCAAF",
+            "selection": "TOL ML (YES)",
+            "side": "YES",
+            "displayed_price": 0.25,
+            "probability": 0.35,
+            "feature_availability_utc": "2026-12-22T20:40:00Z",
+            "prediction_utc": "2026-12-22T20:30:00Z",  # prediction BEFORE feature availability -> violation!
+            "quote_utc": "2026-12-22T18:01:59Z",       # > 2h stale!
+            "issue_utc": "2026-12-22T20:45:52Z",
+            "durable_write_utc": "2026-12-22T20:45:53Z",
+            "scheduled_start_utc": "2026-12-22T22:00:00Z",
+        }
+        flags, qage = evaluate_record_integrity(stale_and_bad_order)
+        self.assertIn("STALE_QUOTE", flags)
+        self.assertIn("CHRONOLOGY_VIOLATION", flags)
+        self.assertGreater(qage, 9000.0)
+
+    def test_live_quote_refresh_recomputes_edge_and_rejects_nonqualifying(self) -> None:
+        cand = {
+            "provider": "claude",
+            "model_version": "nhl_fundamental_v3.0",
+            "sport": "NHL",
+            "event_slug": "nhl-stl-tb-2026-12-22",
+            "market_slug": "tsc-nhl-stl-tb-2026-12-22-5pt5",
+            "side": "YES",
+            "line": 5.5,
+            "probability": 0.60,
+            "displayed_price": 0.50,
+            "quote_utc": "2026-12-22T18:00:00Z",
+            "issue_utc": "2026-12-22T20:45:00Z",
+        }
+        # Live book moved to 0.59 ask -> after fee (~0.0168), net edge = -0.0068 < 0.02 -> rejected!
+        cache_bad = {
+            "tsc-nhl-stl-tb-2026-12-22-5pt5": {
+                "yes_bid": 0.58,
+                "yes_ask": 0.59,
+                "yes_bid_size": 100.0,
+                "yes_ask_size": 250.0,
+                "no_bid": 0.41,
+                "no_ask": 0.42,
+                "no_bid_size": 250.0,
+                "no_ask_size": 100.0,
+                "quote_utc": "2026-12-22T20:55:00Z",
+                "quote_source": "polymarket_us_public_book_live",
+            }
+        }
+        res_bad = _refresh_play_quote_before_issue(
+            cand, min_edge=0.02, existing_ids=set(), book_cache=cache_bad, refresh_live_books=True
+        )
+        self.assertIsNone(res_bad)
+
+        # Live book at 0.52 ask -> after fee (~0.0173), net edge = +0.0627 >= 0.02 -> accepted with live size & quote!
+        cache_good = {
+            "tsc-nhl-stl-tb-2026-12-22-5pt5": {
+                "yes_bid": 0.51,
+                "yes_ask": 0.52,
+                "yes_bid_size": 120.0,
+                "yes_ask_size": 310.0,
+                "no_bid": 0.48,
+                "no_ask": 0.49,
+                "no_bid_size": 310.0,
+                "no_ask_size": 120.0,
+                "quote_utc": "2026-12-22T20:55:00Z",
+                "quote_source": "polymarket_us_public_book_live",
+            }
+        }
+        res_good = _refresh_play_quote_before_issue(
+            cand, min_edge=0.02, existing_ids=set(), book_cache=cache_good, refresh_live_books=True
+        )
+        self.assertIsNotNone(res_good)
+        self.assertEqual(res_good["displayed_price"], 0.52)
+        self.assertEqual(res_good["ask_size"], 310.0)
+        self.assertEqual(res_good["quote_source"], "polymarket_us_public_book_live")
+        self.assertGreater(res_good["edge"], 0.05)
+
+    def test_automatic_settlement_rules_ml_spread_total_push_void_ot_and_props(self) -> None:
+        # 1. ML OT win
+        ml_play = {"market": "ML", "side": "NO", "home_team": "TBL", "away_team": "STL", "selection": "TBL ML (NO)"}
+        self.assertEqual(grade_play_from_scores(ml_play, home_score=4, away_score=3, game_status="F/OT"), "WON")
+        self.assertEqual(grade_play_from_scores(ml_play, home_score=3, away_score=4, game_status="FINAL"), "LOST")
+
+        # 2. Spread exact PUSH vs cover vs loss
+        sp_play = {"market": "SPREAD", "side": "NO", "home_team": "UCF", "away_team": "MINN", "selection": "UCF -3.0 (NO)", "line": 3.0}
+        self.assertEqual(grade_play_from_scores(sp_play, home_score=27, away_score=24, game_status="FINAL"), "PUSH")
+        self.assertEqual(grade_play_from_scores(sp_play, home_score=28, away_score=24, game_status="FINAL"), "WON")
+        self.assertEqual(grade_play_from_scores(sp_play, home_score=26, away_score=24, game_status="FINAL"), "LOST")
+
+        # 3. Total exact PUSH vs over vs under
+        tot_play = {"market": "TOTAL", "side": "YES", "selection": "Over 150.0 (YES)", "line": 150.0}
+        self.assertEqual(grade_play_from_scores(tot_play, home_score=78, away_score=72, game_status="FINAL"), "PUSH")
+        self.assertEqual(grade_play_from_scores(tot_play, home_score=79, away_score=72, game_status="FINAL"), "WON")
+        self.assertEqual(grade_play_from_scores(tot_play, home_score=77, away_score=72, game_status="FINAL"), "LOST")
+
+        # 4. Postponement / Cancellation -> VOID
+        self.assertEqual(grade_play_from_scores(ml_play, home_score=0, away_score=0, game_status="STATUS_POSTPONED"), "VOID")
+        self.assertEqual(grade_play_from_scores(tot_play, home_score=None, away_score=None, game_status="CANCELED"), "VOID")
+
+        # 5. Player Prop official Polymarket resolution (WON / LOST / PUSH / VOID)
+        prop_play = {"market": "PROP", "side": "YES", "selection": "Jordan Love PASS_ATT >=36 (YES)"}
+        self.assertEqual(grade_play_from_pm_market(prop_play, {"settled": True, "winningOutcome": "YES"}), "WON")
+        self.assertEqual(grade_play_from_pm_market(prop_play, {"settled": True, "winningOutcome": "NO"}), "LOST")
+        self.assertEqual(grade_play_from_pm_market(prop_play, {"settled": True, "settlementPrice": 0.5}), "PUSH")
+        self.assertEqual(grade_play_from_pm_market(prop_play, {"status": "VOIDED"}), "VOID")
+
+    def test_withdrawn_play_stays_counted_gets_clv_and_grades_on_original_terms_plus_consensus(self) -> None:
+        play_codex = {
             "provider": "codex",
             "model_version": "codex_nhl_informed_paper_v4.1",
             "model_sha256": "deadbeef",
             "sport": "NHL",
             "event_id": "2026020590",
             "event_slug": "nhl-stl-tb-2026-12-22",
+            "home_team": "TBL",
+            "away_team": "STL",
             "market": "ML",
             "market_slug": "aec-nhl-stl-tb-2026-12-22",
             "side": "YES",
             "selection": "STL ML (YES)",
-            "displayed_price": 0.34,
+            "displayed_price": 0.40,
+            "fee": 0.0167,
             "price_type": "bestAsk",
-            "probability": 0.42,
-            "edge": 0.06,
-            "quote_utc": "2026-12-22T20:30:00Z",
+            "probability": 0.48,
+            "edge": 0.0633,
+            "quote_utc": "2026-12-22T20:34:00Z",
             "data_cutoff_utc": "2026-12-22T20:25:00Z",
             "issue_utc": "2026-12-22T20:35:00Z",
-            "scheduled_start_utc": "2026-12-23T00:00:00Z",
+            "scheduled_start_utc": "2026-12-22T21:00:00Z",
         }
-        play_b = dict(
-            play_a,
+        play_claude_agree = dict(
+            play_codex,
             provider="claude",
             model_version="nhl_fundamental_v3.0",
-            probability=0.41,
+            probability=0.47,
         )
+        play_ag_disagree = dict(
+            play_codex,
+            provider="antigravity",
+            model_version="nhl_v8",
+            market_slug="aec-nhl-bos-nyi-2026-12-22",
+            home_team="NYI",
+            away_team="BOS",
+            side="NO",
+            selection="NYI ML (NO)",
+            displayed_price=0.50,
+            fee=0.0174,
+        )
+        play_claude_opp = dict(
+            play_ag_disagree,
+            provider="claude",
+            model_version="nhl_fundamental_v3.0",
+            side="YES",
+            selection="BOS ML (YES)",
+            displayed_price=0.50,
+        )
+
         with tempfile.TemporaryDirectory() as td:
-            pdir = pathlib.Path(td)
-            # First scan writes both provider plays (same market_slug + side -> 2 provider plays, 1 unique exposure!)
+            root = pathlib.Path(td)
+            pdir = root / "paper"
+            hdir = root / "holdout"
+            (hdir / "2026-12-22").mkdir(parents=True)
+
+            # Seed pre-start holdout quote (20:58Z < 21:00Z) AND post-start quote (21:05Z -> MUST BE IGNORED!)
+            (hdir / "2026-12-22" / "polymarket_orderbooks_and_trades.jsonl").write_text(
+                json.dumps({
+                    "market_slug": "aec-nhl-stl-tb-2026-12-22",
+                    "captured_utc": "2026-12-22T20:58:00Z",
+                    "scheduled_start_utc": "2026-12-22T21:00:00Z",
+                    "best_bid": 0.44,
+                    "best_ask": 0.46,
+                }) + "\n" + json.dumps({
+                    "market_slug": "aec-nhl-stl-tb-2026-12-22",
+                    "captured_utc": "2026-12-22T21:05:00Z",
+                    "scheduled_start_utc": "2026-12-22T21:00:00Z",
+                    "best_bid": 0.80,
+                    "best_ask": 0.82,
+                }) + "\n",
+                encoding="utf-8",
+            )
+
+            # 1. Record 4 plays (2 agreeing on STL, 2 disagreeing on BOS vs NYI)
             r1 = record_durable_issues(
                 paper_dir=pdir,
-                plays=[play_a, play_b],
+                plays=[play_codex, play_claude_agree, play_ag_disagree, play_claude_opp],
                 durable_write_utc="2026-12-22T20:35:05Z",
             )
-            self.assertEqual(r1["new_unique_writes"], 2)
-            self.assertEqual(r1["duplicate_skips"], 0)
+            self.assertEqual(r1["new_unique_writes"], 4)
 
-            # Exact replay adds ZERO duplicates
-            r2 = record_durable_issues(
+            # 2. Replay adds ZERO duplicates
+            r_dup = record_durable_issues(
                 paper_dir=pdir,
-                plays=[play_a, play_b],
+                plays=[play_codex, play_claude_agree],
                 durable_write_utc="2026-12-22T20:40:00Z",
             )
-            self.assertEqual(r2["new_unique_writes"], 0)
-            self.assertEqual(r2["duplicate_skips"], 2)
+            self.assertEqual(r_dup["new_unique_writes"], 0)
+            self.assertEqual(r_dup["duplicate_skips"], 2)
 
-            # Subsequent scan drops play_a before game start -> WITHDRAWN appended, still counted!
-            r3 = record_durable_issues(
+            # 3. Withdraw play_codex before start
+            r_wd = record_durable_issues(
                 paper_dir=pdir,
                 plays=[],
                 active_scope=("codex", "codex_nhl_informed_paper_v4.1", "NHL"),
                 durable_write_utc="2026-12-22T20:50:00Z",
                 detect_withdrawals=True,
             )
-            self.assertEqual(r3["withdrawn_events"], 1)
+            self.assertEqual(r_wd["withdrawn_events"], 1)
 
-            sb = compute_paper_scoreboard(
-                paper_dir=pdir,
-                prod_data_dir=pdir,
-                as_of_utc="2026-12-22T20:55:00Z",
-            )
-            tot = sb["windows"]["all_time"]["totals"]
-            self.assertEqual(tot["issued_plays"], 2)
-            self.assertEqual(tot["unique_exposures"], 1)  # unique exposure separate from provider totals!
-            self.assertEqual(tot["withdrawn_plays"], 1)   # withdrawn play remains counted!
-            self.assertIsNone(tot["avg_clv_cents"])        # missing CLV is None, never 0.0!
+            # 4. Run automatic CLV capture + settlement after games finish (mocking Polymarket resolution)
+            mock_res = {
+                "aec-nhl-stl-tb-2026-12-22": {"settled": True, "winningOutcome": "YES"},
+                "aec-nhl-bos-nyi-2026-12-22": {"settled": True, "winningOutcome": "NO"},
+            }
+            with patch("betting_analyst.paper_tracking.fetch_pm_us_market_status", side_effect=lambda slug, **kw: mock_res.get(slug)), \
+                 patch("betting_analyst.paper_tracking._fetch_espn_final_scores", return_value=[]):
+                st = capture_clv_and_settle(
+                    paper_dir=pdir,
+                    holdout_root=hdir,
+                    now_dt=datetime(2026, 12, 22, 23, 30, 0, tzinfo=timezone.utc),
+                    enable_network=True,
+                )
+            self.assertEqual(st["clv_captured_new"], 2)   # Only STL market had pre-start holdout quote!
+            self.assertEqual(st["settled_new"], 4)        # Including the WITHDRAWN Codex play!
 
-    def test_flags_late_and_unpriced_plays_and_excludes_from_pregame_valid(self) -> None:
-        late_play = {
-            "provider": "antigravity",
-            "model_version": "ncaab_v12",
-            "sport": "NCAAB",
-            "event_id": "g1",
-            "market": "SPREAD",
-            "market_slug": "asc-1",
-            "side": "YES",
-            "selection": "Team A -3.5",
-            "displayed_price": 0.52,
-            "probability": 0.60,
-            "issue_utc": "2026-12-22T21:05:00Z",
-            "scheduled_start_utc": "2026-12-22T21:00:00Z",
-        }
-        unpriced_play = dict(
-            late_play,
-            event_id="g2",
-            market_slug="asc-2",
-            displayed_price=None,
-            issue_utc="2026-12-22T20:30:00Z",
-            scheduled_start_utc="2026-12-22T23:00:00Z",
-        )
-        with tempfile.TemporaryDirectory() as td:
-            pdir = pathlib.Path(td)
-            res = record_durable_issues(
-                paper_dir=pdir,
-                plays=[late_play, unpriced_play],
-                durable_write_utc="2026-12-22T21:05:01Z",
-            )
-            self.assertEqual(res["new_unique_writes"], 2)
-            self.assertEqual(res["timing_exceptions"], 1)
-            self.assertEqual(res["unpriced_plays"], 1)
-
-            sb = compute_paper_scoreboard(paper_dir=pdir, prod_data_dir=pdir, as_of_utc="2026-12-22T21:06:00Z")
-            self.assertEqual(sb["windows"]["all_time"]["totals"]["issued_plays"], 2)
-            self.assertEqual(sb["windows"]["all_time"]["pregame_valid_totals"]["issued_plays"], 0)
+            sb = compute_paper_scoreboard(paper_dir=pdir, prod_data_dir=pdir, as_of_utc="2026-12-22T23:31:00Z")
+            all_t = sb["windows"]["all_time"]
+            self.assertIn("monthly", sb["windows"])
+            self.assertEqual(all_t["totals"]["issued_plays"], 4)
+            self.assertEqual(all_t["totals"]["withdrawn_plays"], 1)
+            self.assertEqual(all_t["totals"]["wins"], 3)
+            self.assertEqual(all_t["totals"]["losses"], 1)
+            self.assertEqual(all_t["totals"]["open_plays"], 0)
+            # Pre-start mid = 0.45 vs orig 0.40 -> +5.0c CLV (NOT +41c from post-start 0.81 quote!)
+            self.assertAlmostEqual(all_t["totals"]["avg_clv_cents"], 5.0, places=2)
+            self.assertEqual(all_t["totals"]["clv_n"], 2)
+            # Consensus vs Disagreement breakdown reconciled!
+            self.assertEqual(all_t["consensus_disagreement"]["consensus_2_agents"]["wins"], 2)
+            self.assertEqual(all_t["consensus_disagreement"]["disagreement_opposite_sides"]["wins"], 1)
+            self.assertEqual(all_t["consensus_disagreement"]["disagreement_opposite_sides"]["losses"], 1)
 
     def test_refuses_live_trading_env(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -164,20 +164,26 @@
     ]
   },
   "centralized_raw_warehouse": {
-    "release_id": "raw_v1_20261222T212405Z",
-    "published_utc": "2026-12-22T21:24:05Z",
+    "release_id": "raw_v2_20261222T213826Z_228356",
+    "prior_verified_releases": [
+      "raw_v2_20261222T213738Z_483395",
+      "raw_v2_20261222T213600Z_619619"
+    ],
+    "storage_mode": "CONTENT_ADDRESSED_IMMUTABLE_OBJECTS (objects/sha256/<ab>/<sha256>.parquet chmod 0440 + atomic normalized/ symlinks)",
+    "published_utc": "2026-12-22T21:38:26Z",
     "server_path": "/opt/quant-lab-v2/raw_warehouse/",
-    "permissions": "0750 root:quant-lab (read-only for Claude Code & Codex; verified write-denied)",
-    "daily_refresh_cron": "/etc/cron.d/quant-v2-raw-warehouse-daily (12:30 UTC daily, nice -n 15, POLARS_MAX_THREADS=1)",
-    "total_datasets": 402,
-    "total_rows": 76735707,
-    "normalized_mb": 2393.19,
-    "total_disk_gb": 5.0,
+    "permissions": "0750 root:quant-lab (read-only for Claude Code & Codex; verified 404/404 independent SHA-256 + row reproduction as quant-lab)",
+    "daily_refresh_cron": "/etc/cron.d/quant-v2-raw-warehouse-daily (12:30 UTC daily, nice -n 15, POLARS_MAX_THREADS=1; preserves all unchanged historical datasets, enforces live ETag/SHA-256 freshness, blocks promotion on any error)",
+    "total_datasets": 404,
+    "total_rows": 78045598,
+    "normalized_mb": 2411.21,
+    "total_disk_gb": 5.5,
     "free_disk_remaining_gb": 107.0,
+    "row_sum_reconciled": true,
     "contamination_guard": "src/betting_analyst/raw_data_warehouse.py::load_fundamental_parquet() (T05 enforced; vendor_derived isolated)",
     "sports_coverage": {
       "NFL": {"seasons": "2016-2026 (11)", "rows": 3597625, "sources": ["nflverse_pbp", "nflverse_pbp_participation", "nflverse_snap_counts", "nflverse_injuries", "nflverse_depth_charts", "nflverse_roster_weekly", "nflverse_rosters", "nflverse_stats_player_week", "nflverse_schedules"]},
-      "NHL": {"seasons": "2015-2027 (12 MP / 11 PBP)", "rows": 6960180, "sources": ["moneypuck_shots (xG isolated)", "sdv_nhl_pbp", "nhl_api_shifts (16-game pilot)"]},
+      "NHL": {"seasons": "2015-2027 (12 MP / 11 PBP / 2025-26 Shifts)", "rows": 8257486, "sources": ["moneypuck_shots (xG isolated)", "sdv_nhl_pbp", "nhl_api_shifts (2025: 1,394/1,394 games 1,061,857 rows; 2026: 328 games 248,034 rows)"]},
       "NBA": {"seasons": "2016-2027 (12)", "rows": 14856831, "sources": ["sdv_espn_pbp", "sdv_nba_stats_pbp", "sdv_espn_player_box", "sdv_espn_team_box", "sdv_espn_schedules"]},
       "NCAAB": {"seasons": "2016-2027 (12)", "rows": 47326303, "sources": ["sdv_espn_pbp", "sdv_espn_player_box", "sdv_espn_team_box", "sdv_espn_schedules", "cbbd_recruiting_players", "cbbd_rosters", "cbbd_teams", "cbbd_venues"]},
       "NCAAF": {"seasons": "2016-2026 (11)", "rows": 4007353, "sources": ["sdv_espn_pbp", "sdv_espn_schedules", "cfbd_games", "cfbd_drives", "cfbd_coaches", "cfbd_recruiting_teams", "cfbd_recruiting_players", "cfbd_transfer_portal", "cfbd_returning_production", "cfbd_rosters", "cfbd_teams_fbs", "cfbd_venues"]}

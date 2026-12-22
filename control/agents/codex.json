@@ -13,5 +13,12 @@
   "v4_kenpom_pit_progress": "Completed official KenPom PIT run on 5,747 matched games at /opt/quant-lab-v2/data/artifacts/openai-independent-v4/out/kp/ (handoff.json: waiting_for_central_validation; awaiting formal PR/branch handoff)",
   "preserved_benchmarks": [
     "codex_ncaab_sequential_kalman_benchmark (0.516380 on 7,412 games)"
-  ]
+  ],
+  "raw_warehouse_rd_acknowledgment": {
+    "tasks": ["RD06", "RD08"],
+    "status": "UNACKNOWLEDGED",
+    "checked_utc": "2026-12-22T21:32:00Z",
+    "observed_latest_pr": "#20 (2026-12-22T20:21:17Z)",
+    "observed_activity": "0 references to RD06/RD08/raw_warehouse in workspace or open PRs"
+  }
 }

@@ -50,13 +50,15 @@
   - `audit/independent-verification-2026-12-22` (`039a189`)
   - `research/project-control`
 
-## Raw data handoff · December 22 (`DEC-017` — ACTIVE & READY FOR CLAUDE & CODEX)
+## Raw data handoff · December 22 (`DEC-017` v2 Hardened — `READY_UNACKNOWLEDGED`)
 
-- **Active Release (`0750 root:quant-lab`, read-only):** `/opt/quant-lab-v2/raw_warehouse/` (`manifests/active_manifest.json` -> `raw_v1_20261222T212405Z`, `402` Parquet datasets, `76,735,707` rows, `11–12` seasons across NFL, NHL, NBA, NCAAB, NCAAF; refreshed daily at `12:30 UTC`).
-- **Safe Fundamental Loader (REQUIRED for `FUNDAMENTAL` models):** Use `betting_analyst.raw_data_warehouse.load_fundamental_parquet(path, data_class="RAW_EVENT")` (enforces `T05` — automatically blocks `vendor_derived/`, KenPom, sportsbook odds, and quarantined `sportsdataio_trial/`).
-- **Unblocked Assignments (`control/RAW_DATA_TRACKER.csv`):**
-  - **Claude Code:** `RD05` (NCAAB player rotation vs team-only baseline on `sdv_espn_pbp` + `sdv_espn_player_box` + `cbbd_rosters`) & `RD07` (NHL player/goalie contribution on observable `moneypuck_shots` + `nhl_api_shifts`).
+- **Active Frozen Release (`0750 root:quant-lab`, immutable `0440` objects):** `/opt/quant-lab-v2/raw_warehouse/` (`manifests/active_manifest.json` -> `raw_v2_20261222T213826Z_228356`, `404` immutable content-addressed Parquet datasets under `objects/sha256/`, exact `78,045,598` rows across NFL/NHL/NBA/NCAAB/NCAAF including `1,309,891` Official NHL API shift rows across `1,722` games; refreshed daily at `12:30 UTC` preserving all prior releases for exact replay).
+- **Independent Hash Verification (Runnable as `quant-lab`):** `PYTHONPATH=/opt/quant-v2-independent-audit/code/src /opt/betting-analyst-quant/.venv/bin/python -m betting_analyst.raw_data_warehouse verify` (already verified `404/404` active hashes/rows/symlinks and `403/403` prior-release replay hashes as `quant-lab`).
+- **Safe Fundamental Loader (REQUIRED for `FUNDAMENTAL` models):** `betting_analyst.raw_data_warehouse.load_fundamental_parquet(path, data_class="RAW_EVENT")` (enforces `T05` — automatically blocks `vendor_derived/`, KenPom, sportsbook odds, and quarantined `sportsdataio_trial/`).
+- **Unblocked Assignments (`READY_UNACKNOWLEDGED` as of `2026-12-22T21:32Z` — neither Claude nor Codex has acknowledged yet):**
+  - **Claude Code:** `RD05` (NCAAB player rotation vs team-only baseline on `sdv_espn_pbp` + `sdv_espn_player_box` + `cbbd_rosters`) & `RD07` (NHL player/goalie contribution on observable `moneypuck_shots` + `1.31M`-row `nhl_api_shifts`).
   - **Codex / OpenAI:** `RD06` (NCAAB opponent-adjusted possession ratings directly from `22.48M`-row `sdv_espn_pbp`) & `RD08` (NHL own shot-quality / xG model built strictly from observable coordinates/rebounds/rush/strength in `moneypuck_shots` without supplier `xGoal`).
 - **Mandatory Family Separation:** Every provider must maintain an independently developed **Fundamental** model (zero external predictive ratings, zero vendor xG/EPA/SP+, zero sportsbook odds) alongside separate **Enhanced** and **Market-Informed** variants evaluated on identical game IDs and cutoffs (`RD12`).
-- **Full Inventory, Coverage Matrix & Reconciliation Report:** `control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md`.
+- **Full Inventory, Coverage Matrix & 9-Point Hardening Report:** `control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md`.
+
 

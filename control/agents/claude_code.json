@@ -21,5 +21,12 @@
   "prospective_blind_registered": [
     "blind_claude_nhl_v3_0 (nhl_fundamental_v3.0, SHA-256 74843dea..., 11 sealed pre-game forecasts on 2026-12-22)"
   ],
+  "raw_warehouse_rd_acknowledgment": {
+    "tasks": ["RD05", "RD07"],
+    "status": "UNACKNOWLEDGED",
+    "checked_utc": "2026-12-22T21:32:00Z",
+    "observed_latest_commit": "7eba333 (2026-12-22T20:24:04Z)",
+    "observed_activity": "Running exp004_nba_fundamental.py; 0 references to RD05/RD07/raw_warehouse in workspace"
+  },
   "cron_governance": "Standalone /etc/cron.d/claude-v3-prospective retired & consolidated into centralized /etc/cron.d/quant-v2-blind-prospective-inference (15:05 & 21:05 UTC)"
 }

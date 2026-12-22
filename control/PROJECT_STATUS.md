@@ -1,15 +1,15 @@
 # Quant V2 Multi-Agent Research Platform — Project Status
 
-**Last Updated (UTC):** `2026-12-22T21:27:00Z`  
+**Last Updated (UTC):** `2026-12-22T21:40:00Z`  
 **Control Branch:** `research/project-control` (based on `audit/independent-verification-2026-12-22` @ `039a189`)  
 **Production Branch:** `deploy/prod` @ `c6bf977` (**READ-ONLY DASHBOARD & DEC-011 TRACKING ONLY — `POLYMARKET_LIVE_TRADING=0`, ZERO AUTOMATED ORDERS**)  
 **Server:** Hetzner `seeker-02` (`4 vCPU`, `7.6 GiB RAM`, `107 GB` free disk)
 
 ---
 
-## Centralized Raw Sports Data Warehouse (`DEC-017`) — ACTIVE (`raw_v1_20261222T212405Z`)
+## Centralized Raw Sports Data Warehouse (`DEC-017` v2 Hardened) — ACTIVE (`raw_v2_20261222T213826Z_228356`)
 
-**LIVE & VERIFIED (`76,735,707` rows · `402` Zstd Parquet datasets · `5.0 GB` disk / `107 GB` free · `0` errors · `0750 root:quant-lab` read-only for Claude Code & Codex).** Acquired `11–12` seasons across **NFL, NHL, NBA, NCAAB, and NCAAF** with immutable raw payloads, strict `T05` isolation of vendor metrics (`vendor_derived/`), `99.92%–100.0%` PBP-vs-box reconciliation, verified NCAAB substitution (`401851487`) & NHL goalie-change/empty-net (`2025020045` + `12,585` NHL API shifts) pilots, and `12:30 UTC` daily incremental cron. `RD01–RD04`, `RD09–RD11`, `RD13–RD14` **DONE**; `RD05–RD08` **READY** for Claude & Codex fundamental modeling. See [RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md](evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md) and [RAW_DATA_TRACKER.csv](RAW_DATA_TRACKER.csv).
+**LIVE & INDEPENDENTLY VERIFIED (`78,045,598` exact reconciled rows · `404` immutable content-addressed Zstd Parquet datasets · `5.5 GB` disk / `107 GB` free · `0` errors).** Hardened before scheduled daily refresh with immutable `objects/sha256/` storage (`0440`), atomic symlink switching & rollback, historical dataset preservation on `--daily-only` (`370` carried forward + `34` live-checked), strict promotion blocking on any error, expanded Official NHL API shift charts (`1,394/1,394` 2025 games + `328` 2026 games = `1,309,891` shift rows inside manifest), and **`404/404` independent SHA-256 + row-count verification as unprivileged `quant-lab`** (plus `403/403` bit-for-bit replay of prior release `raw_v2_20261222T213600Z_619619`). `RD05–RD08` are `READY_UNACKNOWLEDGED` (neither Claude nor Codex has yet acknowledged; Claude currently running `exp004_nba_fundamental.py`). See [RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md](evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md).
 
 ## Model Plays & Records (DEC-011) — December 22, 2026
 

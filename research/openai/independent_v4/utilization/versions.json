@@ -1,0 +1,62 @@
+{
+  "NBA": {
+    "directory": "NBA-2026-12-22T232109.574624+0000",
+    "hashes": {
+      "enhanced.json": "5c0ff9c32d307bd34dd8273559cd7353188b30107e50897b4c963b010c2ce20b",
+      "enhanced.receipt": "fc763a509e519ebfaee9dbdaffc9fd9c5ac6a52e1210462e2e28cb67573b34dc",
+      "fundamental.json": "4db94ad6eb02dfbfe2eba2d4470342ee8a6ea7b397db950a386200e67392ec88",
+      "fundamental.receipt": "9edd0ff06805fc7a8d25d68f80682d94a519bc44108ac998c03bbf9cdb602fe0",
+      "history.parquet": "a7a7ed8b7a95967c942e25db4516a352826d22c45ec990c88af1f71750aee95e",
+      "informed.json": "7ff1e5f4554988761c49c5b0cc0d141ea31a9d97aca9a57e72c5c28bb63ad541",
+      "informed.receipt": "ed6e0a50d1b99839457963d6077bd7336ee95e8820b966e29e1647a20b6d3bc8"
+    }
+  },
+  "NCAAB": {
+    "directory": "NCAAB-2026-12-22T232056.832874+0000",
+    "hashes": {
+      "enhanced.json": "b74c5fbc60ed5a034eb3cad0eac9320e6f225b5786d62313b78d130654213d32",
+      "enhanced.receipt": "78a642a00d43a61dad75e9e961b4f3bd67f463fb3a2667031a0ac3a90763163d",
+      "fundamental.json": "4c037f3411e3a2ee20535fc16d09f91874bfd666ec4e0ea89180e28491cfe12f",
+      "fundamental.receipt": "3cec241343a7e9c9ea6a89011c636dc4b9b26cd2c6a6140b7ed5adf009fc4f93",
+      "history.parquet": "0c63b9a0a370c249d9472f9fe5dc967170e343c7b366d9e4275a952de8a4a808",
+      "informed.json": "10c6eb1da6714b0ec0b70b15f0476c04288f7db758ccd2a4f8ca1a9179d3baf8",
+      "informed.receipt": "001b977ba6ef748438a2b872becd00c72f8df24a246cd77d9003f6b5f88b9f36"
+    }
+  },
+  "NCAAF": {
+    "directory": "NCAAF-2026-12-22T232131.647526+0000",
+    "hashes": {
+      "enhanced.json": "e7f2d255b93021f8245c34e6059af02c44f34c004cd451e281362ab822448e6d",
+      "enhanced.receipt": "8f96ff22e8865e0fea1753fa2a1ca45830231d8e9534078b5ea1d80566f1ae37",
+      "fundamental.json": "a856fbc6aa96b4bf5cd0ed6fb47cce40a42a6ca8857654320821e57cae3efd3d",
+      "fundamental.receipt": "7e8651140f92c69438f54846fbe79cc96eedef439df896a78ba69cec4f9c1aa8",
+      "history.parquet": "7123e4915414aebbc7eb908e408074a25fd5dfb9f5fbe8609240c4cc09ad611d",
+      "informed.json": "f94d6887e8419c4e849814a98dda0e45f61a82e350e725a621b032b093963f7e",
+      "informed.receipt": "779b63b2c8d120859df64700e7181e539ec0d9744978afe4948b9995eb0ce184"
+    }
+  },
+  "NFL": {
+    "directory": "NFL-2026-12-22T232113.235119+0000",
+    "hashes": {
+      "enhanced.json": "38690ddd0da81809eb8873efcaf3fac3f5b6f5e4cf2c21bea55cedcb25ea7406",
+      "enhanced.receipt": "03e33d3c62feec5ab5c6787d90e54b0dcb06f7ade1d9ac8cb01ded1b38874f11",
+      "fundamental.json": "4f8b3afc6aa7061eba0d7159c66c5f9c886d1b9d91696cd9409961386e9803e1",
+      "fundamental.receipt": "7637efa45f54369483a0dc122d41253573dce634f01dee72fdaaa6eaf4420931",
+      "history.parquet": "fd84910906dc58a2e07fb0ef869c433e147b9c30dbf26bd63d2cd54bad00df40",
+      "informed.json": "93b0c9675d6a2180875e8b7e70c48c57cdab60535977f7125929081ac408397f",
+      "informed.receipt": "8820bb305ee61618bae89a663d40b39618d7f4dedbee7d7c0f95ae8efba228d3"
+    }
+  },
+  "NHL": {
+    "directory": "NHL-2026-12-22T232107.308385+0000",
+    "hashes": {
+      "enhanced.json": "a97c243bcdeea91c823079ad7e816f07902435a1deab91e4f5f4f4735951b881",
+      "enhanced.receipt": "ae5cf58e54d24d3d3e495b824af60c4eda7365584f80e162d67e47feeb0b5f7b",
+      "fundamental.json": "56afc6f8fa09422b1b342104ff9935a6bc57f4194fc6a38a67ca4d79c239ade2",
+      "fundamental.receipt": "bb1c265243b516149aac8b5fa37bee45b7888b45487a6fe9adb3fa9f4e533005",
+      "history.parquet": "5b33c8bfd9eab0580ec90780a66ecdf182aada5f229233c8a2e3e744dba5b73e",
+      "informed.json": "142d3bdc8ccb65604a7edb8e600c5632b45a569435467c1b9cc3ed9dd2ac1939",
+      "informed.receipt": "33bbfb11f375bf329c25d0dafaf237eca047547c02d980e48f26f56da8fb144a"
+    }
+  }
+}

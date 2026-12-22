@@ -9,7 +9,7 @@
 
 ## Live paper tracking — December 22, 2026
 
-**Owner approved.** Server activation still needs evidence for each provider. [DEC-011 recording rules and checks](PAPER_TRACKING.md) apply from the decision forward.
+**ACTIVE & VERIFIED ON LIVE DASHBOARD (`deploy/prod` @ `6cb5db7`, read-only / zero automated orders).** [DEC-011 recording rules](PAPER_TRACKING.md) are live via `/api/paper-tracking`, the `Live Paper` dashboard tab (Daily / Weekly / All-Time by agent, sport, market, and model version), and `/etc/cron.d/quant-v2-paper-tracking` (15-min evaluator cron). First verified receipt (`2026-12-22T20:49Z`): **`712` forecasts, `379` issued plays (`297` unique exposures), `0` timing/unpriced exceptions, `0` duplicates on replay** — see [DEC011_LIVE_PAPER_RECEIPT_2026-12-22.md](evaluations/DEC011_LIVE_PAPER_RECEIPT_2026-12-22.md).
 
 ## Executive Snapshot
 | Workstream | Owner | Status | Key Artifact / Verification |

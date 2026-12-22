@@ -1,6 +1,6 @@
 # Quant V2 Multi-Agent Research Platform — Project Status
 
-**Last Updated (UTC):** `2026-12-22T20:00:00Z`  
+**Last Updated (UTC):** `2026-12-22T20:14:00Z`  
 **Control Branch:** `research/project-control` (based on `audit/independent-verification-2026-12-22` @ `039a189`)  
 **Production Branch:** `deploy/prod` @ `d7d7fa2` (**FROZEN — DO NOT MERGE OR DEPLOY WITHOUT EXPLICIT OWNER APPROVAL**)  
 **Server:** Hetzner `seeker-02` (`4 vCPU`, `7.6 GiB RAM`, `113 GB` free disk)
@@ -12,8 +12,9 @@
 |---|---|---|---|
 | Forensic Audit & Remediation (Phases 1–10) | Antigravity | **COMPLETED (Verified)** | `audit/independent-verification-2026-12-22` (`039a189`); `176/176` unit tests pass; `verify_audit_package.py` **2,845/2,845** independent checks across 52 experiments |
 | Centralized Project Control Hub | Antigravity | **ACTIVE** | `research/project-control` → `control/*` + `/opt/quant-lab-v2/control/` (read-only for `quant-lab`) |
-| Isolated Read-Only Prospective Holdout Collector | Antigravity | **ACTIVE (15-min Cron)** | `/opt/quant-lab-v2/prospective_holdout/` (`chmod 700 root:root`); 4 runs logged (`18:55:15Z`–`19:15:02Z`), 0 paid credits |
-| **Official KenPom API PIT Integration & NCAAB Eval** | Antigravity | **VERIFIED (Personal Non-Commercial Only)** | All 9 official endpoints verified; `186` sanitized prior-day archive dates (`2025-11-08..2026-12-20`) + preseason `2025–2027` stored privately in `/opt/quant-lab-v2/data/kenpom_official/` (13 retrospective fields stripped, `6/6` leakage regression tests pass); full evaluation in `control/evaluations/INDEPENDENT_KENPOM_NCAAB_EVALUATION.md`. Server `/etc/polymarket-quant-kenpom.env` awaits owner entry for daily server-side sync. |
+| Isolated Read-Only Prospective Holdout Collector | Antigravity | **ACTIVE (15-min Cron)** | `/opt/quant-lab-v2/prospective_holdout/` (`chmod 700 root:root`); 4+ runs logged, 0 paid credits |
+| **Official KenPom API PIT Integration & NCAAB Eval** | Antigravity | **ACTIVE & VERIFIED (Personal Non-Commercial)** | `/etc/polymarket-quant-kenpom.env` (`0600 root:root`) verified `HTTP 200`; `188` sanitized prior-day archive dates (`2025-11-08..2026-12-22`) + preseason `2025–2027` in `/opt/quant-lab-v2/data/kenpom_official/` (13 retrospective fields stripped, daily `13:00 UTC` cron active); evaluation in `control/evaluations/INDEPENDENT_KENPOM_NCAAB_EVALUATION.md` |
+| **SportsDataIO Trial Integration** | Antigravity | **AUTHENTICATED (Strictly Isolated Trial)** | `/etc/polymarket-quant-sportsdataio.env` (`0600 root:root`) verified `HTTP 200` across `NBA, NHL, NFL, CBB, CFB`; trial data isolated at `/opt/quant-lab-v2/data/sportsdataio_trial/` (`0700 root:root`) |
 | **Codex V3.1 Independent Submission** | Codex (OpenAI) | **INDEPENDENTLY VERIFIED — NHL REGISTERED FOR BLIND EVAL** | PR #18 (`23d4c345`) + `research/openai/independent-v3` (`5d890dc2` / `3078182`); **13/13** private exports preserved & SHA-256 verified (`max_diff <= 5.0e-7`); full report in `control/evaluations/INDEPENDENT_EVALUATION_CODEX_V3_1.md` |
 | **Claude Code Independent V3 Development** | Claude Code | **ACTIVE DEVELOPMENT (Contract Unblocked)** | `nshempstead1/betting-analyst-quant-claude` branch `research/claude/independent-v3` (`ae685d4`), `/opt/quant-lab-v2/workspaces/claude/independent-v3`; `EXP-001` complete (`nhl_fundamental_v3.0`, `0.67384` vs close `0.66996` on 2,624 test games), `exp002_nhl_carry_calibration.py` running; contract v2.0 delivered & read |
 | Antigravity Differentiated Reference Baselines | Antigravity | **FROZEN REFERENCE** | `research/challengers/` (`developer="antigravity"`, `is_independent_provider_submission=false`) |

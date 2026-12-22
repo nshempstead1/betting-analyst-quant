@@ -186,30 +186,19 @@ def _fetch_espn_injuries_cached(
 # ---------------------------------------------------------------------------
 # 1. NFL Live Kickoff Weather (Open-Meteo, 100% Free & Keyless)
 # ---------------------------------------------------------------------------
-def fetch_nfl_kickoff_weather(
-    home_team: str,
+def _fetch_open_meteo_hourly(
+    lat: float,
+    lon: float,
+    cache_key: str,
+    *,
     game_start_utc: str | None = None,
     cache_dir: str | Path = DEFAULT_CACHE_DIR,
     ttl_seconds: int = 3600,
     timeout: int = 10,
 ) -> dict[str, Any]:
-    """Fetch live hourly kickoff temperature (F), wind (mph), and precip (mm) for an NFL stadium."""
-    h = normalize_team_code("NFL", home_team)
-    info = NFL_STADIUMS.get(h)
-    if not info:
-        return {}
-    lat, lon, is_dome = info
-    if is_dome:
-        return {
-            "is_dome": 1,
-            "wind_mph": 0.0,
-            "temp_f": 70.0,
-            "precip_mm": 0.0,
-            "source": "dome",
-            "note": "Dome",
-        }
-
-    cache_path = Path(cache_dir) / f"pregame_weather_nfl_{h.lower()}.json"
+    """Fetch free Open-Meteo hourly forecast at (lat, lon) closest to game_start_utc."""
+    safe_key = re.sub(r"[^a-z0-9_]+", "_", str(cache_key).lower()).strip("_") or "loc"
+    cache_path = Path(cache_dir) / f"pregame_weather_{safe_key}.json"
     hourly = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
     if not isinstance(hourly, dict):
         try:
@@ -278,6 +267,39 @@ def fetch_nfl_kickoff_weather(
         "source": "open_meteo",
         "note": "Weather: " + ", ".join(note_parts),
     }
+
+
+def fetch_nfl_kickoff_weather(
+    home_team: str,
+    game_start_utc: str | None = None,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 3600,
+    timeout: int = 10,
+) -> dict[str, Any]:
+    """Fetch live hourly kickoff temperature (F), wind (mph), and precip (mm) for an NFL stadium."""
+    h = normalize_team_code("NFL", home_team)
+    info = NFL_STADIUMS.get(h)
+    if not info:
+        return {}
+    lat, lon, is_dome = info
+    if is_dome:
+        return {
+            "is_dome": 1,
+            "wind_mph": 0.0,
+            "temp_f": 70.0,
+            "precip_mm": 0.0,
+            "source": "dome",
+            "note": "Dome",
+        }
+    return _fetch_open_meteo_hourly(
+        lat,
+        lon,
+        f"nfl_{h.lower()}",
+        game_start_utc=game_start_utc,
+        cache_dir=cache_dir,
+        ttl_seconds=ttl_seconds,
+        timeout=timeout,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -534,10 +556,281 @@ def fetch_nhl_goalie_impacts(
         out[tc] = {
             "starter": starter,
             "backup": backup,
+            "all_goalies": { _norm_player_name(g["name"]): g for g in glist },
             "top_goalie_out": top_out["name"] if top_out else None,
             "baseline_starter_gsax": round(float(top_out["gsax_pg"] if top_out else starter["gsax_pg"]), 3),
             "league_sv": round(league_sv, 4),
         }
+    return out
+
+
+def fetch_nhl_confirmed_starters(
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 900,
+    timeout: int = 12,
+) -> dict[str, dict[str, Any]]:
+    """Fetch live Confirmed/Likely NHL starting goalies from DailyFaceoff's public Next.js payload.
+
+    Returns mapping keyed by canonical NHL team code ->
+      {goalie, norm_name, status ('Confirmed'|'Likely'|'Unconfirmed'), prob, opponent, date_gmt}.
+    Gracefully returns {} on any network or parsing error.
+    """
+    cache_path = Path(cache_dir) / "pregame_nhl_confirmed_starters.json"
+    cached = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+    if isinstance(cached, dict):
+        return cached
+
+    try:
+        hdr = {
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
+            "Accept": "text/html,application/json",
+        }
+        resp = requests.get("https://www.dailyfaceoff.com/starting-goalies", headers=hdr, timeout=timeout)
+        resp.raise_for_status()
+        m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', resp.text, flags=re.S)
+        if not m:
+            return {}
+        nd = json.loads(m.group(1))
+        games = ((nd.get("props") or {}).get("pageProps") or {}).get("data") or []
+    except Exception:
+        return {}
+
+    out: dict[str, dict[str, Any]] = {}
+    for g in games:
+        if not isinstance(g, dict):
+            continue
+        h_raw = str(g.get("homeTeamAbbreviation") or g.get("homeTeamName") or "").strip()
+        a_raw = str(g.get("awayTeamAbbreviation") or g.get("awayTeamName") or "").strip()
+        ht = normalize_team_code("NHL", h_raw)
+        at = normalize_team_code("NHL", a_raw)
+        if not ht or not at:
+            continue
+        date_gmt = str(g.get("dateGmt") or "").strip()
+        for side_tc, opp_tc, name_k, status_k in (
+            (ht, at, "homeGoalieName", "homeNewsStrengthName"),
+            (at, ht, "awayGoalieName", "awayNewsStrengthName"),
+        ):
+            gname = str(g.get(name_k) or "").strip()
+            if not gname:
+                continue
+            st_raw = str(g.get(status_k) or "").strip()
+            st_low = st_raw.lower()
+            if "confirm" in st_low:
+                prob, status_lbl = 0.98, "Confirmed"
+            elif "likely" in st_low or "expect" in st_low:
+                prob, status_lbl = 0.82, "Likely"
+            else:
+                prob, status_lbl = 0.0, st_raw or "Unconfirmed"
+            out[side_tc] = {
+                "goalie": gname,
+                "norm_name": _norm_player_name(gname),
+                "status": status_lbl,
+                "prob": prob,
+                "opponent": opp_tc,
+                "date_gmt": date_gmt,
+            }
+
+    if out:
+        _write_json_cache(cache_path, out)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 3b. NCAAF Live Kickoff Weather (ESPN Venues + Open-Meteo) & ESPN Injuries
+# ---------------------------------------------------------------------------
+def _geocode_city_cached(
+    city: str,
+    state: str = "",
+    country: str = "US",
+    *,
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    timeout: int = 10,
+) -> tuple[float, float] | None:
+    """Resolve (city, state, country) -> (lat, lon) via free Open-Meteo geocoding (permanently cached)."""
+    c_clean = str(city or "").strip()
+    s_clean = str(state or "").strip().upper()
+    if not c_clean:
+        return None
+    key = f"{c_clean.lower()}|{s_clean.lower()}|{str(country or 'US').strip().lower()}"
+    cache_path = Path(cache_dir) / "pregame_city_coords.json"
+    coords_db: dict[str, list[float]] = {}
+    if cache_path.exists():
+        try:
+            loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                coords_db = loaded
+        except Exception:
+            coords_db = {}
+
+    if key in coords_db and isinstance(coords_db[key], list) and len(coords_db[key]) == 2:
+        return float(coords_db[key][0]), float(coords_db[key][1])
+
+    try:
+        params: dict[str, Any] = {"name": c_clean, "count": 6, "language": "en"}
+        if str(country or "").strip().upper() in {"", "US", "USA", "UNITED STATES"}:
+            params["countryCode"] = "US"
+        resp = requests.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params=params,
+            headers=HTTP_HEADERS,
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        results = (resp.json() or {}).get("results") or []
+    except Exception:
+        return None
+
+    if not results:
+        return None
+
+    chosen = results[0]
+    if s_clean:
+        for cand in results:
+            admin1 = str(cand.get("admin1") or "").upper()
+            if s_clean == admin1 or s_clean in admin1:
+                chosen = cand
+                break
+    lat = chosen.get("latitude")
+    lon = chosen.get("longitude")
+    if lat is None or lon is None:
+        return None
+    coords_db[key] = [round(float(lat), 4), round(float(lon), 4)]
+    _write_json_cache(cache_path, coords_db)
+    return float(lat), float(lon)
+
+
+def fetch_ncaaf_pregame_weather_map(
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 3600,
+    timeout: int = 12,
+) -> dict[str, dict[str, Any]]:
+    """Fetch upcoming NCAAF kickoff weather (including neutral-site Bowl/CFP stadiums) via ESPN + Open-Meteo.
+
+    Keyed by both `AWAY@HOME` and `HOME@AWAY` (canonical NCAAF team codes) so neutral-site
+    team ordering mismatches still resolve cleanly.
+    """
+    cache_path = Path(cache_dir) / "pregame_ncaaf_weather_map.json"
+    cached = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+    if isinstance(cached, dict):
+        return cached
+
+    try:
+        resp = requests.get(
+            "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard",
+            params={"limit": 100},
+            headers=HTTP_HEADERS,
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        events = (resp.json() or {}).get("events") or []
+    except Exception:
+        return {}
+
+    out: dict[str, dict[str, Any]] = {}
+    for ev in events:
+        comps = ev.get("competitions") or []
+        if not comps:
+            continue
+        comp = comps[0]
+        status_state = str(((comp.get("status") or {}).get("type") or {}).get("state") or "").lower()
+        if status_state == "post":
+            continue
+        teams: dict[str, str] = {}
+        for c in comp.get("competitors") or []:
+            ha = str(c.get("homeAway") or "").lower()
+            ab = str((c.get("team") or {}).get("abbreviation") or "").upper().strip()
+            if ha in {"home", "away"} and ab:
+                teams[ha] = ab
+        if "home" not in teams or "away" not in teams:
+            continue
+
+        venue = comp.get("venue") or {}
+        indoor = bool(venue.get("indoor", False))
+        vname = str(venue.get("fullName") or "").strip()
+        kick_utc = str(comp.get("date") or ev.get("date") or "").strip()
+
+        if indoor:
+            wx: dict[str, Any] = {
+                "is_dome": 1,
+                "wind_mph": 0.0,
+                "temp_f": 70.0,
+                "precip_mm": 0.0,
+                "venue": vname,
+                "source": "dome",
+                "note": f"Dome ({vname})" if vname else "Dome",
+            }
+        else:
+            addr = venue.get("address") or {}
+            city = str(addr.get("city") or "").strip()
+            state = str(addr.get("state") or "").strip()
+            country = str(addr.get("country") or "US").strip()
+            latlon = _geocode_city_cached(city, state, country, cache_dir=cache_dir, timeout=timeout)
+            if not latlon:
+                continue
+            lat, lon = latlon
+            wx = _fetch_open_meteo_hourly(
+                lat,
+                lon,
+                f"ncaaf_{city}_{state}",
+                game_start_utc=kick_utc,
+                cache_dir=cache_dir,
+                ttl_seconds=ttl_seconds,
+                timeout=timeout,
+            )
+            if not wx:
+                continue
+            wx["venue"] = vname
+
+        out[f"{teams['away']}@{teams['home']}"] = wx
+        out[f"{teams['home']}@{teams['away']}"] = wx
+
+    if out:
+        _write_json_cache(cache_path, out)
+    return out
+
+
+def fetch_ncaaf_injury_notes(
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 1800,
+    timeout: int = 12,
+) -> dict[str, str]:
+    """Fetch ESPN NCAAF injury notes keyed by canonical team abbreviation."""
+    cache_path = Path(cache_dir) / "pregame_injuries_ncaaf.json"
+    cached = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+    if isinstance(cached, dict):
+        return cached
+
+    try:
+        resp = requests.get(
+            "https://site.api.espn.com/apis/site/v2/sports/football/college-football/injuries",
+            headers=HTTP_HEADERS,
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        payload = resp.json() or {}
+    except Exception:
+        return {}
+
+    out: dict[str, str] = {}
+    for blk in payload.get("injuries") or []:
+        t_ab = str(((blk.get("team") or {}).get("abbreviation")) or "").upper().strip()
+        if not t_ab:
+            continue
+        notes: list[str] = []
+        for item in blk.get("injuries") or []:
+            ath = item.get("athlete") or {}
+            name = str(ath.get("displayName") or "").strip()
+            pos = str((ath.get("position") or {}).get("abbreviation") or "").upper().strip()
+            st = str(item.get("status") or "").strip()
+            cm = str(item.get("shortComment") or "").strip()
+            mp = _status_miss_probability(st, cm)
+            if name and mp >= 0.30:
+                tag = "Out" if mp >= 0.90 else ("Dbt" if mp >= 0.65 else "Q")
+                notes.append(f"{pos + ' ' if pos else ''}{name} ({tag})")
+        if notes:
+            out[t_ab] = "; ".join(notes[:3])
+
+    _write_json_cache(cache_path, out)
     return out
 
 
@@ -664,10 +957,64 @@ def load_pregame_intel(
     if s == "NBA":
         return {"sport": s, "nba_injuries": fetch_nba_injury_impacts(cache_dir=cache_dir)}
     if s == "NHL":
-        return {"sport": s, "nhl_goalies": fetch_nhl_goalie_impacts(cache_dir=cache_dir)}
+        return {
+            "sport": s,
+            "nhl_goalies": fetch_nhl_goalie_impacts(cache_dir=cache_dir),
+            "nhl_confirmed_starters": fetch_nhl_confirmed_starters(cache_dir=cache_dir),
+        }
     if s == "NFL":
         return {"sport": s, "nfl_injuries": fetch_nfl_injury_impacts(cache_dir=cache_dir)}
+    if s == "NCAAF":
+        return {
+            "sport": s,
+            "ncaaf_weather": fetch_ncaaf_pregame_weather_map(cache_dir=cache_dir),
+            "ncaaf_injuries": fetch_ncaaf_injury_notes(cache_dir=cache_dir),
+        }
     return {"sport": s}
+
+
+def _resolve_nhl_side_goalie(
+    team_code: str,
+    opp_code: str,
+    rest_days: float,
+    g_info: dict[str, Any],
+    confirmed_map: dict[str, dict[str, Any]],
+) -> tuple[float, float, dict[str, Any], str]:
+    """Resolve expected NHL goalie GSAx, delta vs baseline starter, mixture dict, and note label."""
+    st_g = float(g_info["starter"]["gsax_pg"])
+    bk_g = float(g_info["backup"]["gsax_pg"])
+    base_g = float(g_info.get("baseline_starter_gsax", st_g))
+    all_g = g_info.get("all_goalies") or {}
+
+    conf = confirmed_map.get(team_code)
+    conf_prob = float(conf.get("prob", 0.0)) if isinstance(conf, dict) else 0.0
+    conf_opp = str(conf.get("opponent") or "").upper() if isinstance(conf, dict) else ""
+    if conf and conf_prob >= 0.70 and (not conf_opp or conf_opp == opp_code):
+        c_norm = str(conf.get("norm_name") or "")
+        c_name = str(conf.get("goalie") or "Goalie")
+        c_stat = all_g.get(c_norm)
+        c_gsax = float(c_stat["gsax_pg"]) if isinstance(c_stat, dict) else -0.12
+        # Alternative goalie for the remaining (1 - conf_prob) probability mass
+        alt_gsax = bk_g if c_norm == _norm_player_name(g_info["starter"]["name"]) else st_g
+        exp_gsax = conf_prob * c_gsax + (1.0 - conf_prob) * alt_gsax
+        mix = {
+            "starter_gsax": round(c_gsax, 3),
+            "backup_gsax": round(alt_gsax, 3),
+            "backup_prob": round(1.0 - conf_prob, 3),
+        }
+        g_label = f"{c_name} ({conf.get('status', 'Confirmed')})"
+        return exp_gsax, exp_gsax - base_g, mix, g_label
+
+    if rest_days <= 1.0:
+        bk_prob = 0.80
+        exp_gsax = bk_prob * bk_g + (1.0 - bk_prob) * st_g
+        g_label = f"{g_info['backup']['name']} (B2B)"
+    else:
+        bk_prob = 0.0
+        exp_gsax = st_g
+        g_label = str(g_info["starter"]["name"])
+    mix = {"starter_gsax": round(st_g, 3), "backup_gsax": round(bk_g, 3), "backup_prob": bk_prob}
+    return exp_gsax, exp_gsax - base_g, mix, g_label
 
 
 def build_auto_game_override(
@@ -723,6 +1070,32 @@ def build_auto_game_override(
         if abs(a_adj) >= 0.25:
             auto["away_score_adj_pts"] = round(a_adj, 2)
 
+    elif s == "NCAAF":
+        wx_map = bundle.get("ncaaf_weather") or {}
+        wx = wx_map.get(f"{away_team}@{home_team}") or wx_map.get(f"{home_team}@{away_team}")
+        if isinstance(wx, dict):
+            auto["is_dome"] = int(wx.get("is_dome", 0))
+            auto["wind_mph"] = float(wx.get("wind_mph", 0.0))
+            auto["temp_f"] = float(wx.get("temp_f", 65.0))
+            if wx.get("note"):
+                note_parts.append(str(wx["note"]))
+            if not auto["is_dome"]:
+                w_mph = float(wx.get("wind_mph", 0.0))
+                t_f = float(wx.get("temp_f", 60.0))
+                p_mm = float(wx.get("precip_mm", 0.0))
+                wind_drag = max(0.0, w_mph - 13.0) * 0.16
+                precip_drag = min(1.5, p_mm * 0.35) if p_mm >= 1.0 else 0.0
+                cold_drag = 0.45 if t_f <= 25.0 else 0.0
+                per_team_drag = round(min(3.5, wind_drag + precip_drag + cold_drag), 2)
+                if per_team_drag >= 0.30:
+                    auto["home_score_adj_pts"] = -per_team_drag
+                    auto["away_score_adj_pts"] = -per_team_drag
+        cfb_inj = bundle.get("ncaaf_injuries") or {}
+        if cfb_inj.get(home_team):
+            note_parts.append(f"{home_team} Inj: {cfb_inj[home_team]}")
+        if cfb_inj.get(away_team):
+            note_parts.append(f"{away_team} Inj: {cfb_inj[away_team]}")
+
     elif s == "NBA":
         nba_inj = bundle.get("nba_injuries") or {}
         h_inj = nba_inj.get(home_team) or {}
@@ -747,25 +1120,15 @@ def build_auto_game_override(
 
     elif s == "NHL":
         nhl_g = bundle.get("nhl_goalies") or {}
+        confirmed_map = bundle.get("nhl_confirmed_starters") or {}
         hg_info = nhl_g.get(home_team)
         ag_info = nhl_g.get(away_team)
         g_notes: list[str] = []
         if hg_info:
-            st_g = float(hg_info["starter"]["gsax_pg"])
-            bk_g = float(hg_info["backup"]["gsax_pg"])
-            base_g = float(hg_info.get("baseline_starter_gsax", st_g))
-            if home_rest <= 1.0:
-                bk_prob = 0.80
-                h_gsax = bk_prob * bk_g + (1.0 - bk_prob) * st_g
-                g_label = f"{hg_info['backup']['name']} (B2B)"
-            else:
-                bk_prob = 0.0
-                h_gsax = st_g
-                g_label = str(hg_info["starter"]["name"])
-            # Apply ONLY the incremental delta vs baseline starter (rolling starter GSAx is already
-            # trained into nhl_v4's home_goalie_gsax_pre feature — avoid double-counting!)
-            h_delta_gsax = h_gsax - base_g
-            auto["home_goalie_mixture"] = {"starter_gsax": round(st_g, 3), "backup_gsax": round(bk_g, 3), "backup_prob": bk_prob}
+            h_gsax, h_delta_gsax, h_mix, g_label = _resolve_nhl_side_goalie(
+                home_team, away_team, home_rest, hg_info, confirmed_map
+            )
+            auto["home_goalie_mixture"] = h_mix
             if abs(h_delta_gsax) >= 0.03:
                 # Positive goalie upgrade lowers away expected goals; backup downgrade raises away expected goals
                 auto["away_score_adj_pts"] = round(float(np.clip(-h_delta_gsax, -0.38, 0.38)), 3)
@@ -773,19 +1136,10 @@ def build_auto_game_override(
             if hg_info.get("top_goalie_out"):
                 g_notes.append(f"{home_team} #1G {hg_info['top_goalie_out']} OUT")
         if ag_info:
-            st_g = float(ag_info["starter"]["gsax_pg"])
-            bk_g = float(ag_info["backup"]["gsax_pg"])
-            base_g = float(ag_info.get("baseline_starter_gsax", st_g))
-            if away_rest <= 1.0:
-                bk_prob = 0.80
-                a_gsax = bk_prob * bk_g + (1.0 - bk_prob) * st_g
-                g_label = f"{ag_info['backup']['name']} (B2B)"
-            else:
-                bk_prob = 0.0
-                a_gsax = st_g
-                g_label = str(ag_info["starter"]["name"])
-            a_delta_gsax = a_gsax - base_g
-            auto["away_goalie_mixture"] = {"starter_gsax": round(st_g, 3), "backup_gsax": round(bk_g, 3), "backup_prob": bk_prob}
+            a_gsax, a_delta_gsax, a_mix, g_label = _resolve_nhl_side_goalie(
+                away_team, home_team, away_rest, ag_info, confirmed_map
+            )
+            auto["away_goalie_mixture"] = a_mix
             if abs(a_delta_gsax) >= 0.03:
                 auto["home_score_adj_pts"] = round(float(np.clip(-a_delta_gsax, -0.38, 0.38)), 3)
             g_notes.append(f"{away_team}:{g_label} ({a_gsax:+.2f}" + (f", Δ{a_delta_gsax:+.2f})" if abs(a_delta_gsax) >= 0.03 else ")"))

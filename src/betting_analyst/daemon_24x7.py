@@ -131,6 +131,16 @@ def run_morning_refresh_and_grade() -> dict[str, Any]:
     except Exception as exc:
         summary["errors"].append(f"past_close_odds: {exc}")
 
+    # Official KenPom API daily sync (runs automatically whenever KENPOM_API_KEY is set in env)
+    try:
+        from betting_analyst.kenpom_api import sync_kenpom_api
+
+        kp_res = sync_kenpom_api()
+        if kp_res.get("ok"):
+            summary["kenpom_api_sync"] = {"teams": kp_res.get("teams"), "date_utc": kp_res.get("date_utc")}
+    except Exception as exc:
+        summary["errors"].append(f"kenpom_api: {exc}")
+
     for sp in SUPPORTED_SPORTS:
         ldg = default_ledger_path(sp)
         if ldg.exists():

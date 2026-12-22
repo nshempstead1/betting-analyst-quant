@@ -1093,6 +1093,15 @@ def _build_latest_sport_state(
             kenpom_ratings = load_optional_kenpom_csv(kp_path, known_ncaab)
             if kenpom_ratings:
                 kenpom_source = "KenPom"
+        if not kenpom_ratings:
+            try:
+                from betting_analyst.kenpom_api import fetch_cbbd_adjusted_ratings_cached
+
+                kenpom_ratings = fetch_cbbd_adjusted_ratings_cached(known_ncaab, cache_dir=DEFAULT_CACHE_DIR)
+                if kenpom_ratings:
+                    kenpom_source = "CBBD_Adj"
+            except Exception:
+                pass
         if not kenpom_ratings and bool(ext_cfg.get("auto_espn_bpi_fallback", True)):
             kenpom_ratings = fetch_espn_ncaab_bpi_cached(known_ncaab)
             if kenpom_ratings:
@@ -2100,9 +2109,13 @@ def run_paper_snapshot(
     if s == "NBA" and pregame_intel.get("nba_injuries"):
         anchor_tags.append(f"NBAInj={len(pregame_intel['nba_injuries'])} teams")
     elif s == "NHL" and pregame_intel.get("nhl_goalies"):
-        anchor_tags.append(f"NHLGoalies={len(pregame_intel['nhl_goalies'])} teams")
+        n_conf = sum(1 for v in (pregame_intel.get("nhl_confirmed_starters") or {}).values() if float(v.get("prob", 0.0)) >= 0.70)
+        anchor_tags.append(f"NHLGoalies={len(pregame_intel['nhl_goalies'])} teams ({n_conf} conf/likely)")
     elif s == "NFL":
         anchor_tags.append(f"NFLWeather+Inj={len(pregame_intel.get('nfl_injuries') or {})} teams")
+    elif s == "NCAAF":
+        n_wx = len(pregame_intel.get("ncaaf_weather") or {}) // 2
+        anchor_tags.append(f"NCAAFWeather={n_wx} games")
     anchor_str = f" | Anchors: {', '.join(anchor_tags)}" if anchor_tags else ""
     print(f"\n[Polymarket US {s}] Model={model_ver} | Fetched {len(events)} live upcoming game events @ {now_utc}{anchor_str}")
 

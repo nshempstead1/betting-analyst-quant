@@ -1,15 +1,15 @@
 # Quant V2 Multi-Agent Research Platform — Project Status
 
-**Last Updated (UTC):** `2026-12-22T20:35:00Z`  
+**Last Updated (UTC):** `2026-12-22T21:10:00Z`  
 **Control Branch:** `research/project-control` (based on `audit/independent-verification-2026-12-22` @ `039a189`)  
-**Production Branch:** `deploy/prod` @ `d7d7fa2` (**FROZEN — DO NOT MERGE OR DEPLOY WITHOUT EXPLICIT OWNER APPROVAL**)  
+**Production Branch:** `deploy/prod` @ `c6bf977` (**READ-ONLY DASHBOARD & DEC-011 TRACKING ONLY — `POLYMARKET_LIVE_TRADING=0`, ZERO AUTOMATED ORDERS**)  
 **Server:** Hetzner `seeker-02` (`4 vCPU`, `7.6 GiB RAM`, `113 GB` free disk)
 
 ---
 
-## Live paper tracking — December 22, 2026
+## Model Plays & Records (DEC-011) — December 22, 2026
 
-**ACTIVE & VERIFIED ON LIVE DASHBOARD (`deploy/prod` @ `6cb5db7`, read-only / zero automated orders).** [DEC-011 recording rules](PAPER_TRACKING.md) are live via `/api/paper-tracking`, the `Live Paper` dashboard tab (Daily / Weekly / All-Time by agent, sport, market, and model version), and `/etc/cron.d/quant-v2-paper-tracking` (15-min evaluator cron). First verified receipt (`2026-12-22T20:49Z`): **`712` forecasts, `379` issued plays (`297` unique exposures), `0` timing/unpriced exceptions, `0` duplicates on replay** — see [DEC011_LIVE_PAPER_RECEIPT_2026-12-22.md](evaluations/DEC011_LIVE_PAPER_RECEIPT_2026-12-22.md).
+**ACTIVE & VERIFIED ON LIVE DASHBOARD (`deploy/prod` @ `c6bf977`, read-only / zero automated orders).** Upgraded `Live Paper` -> **`Model Plays & Records`** tab (`GET /api/paper-tracking` HTTP `200`) with automatic multi-market settlement (Polymarket US resolution + ESPN public scoreboards, incl. OT/PUSH/VOID/Props and withdrawn plays), independent pre-start CLV capture (`prestart_quote_tape.jsonl` capturing `123` upcoming live books + holdout tape), pre-issuance live book refresh & `STALE_QUOTE` flagging, OpenAI `LATE_PERSISTENCE` / chronology enforcement, Daily/Weekly/Monthly/All-Time windows, Consensus & Disagreement performance, and Original vs Current vs Closing odds. All `379` initial official plays preserved intact (`385` total official plays, `302` unique exposures, `9` withdrawn retained, `231` transparently flagged `STALE_QUOTE`, `0` timing/persistence/unpriced exceptions; `5`-min evaluator cron). Full QC investigation of NCAAF/NCAAB play counts & live ESPN settlement verification in [DEC011_QC_SETTLEMENT_AND_REMEDIATION_REPORT.md](evaluations/DEC011_QC_SETTLEMENT_AND_REMEDIATION_REPORT.md).
 
 ## Executive Snapshot
 | Workstream | Owner | Status | Key Artifact / Verification |

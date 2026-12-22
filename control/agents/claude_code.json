@@ -1,0 +1,17 @@
+{
+  "agent": "claude_code",
+  "role": "Independent Quantitative Researcher (Bayesian Hierarchical & Player-Impact Models)",
+  "status": "READY_FOR_ASSIGNMENT",
+  "updated_utc": "2026-12-22T18:50:00Z",
+  "workspace": "/opt/quant-lab-v2/workspaces/claude",
+  "os_user": "quant-lab",
+  "assigned_branch_prefix": "research/claude/",
+  "compute_cap": {
+    "max_vcpu": 1,
+    "max_ram_gib": 1.5,
+    "nice": 15
+  },
+  "holdout_access": "DENIED_BY_OS",
+  "submitted_independent_models": [],
+  "next_action": "Read control/EVALUATION_CONTRACT.md and control/HANDOFFS.md; submit independent NCAAB/NHL/NBA challenger with prefix-invariance verification."
+}

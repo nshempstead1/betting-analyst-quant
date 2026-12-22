@@ -1,0 +1,124 @@
+{
+  "schema_version": "2.0",
+  "updated_utc": "2026-12-22T18:50:00Z",
+  "historical_reconstructed_datasets": {
+    "NFL": {
+      "path": "/opt/betting-analyst-quant/data/cache/nfl_games.csv",
+      "rows": 1917,
+      "sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "min_date": "2020-09-10",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ]
+    },
+    "NBA": {
+      "path": "/opt/betting-analyst-quant/data/cache/nba_games.csv",
+      "rows": 5358,
+      "sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "min_date": "2022-10-18",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ]
+    },
+    "NHL": {
+      "path": "/opt/betting-analyst-quant/data/cache/nhl_games.csv",
+      "rows": 5837,
+      "sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "min_date": "2022-10-07",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ]
+    },
+    "NCAAB": {
+      "path": "/opt/betting-analyst-quant/data/cache/ncaab_games.csv",
+      "rows": 13781,
+      "sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "min_date": "2024-11-04",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2025,
+        2026,
+        2027
+      ]
+    },
+    "NCAAF": {
+      "path": "/opt/betting-analyst-quant/data/cache/ncaaf_games.csv",
+      "rows": 4573,
+      "sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "min_date": "2022-08-27",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ]
+    }
+  },
+  "historical_market_odds": {
+    "NBA": {
+      "path": "/opt/betting-analyst-quant/data/cache/past_close_odds_nba.jsonl",
+      "rows": 5358,
+      "open_close": true
+    },
+    "NHL": {
+      "path": "/opt/betting-analyst-quant/data/cache/past_close_odds_nhl.jsonl",
+      "rows": 5837,
+      "open_close": true
+    },
+    "NCAAB": {
+      "path": "/opt/betting-analyst-quant/data/cache/past_close_odds_ncaab.jsonl",
+      "rows": 13591,
+      "open_close": true
+    },
+    "NCAAF": {
+      "path": "/opt/betting-analyst-quant/data/cache/past_close_odds_ncaaf.jsonl",
+      "rows": 4573,
+      "open_close": true
+    },
+    "NFL": {
+      "path": "/opt/betting-analyst-quant/data/cache/nfl_games.csv",
+      "rows": 1917,
+      "open_close": false,
+      "note": "closing odds only via nflverse"
+    }
+  },
+  "protected_prospective_holdout": {
+    "path": "/opt/quant-lab-v2/prospective_holdout/",
+    "access": "root-only (chmod 700)",
+    "verification_tier": "TIMESTAMP_VERIFIED_PROSPECTIVE",
+    "streams": [
+      "sportsbook_odds_horizons.jsonl",
+      "polymarket_orderbooks_and_trades.jsonl",
+      "availability_injuries_goalies.jsonl",
+      "weather_forecasts.jsonl",
+      "actual_start_times.jsonl"
+    ]
+  },
+  "unavailable_historical_sources": [
+    "pinnacle_historical_timestamped",
+    "circa_historical_timestamped",
+    "espn_fpi_bpi_historical_timestamped",
+    "kenpom_historical_point_in_time",
+    "kalshi_historical_orderbooks",
+    "verified_live_exchange_fills"
+  ]
+}

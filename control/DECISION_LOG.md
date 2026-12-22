@@ -1,0 +1,11 @@
+# Architecture & Governance Decision Log
+
+| ID | Date (UTC) | Decision | Rationale & Evidence | Status |
+|---|---|---|---|---|
+| **DEC-001** | `2026-12-22` | Freeze `deploy/prod` (`d7d7fa2`) — no merges or deploys during audit & challenger reset | Independent audit revealed Vegas MAE push-exclusion bias (`+0.234` pts NFL), `724` post-start Arena rows, `52.82%` CLV coverage, `524` incomplete 3-LLM markets, and `0.999+` provider duplication. | **ACTIVE** |
+| **DEC-002** | `2026-12-22` | Retire duplicate `ConfigurableEnsemble` JSON configs for Claude/OpenAI/Gemini across NFL/NBA/NHL/NCAAF | Verified raw prob correlations of `0.9993–0.9999` (NFL/NBA/NCAAF) and `0.985–0.997` (NHL) proved they were effectively clones of Antigravity. | **APPROVED (Pending Prod Cleanup)** |
+| **DEC-003** | `2026-12-22` | Preserve Antigravity's 3 audit challengers strictly as **Antigravity-developed research baselines** | Built internally by Antigravity during the audit (`research/challengers/`); must NEVER be labeled as independently developed Claude Code or Codex submissions. | **ENFORCED** |
+| **DEC-004** | `2026-12-22` | Mandate independent first-principles 14-category verifier (`verify_audit_package.py`) with zero shared math imports | Prevents subtle calculation bugs (like push exclusion or mismatched OOF windows) from passing unnoticed; currently executes `2,845` independent checks. | **ENFORCED** |
+| **DEC-005** | `2026-12-22` | Separate `HISTORICALLY_RECONSTRUCTED` from `TIMESTAMP_VERIFIED_PROSPECTIVE` and reject missing `scheduled_start_utc` | Historical datasets lack sub-minute pregame feature announcement timestamps; prospective holdout requires strict verified UTC timestamps on every row. | **ENFORCED** |
+| **DEC-006** | `2026-12-22` | Establish root-only protected prospective holdout (`/opt/quant-lab-v2/prospective_holdout/`, `chmod 700 root:root`) | Prevents model-development agents (`quant-lab` user) from inspecting or overfitting to the live prospective holdout set starting `2026-12-22`. | **ENFORCED** |
+| **DEC-007** | `2026-12-22` | Ban calling modeled sportsbook price simulations or modeled 100%/35%/0% maker fills "verified historical execution" | Eliminates false profitability impressions; verified live exchange fills are explicitly `UNAVAILABLE`. | **ENFORCED** |

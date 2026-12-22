@@ -1,0 +1,34 @@
+{
+  "schema_version": "2.0",
+  "updated_utc": "2026-12-22T18:50:00Z",
+  "control_branch": "research/project-control",
+  "audit_branch": "audit/independent-verification-2026-12-22",
+  "audit_commit": "d63213f",
+  "prod_branch": "deploy/prod",
+  "prod_commit": "d7d7fa2",
+  "prod_frozen": true,
+  "server": {
+    "host": "seeker-02",
+    "vcpu": 4,
+    "ram_gib": 7.6,
+    "disk_free_gb": 114
+  },
+  "verifier": {
+    "script": "scripts/verify_audit_package.py",
+    "n_experiments_verified": 52,
+    "independent_checks_passed": 2845,
+    "errors": 0,
+    "unit_tests_passed": 167
+  },
+  "prospective_holdout": {
+    "path": "/opt/quant-lab-v2/prospective_holdout/",
+    "permissions": "0700 root:root (hidden from quant-lab agents)",
+    "start_utc": "2026-12-22T18:50:00Z",
+    "collector_module": "src/betting_analyst/prospective_collector.py"
+  },
+  "private_audit_archive": {
+    "server_path": "/opt/quant-v2-independent-audit/quant-v2-independent-audit-2026-12-22.tar.gz",
+    "size_mb": 12,
+    "sha256": "30ae1c58149a9409dcf39c456a657edb5d0071434a88911fda2f5c479071aea5"
+  }
+}

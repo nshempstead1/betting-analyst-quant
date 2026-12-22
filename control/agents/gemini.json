@@ -1,0 +1,17 @@
+{
+  "agent": "gemini",
+  "role": "Research Workspace (Legacy Configs Pending Retirement)",
+  "status": "STANDBY_RETIRE_DUPLICATES",
+  "updated_utc": "2026-12-22T18:50:00Z",
+  "workspace": "/opt/quant-lab-v2/workspaces/gemini",
+  "os_user": "quant-lab",
+  "assigned_branch_prefix": "research/gemini/",
+  "compute_cap": {
+    "max_vcpu": 1,
+    "max_ram_gib": 1.5,
+    "nice": 15
+  },
+  "holdout_access": "DENIED_BY_OS",
+  "submitted_independent_models": [],
+  "next_action": "Await retirement of duplicate ConfigurableEnsemble JSON configs after review approval."
+}

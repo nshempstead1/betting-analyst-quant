@@ -2189,7 +2189,7 @@ DASHBOARD_HTML = """<!doctype html>
   .mx-crown {font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(99,230,192,0.18);color:var(--mint);border:1px solid rgba(99,230,192,0.45)}
   .wrap {grid-template-columns:minmax(0,1fr);padding-top:18px}
   .wrap>*,.desk-grid>*,.two-col>*,.ctrl-row,.bar>* {min-width:0}
-  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-results,#tab-positions,#tab-gamenight {grid-template-columns:minmax(0,1fr)}
+  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-paper,#tab-results,#tab-positions,#tab-gamenight {grid-template-columns:minmax(0,1fr)}
   #tab-gamenight {display:grid;gap:14px}
   .gn-top {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:linear-gradient(135deg,rgba(20,34,54,0.96),rgba(14,24,38,0.98));border:1px solid #2b4263;border-radius:14px;padding:12px 14px}
   .gn-games {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -2363,6 +2363,7 @@ DASHBOARD_HTML = """<!doctype html>
       <button id="nt-gamenight" class="ntab" onclick="showTab('gamenight')"><span>Props &amp; SGP</span></button>
       <button id="nt-proj" class="ntab" onclick="showTab('proj')"><span>Projections</span><span id="pr-cnt" class="ntab-cnt">0</span></button>
       <button id="nt-trade" class="ntab" onclick="showTab('trade')"><span>Trade</span></button>
+      <button id="nt-paper" class="ntab" onclick="showTab('paper')"><span>Live Paper</span><span id="pt-cnt" class="ntab-cnt">0</span></button>
       <button id="nt-record" class="ntab" onclick="showTab('record')"><span>Tracking</span></button>
       <button id="nt-account" class="ntab" onclick="showTab('account')"><span>Account</span><span id="acct-pos-cnt" class="ntab-cnt">0</span></button>
     </nav>
@@ -2381,6 +2382,7 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="menu-claude" onclick="showTab('claude')">Claude (<span id="cv-cnt">0</span>)</button>
           <button id="nt-mm" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
           <small>Research &amp; App</small>
+          <button onclick="showTab('paper')">Live Paper Tracking (DEC-011)</button>
           <button onclick="showTab('record')">Model Tracking &amp; Results</button>
           <button id="nt-arena" onclick="showTab('arena')">Model Arena / Research Archive (<span id="ar-cnt">0</span>)</button>
           <button id="btn-install-pwa" class="hidden" onclick="installPwaApp()">Install Edge App</button>
@@ -3295,6 +3297,105 @@ DASHBOARD_HTML = """<!doctype html>
   </section>
 
   <!-- TAB TRACKING: MODEL TRACKING, CALIBRATION & RESULTS -->
+  <section id="tab-paper" class="hidden" style="display:grid;gap:14px;">
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <b style="font-size:15px;">Live Paper Tracking (DEC-011)</b>
+        <span class="pill live">PAPER ONLY &bull; NO AUTO-ORDERS</span>
+        <span id="pt-cutover-pill" class="pill">Cutover: 2026-12-22T20:22:33Z</span>
+        <span id="pt-updated-pill" class="sub" style="font-size:11.5px;"></span>
+      </div>
+      <div class="sub-pills">
+        <button class="active" onclick="showTab('paper')">Live Paper (DEC-011)</button>
+        <button onclick="showTab('record')">Model Tracking</button>
+        <button onclick="showTab('results')">3-Model Results</button>
+        <button onclick="showTab('arena')">Model Arena</button>
+      </div>
+    </div>
+
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 14px;">
+      <div class="sub-pills" id="pt-window-pills">
+        <button id="pt-win-daily" class="active" onclick="setPaperWindow('daily')">Daily (24h)</button>
+        <button id="pt-win-weekly" onclick="setPaperWindow('weekly')">Weekly (7d)</button>
+        <button id="pt-win-all_time" onclick="setPaperWindow('all_time')">All-Time (DEC-011)</button>
+      </div>
+      <div class="ctrl-row">
+        <select id="pt-agent" onchange="renderPaperTracking()">
+          <option value="ALL">All Agents</option>
+          <option value="antigravity">Antigravity</option>
+          <option value="claude">Claude</option>
+          <option value="codex">Codex</option>
+        </select>
+        <select id="pt-sport" onchange="renderPaperTracking()">
+          <option value="ALL">All Sports</option>
+          <option value="NFL">NFL</option>
+          <option value="NBA">NBA</option>
+          <option value="NHL">NHL</option>
+          <option value="NCAAB">NCAAB</option>
+          <option value="NCAAF">NCAAF</option>
+          <option value="NFL_PROPS">NFL Props</option>
+        </select>
+        <select id="pt-market" onchange="renderPaperTracking()">
+          <option value="ALL">All Markets</option>
+          <option value="ML">Moneyline</option>
+          <option value="SPREAD">Spread</option>
+          <option value="TOTAL">Total</option>
+          <option value="PROP">Prop</option>
+        </select>
+        <select id="pt-status" onchange="renderPaperTracking()">
+          <option value="ALL">All Statuses</option>
+          <option value="OPEN">Open / Outstanding</option>
+          <option value="SETTLED">Settled (W/L/P/V)</option>
+          <option value="WITHDRAWN">Withdrawn (Still Counted)</option>
+          <option value="FLAGGED">Flagged Exceptions</option>
+        </select>
+        <button class="qbtn" onclick="loadPaperTracking(true)">&#8635; Refresh</button>
+      </div>
+    </div>
+
+    <div id="pt-kpi-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;"></div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;">
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">Performance by Agent</h3>
+        <div class="scroll"><table id="pt-tbl-agent"></table></div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">Performance by Sport</h3>
+        <div class="scroll"><table id="pt-tbl-sport"></table></div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">Performance by Market</h3>
+        <div class="scroll"><table id="pt-tbl-market"></table></div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">Performance by Model Version</h3>
+        <div class="scroll"><table id="pt-tbl-model"></table></div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:12px 14px;">
+      <div class="bar-row" style="margin-bottom:6px;">
+        <h3 style="margin:0;">Provider &amp; Model Availability (Forecasts vs Issued Plays)</h3>
+        <span class="sub" style="font-size:11.5px;">Unavailable models explicitly flagged &bull; Paper bids are never proof of real-money fills</span>
+      </div>
+      <div class="scroll"><table id="pt-tbl-avail"></table></div>
+    </div>
+
+    <div class="card" style="padding:12px 14px;">
+      <div class="bar-row" style="margin-bottom:6px;">
+        <h3 style="margin:0;">Auditable Issued Paper Plays (<span id="pt-plays-shown">0</span>)</h3>
+        <span class="sub" style="font-size:11.5px;">Original displayed prices, timestamps &amp; model versions preserved permanently (withdrawn &amp; losing plays never removed)</span>
+      </div>
+      <div class="scroll"><table id="pt-tbl-plays"></table></div>
+    </div>
+
+    <div class="card" style="padding:12px 14px;">
+      <h3 style="margin:0 0 6px 0;">Preserved Pre-Cutover Archive (Before 2026-12-22T20:22:33Z)</h3>
+      <div id="pt-precutover" class="sub" style="font-size:12px;">Loading...</div>
+    </div>
+  </section>
+
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -3302,6 +3403,7 @@ DASHBOARD_HTML = """<!doctype html>
         <span id="tr-scope-badge" class="pill">Current Production</span>
       </div>
       <div class="sub-pills">
+        <button onclick="showTab('paper')">Live Paper (DEC-011)</button>
         <button class="active" onclick="showTab('record')">Model Tracking</button>
         <button onclick="showTab('results')">3-Model Results</button>
         <button onclick="showTab('arena')">Model Arena</button>
@@ -3678,10 +3780,11 @@ function showTab(t) {
   document.getElementById('tab-claude')?.classList.toggle('hidden', t !== 'claude');
   document.getElementById('tab-trade')?.classList.toggle('hidden', t !== 'trade');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
+  document.getElementById('tab-paper')?.classList.toggle('hidden', t !== 'paper');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
   const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena'].includes(t) ? 'record' : t);
-  ['picks', 'games', 'gamenight', 'proj', 'trade', 'record', 'account'].forEach(k => {
+  ['picks', 'games', 'gamenight', 'proj', 'trade', 'paper', 'record', 'account'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === topActive);
     document.getElementById('mn-' + k)?.classList.toggle('active', k === topActive);
   });
@@ -3691,10 +3794,141 @@ function showTab(t) {
   if (t === 'mm') renderMarketMaker();
   if (t === 'claude') renderClaude();
   if (t === 'arena') renderArena();
+  if (t === 'paper') loadPaperTracking(false);
   window.scrollTo(0, 0);
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
 }
+
+let PAPER_DATA = null;
+let PAPER_WIN = 'daily';
+
+function setPaperWindow(w) {
+  PAPER_WIN = w;
+  ['daily', 'weekly', 'all_time'].forEach(k => {
+    document.getElementById('pt-win-' + k)?.classList.toggle('active', k === w);
+  });
+  renderPaperTracking();
+}
+
+async function loadPaperTracking(force = false) {
+  try {
+    if (!PAPER_DATA || force) {
+      const r = await fetch('/api/paper-tracking' + (force ? '?_=' + Date.now() : ''), { cache: 'no-store' });
+      if (r.ok) PAPER_DATA = await r.json();
+    }
+    if (PAPER_DATA && PAPER_DATA.counts) {
+      const cntEl = document.getElementById('pt-cnt');
+      if (cntEl) cntEl.textContent = String(PAPER_DATA.counts.total_dec011_plays || 0);
+    }
+    if (CUR_TAB === 'paper') renderPaperTracking();
+  } catch (e) {
+    console.warn('paper tracking load error', e);
+  }
+}
+
+function _ptEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function _ptRenderBreakdownTable(elId, labelHeader, groupMap) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const entries = Object.entries(groupMap || {});
+  if (!entries.length) {
+    el.innerHTML = '<tr><td class="sub">No DEC-011 plays in this window yet.</td></tr>';
+    return;
+  }
+  const rows = entries.map(([k, v]) => {
+    const wr = v.win_rate_pct == null ? '—' : v.win_rate_pct.toFixed(1) + '%';
+    const roi = v.paper_roi_pct == null ? '—' : (v.paper_roi_pct >= 0 ? '+' : '') + v.paper_roi_pct.toFixed(1) + '%';
+    const pnlCls = v.paper_pnl > 0 ? 'pos' : (v.paper_pnl < 0 ? 'neg' : '');
+    const pnl = (v.paper_pnl >= 0 ? '+$' : '-$') + Math.abs(v.paper_pnl || 0).toFixed(2);
+    const clv = v.avg_clv_cents == null ? '—' : ((v.avg_clv_cents >= 0 ? '+' : '') + v.avg_clv_cents.toFixed(2) + 'c (' + v.clv_n + ')');
+    const rec = `${v.wins}-${v.losses}` + ((v.pushes || v.voids) ? `-${v.pushes}P/${v.voids}V` : '');
+    return `<tr><td><b>${_ptEsc(k)}</b></td><td class="num">${v.issued_plays}</td><td class="num">${v.unique_exposures}</td><td class="num">${v.open_plays}</td><td class="num">${rec}</td><td class="num">${wr}</td><td class="num ${pnlCls}">${pnl}</td><td class="num ${pnlCls}">${roi}</td><td class="num">${clv}</td></tr>`;
+  }).join('');
+  el.innerHTML = `<thead><tr><th>${labelHeader}</th><th class="num">Plays</th><th class="num">Uniq</th><th class="num">Open</th><th class="num">W-L</th><th class="num">Win%</th><th class="num">Paper P/L</th><th class="num">ROI</th><th class="num">CLV</th></tr></thead><tbody>${rows}</tbody>`;
+}
+
+function renderPaperTracking() {
+  if (!PAPER_DATA) return;
+  const d = PAPER_DATA;
+  const win = (d.windows || {})[PAPER_WIN] || {};
+  const tot = win.totals || {};
+  const upd = document.getElementById('pt-updated-pill');
+  if (upd) upd.textContent = `Updated ${d.generated_utc || ''} • Forecasts recorded: ${(d.counts || {}).total_forecasts_recorded || 0}`;
+
+  const kpiEl = document.getElementById('pt-kpi-row');
+  if (kpiEl) {
+    const wr = tot.win_rate_pct == null ? '—' : tot.win_rate_pct.toFixed(1) + '%';
+    const roi = tot.paper_roi_pct == null ? '—' : (tot.paper_roi_pct >= 0 ? '+' : '') + tot.paper_roi_pct.toFixed(1) + '%';
+    const pnl = (tot.paper_pnl >= 0 ? '+$' : '-$') + Math.abs(tot.paper_pnl || 0).toFixed(2);
+    const clv = tot.avg_clv_cents == null ? '— (0)' : ((tot.avg_clv_cents >= 0 ? '+' : '') + tot.avg_clv_cents.toFixed(2) + 'c (' + tot.clv_n + ')');
+    const card = (lbl, val, sub) => `<div class="card" style="padding:10px 12px;"><div class="sub" style="font-size:11px;">${lbl}</div><div style="font-size:19px;font-weight:800;margin-top:2px;">${val}</div><div class="sub" style="font-size:11px;margin-top:2px;">${sub}</div></div>`;
+    kpiEl.innerHTML =
+      card('Provider Plays', tot.issued_plays || 0, `Pregame Valid: ${(win.pregame_valid_totals || {}).issued_plays || 0}`) +
+      card('Unique Exposures', tot.unique_exposures || 0, 'Deduped (sport+market+side)') +
+      card('Outstanding / Open', tot.open_plays || 0, `Withdrawn (retained): ${tot.withdrawn_plays || 0}`) +
+      card('Settled Record', `${tot.wins || 0}W-${tot.losses || 0}L`, `Win Rate: ${wr} • ${tot.pushes || 0}P/${tot.voids || 0}V`) +
+      card('Paper P/L & ROI', pnl, `ROI: ${roi} (paper only)`) +
+      card('Avg CLV', clv, `Late: ${tot.late_exceptions || 0} • Unpriced: ${tot.unpriced_exceptions || 0}`);
+  }
+
+  _ptRenderBreakdownTable('pt-tbl-agent', 'Agent', win.by_agent);
+  _ptRenderBreakdownTable('pt-tbl-sport', 'Sport', win.by_sport);
+  _ptRenderBreakdownTable('pt-tbl-market', 'Market', win.by_market);
+  _ptRenderBreakdownTable('pt-tbl-model', 'Model Version', win.by_model_version);
+
+  const avEl = document.getElementById('pt-tbl-avail');
+  if (avEl) {
+    const arows = (d.availability || []).map(a => {
+      const badge = a.status === 'ACTIVE' ? '<span class="pill live">ACTIVE</span>' : '<span class="pill" style="border-color:#ff7b72;color:#ff7b72;">UNAVAILABLE</span>';
+      return `<tr><td><b>${_ptEsc(a.provider)}</b></td><td>${_ptEsc(a.sport)}</td><td>${badge}</td><td>${_ptEsc((a.model_versions || []).join(', ') || '—')}</td><td class="num">${a.forecasts_recorded || 0}</td><td class="num">${a.issued_plays_dec011 || 0}</td><td class="sub">${_ptEsc(a.last_write_utc || '—')}</td><td class="sub">${_ptEsc(a.note || '')}</td></tr>`;
+    }).join('');
+    avEl.innerHTML = `<thead><tr><th>Agent</th><th>Sport</th><th>Status</th><th>Model Version(s)</th><th class="num">Forecasts</th><th class="num">DEC-011 Plays</th><th>Last Write (UTC)</th><th>Notes</th></tr></thead><tbody>${arows}</tbody>`;
+  }
+
+  const fAg = document.getElementById('pt-agent')?.value || 'ALL';
+  const fSp = document.getElementById('pt-sport')?.value || 'ALL';
+  const fMk = document.getElementById('pt-market')?.value || 'ALL';
+  const fSt = document.getElementById('pt-status')?.value || 'ALL';
+  const plays = (d.plays || []).filter(p => {
+    if (fAg !== 'ALL' && p.provider !== fAg) return false;
+    if (fSp !== 'ALL' && p.sport !== fSp) return false;
+    if (fMk !== 'ALL' && p.market !== fMk) return false;
+    const st = String(p.current_status || 'OPEN').toUpperCase();
+    if (fSt === 'OPEN' && !['OPEN', 'ISSUED', 'REVISED'].includes(st)) return false;
+    if (fSt === 'SETTLED' && !['WON', 'LOST', 'PUSH', 'VOID'].includes(st)) return false;
+    if (fSt === 'WITHDRAWN' && !p.was_withdrawn) return false;
+    if (fSt === 'FLAGGED' && (!p.flags || !p.flags.length)) return false;
+    return true;
+  });
+  const shownEl = document.getElementById('pt-plays-shown');
+  if (shownEl) shownEl.textContent = String(plays.length);
+  const plEl = document.getElementById('pt-tbl-plays');
+  if (plEl) {
+    const prows = plays.slice(0, 200).map(p => {
+      const px = p.displayed_price == null ? '—' : (p.displayed_price * 100).toFixed(1) + 'c (' + _ptEsc(p.price_type || 'ask') + ')';
+      const prob = p.probability == null ? '—' : (p.probability * 100).toFixed(1) + '%';
+      const edge = p.edge == null ? '—' : (p.edge >= 0 ? '+' : '') + (p.edge * 100).toFixed(1) + 'c';
+      const flg = (p.flags && p.flags.length) ? ' [' + p.flags.join(',') + ']' : '';
+      return `<tr><td><b>${_ptEsc(p.provider)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.model_version)}</div></td><td>${_ptEsc(p.sport)}</td><td>${_ptEsc(p.market)}</td><td><b>${_ptEsc(p.selection)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.matchup)}</div></td><td class="num">${px}</td><td class="num">${prob}</td><td class="num">${edge}</td><td>${_ptEsc(p.current_status || 'OPEN')}${_ptEsc(flg)}</td><td class="sub" style="font-size:11px;">${_ptEsc((p.issue_utc || '').slice(5, 19))}</td><td class="sub" style="font-size:11px;">${_ptEsc((p.scheduled_start_utc || '').slice(5, 19))}</td></tr>`;
+    }).join('');
+    plEl.innerHTML = `<thead><tr><th>Agent / Model</th><th>Sport</th><th>Mkt</th><th>Selection / Matchup</th><th class="num">Orig Price</th><th class="num">Prob</th><th class="num">Edge</th><th>Status</th><th>Issued (UTC)</th><th>Start (UTC)</th></tr></thead><tbody>${prows || '<tr><td colspan="10" class="sub">No matching plays.</td></tr>'}</tbody>`;
+  }
+
+  const preEl = document.getElementById('pt-precutover');
+  if (preEl && d.pre_cutover_preserved) {
+    const pre = d.pre_cutover_preserved;
+    const items = Object.entries(pre.ledgers || {}).map(([name, info]) =>
+      `${name}: ${info.rows} rows (${info.wins}W-${info.losses}L, ${info.pending} pending, ${info.first_utc || '?'} .. ${info.last_utc || '?'})`
+    ).join(' &bull; ');
+    preEl.innerHTML = `${_ptEsc(pre.note)} Total preserved legacy rows: <b>${pre.total_legacy_rows || 0}</b>.<br>${items}`;
+  }
+}
+
+setTimeout(() => loadPaperTracking(false), 1200);
 
 // Claude board: its own read-only file and endpoint. Orders use the dashboard's normal preview and confirm steps.
 let CLAUDE = null;
@@ -10222,6 +10456,21 @@ def make_handler(
                     self._send_json(200, payload)
                 except (OSError, ValueError):
                     self._send_json(404, {"ok": False, "error": "claude_v1 board not built yet"})
+            elif parsed.path == "/api/paper-tracking":
+                try:
+                    pt_dir = Path(__file__).resolve().parents[2] / "data" / "paper_tracking"
+                    sb_file = pt_dir / "scoreboard_latest.json"
+                    if sb_file.exists():
+                        payload = json.loads(sb_file.read_text(encoding="utf-8"))
+                    else:
+                        from betting_analyst.paper_tracking import compute_paper_scoreboard
+                        payload = compute_paper_scoreboard(
+                            paper_dir=pt_dir,
+                            prod_data_dir=Path(__file__).resolve().parents[2] / "data",
+                        )
+                    self._send_json(200, payload)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/market/search":
                 qs = parse_qs(parsed.query)
                 q = (qs.get("q") or [""])[0]

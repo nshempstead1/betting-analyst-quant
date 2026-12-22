@@ -243,9 +243,17 @@ def _collect_public_polymarket_depth_and_trades(
     # Also read local read-only WS L2 depth snapshots if recorder is active on this host
     ws_books: dict[str, dict[str, Any]] = {}
     try:
-        from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
+        from betting_analyst.pm_us_ws_recorder import DEFAULT_WS_BOOKS_PATH, load_fresh_ws_books
 
-        ws_books, _ = load_fresh_ws_books(max_age_seconds=300.0)
+        candidates = [
+            DEFAULT_WS_BOOKS_PATH,
+            Path("/opt/betting-analyst-quant/data/mm_shadow/ws_l2_books.json"),
+        ]
+        for cand in candidates:
+            if cand.exists():
+                ws_books, _ = load_fresh_ws_books(ws_books_path=cand, max_age_seconds=300.0)
+                if ws_books:
+                    break
     except Exception:
         ws_books = {}
 
@@ -267,10 +275,13 @@ def _collect_public_polymarket_depth_and_trades(
                     continue
                 ws = ws_books.get(mslug) if isinstance(ws_books, dict) else None
                 mtype_raw = str(m.get("sportsMarketTypeV2") or m.get("marketType") or "").upper()
-                is_main_mkt = any(k in mtype_raw for k in ("MONEYLINE", "SPREAD", "TOTAL", "ML")) and "ALT" not in mtype_raw
-                # Public unauthenticated order-book depth lookup on main-line markets (fast 3s timeout, max 3/event)
+                is_game_mkt = any(
+                    k in mtype_raw for k in ("MONEYLINE", "SPREAD", "TOTAL", "ML", "PUCK", "RUN")
+                ) and "PROP" not in mtype_raw
+                is_main_mkt = is_game_mkt and "ALT" not in mtype_raw
+                # Public unauthenticated order-book depth lookup on main-line markets (fast 3s timeout, max 4/event)
                 book_depth: dict[str, Any] | None = None
-                if is_main_mkt and rest_books_done < 3 and ws is None:
+                if is_main_mkt and rest_books_done < 4 and ws is None:
                     rest_books_done += 1
                     try:
                         r_bk = requests.get(f"{PM_US_PUBLIC_API}/v1/markets/{mslug}/book", timeout=min(3.0, timeout_s))
@@ -290,6 +301,19 @@ def _collect_public_polymarket_depth_and_trades(
                     except Exception:
                         book_depth = None
 
+                best_bid = m.get("bestBid")
+                best_ask = m.get("bestAsk")
+                if best_bid is None and isinstance(book_depth, dict) and book_depth.get("bids"):
+                    best_bid = book_depth["bids"][0].get("px")
+                if best_ask is None and isinstance(book_depth, dict) and book_depth.get("offers"):
+                    best_ask = book_depth["offers"][0].get("px")
+                last_trade_px = m.get("lastTradePrice") or (book_depth or {}).get("last_trade_px")
+                shares_traded = (book_depth or {}).get("shares_traded")
+
+                # Skip completely unpriced prop shells to prevent multi-GB bloat of null records
+                if not is_game_mkt and ws is None and book_depth is None and best_bid is None and best_ask is None:
+                    continue
+
                 rec = {
                     "record_type": "polymarket_orderbook_and_trades",
                     "sport": sp.upper(),
@@ -301,9 +325,11 @@ def _collect_public_polymarket_depth_and_trades(
                     "captured_utc": now_iso,
                     "seconds_to_scheduled_start": sec_to_start,
                     "horizon_bucket": horizon,
-                    "best_bid": m.get("bestBid"),
-                    "best_ask": m.get("bestAsk"),
-                    "last_trade_price": m.get("lastTradePrice") or (book_depth or {}).get("last_trade_px"),
+                    "best_bid": best_bid,
+                    "best_ask": best_ask,
+                    "last_trade_price": last_trade_px,
+                    "shares_traded": shares_traded,
+                    "open_interest": (book_depth or {}).get("open_interest"),
                     "volume": m.get("volume") or m.get("volumeNum"),
                     "liquidity": m.get("liquidity") or m.get("liquidityNum"),
                     "ws_l2_snapshot": ws,
@@ -319,6 +345,8 @@ def _collect_availability_and_weather(
     sports: Sequence[str],
     *,
     now_dt: datetime,
+    cache_dir: Path | None = None,
+    upcoming_starts: Sequence[dict[str, Any]] = (),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Collect NBA injuries, confirmed NHL goalies, NFL injuries/inactives, college availability & weather."""
     now_iso = _utc_iso(now_dt)
@@ -326,17 +354,18 @@ def _collect_availability_and_weather(
     weather_rows: list[dict[str, Any]] = []
 
     try:
-        from betting_analyst.pregame_intel import load_pregame_intel
+        from betting_analyst.pregame_intel import fetch_nfl_kickoff_weather, load_pregame_intel
     except Exception:
         return avail_rows, weather_rows
 
     for sp in sports:
+        sp_u = sp.upper()
         try:
-            intel = load_pregame_intel(sp)
+            intel = load_pregame_intel(sp_u, cache_dir=cache_dir) if cache_dir else load_pregame_intel(sp_u)
         except Exception as exc:
             avail_rows.append({
                 "record_type": "availability_snapshot",
-                "sport": sp.upper(),
+                "sport": sp_u,
                 "captured_utc": now_iso,
                 "status": "FETCH_ERROR",
                 "error": str(exc),
@@ -345,33 +374,101 @@ def _collect_availability_and_weather(
             continue
         if not isinstance(intel, dict):
             continue
+
+        # Extract sport-specific structured payloads returned by load_pregame_intel()
+        inj_payload = (
+            intel.get("nba_injuries")
+            or intel.get("nfl_injuries")
+            or intel.get("ncaaf_injuries")
+            or intel.get("injuries")
+            or {}
+        )
+        goalies_payload = intel.get("nhl_goalies") or intel.get("goalies") or {}
+        confirmed_goalies = intel.get("nhl_confirmed_starters") or intel.get("confirmed_goalies") or {}
+        optouts_payload = intel.get("ncaaf_bowl_optouts") or intel.get("bowl_optouts") or {}
+
+        # Optional free public ESPN college basketball availability feed
+        if sp_u == "NCAAB" and not inj_payload:
+            try:
+                r_cbb = requests.get(
+                    "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/injuries",
+                    timeout=8.0,
+                    headers={"User-Agent": "QuantHoldoutCollector/1.0"},
+                )
+                if r_cbb.status_code == 200:
+                    j_cbb = r_cbb.json()
+                    inj_list = j_cbb.get("injuries") or []
+                    if inj_list:
+                        inj_payload = {
+                            str((t.get("team") or {}).get("displayName") or idx): (t.get("injuries") or [])
+                            for idx, t in enumerate(inj_list)
+                        }
+            except Exception:
+                pass
+
         rec_a = {
             "record_type": "availability_snapshot",
-            "sport": sp.upper(),
+            "sport": sp_u,
             "captured_utc": now_iso,
             "published_utc": intel.get("fetched_utc") or intel.get("updated_utc") or now_iso,
-            "injuries_count": len(intel.get("injuries") or {}) if isinstance(intel.get("injuries"), (dict, list)) else 0,
-            "goalies_count": len(intel.get("goalies") or {}) if isinstance(intel.get("goalies"), (dict, list)) else 0,
-            "bowl_optouts_count": len(intel.get("bowl_optouts") or {}) if isinstance(intel.get("bowl_optouts"), (dict, list)) else 0,
+            "injuries_teams_count": len(inj_payload) if isinstance(inj_payload, (dict, list)) else 0,
+            "goalies_teams_count": len(goalies_payload) if isinstance(goalies_payload, (dict, list)) else 0,
+            "confirmed_goalies_count": len(confirmed_goalies) if isinstance(confirmed_goalies, (dict, list)) else 0,
+            "bowl_optouts_count": len(optouts_payload) if isinstance(optouts_payload, (dict, list)) else 0,
             "intel_payload": {
-                k: v for k, v in intel.items()
-                if k in ("injuries", "goalies", "confirmed_goalies", "bowl_optouts", "starters", "team_injuries", "fetched_utc", "sources")
+                "injuries": inj_payload,
+                "goalies": goalies_payload,
+                "confirmed_goalies": confirmed_goalies,
+                "bowl_optouts": optouts_payload,
             },
             "source": "free_pregame_intel",
         }
         rec_a["payload_sha256"] = _payload_sha256(rec_a)
         avail_rows.append(rec_a)
 
-        if intel.get("weather") or intel.get("stadium_weather"):
+        # Weather forecasts: NCAAF map + upcoming NFL stadium forecasts via free Open-Meteo
+        wx_map = intel.get("ncaaf_weather") or intel.get("weather") or intel.get("stadium_weather")
+        if wx_map:
             w_rec = {
                 "record_type": "weather_forecast_snapshot",
-                "sport": sp.upper(),
+                "sport": sp_u,
                 "captured_utc": now_iso,
-                "weather_payload": intel.get("weather") or intel.get("stadium_weather"),
+                "games_count": len(wx_map) if isinstance(wx_map, (dict, list)) else 1,
+                "weather_payload": wx_map,
                 "source": "open_meteo_free",
             }
             w_rec["payload_sha256"] = _payload_sha256(w_rec)
             weather_rows.append(w_rec)
+
+        if sp_u == "NFL":
+            nfl_wx: dict[str, Any] = {}
+            for st in upcoming_starts:
+                if str(st.get("sport") or "").upper() != "NFL":
+                    continue
+                ht = str(st.get("home_team") or "").upper()
+                if not ht or ht in nfl_wx:
+                    continue
+                try:
+                    wx = fetch_nfl_kickoff_weather(
+                        ht,
+                        game_start_utc=st.get("scheduled_start_utc"),
+                        cache_dir=cache_dir or Path("/tmp/quant_holdout_wx_cache"),
+                    )
+                    if wx:
+                        nfl_wx[ht] = wx
+                except Exception:
+                    continue
+            if nfl_wx:
+                w_rec = {
+                    "record_type": "weather_forecast_snapshot",
+                    "sport": "NFL",
+                    "captured_utc": now_iso,
+                    "games_count": len(nfl_wx),
+                    "weather_payload": nfl_wx,
+                    "source": "open_meteo_free",
+                }
+                w_rec["payload_sha256"] = _payload_sha256(w_rec)
+                weather_rows.append(w_rec)
 
     return avail_rows, weather_rows
 
@@ -386,7 +483,9 @@ def run_prospective_collection_pass(
     """Execute one strictly read-only, append-only prospective snapshot pass."""
     now_dt = _utc_now_dt()
     now_iso = _utc_iso(now_dt)
-    day_dir = Path(out_dir) / now_dt.strftime("%Y-%m-%d")
+    out_root = Path(out_dir)
+    day_dir = out_root / now_dt.strftime("%Y-%m-%d")
+    intel_cache_dir = out_root / "_cache"
     dates_ymd = [now_dt.strftime("%Y%m%d"), (now_dt + timedelta(days=1)).strftime("%Y%m%d")]
 
     all_odds: list[dict[str, Any]] = []
@@ -397,7 +496,16 @@ def run_prospective_collection_pass(
         all_starts.extend(s_rows)
 
     pm_rows = _collect_public_polymarket_depth_and_trades(sports, now_dt=now_dt) if include_polymarket else []
-    avail_rows, weather_rows = _collect_availability_and_weather(sports, now_dt=now_dt) if include_pregame_intel else ([], [])
+    avail_rows, weather_rows = (
+        _collect_availability_and_weather(
+            sports,
+            now_dt=now_dt,
+            cache_dir=intel_cache_dir,
+            upcoming_starts=all_starts,
+        )
+        if include_pregame_intel
+        else ([], [])
+    )
 
     counts = {
         "sportsbook_odds_horizons": append_immutable_jsonl(day_dir / "sportsbook_odds_horizons.jsonl", all_odds),
@@ -415,7 +523,7 @@ def run_prospective_collection_pass(
         "readonly_verified": True,
         "paid_api_credits_used": 0,
     }
-    append_immutable_jsonl(Path(out_dir) / "collector_runs.jsonl", [summary])
+    append_immutable_jsonl(out_root / "collector_runs.jsonl", [summary])
     return summary
 
 

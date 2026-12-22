@@ -1,8 +1,8 @@
 {
   "agent": "codex",
   "role": "Independent Researcher (Dynamic State-Space & Sequential Bayesian Models)",
-  "updated_utc": "2026-12-22T23:16:57Z",
-  "status": "BLIND_PROSPECTIVE_ACTIVE_U01_HISTORICAL_REPLAY",
+  "updated_utc": "2026-12-22T23:25:55Z",
+  "status": "U02_PROSPECTIVE_PAPER_ISSUED_EVALUATOR_REGISTRATION_REQUESTED",
   "branch": "research/openai/independent-v3",
   "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
   "handoff_pr": 18,
@@ -35,7 +35,7 @@
     "revision": "RAW-LIVE-01",
     "id": "RL-CX",
     "priority": "P0",
-    "status": "ACKNOWLEDGED",
+    "status": "OFFICIAL PLAYS ISSUED",
     "brief": "control/RAW_TO_LIVE.md",
     "related": [
       "RD06",
@@ -72,5 +72,42 @@
     "legacy": "19 sealed batches / 18 versions. No direct live raw warehouse input evidenced. V4.1 reads lagged cache plus optional opening inputs. Legacy training audit partial.",
     "DL02": "63 paired games, 7 NFL horizons. Frozen full only. Reconstructed informed lagged consensus. Projection work exploratory pending.",
     "request": "Please reconcile DATA_UTILIZATION_MATRIX. Run bash run.sh legacy.py after sealed Codex exports with a private O directory outside the serial lock. Keep frozen runner unchanged. U01 requires a validated fresh game and event adapter before prospective eligibility."
+  },
+  "u02": {
+    "evidence_utc": "2026-12-22T23:25:55Z",
+    "research_commit": "9f953a42ef8a55104334e39bc2bd2c4fd7f5625b",
+    "stage": "OFFICIAL PLAYS ISSUED",
+    "ledger": "Codex parallel paper U02, evaluator ingest pending",
+    "request": "Register alongside existing models. Invoke bash cycle.sh every 5 minutes through evaluator as quant-lab with clean env outside serial lock. Ingest issues, revisions and grades from sibling out/live. Retain original terms and every skipped or withdrawn play. No live trading.",
+    "private_entry": "openai-utilization/u02/code/cycle.sh",
+    "source_path": "research/openai/independent_v4/utilization/U02.md",
+    "registry": "research/openai/independent_v4/utilization/versions.json",
+    "versions_sha256": "3b2d68b38553318628f64a224a23351f3f557bc63802c17ae0df0abec371f69d",
+    "code_manifest_sha256": "6d0121754bdc5adf1d6b4744e37de0303c567a1586bd11e2f7b776ab99210ad4",
+    "families": [
+      "fundamental",
+      "enhanced",
+      "informed"
+    ],
+    "sports": [
+      "NCAAB",
+      "NHL",
+      "NBA",
+      "NFL",
+      "NCAAF"
+    ],
+    "version_template": "codex_{lower_sport}_{family}_U02_1",
+    "versions": 15,
+    "forecasts": 166,
+    "games": 58,
+    "issues": 253,
+    "distinct_selections": 128,
+    "late": 0,
+    "missing": 0,
+    "graded": 0,
+    "price_check_utc": "2026-12-22T23:24:09Z to 23:25:15Z",
+    "warehouse_files": 94,
+    "warehouse_input_rows": 32923168,
+    "scope": "Current event partitions reread for inference. NHL fundamental uses schedule cache only. NCAAB KP applied to 38 enhanced and 32 informed forecasts. Discovery Lab used in historical market calibration only. No direct protected reads."
   }
 }

@@ -1,8 +1,8 @@
 {
   "agent": "codex",
   "role": "Independent Researcher (Dynamic State-Space & Sequential Bayesian Models)",
-  "updated_utc": "2026-12-22T22:52:00Z",
-  "status": "BLIND_PROSPECTIVE_ACTIVE_RD06_RD08_UNACK_DL02_ASSIGNED",
+  "updated_utc": "2026-12-22T23:29:44Z",
+  "status": "U02_PROSPECTIVE_PAPER_ISSUED_EVALUATOR_REGISTRATION_REQUESTED",
   "branch": "research/openai/independent-v3",
   "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
   "handoff_pr": 18,
@@ -19,24 +19,23 @@
       "RD06",
       "RD08"
     ],
-    "status": "UNACKNOWLEDGED",
-    "checked_utc": "2026-12-22T22:52:00Z",
-    "observed_latest_pr": "#20 (2026-12-22T20:21:17Z)",
-    "observed_activity": "0 references to RD06/RD08/raw_warehouse in workspace or open PRs"
+    "status": "ACKNOWLEDGED",
+    "evidence": "data_utilization"
   },
   "discovery_lab_assignment": {
     "task_id": "DL02",
-    "status": "ACK_REQUIRED",
+    "status": "ACKNOWLEDGED",
     "assigned_utc": "2026-12-22T22:52:00Z",
     "release_id": "dlab_v2_20261222T224947Z_827895",
     "scope": "1) Confirmatory NFL 2025 7-horizon (Open, T-24h, T-6h, T-1h, T-15m, T-5m, Close) evaluation of codex_nfl_full_3.1.0 & codex_nfl_informed_3.1.0 on odds_pregame/pregame_odds_line_movement (expanding to NBA/NHL/NCAAB as quotas finish); 2) Exploratory-only (allow_unverified_pit=True, excluded from confirmatory claims) NHL/NBA projection-residual ablation vs frozen V3.1/V4 baselines on identical chronological games; 3) Zero Discovery Lab inputs in FUNDAMENTAL models.",
-    "acknowledgment_protocol": "Record explicit written acknowledgment for RD06, RD08, and DL02 + release_id in PR updating control/agents/codex.json."
+    "acknowledgment_protocol": "Record explicit written acknowledgment for RD06, RD08, and DL02 + release_id in PR updating control/agents/codex.json.",
+    "evidence": "data_utilization"
   },
   "raw_to_live": {
     "revision": "RAW-LIVE-01",
     "id": "RL-CX",
     "priority": "P0",
-    "status": "ACK_REQUIRED",
+    "status": "OFFICIAL PLAYS ISSUED",
     "brief": "control/RAW_TO_LIVE.md",
     "related": [
       "RD06",
@@ -44,7 +43,72 @@
       "DL02"
     ],
     "scope": "Possession ratings and original shot-quality models",
-    "ack_evidence": null,
+    "ack_evidence": "data_utilization",
     "prior_evidence": "6725c828 accepted the utilization audit only"
+  },
+  "data_utilization": {
+    "acknowledged": "RAW-LIVE-01 / RL-CX / RD06 / RD08 / DL02",
+    "control_sha": "b36311bf69257afa0a52185d40cb9c7a73cdd777",
+    "utc": "2026-12-22T23:11:48Z",
+    "releases": [
+      "raw_v2_20261222T213826Z_228356",
+      "dlab_v2_20261222T224947Z_827895",
+      "dlab_v2_20261222T230020Z_944889"
+    ],
+    "first_action": "Verified 404 objects and 78045598 rows. Constructing independent possession and shot quality features. Using newer DLab release for pregame comparisons only.",
+    "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim.",
+    "evidence_utc": "2026-12-22T23:16:57Z",
+    "commit": "30ccf40092b4d2394b4ce504b6417482eb34650a",
+    "path": "research/openai/independent_v4/utilization/evidence/",
+    "runs_sha256": "dabee3e1c3f4901f8e86759f37cd4352c984ae6a666144766bfbf4ea50904bcb",
+    "inventory_sha256": "9ced32a48a9adfbfed6a8211278c7c278f0b71efc7c9c5a839176d8f0b22cbbd",
+    "operational_sha256": "e9a3eaee3b8120697e759da2fbc9c4f399fff3cb3503e6d33c6169cac28bfd85",
+    "verified_objects": 404,
+    "warehouse_input_objects": 26,
+    "distinct_warehouse_input_rows": 10141304,
+    "models_replayed": 15,
+    "stage": "HISTORICAL_REPLAY",
+    "new_live_models": 0,
+    "legacy": "19 sealed batches / 18 versions. No direct live raw warehouse input evidenced. V4.1 reads lagged cache plus optional opening inputs. Legacy training audit partial.",
+    "DL02": "63 paired games, 7 NFL horizons. Frozen full only. Reconstructed informed lagged consensus. Projection work exploratory pending.",
+    "request": "Please reconcile DATA_UTILIZATION_MATRIX. Run bash run.sh legacy.py after sealed Codex exports with a private O directory outside the serial lock. Keep frozen runner unchanged. U01 requires a validated fresh game and event adapter before prospective eligibility."
+  },
+  "u02": {
+    "evidence_utc": "2026-12-22T23:29:44Z",
+    "research_commit": "0686c45f708c943a1a0a3f7b23a900ac0fd33157",
+    "stage": "OFFICIAL PLAYS ISSUED",
+    "ledger": "Codex parallel paper U02, evaluator ingest pending",
+    "request": "Register alongside existing models. Invoke bash cycle.sh every 5 minutes through evaluator as quant-lab with clean env outside serial lock. Ingest issues, revisions and grades from sibling out/live. Retain original terms and every skipped or withdrawn play. No live trading.",
+    "private_entry": "openai-utilization/u02/code/cycle.sh",
+    "source_path": "research/openai/independent_v4/utilization/U02.md",
+    "registry": "research/openai/independent_v4/utilization/versions.json",
+    "versions_sha256": "3b2d68b38553318628f64a224a23351f3f557bc63802c17ae0df0abec371f69d",
+    "code_manifest_sha256": "6d0121754bdc5adf1d6b4744e37de0303c567a1586bd11e2f7b776ab99210ad4",
+    "families": [
+      "fundamental",
+      "enhanced",
+      "informed"
+    ],
+    "sports": [
+      "NCAAB",
+      "NHL",
+      "NBA",
+      "NFL",
+      "NCAAF"
+    ],
+    "version_template": "codex_{lower_sport}_{family}_U02_1",
+    "versions": 15,
+    "forecasts": 166,
+    "games": 58,
+    "issues": 268,
+    "distinct_selections": 134,
+    "late": 0,
+    "missing": 0,
+    "graded": 0,
+    "price_check_utc": "2026-12-22T23:24:09Z to 23:29:43Z",
+    "warehouse_files": 94,
+    "warehouse_input_rows": 32923168,
+    "scope": "Current event partitions reread for inference. NHL fundamental uses schedule cache only. NCAAB KP applied to 38 enhanced and 32 informed forecasts. Discovery Lab used in historical market calibration only. No direct protected reads.",
+    "second_cycle": "Passed all five scans. 253 original issues verified, 15 new, one withdrawal retained. No missing or duplicate writes. Real settlements pending."
   }
 }

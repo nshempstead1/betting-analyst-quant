@@ -69,6 +69,27 @@ class Check(unittest.TestCase):
         self.assertEqual(a.lookup(2026, "T", "2025-11-12")["rate"], 7.0)
         self.assertIsNone(a.lookup(2027, "T", "2026-11-12"))
 
+    def test_opening_day(self):
+        sample = d[d.season == 2026].iloc[:250]
+        start = starts(sample)
+        rows = [
+            dict(
+                self.row,
+                team=t,
+                preseason="true",
+                archive_date=str(start[2026]),
+                available_date=str(start[2026]),
+                adj_em=i % 23,
+            )
+            for i, t in enumerate(sorted(set(sample.home_team) | set(sample.away_team)))
+        ]
+        a = Archive(rows, start)
+        old = replay(sample)
+        new = replay(sample, a, "init")
+        first = old.game_date == str(start[2026])
+        np.testing.assert_array_equal(old.raw[first], new.raw[first])
+        self.assertTrue((old.raw[~first] != new.raw[~first]).any())
+
     def test_reject(self):
         for change in [
             dict(AdjEMFinal=10),

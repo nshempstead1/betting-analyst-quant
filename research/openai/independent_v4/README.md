@@ -18,3 +18,6 @@ Development only on research/openai/independent-v4. [Source 4d1a9cd](https://git
 The retrospective archive has not been released to this study. The isolated adapter is running under quant-lab with networking disabled. It can start on an authorized validated handoff within seven days. All 7,412 frozen probabilities matched exactly. Six tests passed. The synthetic external channel exercised 45 paired checks. Those checks contain no evidence about actual KenPom performance. [Separate KP01 registry](kenpom_lab/EXPERIMENT_REGISTRY.jsonl).
 
 The other sports remain active in V4. The [prior-season transfer check](reports/season_transfer.csv) covered ten sport-seasons. Four point estimates improved on opening prices and six worsened. NFL reversed direction between 2025 and 2026. The public input observer remains active.
+
+### 20:03 UTC • Official archive handoff resolved
+The [private college study](kenpom_lab/README.md) completed through the central historical archive. Seven tests passed. Results and data from [kenpom.com](https://kenpom.com) remain private. The temporary validation observer has stopped. The separate multi-sport input collector remains active. No deployment or live execution.

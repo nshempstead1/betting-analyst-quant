@@ -44,6 +44,7 @@ def replay(data, archive=None, mode="legacy", rho=0.75):
         pace = mod._KalmanFilter(600)
         intercept = pace.add("__pace__", 68.5, 40.0)
         teams = {}
+        seeded=set()
         n = defaultdict(int)
         links = defaultdict(set)
         seen = set()
@@ -64,13 +65,20 @@ def replay(data, archive=None, mode="legacy", rho=0.75):
                         base = confprior.get(c, 0.0)
                         old, oldpace = prior.get(t, (base, 0.0))
                         center = base + 0.7 * (old - base)
-                        if mode in ("init", "enhanced") and (season, t) in archive.pre:
+                        if mode in ("init", "enhanced") and archive.pre_dates.get((season,t),"9999")<day:
+                            seeded.add(t)
                             center = 0.5 * center + 0.5 * archive.pre[season, t]
                         idx = strength.add(("T", t), center, 6.0 if prior else 4.0)
                         ci = strength.add(("C", c), 0.0, 16.0 if prior else 2.0)
                         pi = pace.add(("T", t), 0.5 * oldpace, 12.0)
                         teams[t] = (idx, ci, pi, c)
                         last[t] = c
+                    if mode in ("init","enhanced") and t not in seeded and archive.pre_dates.get((season,t),"9999")<day:
+                        # A preseason file dated on opening day arrives only after those games.
+                        # Delay its initial-mean correction and retain accumulated observations.
+                        i0,c0,_,_=teams[t]
+                        strength.mean[i0]+=.5*(archive.pre[season,t]-strength.mean[i0]-strength.mean[c0])
+                        seeded.add(t)
                     if (
                         snap
                         and snap["id"] not in seen

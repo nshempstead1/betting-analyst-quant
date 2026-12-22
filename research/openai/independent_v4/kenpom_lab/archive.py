@@ -12,6 +12,7 @@ COLUMNS = ["season", "team", "archive_date", "preseason", "available_date", "adj
 class Archive:
     def __init__(self, rows, season_start):
         self.pre = {}
+        self.pre_dates = {}
         self.daily = defaultdict(list)
         self.keys = {}
         seen = set()
@@ -34,9 +35,10 @@ class Archive:
             ):
                 raise ValueError("Invalid snapshot")
             if r["preseason"] == "true":
-                if key in self.pre or available >= first:
+                if key in self.pre or available > first:
                     raise ValueError("Invalid preseason prior")
                 self.pre[key] = v
+                self.pre_dates[key] = available.isoformat()
             elif r["preseason"] == "false":
                 if day < first or (key, day) in seen:
                     raise ValueError("Invalid daily rating or revision")

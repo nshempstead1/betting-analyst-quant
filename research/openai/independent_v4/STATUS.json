@@ -1,12 +1,11 @@
 {
-  "utc": "2026-12-22T19:56:00Z",
+  "utc": "2026-12-22T20:03:00Z",
   "branch": "research/openai/independent-v4",
   "source": "4d1a9cd60067223d01155969b5164bc3c085139e",
-  "phase": "V4 plus independent KP01 controls",
+  "phase": "KP01 private historical study complete",
   "verification_tier": "HISTORICALLY_RECONSTRUCTED",
   "running": [
-    "seven-day bounded public input collector",
-    "bounded private handoff observer"
+    "seven-day bounded public input collector"
   ],
   "records": 164,
   "games": 16478,
@@ -19,9 +18,9 @@
   "next": "evaluate pregame input coverage independently of outcomes",
   "kenpom_lab": {
     "handoff": 19,
-    "release": "pending",
-    "private_job": "waiting for central validation",
-    "tests": 6,
+    "release": "official historical adapter",
+    "private_job": "completed",
+    "tests": 7,
     "fixture_comparisons": 45,
     "reference_max_abs_error": 0,
     "registry": "kenpom_lab/EXPERIMENT_REGISTRY.jsonl"

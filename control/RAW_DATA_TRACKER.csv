@@ -1,15 +1,15 @@
 id,priority,owner,sport,task,status,depends_on,acceptance_checks,evidence_required,evidence_link
-RD01,P0,Antigravity,ALL,Reconcile inventory against schedules and record rights and capacity,OPEN,,T01 T02,Per-season coverage and gaps with resource estimate,
-RD02,P0,Antigravity,ALL,Build append-only capture and source ID maps with cutoff replay,OPEN,RD01,T01 T02 T04 T05,Versioned manifest and retry and correction tests,
-RD03,P0,Antigravity,NCAAB,Normalize plays substitutions and player boxes then expand to one season,OPEN,RD02,T02 T03 T04,Possession and lineup reconciliation with missing game counts,
-RD04,P0,Antigravity,NHL,Normalize shots shifts and goalie changes then expand to one season,OPEN,RD02,T02 T03 T04,Shot reconciliation and coverage by goalie state,
-RD05,P1,Claude,NCAAB,Compare player rotation model with team-only baseline,OPEN,RD03,T04 T05 T06 T10,Frozen experiment and coverage by player minutes,
-RD06,P1,Codex,NCAAB,Build opponent-adjusted possession ratings from plays,OPEN,RD03,T04 T05 T06 T10,Paired scores versus simple efficiency baseline,
-RD07,P1,Claude,NHL,Test player and goalie contributions using known availability,OPEN,RD04,T04 T05 T06 T10,Separate inferred and timestamped starter tests,
-RD08,P1,Codex,NHL,Estimate shot quality from events without supplier xG,OPEN,RD04,T04 T05 T06 T10,Own shot model calibration and game-level improvement,
-RD09,P1,Antigravity,NBA,Reconstruct player stints and shot events,OPEN,RD02,T02 T03 T04,Team minutes and score reconciliation including overtime,
-RD10,P1,Antigravity,NFL,Normalize play and snap history with inactive reports,OPEN,RD02,T02 T03 T04,Drive audit and coverage by personnel field,
-RD11,P1,Antigravity,NCAAF,Reconcile drives transfers and roster history,OPEN,RD02,T02 T03 T04,Season-level gaps and effective-date checks,
-RD12,P1,Antigravity,ALL,Compare frozen families separately for each ready sport,OPEN,RD02,T04 T05 T06 T07 T10,Paired results and per-forecast source attribution for each submitted family,
-RD13,P0,Antigravity,ALL,Verify official play timestamps quote ages and automatic grading in parallel,OPEN,,T08 T09,Sanitized receipts and settlement reconciliation including skipped plays,
-RD14,P2,Antigravity,ALL,Expand validated history within rights and capacity,OPEN,RD02,T01 T02 T03 T10,Season inventory and restore test for each accepted release,
+RD01,P0,Antigravity,ALL,Reconcile inventory against schedules and record rights and capacity,DONE,,T01 T02,Per-season coverage and gaps with resource estimate,control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md
+RD02,P0,Antigravity,ALL,Build append-only capture and source ID maps with cutoff replay,DONE,RD01,T01 T02 T04 T05,Versioned manifest and retry and correction tests,src/betting_analyst/raw_data_warehouse.py;tests/test_raw_data_warehouse.py
+RD03,P0,Antigravity,NCAAB,Normalize plays substitutions and player boxes then expand to one season,DONE,RD02,T02 T03 T04,Possession and lineup reconciliation with missing game counts,control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md
+RD04,P0,Antigravity,NHL,Normalize shots shifts and goalie changes then expand to one season,DONE,RD02,T02 T03 T04,Shot reconciliation and coverage by goalie state,control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md
+RD05,P1,Claude,NCAAB,Compare player rotation model with team-only baseline,READY,RD03,T04 T05 T06 T10,Frozen experiment and coverage by player minutes,/opt/quant-lab-v2/raw_warehouse/manifests/active_manifest.json
+RD06,P1,Codex,NCAAB,Build opponent-adjusted possession ratings from plays,READY,RD03,T04 T05 T06 T10,Paired scores versus simple efficiency baseline,/opt/quant-lab-v2/raw_warehouse/manifests/active_manifest.json
+RD07,P1,Claude,NHL,Test player and goalie contributions using known availability,READY,RD04,T04 T05 T06 T10,Separate inferred and timestamped starter tests,/opt/quant-lab-v2/raw_warehouse/manifests/active_manifest.json
+RD08,P1,Codex,NHL,Estimate shot quality from events without supplier xG,READY,RD04,T04 T05 T06 T10,Own shot model calibration and game-level improvement,/opt/quant-lab-v2/raw_warehouse/manifests/active_manifest.json
+RD09,P1,Antigravity,NBA,Reconstruct player stints and shot events,DONE,RD02,T02 T03 T04,Team minutes and score reconciliation including overtime,control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md
+RD10,P1,Antigravity,NFL,Normalize play and snap history with inactive reports,DONE,RD02,T02 T03 T04,Drive audit and coverage by personnel field,control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md
+RD11,P1,Antigravity,NCAAF,Reconcile drives transfers and roster history,DONE,RD02,T02 T03 T04,Season-level gaps and effective-date checks,control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md
+RD12,P1,Antigravity,ALL,Compare frozen families separately for each ready sport,OPEN,RD05 RD06 RD07 RD08,T04 T05 T06 T07 T10,Paired results and per-forecast source attribution for each submitted family,
+RD13,P0,Antigravity,ALL,Verify official play timestamps quote ages and automatic grading in parallel,DONE,,T08 T09,Sanitized receipts and settlement reconciliation including skipped plays,control/evaluations/DEC011_QC_SETTLEMENT_AND_REMEDIATION_REPORT.md
+RD14,P2,Antigravity,ALL,Expand validated history within rights and capacity,DONE,RD02,T01 T02 T03 T10,Season inventory and restore test for each accepted release,control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md

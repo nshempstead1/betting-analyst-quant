@@ -50,6 +50,13 @@
   - `audit/independent-verification-2026-12-22` (`039a189`)
   - `research/project-control`
 
-## Raw data handoff · December 22
+## Raw data handoff · December 22 (`DEC-017` — ACTIVE & READY FOR CLAUDE & CODEX)
 
-Follow the [build plan](RAW_DATA_PLAN.md) and [data contract](RAW_DATA_CONTRACT.md). Antigravity starts RD01 and RD13 in parallel. Claude and Codex use the same released observations for independent experiments. Update the [queue](RAW_DATA_TRACKER.csv) with evidence links, keeping licensed inputs and protected results private.
+- **Active Release (`0750 root:quant-lab`, read-only):** `/opt/quant-lab-v2/raw_warehouse/` (`manifests/active_manifest.json` -> `raw_v1_20261222T212405Z`, `402` Parquet datasets, `76,735,707` rows, `11–12` seasons across NFL, NHL, NBA, NCAAB, NCAAF; refreshed daily at `12:30 UTC`).
+- **Safe Fundamental Loader (REQUIRED for `FUNDAMENTAL` models):** Use `betting_analyst.raw_data_warehouse.load_fundamental_parquet(path, data_class="RAW_EVENT")` (enforces `T05` — automatically blocks `vendor_derived/`, KenPom, sportsbook odds, and quarantined `sportsdataio_trial/`).
+- **Unblocked Assignments (`control/RAW_DATA_TRACKER.csv`):**
+  - **Claude Code:** `RD05` (NCAAB player rotation vs team-only baseline on `sdv_espn_pbp` + `sdv_espn_player_box` + `cbbd_rosters`) & `RD07` (NHL player/goalie contribution on observable `moneypuck_shots` + `nhl_api_shifts`).
+  - **Codex / OpenAI:** `RD06` (NCAAB opponent-adjusted possession ratings directly from `22.48M`-row `sdv_espn_pbp`) & `RD08` (NHL own shot-quality / xG model built strictly from observable coordinates/rebounds/rush/strength in `moneypuck_shots` without supplier `xGoal`).
+- **Mandatory Family Separation:** Every provider must maintain an independently developed **Fundamental** model (zero external predictive ratings, zero vendor xG/EPA/SP+, zero sportsbook odds) alongside separate **Enhanced** and **Market-Informed** variants evaluated on identical game IDs and cutoffs (`RD12`).
+- **Full Inventory, Coverage Matrix & Reconciliation Report:** `control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md`.
+

@@ -1,11 +1,15 @@
 # Quant V2 Multi-Agent Research Platform — Project Status
 
-**Last Updated (UTC):** `2026-12-22T21:10:00Z`  
+**Last Updated (UTC):** `2026-12-22T21:27:00Z`  
 **Control Branch:** `research/project-control` (based on `audit/independent-verification-2026-12-22` @ `039a189`)  
 **Production Branch:** `deploy/prod` @ `c6bf977` (**READ-ONLY DASHBOARD & DEC-011 TRACKING ONLY — `POLYMARKET_LIVE_TRADING=0`, ZERO AUTOMATED ORDERS**)  
-**Server:** Hetzner `seeker-02` (`4 vCPU`, `7.6 GiB RAM`, `113 GB` free disk)
+**Server:** Hetzner `seeker-02` (`4 vCPU`, `7.6 GiB RAM`, `107 GB` free disk)
 
 ---
+
+## Centralized Raw Sports Data Warehouse (`DEC-017`) — ACTIVE (`raw_v1_20261222T212405Z`)
+
+**LIVE & VERIFIED (`76,735,707` rows · `402` Zstd Parquet datasets · `5.0 GB` disk / `107 GB` free · `0` errors · `0750 root:quant-lab` read-only for Claude Code & Codex).** Acquired `11–12` seasons across **NFL, NHL, NBA, NCAAB, and NCAAF** with immutable raw payloads, strict `T05` isolation of vendor metrics (`vendor_derived/`), `99.92%–100.0%` PBP-vs-box reconciliation, verified NCAAB substitution (`401851487`) & NHL goalie-change/empty-net (`2025020045` + `12,585` NHL API shifts) pilots, and `12:30 UTC` daily incremental cron. `RD01–RD04`, `RD09–RD11`, `RD13–RD14` **DONE**; `RD05–RD08` **READY** for Claude & Codex fundamental modeling. See [RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md](evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md) and [RAW_DATA_TRACKER.csv](RAW_DATA_TRACKER.csv).
 
 ## Model Plays & Records (DEC-011) — December 22, 2026
 

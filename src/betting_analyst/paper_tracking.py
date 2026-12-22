@@ -38,6 +38,7 @@ import csv
 import gzip
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -54,6 +55,7 @@ DEFAULT_PAPER_DIR = pathlib.Path("/opt/betting-analyst-quant/data/paper_tracking
 DEFAULT_PROD_DATA_DIR = pathlib.Path("/opt/betting-analyst-quant/data")
 DEFAULT_CODEX_PAPER_DIR = pathlib.Path("/opt/quant-lab-v2/data/artifacts/openai-independent-v4/paper")
 DEFAULT_CLAUDE_V3_DIR = pathlib.Path("/opt/quant-lab-v2/workspaces/claude/independent-v3")
+DEFAULT_ANTIGRAVITY_V4_DIR = pathlib.Path("/opt/quant-lab-v2/workspaces/antigravity/independent-v4")
 DEFAULT_HOLDOUT_ROOT = pathlib.Path("/opt/quant-lab-v2/prospective_holdout")
 
 PM_US_PUBLIC_API = "https://api.polymarket.us"
@@ -253,6 +255,12 @@ def _file_sha256(path: pathlib.Path) -> Optional[str]:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _money_float(val: Any) -> Optional[float]:
+    if isinstance(val, dict):
+        return _float_or_none(val.get("value"))
+    return _float_or_none(val)
+
+
 def fetch_pm_us_market_book(
     market_slug: str,
     *,
@@ -274,12 +282,18 @@ def fetch_pm_us_market_book(
                 payload = json.loads(resp.read().decode("utf-8", errors="replace"))
                 md = payload.get("marketData") if isinstance(payload, dict) else None
                 if isinstance(md, dict):
-                    bids = md.get("bids") or []
-                    offers = md.get("offers") or []
-                    yes_bid = _float_or_none(bids[0].get("px")) if bids and isinstance(bids[0], dict) else None
-                    yes_bid_sz = _float_or_none(bids[0].get("qty")) if bids and isinstance(bids[0], dict) else None
-                    yes_ask = _float_or_none(offers[0].get("px")) if offers and isinstance(offers[0], dict) else None
-                    yes_ask_sz = _float_or_none(offers[0].get("qty")) if offers and isinstance(offers[0], dict) else None
+                    bids = [
+                        (_money_float(b.get("px")), _float_or_none(b.get("qty")))
+                        for b in (md.get("bids") or [])
+                        if isinstance(b, dict) and _money_float(b.get("px")) is not None
+                    ]
+                    offers = [
+                        (_money_float(o.get("px")), _float_or_none(o.get("qty")))
+                        for o in (md.get("offers") or [])
+                        if isinstance(o, dict) and _money_float(o.get("px")) is not None
+                    ]
+                    yes_bid, yes_bid_sz = max(bids, key=lambda x: x[0]) if bids else (None, None)
+                    yes_ask, yes_ask_sz = min(offers, key=lambda x: x[0]) if offers else (None, None)
                     no_ask = round(1.0 - yes_bid, 4) if yes_bid is not None else None
                     no_ask_sz = yes_bid_sz
                     no_bid = round(1.0 - yes_ask, 4) if yes_ask is not None else None
@@ -298,7 +312,7 @@ def fetch_pm_us_market_book(
                         "no_bid_size": no_bid_sz,
                         "no_ask_size": no_ask_sz,
                         "state": md.get("state"),
-                        "last_trade_px": _float_or_none(md.get("lastTradePx")),
+                        "last_trade_px": _money_float(md.get("lastTradePx")),
                         "transact_time_utc": fmt_utc(tx_time) if tx_time else None,
                         "quote_utc": fetched_utc,
                         "quote_source": "polymarket_us_public_book_live",
@@ -1704,12 +1718,13 @@ def collect_claude_live_records(
 def collect_antigravity_live_records(
     *,
     prod_data_dir: pathlib.Path = DEFAULT_PROD_DATA_DIR,
+    antigravity_v4_dir: pathlib.Path = DEFAULT_ANTIGRAVITY_V4_DIR,
     existing_ids: Optional[set[str]] = None,
     book_cache: Optional[Dict[str, Optional[Dict[str, Any]]]] = None,
     refresh_live_books: bool = True,
     now_iso: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
-    """Collect Antigravity production forecasts & plays across all 6 active sports.
+    """Collect Antigravity production forecasts & plays across all 6 active sports PLUS Track 2 Antigravity V4 challengers.
 
     Prospectively prevents issuing both YES and NO on the same `market_slug` (keeps highest net-edge side only)
     and refreshes live Polymarket US book prices before issuing any brand-new play.
@@ -1727,6 +1742,8 @@ def collect_antigravity_live_records(
         "deduped_opposite_side_candidates": 0,
     }
 
+    arena_items: List[Dict[str, Any]] = []
+    gen_utc = now_str
     arena_path = prod_data_dir / "reports" / "model_arena_latest.json"
     if arena_path.exists():
         try:
@@ -1734,7 +1751,8 @@ def collect_antigravity_live_records(
         except (OSError, json.JSONDecodeError):
             ad = {}
         gen_utc = ad.get("generated_utc") or now_str
-        for item in ad.get("consensus_board") or []:
+        arena_items = list(ad.get("consensus_board") or [])
+        for item in arena_items:
             sp = str(item.get("sport") or "").upper()
             models = item.get("models") or {}
             ag = models.get("incumbent") or models.get("antigravity")
@@ -1906,7 +1924,322 @@ def collect_antigravity_live_records(
                     }
                 )
 
+    # Track 2 (Additive): Antigravity V4 Raw-Warehouse Challengers (all 5 sports, separate model_versions)
+    v4_plays, v4_fc, v4_meta = _collect_antigravity_v4_challengers(
+        antigravity_v4_dir=antigravity_v4_dir,
+        arena_items=arena_items,
+        gen_utc=gen_utc,
+        now_str=now_str,
+        existing_ids=ex_ids,
+        book_cache=bcache,
+        refresh_live_books=refresh_live_books,
+    )
+    plays.extend(v4_plays)
+    forecasts.extend(v4_fc)
+    meta.update(v4_meta)
+    for sp in v4_meta.get("v4_sports", []):
+        if sp not in meta["sports_found"]:
+            meta["sports_found"].append(sp)
+
     return plays, forecasts, meta
+
+
+_V4_TEAM_ALIAS = {
+    "LA": "LAK", "SJ": "SJS", "TB": "TBL", "NJ": "NJD", "UTAH": "UTA", "WSH": "WAS",
+    "GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "PHO": "PHX", "JAC": "JAX",
+    "CONN": "UCONN", "UCONN": "UCONN",
+}
+
+
+def _norm_cdf(x: float) -> float:
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _norm_team_key(name: str) -> str:
+    tok = re.sub(r"[^A-Z0-9]+", " ", str(name or "").upper()).strip()
+    tok = re.sub(r"\bST\b", "STATE", tok)
+    return _V4_TEAM_ALIAS.get(tok, tok)
+
+
+def _v4_side_matches(arena_side: str, v4_team: str, v4_abbrev: str, v4_display: str) -> bool:
+    a = _norm_team_key(arena_side)
+    if not a:
+        return False
+    cands = [_norm_team_key(x) for x in (v4_team, v4_abbrev, v4_display) if x]
+    for c in cands:
+        if not c:
+            continue
+        if a == c:
+            return True
+        if len(a) >= 3 and len(c) >= 3 and (c.startswith(a + " ") or a.startswith(c + " ")):
+            return True
+    return False
+
+
+def _collect_antigravity_v4_challengers(
+    *,
+    antigravity_v4_dir: pathlib.Path,
+    arena_items: Sequence[Dict[str, Any]],
+    gen_utc: str,
+    now_str: str,
+    existing_ids: set[str],
+    book_cache: Dict[str, Optional[Dict[str, Any]]],
+    refresh_live_books: bool,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    """Additive Track 2: ingest Antigravity V4 raw-warehouse challengers across all 5 sports.
+
+    Never modifies or replaces legacy incumbent plays. Every new qualifying play refreshes
+    live Polymarket US `bestAsk`/`bestBid` immediately before issuance (`min_edge >= 0.02`)
+    and enforces strict pregame ordering (`prediction_utc < scheduled_start_utc`).
+    """
+    prosp_dir = antigravity_v4_dir / "predictions" / "prospective"
+    v4_meta: Dict[str, Any] = {
+        "v4_forecasts": 0,
+        "v4_matched_markets": 0,
+        "v4_issued_candidates": 0,
+        "v4_sports": [],
+        "v4_models": [],
+    }
+    if not prosp_dir.exists():
+        return [], [], v4_meta
+
+    # Build deduplicated market catalog from consensus_board by sport (unique market_slug)
+    markets_by_sport: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    seen_slugs: set[Tuple[str, str]] = set()
+    for it in arena_items:
+        sp = str(it.get("sport") or "").upper()
+        mslug = str(it.get("market_slug") or "").strip()
+        mtype = _normalize_market_type(it.get("market_type"))
+        if not sp or not mslug or mtype not in ("ML", "SPREAD", "TOTAL"):
+            continue
+        if (sp, mslug) in seen_slugs:
+            continue
+        matchup = str(it.get("matchup") or "")
+        if " @ " not in matchup:
+            continue
+        away_a, home_a = [x.strip() for x in matchup.split(" @ ", 1)]
+        seen_slugs.add((sp, mslug))
+        markets_by_sport[sp].append(
+            {
+                "sport": sp,
+                "event_slug": str(it.get("event_slug") or "").strip(),
+                "event_date": str(it.get("event_date") or "").strip(),
+                "start_time": it.get("start_time"),
+                "start_dt": parse_utc(it.get("start_time")),
+                "market_slug": mslug,
+                "market_type": mtype,
+                "line": _float_or_none(it.get("line")),
+                "away_a": away_a,
+                "home_a": home_a,
+                "matchup": matchup,
+                "board_side": str(it.get("side") or "YES").upper(),
+                "board_ask": _float_or_none(it.get("price_paid")),
+                "board_bid": _float_or_none(it.get("maker_bid_price")),
+                "quote_utc": it.get("live_quote_utc") or gen_utc,
+            }
+        )
+
+    now_dt = parse_utc(now_str)
+    v4_forecasts: List[Dict[str, Any]] = []
+    raw_cands: List[Dict[str, Any]] = []
+    models_seen: set[str] = set()
+
+    for sp in ("NCAAB", "NHL", "NBA", "NFL", "NCAAF"):
+        csvs = sorted(prosp_dir.glob(f"{sp.lower()}_*.csv"))
+        if not csvs:
+            continue
+        latest_csv = csvs[-1]
+        try:
+            with latest_csv.open("r", encoding="utf-8", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+        except OSError:
+            continue
+        if not rows:
+            continue
+        if sp not in v4_meta["v4_sports"]:
+            v4_meta["v4_sports"].append(sp)
+
+        sp_markets = markets_by_sport.get(sp, [])
+        for r in rows:
+            p_home = _float_or_none(r.get("p_home"))
+            mv = str(r.get("model_version") or "").strip()
+            if p_home is None or not mv:
+                continue
+            start_utc = r.get("scheduled_start_utc")
+            start_dt = parse_utc(start_utc)
+            pred_utc = r.get("prediction_utc") or now_str
+            feat_utc = r.get("feature_availability_utc") or pred_utc
+            cutoff_utc = r.get("data_cutoff_utc") or pred_utc
+            pred_m = _float_or_none(r.get("pred_margin"))
+            sig_m = _float_or_none(r.get("pred_margin_sigma"))
+            pred_t = _float_or_none(r.get("pred_total"))
+            sig_t = _float_or_none(r.get("pred_total_sigma"))
+            models_seen.add(mv)
+            v4_meta["v4_forecasts"] += 1
+
+            v4_forecasts.append(
+                {
+                    "provider": "antigravity",
+                    "model_version": mv,
+                    "model_sha256": r.get("model_sha256"),
+                    "dataset_release_id": r.get("dataset_release_id"),
+                    "model_family": r.get("model_family"),
+                    "sport": sp,
+                    "game_id": r.get("game_id"),
+                    "game_date": r.get("game_date"),
+                    "home_team": r.get("home_team"),
+                    "away_team": r.get("away_team"),
+                    "market": "ML",
+                    "side": "HOME",
+                    "p_home": p_home,
+                    "pred_margin": pred_m,
+                    "pred_total": pred_t,
+                    "scheduled_start_utc": start_utc,
+                    "forecast_utc": pred_utc,
+                    "data_cutoff_utc": cutoff_utc,
+                    "source": "antigravity_v4_raw_warehouse",
+                }
+            )
+
+            if start_dt is None or now_dt is None or start_dt <= now_dt:
+                continue
+
+            # Match against live Polymarket US markets for this game
+            for m in sp_markets:
+                if m["start_dt"] is None:
+                    continue
+                if abs((start_dt - m["start_dt"]).total_seconds()) > 6 * 3600:
+                    continue
+                if not (
+                    _v4_side_matches(m["home_a"], r.get("home_team", ""), r.get("home_abbrev", ""), r.get("home_display", ""))
+                    and _v4_side_matches(m["away_a"], r.get("away_team", ""), r.get("away_abbrev", ""), r.get("away_display", ""))
+                ):
+                    continue
+
+                v4_meta["v4_matched_markets"] += 1
+                mtype = m["market_type"]
+                line = m["line"]
+
+                # Compute exact contract probabilities for YES and NO on Polymarket US:
+                # ML: YES=Away ML, NO=Home ML
+                # SPREAD: line is Away spread -> YES=Away+line (home_margin < line), NO=Home-line (home_margin > line)
+                # TOTAL: YES=Over line, NO=Under line
+                p_yes: Optional[float] = None
+                p_no: Optional[float] = None
+                if mtype == "ML":
+                    p_yes = 1.0 - p_home
+                    p_no = p_home
+                elif mtype == "SPREAD" and line is not None and pred_m is not None and sig_m is not None and sig_m > 0.25:
+                    p_no = _norm_cdf((pred_m - line) / sig_m)
+                    p_yes = 1.0 - p_no
+                elif mtype == "TOTAL" and line is not None and pred_t is not None and sig_t is not None and sig_t > 0.25:
+                    p_yes = _norm_cdf((pred_t - line) / sig_t)
+                    p_no = 1.0 - p_yes
+
+                if p_yes is None or p_no is None:
+                    continue
+
+                for side, prob in (("YES", p_yes), ("NO", p_no)):
+                    # Approximate pre-screen ask before hitting live Polymarket book
+                    if side == m["board_side"]:
+                        est_ask = m["board_ask"]
+                        est_bid = m["board_bid"]
+                    else:
+                        est_ask = (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
+                        est_bid = (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
+                    if est_ask is None or not (0.02 <= est_ask <= 0.98):
+                        continue
+                    est_fee = pm_taker_fee(est_ask)
+                    est_edge = prob - est_ask - est_fee
+                    if est_edge < 0.01:  # Allow 1c buffer for live book refresh (strict >=2c enforced on live book!)
+                        continue
+
+                    if mtype == "ML":
+                        sel = f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)"
+                    elif mtype == "SPREAD":
+                        sel = (
+                            f"{m['away_a']} {line:+.1f} (YES)"
+                            if side == "YES"
+                            else f"{m['home_a']} {-line:+.1f} (NO)"
+                        )
+                    else:
+                        sel = f"Over {line:.1f} (YES)" if side == "YES" else f"Under {line:.1f} (NO)"
+
+                    raw_cands.append(
+                        {
+                            "provider": "antigravity",
+                            "model_version": mv,
+                            "model_sha256": r.get("model_sha256"),
+                            "dataset_release_id": r.get("dataset_release_id"),
+                            "model_family": r.get("model_family"),
+                            "sport": sp,
+                            "event_id": m["event_slug"] or str(r.get("game_id") or ""),
+                            "event_slug": m["event_slug"] or m["market_slug"],
+                            "game_id": str(r.get("game_id") or ""),
+                            "game_date": m["event_date"] or r.get("game_date"),
+                            "home_team": m["home_a"],
+                            "away_team": m["away_a"],
+                            "matchup": m["matchup"],
+                            "market": mtype,
+                            "market_slug": m["market_slug"],
+                            "side": side,
+                            "selection": sel,
+                            "line": line,
+                            "source": "polymarket_us_public",
+                            "quote_source": "model_arena_discovery",
+                            "displayed_price": est_ask,
+                            "price_type": "bestAsk",
+                            "best_ask": est_ask,
+                            "best_bid": est_bid,
+                            "fee": est_fee,
+                            "probability": round(prob, 6),
+                            "edge": round(est_edge, 6),
+                            "quote_utc": m["quote_utc"],
+                            "feature_availability_utc": feat_utc,
+                            "prediction_utc": pred_utc,
+                            "data_cutoff_utc": cutoff_utc,
+                            "issue_utc": now_str,
+                            "scheduled_start_utc": m["start_time"] or start_utc,
+                            "input_sources": ["antigravity_v4_raw_warehouse", str(r.get("dataset_release_id") or "raw_warehouse"), "polymarket_us_public"],
+                            "fallbacks": [],
+                        }
+                    )
+
+    # Deduplicate same (sport, model_version, market_slug) keeping highest edge side only
+    best_v4: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+    for c in raw_cands:
+        mk = (str(c["sport"]), str(c["model_version"]), str(c["market_slug"]))
+        iid = compute_stable_issuance_id(
+            provider="antigravity",
+            model_version=str(c["model_version"]),
+            sport=str(c["sport"]),
+            event_key=str(c.get("event_slug") or c.get("event_id") or ""),
+            market_slug=str(c["market_slug"]),
+            side=str(c["side"]),
+            line=_float_or_none(c.get("line")),
+        )
+        if iid in existing_ids:
+            best_v4[(mk[0], mk[1], f"existing:{iid}")] = c
+            continue
+        prev = best_v4.get(mk)
+        if prev is None or (c.get("edge") or -9.0) > (prev.get("edge") or -9.0):
+            best_v4[mk] = c
+
+    v4_plays: List[Dict[str, Any]] = []
+    for c in best_v4.values():
+        refreshed = _refresh_play_quote_before_issue(
+            c,
+            min_edge=0.02,
+            existing_ids=existing_ids,
+            book_cache=book_cache,
+            refresh_live_books=refresh_live_books,
+        )
+        if refreshed is not None:
+            v4_plays.append(refreshed)
+
+    v4_meta["v4_models"] = sorted(models_seen)
+    v4_meta["v4_issued_candidates"] = len(v4_plays)
+    return v4_plays, v4_forecasts, v4_meta
 
 
 def _summarize_bucket(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -2220,6 +2553,8 @@ def compute_paper_scoreboard(
                 note = "ACTIVE (Claude Live Desk; Independent V3 in development)"
             elif prov == "claude" and sp == "NHL" and active:
                 note = "ACTIVE (Frozen Independent V3 nhl_fundamental_v3.0 + Claude Live Desk)"
+            elif prov == "antigravity" and any(v.startswith("ag_v4_") for v in vers):
+                note = "ACTIVE (Antigravity V4 Raw-Warehouse Challengers + Frozen Legacy Incumbent)"
             availability.append(
                 {
                     "provider": prov,
@@ -2376,6 +2711,7 @@ def run_paper_tracking_tick(
     prod_data_dir: pathlib.Path = DEFAULT_PROD_DATA_DIR,
     codex_paper_dir: pathlib.Path = DEFAULT_CODEX_PAPER_DIR,
     claude_v3_dir: pathlib.Path = DEFAULT_CLAUDE_V3_DIR,
+    antigravity_v4_dir: pathlib.Path = DEFAULT_ANTIGRAVITY_V4_DIR,
     holdout_root: pathlib.Path = DEFAULT_HOLDOUT_ROOT,
     invoke_codex_tick: bool = True,
     refresh_live_books: bool = True,
@@ -2411,6 +2747,7 @@ def run_paper_tracking_tick(
     )
     ag_plays, ag_fc, ag_meta = collect_antigravity_live_records(
         prod_data_dir=prod_data_dir,
+        antigravity_v4_dir=antigravity_v4_dir,
         existing_ids=existing_ids,
         book_cache=book_cache,
         refresh_live_books=refresh_live_books,

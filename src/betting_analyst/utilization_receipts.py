@@ -161,6 +161,46 @@ class DatasetAccessTracker:
         )
         return data
 
+    def read_csv(
+        self,
+        path: pathlib.Path | str,
+        *,
+        store: str,
+        release_id: Optional[str],
+        data_class: str,
+        sport: Optional[str] = None,
+        source: Optional[str] = None,
+        season: Optional[str] = None,
+    ) -> Any:
+        if self.allowed_data_classes is not None and data_class not in self.allowed_data_classes:
+            raise PermissionError(
+                f"DatasetAccessTracker blocked data_class={data_class} ({path}); allowed={sorted(self.allowed_data_classes)}"
+            )
+        import pandas as pd
+        p = pathlib.Path(path)
+        resolved = p.resolve()
+        digest = sha256_file(resolved)
+        df = pd.read_csv(resolved)
+        if release_id:
+            self._release_ids[store] = release_id
+        self.events.append(
+            DatasetAccessEvent(
+                path=str(p),
+                resolved_path=str(resolved),
+                store=store,
+                release_id=release_id,
+                sport=sport,
+                source=source,
+                season=str(season) if season is not None else None,
+                data_class=data_class,
+                sha256=digest,
+                rows_read=int(len(df)),
+                cols_read=int(len(df.columns)),
+                accessed_utc=utc_now_iso(),
+            )
+        )
+        return df
+
     def summary(self) -> Dict[str, Any]:
         return {
             "release_ids": dict(self._release_ids),

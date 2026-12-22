@@ -84,6 +84,140 @@ class TestAntigravityV4AndReceipts(unittest.TestCase):
             rec.save(r_path)
             self.assertTrue(validate_receipt(r_path)["ok"])
 
+    def test_daily_inference_excludes_future_scheduled_dates_and_parses_odds(self) -> None:
+        from betting_analyst.antigravity_v4.daily_inference import (
+            _extract_latest_team_feature_states,
+            _ml_to_novig,
+            _parse_american_odds,
+        )
+
+        df = pd.DataFrame([
+            {"game_id": "g1", "game_date": "2026-12-20", "home_team": "BOS", "away_team": "NYR", "h_margin_ewma": 1.2, "a_margin_ewma": -0.5},
+            {"game_id": "g2", "game_date": "2026-12-28", "home_team": "BOS", "away_team": "NYR", "h_margin_ewma": 99.0, "a_margin_ewma": -99.0},
+        ])
+        states, _, max_d = _extract_latest_team_feature_states(df, cutoff_before_date="2026-12-22")
+        self.assertEqual(max_d, "2026-12-20")
+        self.assertAlmostEqual(states["BOS"]["margin_ewma"], 1.2)
+        self.assertAlmostEqual(states["NYR"]["margin_ewma"], -0.5)
+
+        self.assertEqual(_parse_american_odds("-137"), -137.0)
+        self.assertEqual(_parse_american_odds("+113"), 113.0)
+        self.assertEqual(_parse_american_odds("EVEN"), 100.0)
+        p = _ml_to_novig(-137.0, 113.0)
+        self.assertIsNotNone(p)
+        self.assertTrue(0.54 < p < 0.57)
+
+    def test_blind_runner_seals_valid_v4_and_quarantines_post_start(self) -> None:
+        from betting_analyst.blind_prospective_runner import (
+            parse_antigravity_v4_prospective_csv,
+            seal_blind_forecasts,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            csv_p = root / "ncaab_2026-12-22.csv"
+            pd.DataFrame([
+                {
+                    "game_id": "401", "game_date": "2026-12-23", "sport": "NCAAB",
+                    "home_team": "Radford", "away_team": "Elon",
+                    "scheduled_start_utc": "2026-12-23T00:00:00Z",
+                    "prediction_utc": "2026-12-22T23:00:00Z",
+                    "feature_availability_utc": "2026-12-21T23:59:59Z",
+                    "data_cutoff_utc": "2026-12-21T23:59:59Z",
+                    "model_version": "ag_v4_fundamental_v4.0", "model_family": "FUNDAMENTAL",
+                    "model_sha256": "abc123", "dataset_release_id": "raw_v2_test",
+                    "p_home": 0.62, "pred_margin": 4.0, "pred_total": 144.0,
+                },
+                {
+                    "game_id": "402", "game_date": "2026-12-22", "sport": "NCAAB",
+                    "home_team": "Duke", "away_team": "UNC",
+                    "scheduled_start_utc": "2026-12-22T22:00:00Z",
+                    "prediction_utc": "2026-12-22T23:00:00Z",  # POST-START -> MUST QUARANTINE!
+                    "feature_availability_utc": "2026-12-21T23:59:59Z",
+                    "data_cutoff_utc": "2026-12-21T23:59:59Z",
+                    "model_version": "ag_v4_fundamental_v4.0", "model_family": "FUNDAMENTAL",
+                    "model_sha256": "abc123", "dataset_release_id": "raw_v2_test",
+                    "p_home": 0.55, "pred_margin": 2.0, "pred_total": 150.0,
+                },
+            ]).to_csv(csv_p, index=False)
+
+            recs = parse_antigravity_v4_prospective_csv(csv_p, "NCAAB")
+            self.assertEqual(len(recs), 2)
+            res = seal_blind_forecasts(recs, holdout_root=root / "holdout", date_tag="2026-12-22")
+            self.assertEqual(res["accepted_new"], 1)
+            self.assertEqual(res["quarantined_new"], 1)
+
+    def test_paper_tracking_v4_challenger_orientation_and_dedup(self) -> None:
+        from betting_analyst.paper_tracking import _collect_antigravity_v4_challengers
+
+        with tempfile.TemporaryDirectory() as td:
+            v4_dir = pathlib.Path(td)
+            pdir = v4_dir / "predictions" / "prospective"
+            pdir.mkdir(parents=True)
+            pd.DataFrame([
+                {
+                    "game_id": "401", "game_date": "2026-12-23", "sport": "NCAAB",
+                    "home_team": "Radford", "away_team": "Elon",
+                    "home_abbrev": "RAD", "away_abbrev": "ELON",
+                    "home_display": "Radford Highlanders", "away_display": "Elon Phoenix",
+                    "scheduled_start_utc": "2026-12-23T01:00:00Z",
+                    "prediction_utc": "2026-12-22T23:50:00Z",
+                    "feature_availability_utc": "2026-12-21T23:59:59Z",
+                    "data_cutoff_utc": "2026-12-21T23:59:59Z",
+                    "model_version": "ag_v4_fundamental_v4.0", "model_family": "FUNDAMENTAL",
+                    "model_sha256": "sha_test", "dataset_release_id": "raw_v2_test",
+                    "p_home": 0.70, "pred_margin": 6.5, "pred_margin_sigma": 10.0,
+                    "pred_total": 152.0, "pred_total_sigma": 12.0,
+                }
+            ]).to_csv(pdir / "ncaab_2026-12-22.csv", index=False)
+
+            arena_items = [
+                {
+                    "sport": "NCAAB", "event_slug": "evt-1", "event_date": "2026-12-22",
+                    "start_time": "2026-12-23T01:00:00Z", "market_slug": "aec-cbb-elon-radf-2026-12-22",
+                    "market_type": "ML", "line": None, "matchup": "Elon @ Radford",
+                    "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": "2026-12-22T23:51:00Z",
+                },
+                {
+                    "sport": "NCAAB", "event_slug": "evt-1", "event_date": "2026-12-22",
+                    "start_time": "2026-12-23T01:00:00Z", "market_slug": "asc-cbb-elon-radf-2026-12-22-pos-1pt5",
+                    "market_type": "SPREAD", "line": 1.5, "matchup": "Elon @ Radford",
+                    "side": "NO", "price_paid": 0.48, "maker_bid_price": 0.47,
+                    "live_quote_utc": "2026-12-22T23:51:00Z",
+                },
+                {
+                    "sport": "NCAAB", "event_slug": "evt-1", "event_date": "2026-12-22",
+                    "start_time": "2026-12-23T01:00:00Z", "market_slug": "tsc-cbb-elon-radf-2026-12-22-144pt5",
+                    "market_type": "TOTAL", "line": 144.5, "matchup": "Elon @ Radford",
+                    "side": "YES", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": "2026-12-22T23:51:00Z",
+                },
+            ]
+            plays, fcs, meta = _collect_antigravity_v4_challengers(
+                antigravity_v4_dir=v4_dir,
+                arena_items=arena_items,
+                gen_utc="2026-12-22T23:51:00Z",
+                now_str="2026-12-22T23:52:00Z",
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(len(fcs), 1)
+            self.assertEqual(len(plays), 3)  # ML (NO=Radford), SPREAD (NO=Radford -1.5), TOTAL (YES=Over 144.5)
+            by_mkt = {p["market"]: p for p in plays}
+            self.assertEqual(by_mkt["ML"]["side"], "NO")
+            self.assertAlmostEqual(by_mkt["ML"]["probability"], 0.70, places=4)
+            self.assertEqual(by_mkt["SPREAD"]["side"], "NO")
+            self.assertTrue(by_mkt["SPREAD"]["probability"] > 0.65)
+            self.assertEqual(by_mkt["TOTAL"]["side"], "YES")
+            self.assertTrue(by_mkt["TOTAL"]["probability"] > 0.70)
+
+            from betting_analyst.paper_tracking import _money_float
+            self.assertAlmostEqual(_money_float({"value": "0.4800", "currency": "USD"}), 0.48)
+            self.assertAlmostEqual(_money_float("0.51"), 0.51)
+            self.assertIsNone(_money_float(None))
+
 
 if __name__ == "__main__":
     unittest.main()

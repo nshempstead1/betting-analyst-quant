@@ -33,6 +33,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 DEFAULT_HOLDOUT_ROOT = pathlib.Path("/opt/quant-lab-v2/prospective_holdout")
 DEFAULT_CODEX_FORECAST_DIR = pathlib.Path("/opt/quant-lab-v2/data/artifacts/openai-independent-v4/forecast")
 DEFAULT_CLAUDE_WORKSPACE = pathlib.Path("/opt/quant-lab-v2/workspaces/claude/independent-v3")
+DEFAULT_ANTIGRAVITY_V4_WORKSPACE = pathlib.Path("/opt/quant-lab-v2/workspaces/antigravity/independent-v4")
 DEFAULT_ARENA_REPORT = pathlib.Path("/opt/betting-analyst-quant/data/reports/model_arena_latest.json")
 
 
@@ -365,10 +366,69 @@ def seal_blind_forecasts(
     }
 
 
+def parse_antigravity_v4_prospective_csv(csv_path: pathlib.Path, sport: str) -> List[Dict[str, Any]]:
+    """Parse Antigravity V4 raw-warehouse prospective CSV into normalized blind prediction records."""
+    if not csv_path.exists():
+        return []
+    rows: List[Dict[str, Any]] = []
+    with csv_path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        for r in reader:
+            p_home = _float_or_none(r.get("p_home"))
+            if p_home is None:
+                continue
+            sched_dt = _parse_utc(r.get("scheduled_start_utc"))
+            pred_dt = _parse_utc(r.get("prediction_utc"))
+            feat_dt = _parse_utc(r.get("feature_availability_utc"))
+            cut_dt = _parse_utc(r.get("data_cutoff_utc"))
+            rows.append(
+                {
+                    "provider": "antigravity_v4",
+                    "developer": "antigravity",
+                    "model_version": str(r.get("model_version") or "").strip(),
+                    "model_family": str(r.get("model_family") or "").strip() or None,
+                    "model_sha256": str(r.get("model_sha256") or "").strip() or None,
+                    "dataset_release_id": str(r.get("dataset_release_id") or "").strip() or None,
+                    "sport": sport.upper(),
+                    "game_id": str(r.get("game_id") or "").strip(),
+                    "game_date": str(r.get("game_date") or "").strip(),
+                    "home_team": str(r.get("home_team") or "").strip(),
+                    "away_team": str(r.get("away_team") or "").strip(),
+                    "p_home": round(p_home, 6),
+                    "pred_margin": _float_or_none(r.get("pred_margin")),
+                    "pred_total": _float_or_none(r.get("pred_total")),
+                    "open_p_home": _float_or_none(r.get("open_p_home")),
+                    "scheduled_start_utc": _fmt_utc(sched_dt) if sched_dt else None,
+                    "prediction_utc": _fmt_utc(pred_dt) if pred_dt else None,
+                    "feature_availability_utc": _fmt_utc(feat_dt) if feat_dt else None,
+                    "data_cutoff_utc": _fmt_utc(cut_dt) if cut_dt else None,
+                    "verification_tier": str(r.get("verification_tier") or "TIMESTAMP_VERIFIED_PROSPECTIVE").strip(),
+                    "source_artifact": str(csv_path),
+                }
+            )
+    return rows
+
+
 def _run_as_quant_lab(cmd: str, timeout: int = 300) -> Dict[str, Any]:
     """Run a researcher inference script strictly as unprivileged quant-lab."""
     proc = subprocess.run(
         ["su", "-s", "/bin/bash", "quant-lab", "-c", cmd],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    return {
+        "returncode": proc.returncode,
+        "stdout_tail": proc.stdout[-500:] if proc.stdout else "",
+        "stderr_tail": proc.stderr[-500:] if proc.stderr else "",
+    }
+
+
+def _run_as_antigravity_research(cmd: str, timeout: int = 300) -> Dict[str, Any]:
+    """Run Antigravity V4 inference strictly as unprivileged OS-isolated `antigravity-research`."""
+    proc = subprocess.run(
+        ["su", "-s", "/bin/bash", "antigravity-research", "-c", cmd],
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -387,8 +447,9 @@ def run_evaluator_blind_inference(
     holdout_root: pathlib.Path = DEFAULT_HOLDOUT_ROOT,
     codex_forecast_dir: pathlib.Path = DEFAULT_CODEX_FORECAST_DIR,
     claude_workspace: pathlib.Path = DEFAULT_CLAUDE_WORKSPACE,
+    antigravity_v4_workspace: pathlib.Path = DEFAULT_ANTIGRAVITY_V4_WORKSPACE,
     arena_report: pathlib.Path = DEFAULT_ARENA_REPORT,
-    sports: Iterable[str] = ("NHL", "NBA", "NCAAB"),
+    sports: Iterable[str] = ("NCAAB", "NHL", "NBA", "NFL", "NCAAF"),
     invoke_runners: bool = True,
 ) -> Dict[str, Any]:
     """Execute frozen blind inference across providers and seal pregame outputs."""
@@ -397,10 +458,11 @@ def run_evaluator_blind_inference(
 
     runner_logs: Dict[str, Any] = {}
     all_records: List[Dict[str, Any]] = []
+    req_sports = [s.upper() for s in sports]
 
     # 1. Codex pinned runner (invoked cleanly as quant-lab per Codex daily.sh contract)
     codex_daily = codex_forecast_dir / "code" / "daily.sh"
-    for sp in [s.upper() for s in sports]:
+    for sp in [s for s in req_sports if s in ("NHL", "NBA", "NCAAB")]:
         sp_csv = codex_forecast_dir / "data" / f"{sp}-{date_tag}" / "predictions.csv"
         if invoke_runners and codex_daily.exists() and not sp_csv.exists():
             runner_logs[f"codex_{sp}"] = _run_as_quant_lab(
@@ -429,9 +491,27 @@ def run_evaluator_blind_inference(
         all_records.extend(parse_claude_prospective_csv(cp, sport="NHL"))
 
     # 3. Frozen Antigravity incumbent baseline (read-only snapshot)
-    ag_rows = parse_antigravity_arena_snapshot(arena_report, sports=sports)
+    ag_rows = parse_antigravity_arena_snapshot(arena_report, sports=req_sports)
     runner_logs["prod_antigravity"] = {"extracted_ml_rows": len(ag_rows), "source": str(arena_report)}
     all_records.extend(ag_rows)
+
+    # 4. Antigravity V4 Raw-Warehouse Challengers (OS-isolated `antigravity-research`, all 5 sports)
+    ag_v4_out_dir = antigravity_v4_workspace / "predictions" / "prospective"
+    missing_v4 = [sp for sp in req_sports if not (ag_v4_out_dir / f"{sp.lower()}_{date_tag}.csv").exists()]
+    if invoke_runners and antigravity_v4_workspace.exists() and missing_v4:
+        sp_arg = " ".join(missing_v4)
+        runner_logs["antigravity_v4"] = _run_as_antigravity_research(
+            f"env -i PATH=/usr/local/bin:/usr/bin:/bin HOME={antigravity_v4_workspace} "
+            f"PYTHONPATH={antigravity_v4_workspace}/src "
+            f"/opt/quant-lab-v2/venv/bin/python -m betting_analyst.antigravity_v4.daily_inference "
+            f"--sports {sp_arg} --date {date_tag} --workspace {antigravity_v4_workspace}"
+        )
+    elif antigravity_v4_workspace.exists():
+        runner_logs["antigravity_v4"] = {"status": "reused_existing_daily_csvs", "sports": req_sports}
+
+    for sp in req_sports:
+        v4_csv = ag_v4_out_dir / f"{sp.lower()}_{date_tag}.csv"
+        all_records.extend(parse_antigravity_v4_prospective_csv(v4_csv, sport=sp))
 
     seal_summary = seal_blind_forecasts(
         all_records,
@@ -460,7 +540,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="UTC date tag YYYY-MM-DD (default: today UTC)",
     )
     parser.add_argument("--holdout-root", type=pathlib.Path, default=DEFAULT_HOLDOUT_ROOT)
-    parser.add_argument("--sports", default="NHL,NBA,NCAAB")
+    parser.add_argument("--sports", default="NCAAB,NHL,NBA,NFL,NCAAF")
     parser.add_argument("--no-invoke", action="store_true", help="Seal existing daily exports without spawning subprocesses")
     args = parser.parse_args(argv)
 

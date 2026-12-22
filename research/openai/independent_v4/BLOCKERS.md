@@ -1,0 +1,2 @@
+# Constraints
+No certified historical opening clocks or guaranteed historical data vintages. No confirmed pregame starter sample yet. Projected pairs are not actual shifts. Usage columns proxy substitutions. NFL archived openers missing for 62 non-tie games. The one-hour quote cohort is smaller. Multiple development searches and partial-season concentration weaken inference. No protected outcome access and no execution test.

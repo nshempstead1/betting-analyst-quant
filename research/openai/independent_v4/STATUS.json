@@ -1,1 +1,19 @@
-{"utc":"2026-12-22T19:23:43Z","phase":"historical ablations and prospective input capture","branch":"research/openai/independent-v4","frozen_v3":"3078182c56ee5324a7dcc5ce5d6956a1f6fecb08","running":["NFL opener acquisition","bounded pregame input collection"],"completed":["four Kalman replays","prior goalie mixture","QB posterior state","NBA rotation reconstructions"],"next":"paired scores and prefix tests"}
+{
+  "utc": "2026-12-22T19:29:24+00:00",
+  "branch": "research/openai/independent-v4",
+  "source": "4d1a9cd60067223d01155969b5164bc3c085139e",
+  "phase": "development replay complete, collecting pregame features",
+  "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+  "running": [
+    "seven-day bounded public input collector"
+  ],
+  "records": 163,
+  "games": 16478,
+  "tests": 4,
+  "verified": "repeated scores and seasons, 15 predecessor hashes unchanged",
+  "preliminary": "five-on-five NHL candidate requires independent validation",
+  "failed": "no reliable advantage from adaptive log pool, goalie mixture or Kalman modifications",
+  "resources": "quant-lab transient jobs with numerical work serialized at 70% CPU, 1100 MiB. Observer 15% CPU, 280 MiB.",
+  "blockers": "uncertified historical issue clocks and sparse lineups",
+  "next": "evaluate pregame input coverage independently of outcomes"
+}

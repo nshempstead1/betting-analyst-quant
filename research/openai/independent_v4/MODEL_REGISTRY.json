@@ -1,0 +1,17 @@
+{
+  "version": "4.0-dev",
+  "source": "4d1a9cd60067223d01155969b5164bc3c085139e",
+  "groups": {
+    "primary": "Opening vs independent fundamentals and variable log pools",
+    "hour": "Later midpoint as market offset",
+    "state": "Incremental sport-specific states",
+    "news": "Incremental player availability by cutoff",
+    "kalman": "Kalman parameter and sequential pooling sensitivity",
+    "hockey": "Symmetric xG state sensitivity",
+    "five": "Five-on-five post-selection diagnostics",
+    "static": "Coefficient held fixed by season"
+  },
+  "exploratory_candidate": "reports/candidate.json",
+  "frozen_predecessor": "3078182c56ee5324a7dcc5ce5d6956a1f6fecb08",
+  "status": "development_only"
+}

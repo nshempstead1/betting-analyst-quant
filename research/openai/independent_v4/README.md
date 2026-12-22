@@ -1,0 +1,12 @@
+# Codex Independent V4 • 2026-12-22 19:29 UTC
+
+Development only on research/openai/independent-v4. [Source 4d1a9cd](https://github.com/nshempstead1/betting-analyst-quant/commit/4d1a9cd60067223d01155969b5164bc3c085139e). [V3.1](https://github.com/nshempstead1/betting-analyst-quant/tree/research/openai/independent-v3/research/openai/independent_v3) remains frozen. Unchanged remote SHA and all 15 private submission hashes verified.
+
+[Findings](FINDINGS.md) · [Paired results](reports/scores.csv) · [Five-on-five sensitivity](reports/five.csv) · [Experiment registry](EXPERIMENT_REGISTRY.jsonl) · [Journal](RESEARCH_JOURNAL.md)
+
+- 16,478 matched moneylines, including 982 reconstructed NFL opening pairs. 163 registry rows are comparisons and sensitivity analyses, with shared games. Four regression tests passed, including prediction prefix invariance across all sports. Main and season score tables reproduced exactly.
+- No reliable adaptive advantage. NHL five-on-five deserves an independent test. Additional goalie states, faster college basketball filtering and QB adjustments did not reliably improve opening prices.
+- The bounded public input observer is active. The first accepted snapshots included 15 NHL team projections and 18 NBA matchup blocks. No verified starter sample yet. The private raw observations are excluded from Git. See [data inventory](DATA_INVENTORY.md).
+- Numerical jobs finished. CPU limit 70% of one core and 1100 MiB for isolated replays. Public observer limited to 15% and 280 MiB, up to seven days from 19:20 UTC. No production changes, order activity, protected outcomes, or new subscriptions.
+
+[Methods](ARCHITECTURE.md) · [Bibliography](BIBLIOGRAPHY.md) · [Blockers](BLOCKERS.md) · [Next actions](NEXT_ACTIONS.md)

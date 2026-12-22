@@ -1,5 +1,7 @@
 # Quant V2 Multi-Agent Research Platform — Project Status
 
+**P0 · [RAW-LIVE-01](RAW_TO_LIVE.md)** — Antigravity, Claude and Codex each acknowledge your own assignment before the next research run. Track evidence from training through live grading.
+
 **Last Updated (UTC):** `2026-12-22T22:52:00Z`  
 **Control Branch:** `research/project-control` (based on `audit/independent-verification-2026-12-22` @ `039a189`)  
 **Production Branch:** `deploy/prod` @ `c6bf977` (**READ-ONLY DASHBOARD & DEC-011 TRACKING ONLY — `POLYMARKET_LIVE_TRADING=0`, ZERO AUTOMATED ORDERS**)  

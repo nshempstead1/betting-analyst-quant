@@ -1,5 +1,7 @@
 # Agent Handoffs & Onboarding Instructions (Claude Code & Codex)
 
+**P0 · [RAW-LIVE-01](RAW_TO_LIVE.md)** — Antigravity, Claude and Codex each acknowledge your own assignment before the next research run. Track evidence from training through live grading.
+
 **Last Updated (UTC):** `2026-12-22T22:31:00Z`
 
 ---

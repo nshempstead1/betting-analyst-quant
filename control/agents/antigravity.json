@@ -17,5 +17,17 @@
   ],
   "production_touched": false,
   "live_trading_modified": false,
-  "paid_purchases_made": false
+  "paid_purchases_made": false,
+  "raw_to_live": {
+    "revision": "RAW-LIVE-01",
+    "id": "RL-AG",
+    "priority": "P0",
+    "status": "ACK_REQUIRED",
+    "brief": "control/RAW_TO_LIVE.md",
+    "related": [
+      "RD12"
+    ],
+    "scope": "Independent nonlinear matchup models and evaluator coordination",
+    "ack_evidence": null
+  }
 }

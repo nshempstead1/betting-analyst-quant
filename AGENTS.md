@@ -54,3 +54,7 @@ python -m unittest discover -s tests -v
 2. Create a new versioned config in `configs/models/<sport>_vN.json` (never overwrite proven versions without A/B testing).
 3. Run `model_lab --config <old> --compare <new>` on chronological OOS games; promote in `DEFAULT_SPORT_CONFIGS` (`pm_us_paper.py`) only when OOS Log-Loss and Brier improve.
 4. Run full `unittest discover -s tests -v` before committing.
+
+## Independent research queue
+
+At session start and each research checkpoint read [RAW-LIVE-01](control/RAW_TO_LIVE.md) and your own control/agents entry on the latest research/project-control branch. Antigravity owns RL-AG and evaluator coordination. Publish your own receipt before a long run. Preserve all safety and holdout restrictions.

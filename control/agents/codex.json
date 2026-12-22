@@ -15,7 +15,10 @@
     "codex_ncaab_sequential_kalman_benchmark (0.516380 on 7,412 games)"
   ],
   "raw_warehouse_rd_acknowledgment": {
-    "tasks": ["RD06", "RD08"],
+    "tasks": [
+      "RD06",
+      "RD08"
+    ],
     "status": "UNACKNOWLEDGED",
     "checked_utc": "2026-12-22T22:52:00Z",
     "observed_latest_pr": "#20 (2026-12-22T20:21:17Z)",
@@ -28,5 +31,20 @@
     "release_id": "dlab_v2_20261222T224947Z_827895",
     "scope": "1) Confirmatory NFL 2025 7-horizon (Open, T-24h, T-6h, T-1h, T-15m, T-5m, Close) evaluation of codex_nfl_full_3.1.0 & codex_nfl_informed_3.1.0 on odds_pregame/pregame_odds_line_movement (expanding to NBA/NHL/NCAAB as quotas finish); 2) Exploratory-only (allow_unverified_pit=True, excluded from confirmatory claims) NHL/NBA projection-residual ablation vs frozen V3.1/V4 baselines on identical chronological games; 3) Zero Discovery Lab inputs in FUNDAMENTAL models.",
     "acknowledgment_protocol": "Record explicit written acknowledgment for RD06, RD08, and DL02 + release_id in PR updating control/agents/codex.json."
+  },
+  "raw_to_live": {
+    "revision": "RAW-LIVE-01",
+    "id": "RL-CX",
+    "priority": "P0",
+    "status": "ACK_REQUIRED",
+    "brief": "control/RAW_TO_LIVE.md",
+    "related": [
+      "RD06",
+      "RD08",
+      "DL02"
+    ],
+    "scope": "Possession ratings and original shot-quality models",
+    "ack_evidence": null,
+    "prior_evidence": "6725c828 accepted the utilization audit only"
   }
 }

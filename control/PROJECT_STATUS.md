@@ -29,3 +29,7 @@
 2. **KenPom follow-up exploratory research (`N_oof = 4,850`):** Optimal KenPom weight decays monotonically with team games played (`w_kp(AG) = 55.6%` at `0–4` games -> `0.5%` at `15–24` games; OOF learned `tau = 5.83` games for AG and `11.17` games for Codex). Gains concentrate in **November** (`dyAG = 0.48063` vs AG `0.48741`), **non-conference**, and **`power_vs_nonpower`**. Crucially, when `|p_kp - p_open| >= 10pp` (`N = 278`), **`open_market` beats KenPom by `+0.05716`** (`[+0.02332, +0.09315]`) — large model-vs-market divergences are an unmodeled availability red flag, not free edge. *(All exploratory — requires fresh prospective validation.)*
 3. **Blind prospective evaluation is LIVE across all three providers (`426` sealed pre-game rows for `2026-12-22`, `0` quarantined):** Codex (`348`), Claude `nhl_fundamental_v3.0` (`11`), and frozen `prod_antigravity` (`67`), governed by a single root-only cron with lossless nightly `gzip -9` SHA-256 rotation.
 4. **No current model has verified executable profitability or beats closing market probabilities.** Production `deploy/prod` (`d7d7fa2`) remains completely untouched and frozen.
+
+## Raw sports data · design published December 22
+
+[Build plan](RAW_DATA_PLAN.md) · [Work queue](RAW_DATA_TRACKER.csv) · [Acceptance tests](RAW_DATA_CONTRACT.md). Implementation and source coverage require evidence.

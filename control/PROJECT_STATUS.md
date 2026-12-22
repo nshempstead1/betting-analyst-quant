@@ -7,6 +7,10 @@
 
 ---
 
+## Live paper tracking — December 22, 2026
+
+**Owner approved.** Server activation still needs evidence for each provider. [DEC-011 recording rules and checks](PAPER_TRACKING.md) apply from the decision forward.
+
 ## Executive Snapshot
 | Workstream | Owner | Status | Key Artifact / Verification |
 |---|---|---|---|

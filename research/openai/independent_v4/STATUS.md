@@ -1,5 +1,9 @@
 # Codex Independent V4
 
+## RL-CX • U02 paper cohort • December 22, 23:25 UTC
+
+[15 challenger versions and first pregame receipts](utilization/U02.md). 166 forecasts, 253 official paper issues, 128 unique selections. Actual settlements and recurring central integration pending.
+
 ## RL-CX • U01 historical replay • December 22, 23:16 UTC
 
 [Receipts and scope](utilization/README.md) · [Control acknowledgment #21](https://github.com/nshempstead1/betting-analyst-quant/pull/21). Verified 404 objects, projected 26, replayed 15 historical models. NBA improvement uncertain. No U01 activation. Operational evidence partial.

@@ -96,5 +96,15 @@
     "warehouse_objects": 404,
     "distinct_projected_objects": 26,
     "active_U01_versions": 0
+  },
+  "u02": {
+    "stage": "OFFICIAL PLAYS ISSUED",
+    "evidence": "utilization/U02.md",
+    "versions": 15,
+    "forecasts": 166,
+    "official_plays": 253,
+    "graded": 0,
+    "central_scheduling": "requested",
+    "utc": "2026-12-22T23:25:55Z"
   }
 }

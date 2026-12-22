@@ -1,0 +1,17 @@
+[Unit]
+Description=Evaluator Codex DEC-011 paper tick
+ConditionPathExists=!/opt/quant-lab-v2/state/STOP
+[Service]
+Type=oneshot
+User=quant-lab
+WorkingDirectory=/opt/quant-lab-v2/data/artifacts/openai-independent-v4/paper/code
+ExecStart=/usr/bin/env -i HOME=/opt/quant-lab-v2/data/artifacts/openai-independent-v4 PATH=/opt/quant-lab-v2/venv/bin:/usr/bin:/bin /bin/bash tick.sh
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/quant-lab-v2/data/artifacts/openai-independent-v4/paper/data
+MemoryMax=1100M
+CPUQuota=70%
+Nice=16
+TimeoutStartSec=10min

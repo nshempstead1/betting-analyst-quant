@@ -1,13 +1,14 @@
 {
-  "utc": "2026-12-22T19:29:24+00:00",
+  "utc": "2026-12-22T19:56:00Z",
   "branch": "research/openai/independent-v4",
   "source": "4d1a9cd60067223d01155969b5164bc3c085139e",
-  "phase": "development replay complete, collecting pregame features",
+  "phase": "V4 plus independent KP01 controls",
   "verification_tier": "HISTORICALLY_RECONSTRUCTED",
   "running": [
-    "seven-day bounded public input collector"
+    "seven-day bounded public input collector",
+    "bounded private handoff observer"
   ],
-  "records": 163,
+  "records": 164,
   "games": 16478,
   "tests": 4,
   "verified": "repeated scores and seasons, 15 predecessor hashes unchanged",
@@ -15,5 +16,14 @@
   "failed": "no reliable advantage from adaptive log pool, goalie mixture or Kalman modifications",
   "resources": "quant-lab transient jobs with numerical work serialized at 70% CPU, 1100 MiB. Observer 15% CPU, 280 MiB.",
   "blockers": "uncertified historical issue clocks and sparse lineups",
-  "next": "evaluate pregame input coverage independently of outcomes"
+  "next": "evaluate pregame input coverage independently of outcomes",
+  "kenpom_lab": {
+    "handoff": 19,
+    "release": "pending",
+    "private_job": "waiting for central validation",
+    "tests": 6,
+    "fixture_comparisons": 45,
+    "reference_max_abs_error": 0,
+    "registry": "kenpom_lab/EXPERIMENT_REGISTRY.jsonl"
+  }
 }

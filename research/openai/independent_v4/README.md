@@ -10,3 +10,11 @@ Development only on research/openai/independent-v4. [Source 4d1a9cd](https://git
 - Numerical jobs finished. CPU limit 70% of one core and 1100 MiB for isolated replays. Public observer limited to 15% and 280 MiB, up to seven days from 19:20 UTC. No production changes, order activity, protected outcomes, or new subscriptions.
 
 [Methods](ARCHITECTURE.md) · [Bibliography](BIBLIOGRAPHY.md) · [Blockers](BLOCKERS.md) · [Next actions](NEXT_ACTIONS.md)
+
+## 2026-12-22 19:53 UTC • Separate college study
+[KP01](kenpom_lab/README.md) has reproduced every frozen daily probability and completed the unlicensed controls. Waiting for an approved point-in-time extract via [request #19](https://github.com/nshempstead1/betting-analyst-quant/pull/19). Licensed data and derivative results stay private. The separate V4 input observer is active.
+
+### 19:56 UTC update
+The retrospective archive has not been released to this study. The isolated adapter is running under quant-lab with networking disabled. It can start on an authorized validated handoff within seven days. All 7,412 frozen probabilities matched exactly. Six tests passed. The synthetic external channel exercised 45 paired checks. Those checks contain no evidence about actual KenPom performance. [Separate KP01 registry](kenpom_lab/EXPERIMENT_REGISTRY.jsonl).
+
+The other sports remain active in V4. The [prior-season transfer check](reports/season_transfer.csv) covered ten sport-seasons. Three point estimates improved on opening prices and seven worsened. NFL reversed direction between 2025 and 2026. The public input observer remains active.

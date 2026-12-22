@@ -1,3 +1,7 @@
 {"id":"KP01-control","utc":"2026-12-22T19:53Z","state":"complete","licensed":false,"sample":"7067 matched openings","config":"study.py controls","results":"controls.csv","inference":"No improvement from conference or schedule corrections","seed":407,"next":"evaluate all systems on common archive coverage"}
 {"id":"KP01-primary","state":"awaiting approved archive","licensed":true,"hypothesis":"dynamic blend improves on daily Kalman","metric":"paired log loss","seed":407,"publish_results":false}
 {"id":"KP01-market","state":"awaiting approved archive","licensed":true,"hypothesis":"additional innovation versus independent market correction","metric":"paired log loss","seed":407,"publish_results":false}
+{"id":"KP01-replication","state":"passed","licensed":false,"games":7412,"max_abs_probability_error":0,"note":"First attempt used pace precision 10. Corrected to frozen 12 before any comparison."}
+{"id":"KP01-fixture","state":"passed","licensed":false,"fixture":"synthetic external observations on development game dates","seed":734,"games":6149,"comparisons":45,"tests":6,"interpretation":"integration only"}
+{"id":"KP01-filter","state":"waiting","variants":["initialized","naive_measure","tempered_measure","combined","correlated"],"licensed":true,"publish_results":false}
+{"id":"KP01-response","state":"waiting","variants":["directional lead and lag","derived seven-day rate","divergence"],"licensed":true,"publish_results":false}

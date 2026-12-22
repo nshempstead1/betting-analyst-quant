@@ -54,3 +54,9 @@ python -m unittest discover -s tests -v
 2. Create a new versioned config in `configs/models/<sport>_vN.json` (never overwrite proven versions without A/B testing).
 3. Run `model_lab --config <old> --compare <new>` on chronological OOS games; promote in `DEFAULT_SPORT_CONFIGS` (`pm_us_paper.py`) only when OOS Log-Loss and Brier improve.
 4. Run full `unittest discover -s tests -v` before committing.
+
+## Standing research queue · RL-CX
+
+At startup, before switching tasks and after each research run, fetch the latest `research/project-control` from `nshempstead1/betting-analyst-quant` without changing the working tree. Read only your own assignment in `control/agents/codex.json`, [RAW-LIVE-01](https://github.com/nshempstead1/betting-analyst-quant/blob/research/project-control/control/RAW_TO_LIVE.md) and applicable project contracts. Follow future owner assignments from this queue within existing permissions. Keep research isolated and preserve all frozen submissions and live records.
+
+First action for this revision: acknowledge RAW-LIVE-01 / RL-CX and RD06 RD08 DL02 with control SHA, verified release IDs, UTC time, first action and blockers in a control PR updating your own agent JSON and the V4 status file. Your focus is possession ratings and original shot-quality models. Report actual training and live inference separately. Only your own follow-up counts as acknowledgment.

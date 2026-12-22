@@ -260,30 +260,35 @@ def _collect_public_polymarket_depth_and_trades(
             sched_dt = _parse_utc(sched_str)
             sec_to_start = round((sched_dt - now_dt).total_seconds(), 1) if sched_dt is not None else None
             horizon = classify_horizon_bucket(sec_to_start)
+            rest_books_done = 0
             for m in ev.get("markets") or []:
                 mslug = str(m.get("slug") or "")
                 if not mslug:
                     continue
                 ws = ws_books.get(mslug) if isinstance(ws_books, dict) else None
-                # Public unauthenticated order-book depth lookup (best-effort, read-only)
+                mtype_raw = str(m.get("sportsMarketTypeV2") or m.get("marketType") or "").upper()
+                is_main_mkt = any(k in mtype_raw for k in ("MONEYLINE", "SPREAD", "TOTAL", "ML")) and "ALT" not in mtype_raw
+                # Public unauthenticated order-book depth lookup on main-line markets (fast 3s timeout, max 3/event)
                 book_depth: dict[str, Any] | None = None
-                try:
-                    r_bk = requests.get(f"{PM_US_PUBLIC_API}/v1/markets/{mslug}/book", timeout=timeout_s)
-                    if r_bk.status_code == 200:
-                        bjson = r_bk.json()
-                        md = bjson.get("marketData") if isinstance(bjson, dict) else None
-                        if isinstance(md, dict):
-                            book_depth = {
-                                "bids": (md.get("bids") or [])[:5],
-                                "offers": (md.get("offers") or [])[:5],
-                                "last_trade_px": md.get("lastTradePx"),
-                                "shares_traded": md.get("sharesTraded"),
-                                "open_interest": md.get("openInterest"),
-                                "state": md.get("state"),
-                                "transact_time": md.get("transactTime"),
-                            }
-                except Exception:
-                    book_depth = None
+                if is_main_mkt and rest_books_done < 3 and ws is None:
+                    rest_books_done += 1
+                    try:
+                        r_bk = requests.get(f"{PM_US_PUBLIC_API}/v1/markets/{mslug}/book", timeout=min(3.0, timeout_s))
+                        if r_bk.status_code == 200:
+                            bjson = r_bk.json()
+                            md = bjson.get("marketData") if isinstance(bjson, dict) else None
+                            if isinstance(md, dict):
+                                book_depth = {
+                                    "bids": (md.get("bids") or [])[:5],
+                                    "offers": (md.get("offers") or [])[:5],
+                                    "last_trade_px": md.get("lastTradePx"),
+                                    "shares_traded": md.get("sharesTraded"),
+                                    "open_interest": md.get("openInterest"),
+                                    "state": md.get("state"),
+                                    "transact_time": md.get("transactTime"),
+                                }
+                    except Exception:
+                        book_depth = None
 
                 rec = {
                     "record_type": "polymarket_orderbook_and_trades",

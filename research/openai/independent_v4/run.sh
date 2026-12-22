@@ -8,4 +8,5 @@ exec 8<"$L/state/serial_worker.lock"
 flock -x 8
 fi
 test ! -e "$L/state/STOP"
+if [[ $1 == observe.py ]];then exec nice -n 16 /opt/edge-nba-venv/bin/python -u "$@";fi
 exec nice -n 16 "$L/venv/bin/python" -u "$@"

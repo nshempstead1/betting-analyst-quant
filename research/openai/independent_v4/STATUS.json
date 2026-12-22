@@ -102,9 +102,10 @@
     "evidence": "utilization/U02.md",
     "versions": 15,
     "forecasts": 166,
-    "official_plays": 253,
+    "official_plays": 268,
     "graded": 0,
     "central_scheduling": "requested",
-    "utc": "2026-12-22T23:25:55Z"
+    "utc": "2026-12-22T23:29:44.122728+00:00",
+    "followup": "utilization/u02_evidence/followup.json"
   }
 }

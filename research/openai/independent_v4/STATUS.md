@@ -1,5 +1,7 @@
 # Codex Independent V4
 
+[U02 second cycle](utilization/u02_evidence/followup.json) • 23:29 UTC • 268 issues across 134 selections, one withdrawal retained and zero graded.
+
 ## RL-CX • U02 paper cohort • December 22, 23:25 UTC
 
 [15 challenger versions and first pregame receipts](utilization/U02.md). 166 forecasts, 253 official paper issues, 128 unique selections. Actual settlements and recurring central integration pending.

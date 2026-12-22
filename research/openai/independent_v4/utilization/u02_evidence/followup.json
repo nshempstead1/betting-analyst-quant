@@ -1,0 +1,324 @@
+{
+  "changed_states": {
+    "ACTIVE": 25,
+    "WITHDRAWN": 1
+  },
+  "new_issues": [
+    {
+      "graded": false,
+      "issuance_id": "054174dbb4e4c332ecbd13e01d509fe4865406241388b2d9788cc1e3e44ca185",
+      "issue_utc": "2026-12-22T23:29:19.533567+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_ncaab_informed_U02_1",
+      "price_type": "bestAsk",
+      "quote_utc": "2026-12-22T23:28:34.782213039Z",
+      "recorded_utc": "2026-12-22T23:29:19.535157+00:00",
+      "scheduled_start_utc": "2026-12-23T01:00:00+00:00",
+      "sha256": "e978c40c29c4a60e6116d3a2a05d359088e6ace7474876835060bbc9bda7b508",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "1b47dcbe8cb21ee5bdc7db785473605587db09f1b35cadbf38c2c3b138829db3",
+      "issue_utc": "2026-12-22T23:29:20.795590+00:00",
+      "market": "SPREAD",
+      "model_version": "codex_ncaab_enhanced_U02_1",
+      "price_type": "1-bestBid",
+      "quote_utc": "2026-12-22T23:29:08.537941722Z",
+      "recorded_utc": "2026-12-22T23:29:20.797215+00:00",
+      "scheduled_start_utc": "2026-12-23T01:30:00+00:00",
+      "sha256": "2500723af266f82a55705e8119adfe44b2596f656d9e8a0d66165fb0f563f11c",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "1fbca4b49eb71d151a56575ec5aa795b853fa28d6ed8322ea1719fd2d3cab544",
+      "issue_utc": "2026-12-22T23:29:17.831909+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_ncaab_informed_U02_1",
+      "price_type": "bestAsk",
+      "quote_utc": "2026-12-22T23:28:43.794556787Z",
+      "recorded_utc": "2026-12-22T23:29:17.834152+00:00",
+      "scheduled_start_utc": "2026-12-23T00:00:00+00:00",
+      "sha256": "e7aaf736aa243ca4c5b03928126635390b06b4b2fa33d592588475389ecc292e",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "2fdbad3bd8c5182ee53b58eaf2df6a6c9f2c0ced0d26a815185584185f08b3e4",
+      "issue_utc": "2026-12-22T23:29:19.524851+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_ncaab_fundamental_U02_1",
+      "price_type": "bestAsk",
+      "quote_utc": "2026-12-22T23:28:34.782213039Z",
+      "recorded_utc": "2026-12-22T23:29:19.527434+00:00",
+      "scheduled_start_utc": "2026-12-23T01:00:00+00:00",
+      "sha256": "e72e91b89734d626ee26f73567688d8753aec000c67f65012c990fd7c9db255d",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "32013516b6073277667bc17b9977e4598c49af5341f5d2ad9b0448560f89e2f5",
+      "issue_utc": "2026-12-22T23:29:31.134849+00:00",
+      "market": "SPREAD",
+      "model_version": "codex_nba_fundamental_U02_1",
+      "price_type": "1-bestBid",
+      "quote_utc": "2026-12-22T23:29:15.327730867Z",
+      "recorded_utc": "2026-12-22T23:29:31.139518+00:00",
+      "scheduled_start_utc": "2026-12-23T01:00:00+00:00",
+      "sha256": "c999f2a8143c2c9f99a5f03d51eb3bb643b625c4b91cd6010132de19b6d68e22",
+      "sport": "NBA"
+    },
+    {
+      "graded": false,
+      "issuance_id": "37c8d5f417a9b917dc59c82ca90e17912cb7d27b37adf796921f2e98a205ca2d",
+      "issue_utc": "2026-12-22T23:29:30.943929+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_nba_fundamental_U02_1",
+      "price_type": "1-bestBid",
+      "quote_utc": "2026-12-22T23:28:54.169525158Z",
+      "recorded_utc": "2026-12-22T23:29:30.946309+00:00",
+      "scheduled_start_utc": "2026-12-23T00:00:00+00:00",
+      "sha256": "d18dc1d97daf239fe2e08711ffbd07723e206c49bf1ee62e6148104a2e1c417e",
+      "sport": "NBA"
+    },
+    {
+      "graded": false,
+      "issuance_id": "52ebdb92b2215fbcb25ef77dc2acca619075ab59ac27434240bb22a91633daf1",
+      "issue_utc": "2026-12-22T23:29:22.369412+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_ncaab_informed_U02_1",
+      "price_type": "1-bestBid",
+      "quote_utc": "2026-12-22T23:29:11.194764572Z",
+      "recorded_utc": "2026-12-22T23:29:22.372047+00:00",
+      "scheduled_start_utc": "2026-12-23T03:00:00+00:00",
+      "sha256": "65562a606e0690ff023423a65c9268932a36ca0441226ad3bd717664826f05f3",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "5a82eea92d78878f856c826a2f3b40915f41d7736beb825aa18383362d68c1f8",
+      "issue_utc": "2026-12-22T23:29:17.642159+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_ncaab_informed_U02_1",
+      "price_type": "bestAsk",
+      "quote_utc": "2026-12-22T23:29:05.158744862Z",
+      "recorded_utc": "2026-12-22T23:29:17.644009+00:00",
+      "scheduled_start_utc": "2026-12-23T00:00:00+00:00",
+      "sha256": "3ee26c8bf3399f87f96e51e8780c71fa18d22ef829f02c716b389996ce07e9af",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "7e6f891dc9e9ea307c8a22fef07e0d6faa2e831a80dcf71d281998b7c6b4b3ff",
+      "issue_utc": "2026-12-22T23:29:17.638184+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_ncaab_enhanced_U02_1",
+      "price_type": "bestAsk",
+      "quote_utc": "2026-12-22T23:29:05.158744862Z",
+      "recorded_utc": "2026-12-22T23:29:17.639837+00:00",
+      "scheduled_start_utc": "2026-12-23T00:00:00+00:00",
+      "sha256": "b4f9c2249f2a39fe4fae88e4d8394d63a03e61891cdfce7081d57ef930e1beec",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "a992b5623ad24bf108da60570b05477ae94cbbf7aacb1ecbb5d7d1091aee4f88",
+      "issue_utc": "2026-12-22T23:29:17.633734+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_ncaab_fundamental_U02_1",
+      "price_type": "bestAsk",
+      "quote_utc": "2026-12-22T23:29:05.158744862Z",
+      "recorded_utc": "2026-12-22T23:29:17.635900+00:00",
+      "scheduled_start_utc": "2026-12-23T00:00:00+00:00",
+      "sha256": "e9ca0846f5fae23f4757f71eccdea97bcc5b928e59c07f551d9e2743515ddc24",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "c06f5a52d72b99b7018d48a985493ed82a4310ec5f6c545a1d9e240b99cccd13",
+      "issue_utc": "2026-12-22T23:29:20.790591+00:00",
+      "market": "SPREAD",
+      "model_version": "codex_ncaab_fundamental_U02_1",
+      "price_type": "1-bestBid",
+      "quote_utc": "2026-12-22T23:29:08.537941722Z",
+      "recorded_utc": "2026-12-22T23:29:20.793184+00:00",
+      "scheduled_start_utc": "2026-12-23T01:30:00+00:00",
+      "sha256": "7c11ee195c37eddc750ed6dc70c5749adb25e1d077c560ecb734dc48f9fb5442",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "d3d1befba20784024256741d02dc2eb76d4e7426296f7cd65e907299deb1a7fd",
+      "issue_utc": "2026-12-22T23:29:30.952663+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_nba_informed_U02_1",
+      "price_type": "1-bestBid",
+      "quote_utc": "2026-12-22T23:28:54.169525158Z",
+      "recorded_utc": "2026-12-22T23:29:30.954417+00:00",
+      "scheduled_start_utc": "2026-12-23T00:00:00+00:00",
+      "sha256": "454bd2bd21c4d5f66029f13d33ea388454d9c53fdd7c84b7ce6e0298e787a35c",
+      "sport": "NBA"
+    },
+    {
+      "graded": false,
+      "issuance_id": "d5db976d860d7913f7aa5320552372676c41c1fbaa3232c306cf8d72225e712b",
+      "issue_utc": "2026-12-22T23:29:19.529718+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_ncaab_enhanced_U02_1",
+      "price_type": "bestAsk",
+      "quote_utc": "2026-12-22T23:28:34.782213039Z",
+      "recorded_utc": "2026-12-22T23:29:19.531550+00:00",
+      "scheduled_start_utc": "2026-12-23T01:00:00+00:00",
+      "sha256": "f777c2eaa97fb332540946e0612c84e65afb4a9a2c06dfd01b969c76b042d32a",
+      "sport": "NCAAB"
+    },
+    {
+      "graded": false,
+      "issuance_id": "d7285b749915ad1e0402874425c643a974c50cac472c9b506ee93a420d0f37b2",
+      "issue_utc": "2026-12-22T23:29:31.142916+00:00",
+      "market": "SPREAD",
+      "model_version": "codex_nba_enhanced_U02_1",
+      "price_type": "1-bestBid",
+      "quote_utc": "2026-12-22T23:29:15.327730867Z",
+      "recorded_utc": "2026-12-22T23:29:31.146011+00:00",
+      "scheduled_start_utc": "2026-12-23T01:00:00+00:00",
+      "sha256": "3293c081dcbc1fd435bdc13798ce0dca3f0657ac6ce5aa020aa6e36eebe091dc",
+      "sport": "NBA"
+    },
+    {
+      "graded": false,
+      "issuance_id": "e14df644eea4985597f3a251db184b58638aadc6ce4b03e4b77289c3ed2219df",
+      "issue_utc": "2026-12-22T23:29:30.948787+00:00",
+      "market": "TOTAL",
+      "model_version": "codex_nba_enhanced_U02_1",
+      "price_type": "1-bestBid",
+      "quote_utc": "2026-12-22T23:28:54.169525158Z",
+      "recorded_utc": "2026-12-22T23:29:30.950512+00:00",
+      "scheduled_start_utc": "2026-12-23T00:00:00+00:00",
+      "sha256": "782b8f21d0011c114734de5bc49ea06e2e3d3356b70f10dc0f29fd728da43667",
+      "sport": "NBA"
+    }
+  ],
+  "prior_issues_verified": 253,
+  "scans": [
+    {
+      "counts": {
+        "new": 10,
+        "priced": 93,
+        "qualified": 180,
+        "scheduled": 41,
+        "unmapped": 6
+      },
+      "errors": {},
+      "finished_utc": "2026-12-22T23:29:22.769615+00:00",
+      "game_date": "2026-12-22",
+      "recorded_utc": "2026-12-22T23:29:22.775707+00:00",
+      "sha256": "12ebc30ebb05c5e31ac7df860038196f5a3c9d8ae513515d75dd231b4c758e3b",
+      "sport": "NCAAB",
+      "started_utc": "2026-12-22T23:29:12.956279+00:00"
+    },
+    {
+      "counts": {
+        "priced": 33,
+        "qualified": 44,
+        "scheduled": 11
+      },
+      "errors": {},
+      "finished_utc": "2026-12-22T23:29:27.887690+00:00",
+      "game_date": "2026-12-22",
+      "recorded_utc": "2026-12-22T23:29:27.891342+00:00",
+      "sha256": "64652e3c8c0d23846ad5055c433cb751ae1a72758332029a97e32e00a1f13ab5",
+      "sport": "NHL",
+      "started_utc": "2026-12-22T23:29:24.414258+00:00"
+    },
+    {
+      "counts": {
+        "new": 5,
+        "priced": 9,
+        "qualified": 15,
+        "scheduled": 3
+      },
+      "errors": {},
+      "finished_utc": "2026-12-22T23:29:31.512893+00:00",
+      "game_date": "2026-12-22",
+      "recorded_utc": "2026-12-22T23:29:31.516194+00:00",
+      "sha256": "2b5bbde8cfd1b970ca292c0e8cbfe560e868ed3bb5f5d93477ac46fc6c928b3a",
+      "sport": "NBA",
+      "started_utc": "2026-12-22T23:29:29.493915+00:00"
+    },
+    {
+      "counts": {
+        "priced": 3,
+        "qualified": 9,
+        "scheduled": 1
+      },
+      "errors": {},
+      "finished_utc": "2026-12-22T23:29:38.520418+00:00",
+      "game_date": "2026-12-24",
+      "recorded_utc": "2026-12-22T23:29:38.522908+00:00",
+      "sha256": "2ba783a6967aaa40d87047acdaac2812f762f94ddb14d20a7e536c8ba35c56c5",
+      "sport": "NFL",
+      "started_utc": "2026-12-22T23:29:35.897070+00:00"
+    },
+    {
+      "counts": {
+        "priced": 3,
+        "qualified": 7,
+        "scheduled": 1
+      },
+      "errors": {},
+      "finished_utc": "2026-12-22T23:29:43.133849+00:00",
+      "game_date": "2026-12-22",
+      "recorded_utc": "2026-12-22T23:29:43.138371+00:00",
+      "sha256": "14899cf43ce6de89bc366238f9bac55eb4e710979dc170ad2c702dc462086ebe",
+      "sport": "NCAAF",
+      "started_utc": "2026-12-22T23:29:40.104940+00:00"
+    }
+  ],
+  "summary": {
+    "by_market": {
+      "ML": 64,
+      "SPREAD": 91,
+      "TOTAL": 113
+    },
+    "by_sport": {
+      "NBA": 19,
+      "NCAAB": 189,
+      "NCAAF": 7,
+      "NFL": 9,
+      "NHL": 44
+    },
+    "by_version": {
+      "codex_nba_enhanced_U02_1": 6,
+      "codex_nba_fundamental_U02_1": 6,
+      "codex_nba_informed_U02_1": 7,
+      "codex_ncaab_enhanced_U02_1": 80,
+      "codex_ncaab_fundamental_U02_1": 84,
+      "codex_ncaab_informed_U02_1": 25,
+      "codex_ncaaf_enhanced_U02_1": 2,
+      "codex_ncaaf_fundamental_U02_1": 2,
+      "codex_ncaaf_informed_U02_1": 3,
+      "codex_nfl_enhanced_U02_1": 3,
+      "codex_nfl_fundamental_U02_1": 3,
+      "codex_nfl_informed_U02_1": 3,
+      "codex_nhl_enhanced_U02_1": 14,
+      "codex_nhl_fundamental_U02_1": 16,
+      "codex_nhl_informed_U02_1": 14
+    },
+    "duplicate_replay_additions": 0,
+    "forecasts": 166,
+    "games": 58,
+    "graded": 0,
+    "issues": 268,
+    "late": 0,
+    "missing": 0,
+    "price_observations_utc": [
+      "2026-12-22T23:24:09.636304+00:00",
+      "2026-12-22T23:29:43.095539+00:00"
+    ],
+    "unique_selections": 134,
+    "utc": "2026-12-22T23:29:44.122728+00:00",
+    "versions": 15
+  }
+}

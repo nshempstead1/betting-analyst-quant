@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-22T18:15:57Z",
+  "generated_utc": "2026-12-22T18:47:32Z",
   "validation_summary": {
     "total": 52,
     "passed": 52,
@@ -9,6 +9,7 @@
   "experiment_metrics": [
     {
       "experiment_id": "audit_20261222_nfl_prod_antigravity",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.617588,
       "brier": 0.214669,
@@ -18,6 +19,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_current_claude",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.617401,
       "brier": 0.214585,
@@ -27,6 +29,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_current_openai",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.617601,
       "brier": 0.214672,
@@ -36,6 +39,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_current_gemini",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.616857,
       "brier": 0.214301,
@@ -45,6 +49,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_challenger_claude_bayes",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.639436,
       "brier": 0.224674,
@@ -54,6 +59,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_challenger_openai_statespace",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.632686,
       "brier": 0.221501,
@@ -63,6 +69,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_challenger_gemini_stat",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.645599,
       "brier": 0.227322,
@@ -72,6 +79,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_baseline_home_rate",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.690126,
       "brier": 0.24849,
@@ -81,6 +89,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_baseline_elo",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.643353,
       "brier": 0.225745,
@@ -90,6 +99,7 @@
     },
     {
       "experiment_id": "audit_20261222_nfl_baseline_logistic",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 1062,
       "log_loss": 0.631714,
       "brier": 0.220841,
@@ -99,6 +109,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_prod_antigravity",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.596282,
       "brier": 0.205296,
@@ -108,6 +119,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_current_claude",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.599211,
       "brier": 0.206467,
@@ -117,6 +129,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_current_openai",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.598961,
       "brier": 0.206363,
@@ -126,6 +139,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_current_gemini",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.598478,
       "brier": 0.20615,
@@ -135,6 +149,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_challenger_claude_bayes",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.618506,
       "brier": 0.214902,
@@ -144,6 +159,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_challenger_openai_statespace",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.604374,
       "brier": 0.20862,
@@ -153,6 +169,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_challenger_gemini_stat",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.620158,
       "brier": 0.21525,
@@ -162,6 +179,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_challenger_gemini_mkt",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.591041,
       "brier": 0.202723,
@@ -171,6 +189,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_baseline_home_rate",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.689944,
       "brier": 0.248398,
@@ -180,6 +199,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_baseline_elo",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.625085,
       "brier": 0.217001,
@@ -189,6 +209,7 @@
     },
     {
       "experiment_id": "audit_20261222_nba_baseline_logistic",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2954,
       "log_loss": 0.611388,
       "brier": 0.211505,
@@ -198,6 +219,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_prod_antigravity",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.668734,
       "brier": 0.238163,
@@ -207,6 +229,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_current_claude",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.669515,
       "brier": 0.238565,
@@ -216,6 +239,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_current_openai",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.669688,
       "brier": 0.238639,
@@ -225,6 +249,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_current_gemini",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.669677,
       "brier": 0.238642,
@@ -234,6 +259,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_challenger_claude_bayes",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.6774,
       "brier": 0.242262,
@@ -243,6 +269,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_challenger_openai_statespace",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.695983,
       "brier": 0.250218,
@@ -252,6 +279,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_challenger_gemini_stat",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.679651,
       "brier": 0.243394,
@@ -261,6 +289,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_challenger_gemini_mkt",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.669544,
       "brier": 0.238483,
@@ -270,6 +299,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_baseline_home_rate",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.69038,
       "brier": 0.248617,
@@ -279,6 +309,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_baseline_elo",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.682027,
       "brier": 0.244355,
@@ -288,6 +319,7 @@
     },
     {
       "experiment_id": "audit_20261222_nhl_baseline_logistic",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 3207,
       "log_loss": 0.679452,
       "brier": 0.243205,
@@ -297,6 +329,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_prod_antigravity",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.510502,
       "brier": 0.173182,
@@ -306,6 +339,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_current_gemini",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.516845,
       "brier": 0.175542,
@@ -315,6 +349,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_challenger_claude_bayes",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.572727,
       "brier": 0.195322,
@@ -324,6 +359,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_challenger_openai_statespace",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.528468,
       "brier": 0.179549,
@@ -333,6 +369,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_challenger_gemini_stat",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.557174,
       "brier": 0.189509,
@@ -342,6 +379,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_challenger_gemini_mkt",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.510447,
       "brier": 0.172339,
@@ -351,6 +389,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_baseline_home_rate",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.648938,
       "brier": 0.228218,
@@ -360,6 +399,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_baseline_elo",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.574353,
       "brier": 0.196037,
@@ -369,6 +409,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaab_baseline_logistic",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 7533,
       "log_loss": 0.550251,
       "brier": 0.18727,
@@ -378,6 +419,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_prod_antigravity",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.517063,
       "brier": 0.174358,
@@ -387,6 +429,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_current_claude",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.518106,
       "brier": 0.174855,
@@ -396,6 +439,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_current_openai",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.518118,
       "brier": 0.174823,
@@ -405,6 +449,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_current_gemini",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.517679,
       "brier": 0.174678,
@@ -414,6 +459,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_challenger_claude_bayes",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.600602,
       "brier": 0.207937,
@@ -423,6 +469,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_challenger_openai_statespace",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.540053,
       "brier": 0.18217,
@@ -432,6 +479,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_challenger_gemini_stat",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.571587,
       "brier": 0.195035,
@@ -441,6 +489,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_challenger_gemini_mkt",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.514041,
       "brier": 0.172127,
@@ -450,6 +499,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_baseline_home_rate",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.665122,
       "brier": 0.236093,
@@ -459,6 +509,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_baseline_elo",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.586223,
       "brier": 0.200435,
@@ -468,6 +519,7 @@
     },
     {
       "experiment_id": "audit_20261222_ncaaf_baseline_logistic",
+      "verification_tier": "HISTORICALLY_RECONSTRUCTED",
       "n_games": 2420,
       "log_loss": 0.550878,
       "brier": 0.186965,

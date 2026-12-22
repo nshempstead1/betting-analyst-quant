@@ -1,5 +1,5 @@
 # Phase 2.2, 2.3, 2.4 & 6 — Execution Integrity & Realism Report
-**Generated (UTC):** `2026-12-22T18:15:58Z`
+**Generated (UTC):** `2026-12-22T18:47:33Z`
 
 ## 1. Historical Arena Ledger Forensics (`/opt/betting-analyst-quant/data/archives/fresh_start_2026-12-22/paper_trades/model_arena_ledger.jsonl`)
 - **Total historical Arena rows:** `8814` (`settled=6386`)
@@ -11,37 +11,37 @@
 - **Genuine distinct pregame CLV coverage:** **`3373` / `6386` (`52.82%`)**
 - **Incomplete 3-LLM consensus markets emitted:** **`524` / `1984`**
 
-## 2. Real Historical Polymarket Contract Backtest Audit (`26,084` Contracts from `/root/quant-lab-claude-env/pm_backtest_*.csv`)
-Demonstrates the exact adverse-selection gap between **Hypothetical 100%-fill Maker ROI** vs **Actual `through`-bid Maker Fills** vs **Fee-Inclusive Executable Taker ROI**:
+## 2. Historical Exchange Order-Book Replay (`26,084` Contracts from `/root/quant-lab-claude-env/pm_backtest_*.csv`)
+**Execution Source Type:** `HISTORICAL_EXCHANGE_ORDERBOOK_REPLAY` (actual historical Polymarket bid/ask/fee/through-bid trade replay; still NOT verified personal live fill receipts). Compares the modeled 100%-fill maker assumption vs actual `through`-bid fills vs quoted ask+fee taker replay:
 
-| Dataset | Edge Thr | Taker N | Executable Taker ROI (after fee) | Hypothetical 100% Maker ROI | Actual `through`-Bid Filled N (Fill%) | `through`-Bid Maker ROI |
+| Dataset | Edge Thr | Taker N | Replay Taker ROI (ask+fee) | Modeled 100% Maker ROI | `through`-Bid Filled N (Fill%) | `through`-Bid Replay Maker ROI |
 |---|---|---:|---:|---:|---:|---:|
-| `pm_backtest_nba_claude_v2.csv` | 2% | 1142 | -13.63% | -6.67% *(HYP)* | 652 (30.2%) | -11.40% |
-| `pm_backtest_nba_claude_v2.csv` | 3% | 936 | -13.57% | -6.27% *(HYP)* | 535 (29.2%) | -11.40% |
-| `pm_backtest_nba_claude_v2.csv` | 5% | 624 | -9.82% | -5.02% *(HYP)* | 405 (30.6%) | -11.12% |
-| `pm_backtest_nba_claude_v2.csv` | 10% | 206 | -3.89% | 1.12% *(HYP)* | 153 (32.4%) | -10.71% |
-| `pm_backtest_ncaab_claude_v2.csv` | 2% | 2846 | -9.52% | 1.09% *(HYP)* | 1706 (27.4%) | 5.02% |
-| `pm_backtest_ncaab_claude_v2.csv` | 3% | 2277 | -9.51% | 1.81% *(HYP)* | 1425 (27.7%) | 6.20% |
-| `pm_backtest_ncaab_claude_v2.csv` | 5% | 1497 | -9.19% | -1.12% *(HYP)* | 898 (26.9%) | 1.79% |
-| `pm_backtest_ncaab_claude_v2.csv` | 10% | 484 | -8.07% | 0.03% *(HYP)* | 295 (25.5%) | 7.48% |
-| `pm_backtest_nfl_claude_v1.csv` | 2% | 334 | -9.96% | 3.45% *(HYP)* | 117 (18.3%) | -4.78% |
-| `pm_backtest_nfl_claude_v1.csv` | 3% | 273 | -13.54% | -0.97% *(HYP)* | 105 (18.6%) | -1.36% |
-| `pm_backtest_nfl_claude_v1.csv` | 5% | 180 | -9.20% | -2.22% *(HYP)* | 70 (17.8%) | -8.18% |
-| `pm_backtest_nfl_claude_v1.csv` | 10% | 49 | -24.77% | 1.01% *(HYP)* | 26 (19.1%) | 10.61% |
-| `pm_backtest_nhl_claude_v1.csv` | 2% | 709 | -5.61% | -1.70% *(HYP)* | 316 (15.6%) | 0.43% |
-| `pm_backtest_nhl_claude_v1.csv` | 3% | 470 | -2.99% | -1.03% *(HYP)* | 246 (15.1%) | 10.11% |
-| `pm_backtest_nhl_claude_v1.csv` | 5% | 205 | 0.25% | -0.15% *(HYP)* | 152 (16.4%) | 14.82% |
-| `pm_backtest_nhl_claude_v1.csv` | 10% | 17 | 18.65% | 11.74% *(HYP)* | 26 (20.2%) | 15.79% |
-| `pm_backtest_nhl_claude_v2.csv` | 2% | 383 | -2.16% | -0.04% *(HYP)* | 272 (15.0%) | 0.30% |
-| `pm_backtest_nhl_claude_v2.csv` | 3% | 226 | 8.16% | 2.60% *(HYP)* | 193 (14.9%) | 5.71% |
-| `pm_backtest_nhl_claude_v2.csv` | 5% | 80 | 12.45% | 1.69% *(HYP)* | 87 (15.6%) | 0.93% |
-| `pm_backtest_nhl_claude_v2.csv` | 10% | 11 | -13.04% | 3.78% *(HYP)* | 11 (29.7%) | 5.00% |
+| `pm_backtest_nba_claude_v2.csv` | 2% | 1142 | -13.63% | -6.67% *(MODELED 100%)* | 652 (30.2%) | -11.40% |
+| `pm_backtest_nba_claude_v2.csv` | 3% | 936 | -13.57% | -6.27% *(MODELED 100%)* | 535 (29.2%) | -11.40% |
+| `pm_backtest_nba_claude_v2.csv` | 5% | 624 | -9.82% | -5.02% *(MODELED 100%)* | 405 (30.6%) | -11.12% |
+| `pm_backtest_nba_claude_v2.csv` | 10% | 206 | -3.89% | 1.12% *(MODELED 100%)* | 153 (32.4%) | -10.71% |
+| `pm_backtest_ncaab_claude_v2.csv` | 2% | 2846 | -9.52% | 1.09% *(MODELED 100%)* | 1706 (27.4%) | 5.02% |
+| `pm_backtest_ncaab_claude_v2.csv` | 3% | 2277 | -9.51% | 1.81% *(MODELED 100%)* | 1425 (27.7%) | 6.20% |
+| `pm_backtest_ncaab_claude_v2.csv` | 5% | 1497 | -9.19% | -1.12% *(MODELED 100%)* | 898 (26.9%) | 1.79% |
+| `pm_backtest_ncaab_claude_v2.csv` | 10% | 484 | -8.07% | 0.03% *(MODELED 100%)* | 295 (25.5%) | 7.48% |
+| `pm_backtest_nfl_claude_v1.csv` | 2% | 334 | -9.96% | 3.45% *(MODELED 100%)* | 117 (18.3%) | -4.78% |
+| `pm_backtest_nfl_claude_v1.csv` | 3% | 273 | -13.54% | -0.97% *(MODELED 100%)* | 105 (18.6%) | -1.36% |
+| `pm_backtest_nfl_claude_v1.csv` | 5% | 180 | -9.20% | -2.22% *(MODELED 100%)* | 70 (17.8%) | -8.18% |
+| `pm_backtest_nfl_claude_v1.csv` | 10% | 49 | -24.77% | 1.01% *(MODELED 100%)* | 26 (19.1%) | 10.61% |
+| `pm_backtest_nhl_claude_v1.csv` | 2% | 709 | -5.61% | -1.70% *(MODELED 100%)* | 316 (15.6%) | 0.43% |
+| `pm_backtest_nhl_claude_v1.csv` | 3% | 470 | -2.99% | -1.03% *(MODELED 100%)* | 246 (15.1%) | 10.11% |
+| `pm_backtest_nhl_claude_v1.csv` | 5% | 205 | 0.25% | -0.15% *(MODELED 100%)* | 152 (16.4%) | 14.82% |
+| `pm_backtest_nhl_claude_v1.csv` | 10% | 17 | 18.65% | 11.74% *(MODELED 100%)* | 26 (20.2%) | 15.79% |
+| `pm_backtest_nhl_claude_v2.csv` | 2% | 383 | -2.16% | -0.04% *(MODELED 100%)* | 272 (15.0%) | 0.30% |
+| `pm_backtest_nhl_claude_v2.csv` | 3% | 226 | 8.16% | 2.60% *(MODELED 100%)* | 193 (14.9%) | 5.71% |
+| `pm_backtest_nhl_claude_v2.csv` | 5% | 80 | 12.45% | 1.69% *(MODELED 100%)* | 87 (15.6%) | 0.93% |
+| `pm_backtest_nhl_claude_v2.csv` | 10% | 11 | -13.04% | 3.78% *(MODELED 100%)* | 11 (29.7%) | 5.00% |
 
-## 3. Five-Tier Execution Realism & Adverse Price Stress (+1¢ / +2¢ / +3¢) Across All 5 Sports (Antigravity Prod Baseline)
-**Verified live exchange fills:** `UNAVAILABLE` (no historical exchange fill receipts for backtested seasons).
+## 3. Historical Sportsbook Price Simulation — Modeled Scenarios & Slippage Stress (+1¢ / +2¢ / +3¢)
+**Execution Source Type:** `HISTORICAL_SPORTSBOOK_PRICE_SIMULATION` (**NOT** exchange order-book replay and **NOT** verified historical execution). Maker adverse-selection uses an explicit **modeled 100% / 35% / 0% fill scenario** (100% fill if close ≤ bid, 35% if bid < close ≤ bid+2¢, 0% if close > bid+2¢). **Verified live exchange fills:** `UNAVAILABLE`.
 
-### NFL (`vs_closing_odds`, eligible games=1013)
-| Mode / Threshold | Theoretical Fair ROI (HYP) | Hypothetical 100% Maker ROI (HYP) | Conservative Adverse-Sel Maker ROI (Fill%) | Executable Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
+### NFL (`vs_closing_odds`, eligible games=1013, Source=`HISTORICAL_SPORTSBOOK_PRICE_SIMULATION`)
+| Mode / Threshold | Theoretical Mid ROI | Modeled 100% Maker ROI | Modeled 100/35/0% Maker ROI (Fill%) | Modeled Sportsbook Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `prob_point_edge` >= 1% | 9.18% (n=909) | 12.13% | 12.13% (35%) | 7.66% [-2.1%, 18.7%] (n=767) | 4.70% | 1.92% | -0.68% |
 | `prob_point_edge` >= 2% | 13.09% (n=803) | 12.50% | 12.50% (35%) | 5.41% [-5.0%, 15.2%] (n=682) | 2.47% | -0.27% | -2.85% |
@@ -56,8 +56,8 @@ Demonstrates the exact adverse-selection gap between **Hypothetical 100%-fill Ma
 | `ev_pct_edge` >= 7.5% | 12.19% (n=649) | 14.13% | 14.13% (35%) | 6.58% [-5.5%, 19.1%] (n=558) | 3.27% | 0.19% | -2.68% |
 | `ev_pct_edge` >= 10% | 12.45% (n=572) | 15.08% | 15.08% (35%) | 6.31% [-7.1%, 19.7%] (n=474) | 2.87% | -0.32% | -3.29% |
 
-### NBA (`vs_opening_odds`, eligible games=2760)
-| Mode / Threshold | Theoretical Fair ROI (HYP) | Hypothetical 100% Maker ROI (HYP) | Conservative Adverse-Sel Maker ROI (Fill%) | Executable Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
+### NBA (`vs_opening_odds`, eligible games=2760, Source=`HISTORICAL_SPORTSBOOK_PRICE_SIMULATION`)
+| Mode / Threshold | Theoretical Mid ROI | Modeled 100% Maker ROI | Modeled 100/35/0% Maker ROI (Fill%) | Modeled Sportsbook Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `prob_point_edge` >= 1% | 4.53% (n=2427) | 6.17% | -12.52% (40%) | 0.76% [-5.1%, 5.6%] (n=1992) | -1.64% | -3.91% | -6.06% |
 | `prob_point_edge` >= 2% | 4.44% (n=2092) | 7.32% | -11.65% (40%) | 0.84% [-5.0%, 6.6%] (n=1680) | -1.55% | -3.80% | -5.94% |
@@ -72,8 +72,8 @@ Demonstrates the exact adverse-selection gap between **Hypothetical 100%-fill Ma
 | `ev_pct_edge` >= 7.5% | 3.66% (n=1618) | 7.81% | -15.25% (40%) | -0.83% [-8.2%, 6.9%] (n=1262) | -3.50% | -6.00% | -8.36% |
 | `ev_pct_edge` >= 10% | 4.40% (n=1355) | 6.24% | -17.73% (39%) | -0.42% [-8.5%, 8.3%] (n=1039) | -3.21% | -5.82% | -8.28% |
 
-### NHL (`vs_opening_odds`, eligible games=3207)
-| Mode / Threshold | Theoretical Fair ROI (HYP) | Hypothetical 100% Maker ROI (HYP) | Conservative Adverse-Sel Maker ROI (Fill%) | Executable Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
+### NHL (`vs_opening_odds`, eligible games=3207, Source=`HISTORICAL_SPORTSBOOK_PRICE_SIMULATION`)
+| Mode / Threshold | Theoretical Mid ROI | Modeled 100% Maker ROI | Modeled 100/35/0% Maker ROI (Fill%) | Modeled Sportsbook Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `prob_point_edge` >= 1% | 7.38% (n=2592) | 8.71% | -0.53% (35%) | 5.98% [1.0%, 10.6%] (n=1823) | 3.77% | 1.66% | -0.36% |
 | `prob_point_edge` >= 2% | 9.17% (n=2021) | 9.77% | -0.93% (33%) | 5.42% [0.3%, 10.8%] (n=1349) | 3.22% | 1.11% | -0.91% |
@@ -88,8 +88,8 @@ Demonstrates the exact adverse-selection gap between **Hypothetical 100%-fill Ma
 | `ev_pct_edge` >= 7.5% | 10.49% (n=1279) | 11.60% | 3.15% (31%) | 4.47% [-2.9%, 11.8%] (n=773) | 2.13% | -0.10% | -2.24% |
 | `ev_pct_edge` >= 10% | 8.58% (n=880) | 12.70% | 5.74% (29%) | 4.42% [-5.5%, 15.7%] (n=472) | 2.02% | -0.27% | -2.46% |
 
-### NCAAB (`vs_opening_odds`, eligible games=5810)
-| Mode / Threshold | Theoretical Fair ROI (HYP) | Hypothetical 100% Maker ROI (HYP) | Conservative Adverse-Sel Maker ROI (Fill%) | Executable Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
+### NCAAB (`vs_opening_odds`, eligible games=5810, Source=`HISTORICAL_SPORTSBOOK_PRICE_SIMULATION`)
+| Mode / Threshold | Theoretical Mid ROI | Modeled 100% Maker ROI | Modeled 100/35/0% Maker ROI (Fill%) | Modeled Sportsbook Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `prob_point_edge` >= 1% | 2.02% (n=4961) | 3.48% | -9.63% (33%) | 0.40% [-3.0%, 3.9%] (n=3887) | -1.69% | -3.67% | -5.55% |
 | `prob_point_edge` >= 2% | 2.90% (n=4149) | 4.40% | -9.56% (31%) | 0.30% [-3.5%, 4.0%] (n=3109) | -1.75% | -3.70% | -5.55% |
@@ -104,8 +104,8 @@ Demonstrates the exact adverse-selection gap between **Hypothetical 100%-fill Ma
 | `ev_pct_edge` >= 7.5% | 3.75% (n=2747) | 4.10% | -13.49% (30%) | 1.25% [-3.4%, 6.6%] (n=1894) | -1.24% | -3.57% | -5.77% |
 | `ev_pct_edge` >= 10% | 4.99% (n=2038) | 6.42% | -11.78% (29%) | 3.98% [-2.0%, 10.9%] (n=1392) | 1.24% | -1.32% | -3.72% |
 
-### NCAAF (`vs_opening_odds`, eligible games=1912)
-| Mode / Threshold | Theoretical Fair ROI (HYP) | Hypothetical 100% Maker ROI (HYP) | Conservative Adverse-Sel Maker ROI (Fill%) | Executable Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
+### NCAAF (`vs_opening_odds`, eligible games=1912, Source=`HISTORICAL_SPORTSBOOK_PRICE_SIMULATION`)
+| Mode / Threshold | Theoretical Mid ROI | Modeled 100% Maker ROI | Modeled 100/35/0% Maker ROI (Fill%) | Modeled Sportsbook Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `prob_point_edge` >= 1% | 0.99% (n=1713) | 3.48% | -9.98% (39%) | -0.67% [-6.8%, 6.0%] (n=1467) | -3.02% | -5.25% | -7.35% |
 | `prob_point_edge` >= 2% | 2.16% (n=1538) | 3.65% | -11.92% (38%) | -2.50% [-9.2%, 4.9%] (n=1293) | -4.80% | -6.98% | -9.03% |

@@ -108,12 +108,20 @@ def _parse_utc_dt(ts: Any) -> datetime | None:
         return None
 
 
-def _is_record_pregame_valid(r: dict[str, Any], *, min_lead_seconds: float = 0.0) -> bool:
-    """Return False if a prediction was generated at or after scheduled game start."""
+def _is_record_pregame_valid(
+    r: dict[str, Any],
+    *,
+    min_lead_seconds: float = 0.0,
+    require_valid_timestamps: bool = True,
+) -> bool:
+    """Return False if prediction/start timestamps are missing/invalid or prediction is at/after start."""
     pred_ts = _parse_utc_dt(r.get("prediction_utc") or r.get("snapshot_utc"))
     start_ts = _parse_utc_dt(r.get("scheduled_start_utc") or r.get("start_time"))
     if pred_ts is None or start_ts is None:
-        return True
+        return not require_valid_timestamps
+    avail_ts = _parse_utc_dt(r.get("feature_availability_utc") or r.get("data_cutoff_utc"))
+    if avail_ts is not None and avail_ts > pred_ts:
+        return False
     return (start_ts - pred_ts).total_seconds() > float(min_lead_seconds)
 
 
@@ -532,12 +540,17 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct:
         "staked_usd": round(staked, 2),
         "taker_pnl_usd": round(taker_pnl, 2),
         "taker_roi_pct": exec_taker_roi,
+        "modeled_taker_roi_pct": exec_taker_roi,
         "executable_taker_roi_pct": exec_taker_roi,
+        "taker_roi_status": "PAPER_SIMULATED_QUOTED_ASK_PLUS_FEE_NOT_VERIFIED_FILL",
         "maker_pnl_usd": round(maker_pnl, 2),
         "maker_roi_pct": hyp_maker_roi,
         "hypothetical_maker_roi_pct": hyp_maker_roi,
-        "maker_roi_status": "HYPOTHETICAL_100PCT_FILL",
+        "maker_roi_status": "MODELED_SCENARIO_MAKER_100PCT_FILL",
         "conservative_maker_roi_pct": cons_maker_roi,
+        "conservative_maker_roi_status": "MODELED_SCENARIO_MAKER_ADVERSE_SELECTION_100_35_0",
+        "verified_live_fills_roi_pct": None,
+        "verified_live_fills_status": "UNAVAILABLE",
         "conservative_maker_fill_rate_pct": round(100.0 * cons_mkr_staked / staked, 1) if staked > 0 else None,
         "verified_fills_roi_pct": None,
     }
@@ -1116,10 +1129,10 @@ def run_arena_snapshot(
                 if not mkts:
                     continue
 
-                # Strict pregame prediction-time gate (Audit 2.2): reject any event already started
+                # Strict pregame prediction-time gate (Item 2): reject missing/invalid start_time OR already started
                 sched_start_str = mkts[0].get("start_time") or ev.get("startTime")
                 sched_start_dt = _parse_utc_dt(sched_start_str)
-                if sched_start_dt is not None and now_dt >= sched_start_dt:
+                if sched_start_dt is None or now_dt >= sched_start_dt:
                     rejected_post_start += 1
                     continue
 
@@ -1361,7 +1374,9 @@ def run_arena_snapshot(
                                 "scheduled_start_utc": sched_start_str,
                                 "prediction_utc": now_utc,
                                 "data_cutoff_utc": now_utc,
+                                "feature_availability_utc": now_utc,
                                 "quote_utc": now_utc,
+                                "verification_tier": "TIMESTAMP_VERIFIED_PROSPECTIVE",
                                 "is_pregame_valid": True,
                                 "mc_sims_per_game": int(mc_sims),
                                 "market_slug": m["market_slug"],

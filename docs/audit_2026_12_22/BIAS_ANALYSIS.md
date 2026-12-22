@@ -1,5 +1,5 @@
 # Phase 7 — Systematic Bias Analysis (Home/Away, Fav/Dog, Totals, Rest, Season Timing)
-**Generated (UTC):** `2026-12-22T18:15:58Z`
+**Generated (UTC):** `2026-12-22T18:47:33Z`
 
 ## Away-Team & Underdog Systematic Preference vs Closing Market (`prod_antigravity` & Differentiated Challengers)
 | Sport | Model | N Matched | Mean Home Bias vs Close (pp) | Picks Away >2pp (%) | Picks Home >2pp (%) | Picks Underdog >2pp (%) | Picks Favorite >2pp (%) | Overall Pred−Actual Home Bias (pp) |

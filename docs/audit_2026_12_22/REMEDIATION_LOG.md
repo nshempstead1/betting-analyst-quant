@@ -1,5 +1,5 @@
 # Remediation Log (Phases 2, 4, 8 & 9)
-**Generated (UTC):** `2026-12-22T18:15:58Z` | **Branch:** `audit/independent-verification-2026-12-22` (Isolated Staging / Review Branch — NOT Deployed to Prod)
+**Generated (UTC):** `2026-12-22T18:47:33Z` | **Branch:** `audit/independent-verification-2026-12-22` (Isolated Staging / Review Branch — NOT Deployed to Prod)
 
 1. **Fix 2.1 (`src/betting_analyst/model_lab.py`):** Rebuilt `vegas_spread_mae` and `vegas_total_mae` to INCLUDE pushes (0.0 market error) on exact matched game IDs alongside `model_margin_mae_matched` and `model_total_mae_matched`; kept push exclusion strictly for ATS/OU betting settlement.
 2. **Fix 2.2 (`src/betting_analyst/model_arena.py`, `src/betting_analyst/pm_us_paper.py`):** Added strict pregame rejection (`now_utc >= scheduled_start_utc`) at snapshot time, full UTC timestamp metadata (`scheduled_start_utc`, `prediction_utc`, `data_cutoff_utc`, `quote_utc`, `is_pregame_valid`), and non-destructive post-start quarantine in `summarize_arena_bucket` & `_summarize_matched_head_to_head`.

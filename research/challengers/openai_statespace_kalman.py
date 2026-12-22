@@ -124,9 +124,15 @@ def _huber_damp(val: float, k: float) -> float:
 
 
 class OpenAIStateSpaceModel:
-    """Pure Sequential 2D Multivariate Kalman State-Space Model with Dynamic Uncertainty."""
+    """Antigravity-developed Sequential 2D Multivariate Kalman State-Space Research Baseline.
 
-    provider = "openai"
+    NOTE: Built internally by Antigravity during the 2026-12-22 independent audit as a
+    mathematically differentiated reference baseline — NOT an independent Codex submission.
+    """
+
+    provider = "antigravity_research_baseline"
+    developer = "antigravity"
+    is_independent_provider_submission = False
     architecture = "dynamic_2d_kalman_statespace"
 
     def __init__(self, sport: str, *, params: dict[str, float] | None = None) -> None:
@@ -135,7 +141,7 @@ class OpenAIStateSpaceModel:
         if params:
             base.update(params)
         self.p = base
-        self.model_version = f"openai_statespace_kalman_{self.sport.lower()}_v1"
+        self.model_version = f"ag_baseline_statespace_kalman_{self.sport.lower()}_v1"
         self.reset()
 
     def reset(self) -> None:

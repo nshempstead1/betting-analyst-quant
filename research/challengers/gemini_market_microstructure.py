@@ -205,9 +205,15 @@ def build_causal_microstructure_features(df: pd.DataFrame, sport: str) -> pd.Dat
 
 
 class GeminiMicrostructureModel:
-    """Nonlinear Spline-GAM + Opening-Market Microstructure Residual Challenger."""
+    """Antigravity-developed Nonlinear Spline-GAM + Opening-Market Microstructure Research Baseline.
 
-    provider = "gemini"
+    NOTE: Built internally by Antigravity during the 2026-12-22 independent audit as a
+    mathematically differentiated reference baseline.
+    """
+
+    provider = "antigravity_research_baseline"
+    developer = "antigravity"
+    is_independent_provider_submission = False
 
     def __init__(self, sport: str, *, use_opening_market: bool = False) -> None:
         self.sport = sport.strip().upper()
@@ -218,7 +224,7 @@ class GeminiMicrostructureModel:
             else "nonlinear_spline_gam_statistical"
         )
         suffix = "mkt" if self.use_opening_market else "stat"
-        self.model_version = f"gemini_spline_gam_{suffix}_{self.sport.lower()}_v1"
+        self.model_version = f"ag_baseline_spline_gam_{suffix}_{self.sport.lower()}_v1"
         self.base_cols = [
             "_gm_margin_diff",
             "_gm_off_def_edge",

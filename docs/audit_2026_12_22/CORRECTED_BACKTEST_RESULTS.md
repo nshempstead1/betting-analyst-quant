@@ -1,5 +1,5 @@
 # Phase 6 — Corrected Historical Backtest Results (Whole-Date Expanding Walk-Forward, Pushes Included)
-**Generated (UTC):** `2026-12-22T18:15:58Z`
+**Generated (UTC):** `2026-12-22T18:47:33Z`
 
 All models evaluated on strictly whole-date chronological walk-forward splits with zero same-day overlap and exact matched game-ID benchmark comparisons (pushes included in MAE/RMSE, separated for ATS/OU settlement).
 

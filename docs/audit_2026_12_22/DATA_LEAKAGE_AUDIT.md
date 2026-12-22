@@ -1,5 +1,5 @@
 # Phase 2.5 — Data Leakage & Point-in-Time Chronological Integrity Audit
-**Generated (UTC):** `2026-12-22T18:15:58Z`
+**Generated (UTC):** `2026-12-22T18:47:33Z`
 
 ## Specific Leakage Vectors Investigated & Status
 | Vector | Pre-Audit Status | Audit Finding | Remediation Applied |

@@ -37,11 +37,20 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss, roc_auc_score
 
 
+VALID_VERIFICATION_TIERS = {
+    "HISTORICALLY_RECONSTRUCTED",
+    "TIMESTAMP_VERIFIED_PROSPECTIVE",
+}
+
 VALID_EXECUTION_TIERS = {
     "theoretical_fair_value",
     "hypothetical_maker_100pct",
+    "modeled_maker_100pct_fill",
     "conservative_simulated_maker",
+    "modeled_maker_adverse_selection_100_35_0",
     "executable_taker",
+    "modeled_sportsbook_price_taker",
+    "historical_exchange_orderbook_replay",
     "verified_fills",
 }
 
@@ -105,16 +114,25 @@ def validate_experiment_artifact(
 ) -> dict[str, Any]:
     """Run all Phase 8 automatic rejection gates on an experiment manifest + predictions table.
 
-    Returns {"passed": bool, "rejections": [...], "warnings": [...], "stats": {...}}.
+    Separates `HISTORICALLY_RECONSTRUCTED` experiments from `TIMESTAMP_VERIFIED_PROSPECTIVE`
+    experiments. Any experiment claiming `TIMESTAMP_VERIFIED_PROSPECTIVE` (or validated with
+    `require_pregame_timestamps=True`) MUST supply valid UTC `prediction_utc`, `scheduled_start_utc`,
+    and `feature_availability_utc` (or `data_cutoff_utc`) on every row, and is automatically
+    rejected on any missing/invalid scheduled start timestamp or post-start/post-prediction leakage.
     """
     rejections: list[str] = []
     warnings: list[str] = []
 
-    # 1. Manifest completeness & traceable version
+    # 1. Manifest completeness, verification tier, & traceable version
     for field in REQUIRED_MANIFEST_FIELDS:
         val = manifest.get(field)
         if val is None or (isinstance(val, str) and not val.strip()):
             rejections.append(f"MISSING_MANIFEST_FIELD:{field}")
+
+    v_tier = str(manifest.get("verification_tier") or "HISTORICALLY_RECONSTRUCTED").strip().upper()
+    if v_tier not in VALID_VERIFICATION_TIERS:
+        rejections.append(f"INVALID_VERIFICATION_TIER:{v_tier}")
+    strict_ts = bool(require_pregame_timestamps or v_tier == "TIMESTAMP_VERIFIED_PROSPECTIVE")
 
     if manifest.get("provider") in (None, "", "unknown"):
         rejections.append("MISSING_PROVIDER_IDENTITY")
@@ -134,11 +152,19 @@ def validate_experiment_artifact(
                     rejections.append(f"UNSUPPORTED_PROFITABILITY_CLAIM:{k}:missing_valid_execution_tier")
                 if tier == "verified_fills" and not v.get("verified_fill_evidence"):
                     rejections.append(f"UNSUPPORTED_PROFITABILITY_CLAIM:{k}:verified_fills_without_evidence")
+                if v.get("is_verified_historical_execution") and tier != "verified_fills":
+                    rejections.append(f"MISLABELED_VERIFIED_EXECUTION:{k}:{tier}")
 
     # 3. Prediction table validation
     if preds_df is None or len(preds_df) == 0:
         rejections.append("EMPTY_PREDICTIONS")
-        return {"passed": False, "rejections": rejections, "warnings": warnings, "stats": {"n_rows": 0}}
+        return {
+            "passed": False,
+            "verification_tier": v_tier,
+            "rejections": rejections,
+            "warnings": warnings,
+            "stats": {"n_rows": 0},
+        }
 
     n_rows = len(preds_df)
 
@@ -167,22 +193,49 @@ def validate_experiment_artifact(
         if leaked > 0:
             rejections.append(f"FUTURE_INFORMATION_LEAKAGE:train_cutoff_gt_game_date:{leaked}")
 
-    # Post-start contamination check
+    # Post-start & availability timestamp verification
     post_start_n = 0
     invalid_ts_n = 0
+    missing_start_n = 0
+    avail_leak_n = 0
+    missing_avail_n = 0
+
     if {"prediction_utc", "scheduled_start_utc"}.issubset(preds_df.columns):
-        for p_raw, s_raw in zip(preds_df["prediction_utc"], preds_df["scheduled_start_utc"]):
+        avail_col = (
+            "feature_availability_utc"
+            if "feature_availability_utc" in preds_df.columns
+            else ("data_cutoff_utc" if "data_cutoff_utc" in preds_df.columns else None)
+        )
+        if strict_ts and avail_col is None:
+            rejections.append("MISSING_FEATURE_AVAILABILITY_TIMESTAMP_COLUMN")
+        avail_iter = preds_df[avail_col] if avail_col is not None else [None] * len(preds_df)
+        for p_raw, s_raw, a_raw in zip(preds_df["prediction_utc"], preds_df["scheduled_start_utc"], avail_iter):
             p_dt = parse_utc(p_raw)
             s_dt = parse_utc(s_raw)
-            if p_dt is None or s_dt is None:
+            a_dt = parse_utc(a_raw) if avail_col is not None else None
+            if s_dt is None:
+                missing_start_n += 1
+                invalid_ts_n += 1
+            elif p_dt is None:
                 invalid_ts_n += 1
             elif p_dt >= s_dt:
                 post_start_n += 1
-        if invalid_ts_n > 0 and require_pregame_timestamps:
+            if avail_col is not None:
+                if a_dt is None:
+                    missing_avail_n += 1
+                elif p_dt is not None and a_dt > p_dt:
+                    avail_leak_n += 1
+        if missing_start_n > 0 and strict_ts:
+            rejections.append(f"MISSING_OR_INVALID_SCHEDULED_START:{missing_start_n}")
+        if invalid_ts_n > 0 and strict_ts:
             rejections.append(f"INVALID_TIMESTAMPS:{invalid_ts_n}")
+        if missing_avail_n > 0 and strict_ts:
+            rejections.append(f"MISSING_OR_INVALID_AVAILABILITY_TIMESTAMP:{missing_avail_n}")
+        if avail_leak_n > 0:
+            rejections.append(f"FEATURE_AVAILABILITY_AFTER_PREDICTION:{avail_leak_n}")
         if post_start_n > 0:
             rejections.append(f"POST_START_CONTAMINATION:{post_start_n}")
-    elif require_pregame_timestamps:
+    elif strict_ts:
         rejections.append("MISSING_PREGAME_TIMESTAMP_COLUMNS")
 
     # Closing quote after start check
@@ -207,12 +260,16 @@ def validate_experiment_artifact(
 
     return {
         "passed": len(rejections) == 0,
+        "verification_tier": v_tier,
         "rejections": rejections,
         "warnings": warnings,
         "stats": {
             "n_rows": n_rows,
             "post_start_n": post_start_n,
+            "missing_start_n": missing_start_n,
             "invalid_ts_n": invalid_ts_n,
+            "avail_leak_n": avail_leak_n,
+            "missing_avail_n": missing_avail_n,
         },
     }
 
@@ -520,10 +577,24 @@ def simulate_execution_tiers(
     side_y = side_y[liq_ok]
     dates_ok = [d for d, ok in zip(dates, liq_ok) if ok]
 
-    def _run_bucket(mask: np.ndarray, exec_price: np.ndarray, fill_weight: np.ndarray, tier_name: str, is_hyp: bool) -> dict[str, Any]:
+    def _run_bucket(
+        mask: np.ndarray,
+        exec_price: np.ndarray,
+        fill_weight: np.ndarray,
+        tier_name: str,
+        fill_assumption: str,
+        price_source: str,
+    ) -> dict[str, Any]:
         n_pos = int(mask.sum())
         if n_pos == 0:
-            return {"n_positions": 0, "execution_tier": tier_name, "is_hypothetical": is_hyp}
+            return {
+                "n_positions": 0,
+                "execution_tier": tier_name,
+                "is_hypothetical": True,
+                "is_verified_historical_execution": False,
+                "price_source": price_source,
+                "fill_model_assumption": fill_assumption,
+            }
         px = np.clip(exec_price[mask], 0.02, 0.985)
         fw = fill_weight[mask]
         yy = side_y[mask]
@@ -539,7 +610,10 @@ def simulate_execution_tiers(
                 "n_filled": 0,
                 "fill_rate": 0.0,
                 "execution_tier": tier_name,
-                "is_hypothetical": is_hyp,
+                "is_hypothetical": True,
+                "is_verified_historical_execution": False,
+                "price_source": price_source,
+                "fill_model_assumption": fill_assumption,
             }
 
         # Dollar PnL per position scaled by fill weight (partial fills scale stake proportionally)
@@ -565,7 +639,10 @@ def simulate_execution_tiers(
 
         return {
             "execution_tier": tier_name,
-            "is_hypothetical": is_hyp,
+            "is_hypothetical": True,
+            "is_verified_historical_execution": False,
+            "price_source": price_source,
+            "fill_model_assumption": fill_assumption,
             "n_positions": n_pos,
             "n_filled": n_filled,
             "fill_rate": round(float(fw.mean()), 4),
@@ -607,11 +684,10 @@ def simulate_execution_tiers(
             mkr_px = np.maximum(0.02, side_ent - hs)
             tkr_px = np.minimum(0.985, side_ent + hs + fees)
 
-            # Conservative adverse-selection maker fill model:
-            # - If closing price <= maker_bid (market moved INTO our resting bid), 100% fill (adverse selection!)
-            # - If maker_bid < closing <= maker_bid + 0.02 (stable market), 35% partial fill probability
-            # - If closing > maker_bid + 0.02 (market ran away from our resting bid), 0% fill!
-            # - If closing unavailable, conservatively assume 40% fill + 1c adverse selection penalty.
+            # MODELED SCENARIO (NOT historical exchange order-book replay):
+            # - Closing <= maker_bid => 100% modeled fill (adverse selection)
+            # - maker_bid < closing <= maker_bid + 0.02 => 35% modeled partial fill
+            # - closing > maker_bid + 0.02 => 0% modeled fill (market ran away)
             if np.isfinite(side_cls).any():
                 cons_fill = np.where(
                     ~np.isfinite(side_cls),
@@ -621,17 +697,38 @@ def simulate_execution_tiers(
             else:
                 cons_fill = np.full(len(side_p), 0.40)
 
+            price_src = "HISTORICAL_SPORTSBOOK_PRICE_SIMULATION"
             stress_taker: dict[str, Any] = {}
             stress_maker: dict[str, Any] = {}
             for adv in adverse_cents_grid:
                 adv_d = float(adv) / 100.0
                 lbl = f"+{adv:g}c"
-                stress_taker[lbl] = _run_bucket(m_tkr, tkr_px + adv_d, ones, "executable_taker", False)
-                stress_maker[lbl] = _run_bucket(m_mkr, mkr_px + adv_d, cons_fill, "conservative_simulated_maker", True)
+                stress_taker[lbl] = _run_bucket(
+                    m_tkr, tkr_px + adv_d, ones,
+                    "modeled_sportsbook_price_taker",
+                    "MODELED_SCENARIO_TAKER_ASK_PLUS_FEE_NO_DEPTH_REPLAY",
+                    price_src,
+                )
+                stress_maker[lbl] = _run_bucket(
+                    m_mkr, mkr_px + adv_d, cons_fill,
+                    "modeled_maker_adverse_selection_100_35_0",
+                    "MODELED_SCENARIO_MAKER_ADVERSE_SELECTION_100_35_0",
+                    price_src,
+                )
 
             out_by_mode[mode][t_key] = {
-                "theoretical_fair_value": _run_bucket(m_theo, side_ent, ones, "theoretical_fair_value", True),
-                "hypothetical_maker_100pct": _run_bucket(m_mkr, mkr_px, ones, "hypothetical_maker_100pct", True),
+                "theoretical_fair_value": _run_bucket(
+                    m_theo, side_ent, ones,
+                    "theoretical_fair_value",
+                    "THEORETICAL_MID_PRICE_ZERO_COST",
+                    price_src,
+                ),
+                "hypothetical_maker_100pct": _run_bucket(
+                    m_mkr, mkr_px, ones,
+                    "modeled_maker_100pct_fill",
+                    "MODELED_SCENARIO_MAKER_100PCT_FILL",
+                    price_src,
+                ),
                 "conservative_simulated_maker": stress_maker["+0c"],
                 "executable_taker": stress_taker["+0c"],
                 "adverse_stress_taker": stress_taker,
@@ -640,12 +737,20 @@ def simulate_execution_tiers(
 
     return {
         "n_eligible_games": int(len(side_p)),
+        "execution_source_type": "HISTORICAL_SPORTSBOOK_PRICE_SIMULATION",
+        "is_verified_historical_execution": False,
         "half_spread_cents": half_spread_cents,
         "taker_fee_theta": taker_fee_theta,
+        "fill_model_disclosure": (
+            "All returns in this block are MODELED SCENARIOS derived from historical sportsbook odds "
+            "(not exchange order-book replay and not verified live fills). Maker adverse-selection uses "
+            "a modeled 100% / 35% / 0% fill assumption based on closing price movement."
+        ),
         "thresholds": out_by_mode,
         "verified_fills": {
             "execution_tier": "verified_fills",
             "status": "UNAVAILABLE",
+            "is_verified_historical_execution": False,
             "note": "No historical live exchange fill receipts exist for backtested seasons.",
         },
     }

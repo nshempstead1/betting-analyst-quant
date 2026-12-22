@@ -3836,18 +3836,18 @@ function renderModelIntegrity() {
     const ref = ex.vs_opening_odds || ex.vs_closing_odds || {};
     const thr3 = ((ref.thresholds || {}).prob_point_edge || {})['3%'] || {};
     const tiers = [
-      ['Theoretical Fair Value', thr3.theoretical_fair_value, 'HYPOTHETICAL'],
-      ['Maker 100% Fill', thr3.hypothetical_maker_100pct, 'HYPOTHETICAL'],
-      ['Conservative Adverse-Selection Maker', thr3.conservative_simulated_maker, 'SIMULATED'],
-      ['Executable Taker (Ask + Fee)', thr3.executable_taker, 'EXECUTABLE EST.'],
-      ['Executable Taker (+2c Adverse)', (thr3.adverse_stress_taker || {})['+2c'], 'STRESS'],
+      ['Theoretical Mid (Zero Cost)', thr3.theoretical_fair_value, 'THEORETICAL'],
+      ['Modeled Maker 100% Fill', thr3.hypothetical_maker_100pct, 'MODELED SCENARIO'],
+      ['Modeled Maker Adverse-Sel (100/35/0%)', thr3.conservative_simulated_maker, 'MODELED SCENARIO'],
+      ['Modeled Sportsbook Taker (Ask + Fee)', thr3.executable_taker, 'MODELED SPORTSBOOK SIM'],
+      ['Modeled Sportsbook Taker (+2c Stress)', (thr3.adverse_stress_taker || {})['+2c'], 'MODELED STRESS'],
     ];
     const rows = tiers.map(([lbl, obj, tag]) => {
       const o = obj || {};
       const ci = Array.isArray(o.roi_ci_95) ? `[${o.roi_ci_95[0]}%, ${o.roi_ci_95[1]}%]` : '—';
       return `<tr><td>${lbl} <span class="pill" style="font-size:10px;">${tag}</span></td><td>${o.n_filled ?? o.n_positions ?? 0}</td><td>${o.fill_rate != null ? (o.fill_rate*100).toFixed(0)+'%' : '—'}</td><td>${o.roi_pct != null ? o.roi_pct.toFixed(2)+'%' : '—'}</td><td>${ci}</td></tr>`;
     }).join('');
-    exEl.innerHTML = `<div class="sub" style="margin-bottom:4px;">Antigravity @ 3% Prob-Point Edge (${ex.vs_opening_odds ? 'vs Opening Odds' : 'vs Closing Odds'})</div><table class="tbl"><thead><tr><th>Execution Tier</th><th>Filled</th><th>Fill%</th><th>ROI</th><th>95% CI</th></tr></thead><tbody>${rows}<tr><td>Verified Live Fills <span class="pill" style="font-size:10px;">UNAVAILABLE</span></td><td colspan="4" class="sub">No historical exchange fill receipts</td></tr></tbody></table>`;
+    exEl.innerHTML = `<div class="sub" style="margin-bottom:4px;">Antigravity @ 3% Prob-Point Edge — <b>Historical Sportsbook Price Simulation</b> (${ex.vs_opening_odds ? 'vs Opening Odds' : 'vs Closing Odds'}; NOT exchange order-book replay or verified fills)</div><table class="tbl"><thead><tr><th>Modeled Tier</th><th>Filled</th><th>Modeled Fill%</th><th>Modeled ROI</th><th>95% CI</th></tr></thead><tbody>${rows}<tr><td>Verified Live Exchange Fills <span class="pill" style="font-size:10px;">UNAVAILABLE</span></td><td colspan="4" class="sub">No historical live exchange fill receipts</td></tr></tbody></table>`;
   }
   const calEl = document.getElementById('int-cal-box');
   if (calEl) {

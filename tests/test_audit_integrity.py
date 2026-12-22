@@ -153,7 +153,14 @@ class TestAuditIntegrity(unittest.TestCase):
         self.assertEqual(s["wins"], 1)
         self.assertEqual(s["losses"], 0)
         self.assertEqual(s["clv_count"], 1)
-        self.assertEqual(s["maker_roi_status"], "HYPOTHETICAL_100PCT_FILL")
+        self.assertEqual(s["maker_roi_status"], "MODELED_SCENARIO_MAKER_100PCT_FILL")
+        self.assertEqual(s["conservative_maker_roi_status"], "MODELED_SCENARIO_MAKER_ADVERSE_SELECTION_100_35_0")
+
+        # Missing or invalid start_time MUST also be excluded from verified prospective metrics (Item 2)
+        bad_start = dict(recs[0], start_time=None, scheduled_start_utc=None)
+        s_bad = summarize_arena_bucket([bad_start])
+        self.assertEqual(s_bad["settled"], 0)
+        self.assertEqual(s_bad["contaminated_post_start_count"], 1)
 
     def test_2_3_capture_clv_rejects_post_start_and_stale_quotes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -317,8 +324,9 @@ class TestAuditIntegrity(unittest.TestCase):
         good_manifest = {
             "experiment_id": "exp_001",
             "utc_run_timestamp": "2026-12-22T17:00:00Z",
-            "provider": "claude",
-            "model_version": "claude_bayes_hier_ncaab_v1",
+            "verification_tier": "TIMESTAMP_VERIFIED_PROSPECTIVE",
+            "provider": "antigravity_research_baseline",
+            "model_version": "ag_baseline_bayes_hier_ncaab_v1",
             "git_commit": "d7d7fa2",
             "config_sha256": "abc123",
             "dataset_sha256": "def456",
@@ -331,14 +339,26 @@ class TestAuditIntegrity(unittest.TestCase):
             "train_cutoff_date": ["2025-01-10", "2025-01-10"],
             "home_team": ["DUKE", "UNC"],
             "away_team": ["UVA", "NCSU"],
-            "provider": ["claude", "claude"],
+            "provider": ["antigravity_research_baseline", "antigravity_research_baseline"],
             "p_home": [0.65, 0.58],
             "home_win": [1, 0],
             "prediction_utc": ["2025-01-10T17:00:00Z", "2025-01-11T17:00:00Z"],
+            "feature_availability_utc": ["2025-01-10T16:50:00Z", "2025-01-11T16:55:00Z"],
             "scheduled_start_utc": ["2025-01-10T19:00:00Z", "2025-01-11T19:00:00Z"],
         })
         res_ok = validate_experiment_artifact(good_manifest, good_df, require_pregame_timestamps=True)
         self.assertTrue(res_ok["passed"], res_ok)
+        self.assertEqual(res_ok["verification_tier"], "TIMESTAMP_VERIFIED_PROSPECTIVE")
+
+        # Missing scheduled_start_utc & feature_availability_utc > prediction_utc MUST BE REJECTED!
+        bad_ts = good_df.copy()
+        bad_ts.loc[0, "scheduled_start_utc"] = None
+        bad_ts.loc[1, "feature_availability_utc"] = "2025-01-11T17:30:00Z"
+        res_ts = validate_experiment_artifact(good_manifest, bad_ts)
+        self.assertFalse(res_ts["passed"])
+        j_ts = " ".join(res_ts["rejections"])
+        self.assertIn("MISSING_OR_INVALID_SCHEDULED_START", j_ts)
+        self.assertIn("FEATURE_AVAILABILITY_AFTER_PREDICTION", j_ts)
 
         # Inject post-start + future train_cutoff + duplicate + out-of-bounds prob -> MUST REJECT all 4!
         bad_df = pd.concat([good_df, good_df.iloc[[0]]], ignore_index=True)
@@ -355,20 +375,30 @@ class TestAuditIntegrity(unittest.TestCase):
 
     def test_challengers_are_genuinely_differentiated_and_execution_tiers_run(self) -> None:
         df = _make_synthetic_games(n_days=42, games_per_day=4, seed=21)
-        p_c = ClaudeBayesianHierarchicalModel("NCAAB").run_walk_forward(df, warmup_frac=0.45, min_prior_games=2)
-        p_o = OpenAIStateSpaceModel("NCAAB").run_walk_forward(df, warmup_frac=0.45, min_prior_games=2)
-        p_g = GeminiMicrostructureModel("NCAAB", use_opening_market=False).run_walk_forward(df, warmup_frac=0.45, min_prior_games=2)
-        ind = compute_independence_matrix({"claude": p_c, "openai": p_o, "gemini": p_g})
+        mc = ClaudeBayesianHierarchicalModel("NCAAB")
+        mo = OpenAIStateSpaceModel("NCAAB")
+        mg = GeminiMicrostructureModel("NCAAB", use_opening_market=False)
+        # Item 4: verify Antigravity-developed research baselines are never mislabeled as external submissions
+        for m in (mc, mo, mg):
+            self.assertEqual(m.developer, "antigravity")
+            self.assertFalse(m.is_independent_provider_submission)
+        p_c = mc.run_walk_forward(df, warmup_frac=0.45, min_prior_games=2)
+        p_o = mo.run_walk_forward(df, warmup_frac=0.45, min_prior_games=2)
+        p_g = mg.run_walk_forward(df, warmup_frac=0.45, min_prior_games=2)
+        ind = compute_independence_matrix({"ag_bayes": p_c, "ag_statespace": p_o, "ag_spline": p_g})
         self.assertGreater(ind["n_common_games"], 20)
-        # Verify they are NOT 0.999 clones!
-        c_g = ind["matrices"]["raw_prob_corr"]["claude"]["gemini"]
+        c_g = ind["matrices"]["raw_prob_corr"]["ag_bayes"]["ag_spline"]
         self.assertIsNotNone(c_g)
         self.assertLess(c_g, 0.99)
-        # Verify 5-tier execution realism runs cleanly
+        # Item 3: verify modeled sportsbook simulation terminology & non-verified flag
         m_df = p_c.merge(df[["game_date", "home_team", "away_team", "open_p_home", "close_p_home"]], on=["game_date", "home_team", "away_team"], how="left")
         ex = simulate_execution_tiers(m_df, n_boot=50)
+        self.assertEqual(ex["execution_source_type"], "HISTORICAL_SPORTSBOOK_PRICE_SIMULATION")
+        self.assertFalse(ex["is_verified_historical_execution"])
         self.assertEqual(ex["verified_fills"]["status"], "UNAVAILABLE")
-        self.assertIn("1%", ex["thresholds"]["prob_point_edge"])
+        thr1 = ex["thresholds"]["prob_point_edge"]["1%"]
+        self.assertEqual(thr1["conservative_simulated_maker"]["fill_model_assumption"], "MODELED_SCENARIO_MAKER_ADVERSE_SELECTION_100_35_0")
+        self.assertFalse(thr1["executable_taker"]["is_verified_historical_execution"])
 
 
 if __name__ == "__main__":

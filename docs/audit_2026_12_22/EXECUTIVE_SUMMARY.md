@@ -1,5 +1,5 @@
 # Quant V2 Independent Forensic Audit — Executive Summary
-**Generated (UTC):** `2026-12-22T18:15:58Z` | **Server:** Hetzner `seeker-02` (`4 vCPU`, `7.6 GiB RAM`) | **Mode:** Strictly Read-Only / Isolated Research Audit
+**Generated (UTC):** `2026-12-22T18:47:33Z` | **Server:** Hetzner `seeker-02` (`4 vCPU`, `7.6 GiB RAM`) | **Mode:** Strictly Read-Only / Isolated Research Audit
 
 ## Headline Verdicts (Answering All 12 Core Questions)
 
@@ -26,12 +26,12 @@ Across the pre-audit server workspace configs:
 | **NCAAF** | `challenger_gemini_mkt` | 0.51404 | 0.52876 | +0.00587 [0.0000, 0.0118] | **NO** |
 
 ### 4. Does the combined ensemble improve performance?
-Strictly chronological out-of-fold (OOF) Leave-One-Model-Out & stacking tests (see `MODEL_INDEPENDENCE_REPORT.md`):
-- **NFL** (N=1062): Antigravity alone=`0.61759` | Equal-weight 4-model=`0.62644` | OOF Stacked=`0.61188` (Δ vs Equal: `-0.00198` [-0.0114, 0.0066])
-- **NBA** (N=2954): Antigravity alone=`0.59628` | Equal-weight 4-model=`0.60136` | OOF Stacked=`0.59292` (Δ vs Equal: `-0.00320` [-0.0069, 0.0011])
-- **NHL** (N=3207): Antigravity alone=`0.66873` | Equal-weight 4-model=`0.67363` | OOF Stacked=`0.67297` (Δ vs Equal: `-0.00208` [-0.0062, 0.0023])
-- **NCAAB** (N=7049): Antigravity alone=`0.53298` | Equal-weight 4-model=`0.54887` | OOF Stacked=`0.54702` (Δ vs Equal: `-0.01401` [-0.0194, -0.0093])
-- **NCAAF** (N=2270): Antigravity alone=`0.54711` | Equal-weight 4-model=`0.56494` | OOF Stacked=`0.53728` (Δ vs Equal: `-0.02360` [-0.0343, -0.0119])
+Strictly chronological out-of-fold (OOF) stacking compared against `prod_antigravity` and `equal_all` on the **EXACT SAME post-warmup OOF games** (note: `challenger_*` architectures are Antigravity-developed research baselines, NOT independent Claude Code or Codex submissions; see `MODEL_INDEPENDENCE_REPORT.md`):
+- **NFL** (Exact matched post-warmup `N_oof=732`, `2024-09-30..2026-12-21`): Antigravity alone=`0.60430` | Equal-4=`0.61385` | OOF Stacked=`0.61188` (Δ Stacked−Antigravity: `+0.00758` [0.0023, 0.0125], Δ Stacked−Equal: `-0.00198` [-0.0114, 0.0066])
+- **NBA** (Exact matched post-warmup `N_oof=2072`, `2025-02-21..2026-12-21`): Antigravity alone=`0.59075` | Equal-4=`0.59612` | OOF Stacked=`0.59292` (Δ Stacked−Antigravity: `+0.00218` [0.0002, 0.0041], Δ Stacked−Equal: `-0.00320` [-0.0069, 0.0011])
+- **NHL** (Exact matched post-warmup `N_oof=2270`, `2025-02-28..2026-12-21`): Antigravity alone=`0.67087` | Equal-4=`0.67506` | OOF Stacked=`0.67297` (Δ Stacked−Antigravity: `+0.00211` [0.0002, 0.0041], Δ Stacked−Equal: `-0.00208` [-0.0062, 0.0023])
+- **NCAAB** (Exact matched post-warmup `N_oof=4971`, `2026-01-09..2026-12-21`): Antigravity alone=`0.54680` | Equal-4=`0.56102` | OOF Stacked=`0.54702` (Δ Stacked−Antigravity: `+0.00021` [-0.0010, 0.0012], Δ Stacked−Equal: `-0.01401` [-0.0194, -0.0093])
+- **NCAAF** (Exact matched post-warmup `N_oof=1633`, `2025-01-02..2026-12-21`): Antigravity alone=`0.53742` | Equal-4=`0.56087` | OOF Stacked=`0.53728` (Δ Stacked−Antigravity: `-0.00014` [-0.0053, 0.0045], Δ Stacked−Equal: `-0.02360` [-0.0343, -0.0119])
 
 ### 5 & 6. Did any model outperform Closing or Opening market probabilities?
 | Sport | Best Model vs Close (ΔLL & 95% CI) | Beats Close? | Best Model vs Open (ΔLL & 95% CI) | Beats Open? |
@@ -43,7 +43,7 @@ Strictly chronological out-of-fold (OOF) Leave-One-Model-Out & stacking tests (s
 | **NCAAF** | `challenger_gemini_mkt` +0.00587 [0.0000, 0.0118] | **NO** | `challenger_gemini_mkt` +0.00188 [-0.0006, 0.0050] | **NO** |
 
 ### 7. Does any model demonstrate statistically credible profitability after realistic execution costs?
-**NO.** Once we separate hypothetical 100%-fill maker ROI from adverse-selection conservative maker fills and fee-inclusive executable taker execution (`ask + Polymarket taker fee`), **no sport or model shows statistically credible positive executable ROI** (all 95% block-bootstrap CIs include zero or are negative, and +1¢/+2¢/+3¢ adverse price movement turns any marginal positive subset sharply negative). Verified historical live fills are `UNAVAILABLE`.
+**NO.** Every historical sportsbook-based ROI table in this audit is a **MODELED SCENARIO** (NOT verified historical execution and NOT exchange order-book replay). Separating the modeled 100%-fill maker scenario, the modeled 100%/35%/0% adverse-selection maker scenario, the modeled sportsbook-price taker simulation (ask + fee), and the historical Polymarket order-book replay (`26,084` contracts), **no sport or model demonstrates statistically credible verified profitability** after realistic slippage (+1¢/+2¢/+3¢) and adverse selection. Verified live exchange fills are **`UNAVAILABLE`**.
 
 ### 8. How much of previously reported performance came from defects, leakage, or unrealistic assumptions?
 - **Audit 2.1 (Vegas MAE Push Exclusion):** In NFL v6, excluding pushes inflated Vegas MAE from `9.680` (incl. `25` pushes) to `9.914`. On identical matched games INCLUDING pushes, Vegas beats our NFL model.

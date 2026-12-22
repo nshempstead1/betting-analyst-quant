@@ -115,9 +115,15 @@ def _build_rest_days_pregame(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
 
 class ClaudeBayesianHierarchicalModel:
-    """Empirical-Bayes Hierarchical Joint-Score Model with exact Student-t / Skellam uncertainty."""
+    """Antigravity-developed Empirical-Bayes Hierarchical Joint-Score Research Baseline.
 
-    provider = "claude"
+    NOTE: Built internally by Antigravity during the 2026-12-22 independent audit as a
+    mathematically differentiated reference baseline — NOT an independent Claude Code submission.
+    """
+
+    provider = "antigravity_research_baseline"
+    developer = "antigravity"
+    is_independent_provider_submission = False
     architecture = "bayesian_hierarchical_partial_pooling"
 
     def __init__(self, sport: str, *, hyperparams: dict[str, float] | None = None) -> None:
@@ -126,7 +132,7 @@ class ClaudeBayesianHierarchicalModel:
         if hyperparams:
             base.update(hyperparams)
         self.hp = base
-        self.model_version = f"claude_bayes_hier_{self.sport.lower()}_v1"
+        self.model_version = f"ag_baseline_bayes_hier_{self.sport.lower()}_v1"
 
         self.team_to_idx: dict[str, int] = {}
         self.off_mean: np.ndarray = np.zeros(0, dtype=float)

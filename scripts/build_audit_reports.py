@@ -135,15 +135,18 @@ def build_all_reports(pkg: Path) -> None:
     exec_lines += [
         "",
         "### 4. Does the combined ensemble improve performance?",
-        "Strictly chronological out-of-fold (OOF) Leave-One-Model-Out & stacking tests (see `MODEL_INDEPENDENCE_REPORT.md`):",
+        "Strictly chronological out-of-fold (OOF) stacking compared against `prod_antigravity` and `equal_all` on the **EXACT SAME post-warmup OOF games** (note: `challenger_*` architectures are Antigravity-developed research baselines, NOT independent Claude Code or Codex submissions; see `MODEL_INDEPENDENCE_REPORT.md`):",
     ]
     for sp in SPORTS:
         lc = (lomo.get(sp) or {}).get("differentiated_challengers") or {}
-        eq = (lc.get("equal_all") or {}).get("log_loss")
         st = (lc.get("oof_stacked") or {})
-        ag = ((lc.get("individual") or {}).get("prod_antigravity") or {}).get("log_loss")
+        ag_same = ((st.get("individual_same_oof") or {}).get("prod_antigravity") or {})
         exec_lines.append(
-            f"- **{sp}** (N={lc.get('n_common_games', 0)}): Antigravity alone=`{_fmt(ag, 5)}` | Equal-weight 4-model=`{_fmt(eq, 5)}` | OOF Stacked=`{_fmt(st.get('stacked_log_loss'), 5)}` (Δ vs Equal: `{_fmt_signed(st.get('delta_stacked_minus_equal'), 5)}` {_fmt_ci(st.get('ci_95'), 4)})"
+            f"- **{sp}** (Exact matched post-warmup `N_oof={st.get('n_oof_games', 0)}`, `{st.get('oof_date_range', 'N/A')}`): "
+            f"Antigravity alone=`{_fmt(ag_same.get('log_loss'), 5)}` | Equal-4=`{_fmt(st.get('equal_all_log_loss_same_oof'), 5)}` | "
+            f"OOF Stacked=`{_fmt(st.get('stacked_log_loss'), 5)}` "
+            f"(Δ Stacked−Antigravity: `{_fmt_signed(ag_same.get('delta_stacked_minus_model'), 5)}` {_fmt_ci(ag_same.get('ci_95'), 4)}, "
+            f"Δ Stacked−Equal: `{_fmt_signed(st.get('delta_stacked_minus_equal'), 5)}` {_fmt_ci(st.get('ci_95'), 4)})"
         )
 
     exec_lines += [
@@ -183,7 +186,7 @@ def build_all_reports(pkg: Path) -> None:
     exec_lines += [
         "",
         "### 7. Does any model demonstrate statistically credible profitability after realistic execution costs?",
-        "**NO.** Once we separate hypothetical 100%-fill maker ROI from adverse-selection conservative maker fills and fee-inclusive executable taker execution (`ask + Polymarket taker fee`), **no sport or model shows statistically credible positive executable ROI** (all 95% block-bootstrap CIs include zero or are negative, and +1¢/+2¢/+3¢ adverse price movement turns any marginal positive subset sharply negative). Verified historical live fills are `UNAVAILABLE`.",
+        "**NO.** Every historical sportsbook-based ROI table in this audit is a **MODELED SCENARIO** (NOT verified historical execution and NOT exchange order-book replay). Separating the modeled 100%-fill maker scenario, the modeled 100%/35%/0% adverse-selection maker scenario, the modeled sportsbook-price taker simulation (ask + fee), and the historical Polymarket order-book replay (`26,084` contracts), **no sport or model demonstrates statistically credible verified profitability** after realistic slippage (+1¢/+2¢/+3¢) and adverse selection. Verified live exchange fills are **`UNAVAILABLE`**.",
         "",
         "### 8. How much of previously reported performance came from defects, leakage, or unrealistic assumptions?",
         f"- **Audit 2.1 (Vegas MAE Push Exclusion):** In NFL v6, excluding pushes inflated Vegas MAE from `{_fmt(((claims.get('NFL') or {}).get('reproduced_corrected') or {}).get('vegas_spread_mae_incl_pushes'), 3)}` (incl. `{((claims.get('NFL') or {}).get('reproduced_corrected') or {}).get('vegas_spread_n_pushes')}` pushes) to `{_fmt(((claims.get('NFL') or {}).get('reproduced_corrected') or {}).get('vegas_spread_mae_legacy_excl_pushes'), 3)}`. On identical matched games INCLUDING pushes, Vegas beats our NFL model.",
@@ -384,10 +387,10 @@ def build_all_reports(pkg: Path) -> None:
         f"- **Genuine distinct pregame CLV coverage:** **`{arena.get('genuine_distinct_pregame_clv_settled')}` / `{arena.get('settled_rows')}` (`{arena.get('genuine_clv_coverage_pct')}%`)**",
         f"- **Incomplete 3-LLM consensus markets emitted:** **`{arena.get('ensemble_3llm_markets_incomplete_missing_llm')}` / `{arena.get('ensemble_3llm_markets_emitted')}`**",
         "",
-        "## 2. Real Historical Polymarket Contract Backtest Audit (`26,084` Contracts from `/root/quant-lab-claude-env/pm_backtest_*.csv`)",
-        "Demonstrates the exact adverse-selection gap between **Hypothetical 100%-fill Maker ROI** vs **Actual `through`-bid Maker Fills** vs **Fee-Inclusive Executable Taker ROI**:",
+        "## 2. Historical Exchange Order-Book Replay (`26,084` Contracts from `/root/quant-lab-claude-env/pm_backtest_*.csv`)",
+        "**Execution Source Type:** `HISTORICAL_EXCHANGE_ORDERBOOK_REPLAY` (actual historical Polymarket bid/ask/fee/through-bid trade replay; still NOT verified personal live fill receipts). Compares the modeled 100%-fill maker assumption vs actual `through`-bid fills vs quoted ask+fee taker replay:",
         "",
-        "| Dataset | Edge Thr | Taker N | Executable Taker ROI (after fee) | Hypothetical 100% Maker ROI | Actual `through`-Bid Filled N (Fill%) | `through`-Bid Maker ROI |",
+        "| Dataset | Edge Thr | Taker N | Replay Taker ROI (ask+fee) | Modeled 100% Maker ROI | `through`-Bid Filled N (Fill%) | `through`-Bid Replay Maker ROI |",
         "|---|---|---:|---:|---:|---:|---:|",
     ]
     for fname, fd in (arena.get("polymarket_historical_contracts") or {}).items():
@@ -395,13 +398,13 @@ def build_all_reports(pkg: Path) -> None:
         for thr in ("2%", "3%", "5%", "10%"):
             t = by_t.get(thr) or {}
             ex_lines.append(
-                f"| `{fname}` | {thr} | {t.get('taker_n', 0)} | {_fmt(t.get('taker_roi_pct'), 2, '%')} | {_fmt(t.get('maker_hyp100_roi_pct'), 2, '%')} *(HYP)* | {t.get('maker_through_filled_n', 0)} ({_fmt((t.get('maker_through_fill_rate') or 0)*100, 1)}%) | {_fmt(t.get('maker_through_roi_pct'), 2, '%')} |"
+                f"| `{fname}` | {thr} | {t.get('taker_n', 0)} | {_fmt(t.get('taker_roi_pct'), 2, '%')} | {_fmt(t.get('maker_hyp100_roi_pct'), 2, '%')} *(MODELED 100%)* | {t.get('maker_through_filled_n', 0)} ({_fmt((t.get('maker_through_fill_rate') or 0)*100, 1)}%) | {_fmt(t.get('maker_through_roi_pct'), 2, '%')} |"
             )
 
     ex_lines += [
         "",
-        "## 3. Five-Tier Execution Realism & Adverse Price Stress (+1¢ / +2¢ / +3¢) Across All 5 Sports (Antigravity Prod Baseline)",
-        "**Verified live exchange fills:** `UNAVAILABLE` (no historical exchange fill receipts for backtested seasons).",
+        "## 3. Historical Sportsbook Price Simulation — Modeled Scenarios & Slippage Stress (+1¢ / +2¢ / +3¢)",
+        "**Execution Source Type:** `HISTORICAL_SPORTSBOOK_PRICE_SIMULATION` (**NOT** exchange order-book replay and **NOT** verified historical execution). Maker adverse-selection uses an explicit **modeled 100% / 35% / 0% fill scenario** (100% fill if close ≤ bid, 35% if bid < close ≤ bid+2¢, 0% if close > bid+2¢). **Verified live exchange fills:** `UNAVAILABLE`.",
         "",
     ]
     for sp in SPORTS:
@@ -410,8 +413,8 @@ def build_all_reports(pkg: Path) -> None:
         ref = ex_ag.get(ref_key) or {}
         if not ref:
             continue
-        ex_lines.append(f"### {sp} (`{ref_key}`, eligible games={ref.get('n_eligible_games', 0)})")
-        ex_lines.append("| Mode / Threshold | Theoretical Fair ROI (HYP) | Hypothetical 100% Maker ROI (HYP) | Conservative Adverse-Sel Maker ROI (Fill%) | Executable Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |")
+        ex_lines.append(f"### {sp} (`{ref_key}`, eligible games={ref.get('n_eligible_games', 0)}, Source=`HISTORICAL_SPORTSBOOK_PRICE_SIMULATION`)")
+        ex_lines.append("| Mode / Threshold | Theoretical Mid ROI | Modeled 100% Maker ROI | Modeled 100/35/0% Maker ROI (Fill%) | Modeled Sportsbook Taker ROI (95% CI) | Taker +1¢ | Taker +2¢ | Taker +3¢ |")
         ex_lines.append("|---|---:|---:|---:|---:|---:|---:|---:|")
         for mode in ("prob_point_edge", "ev_pct_edge"):
             for thr in ("1%", "2%", "3%", "5%", "7.5%", "10%"):

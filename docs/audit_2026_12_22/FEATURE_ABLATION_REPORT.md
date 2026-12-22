@@ -1,5 +1,5 @@
 # Phase 7 — Feature Ablation Report (Strict Whole-Date Walk-Forward)
-**Generated (UTC):** `2026-12-22T18:15:58Z`
+**Generated (UTC):** `2026-12-22T18:47:33Z`
 
 Positive `ΔLL when dropped` means removing the feature group **worsened** OOS Log-Loss (`HELPS`). Negative `ΔLL` means removing it **improved** Log-Loss (`HURTS`).
 

@@ -1,5 +1,5 @@
 # Outstanding Issues, Unverified Items & Recommended Next Steps
-**Generated (UTC):** `2026-12-22T18:15:58Z`
+**Generated (UTC):** `2026-12-22T18:47:33Z`
 
 ## What Remains Unverified (Data / Infrastructure Blockers)
 1. **Historical Pinnacle & Circa Odds:** No timestamped multi-horizon (`T-24h`, `T-6h`, `T-1h`, `T-15m`, `T-5m`, close) sharp book database exists on server; The Odds API free tier is exhausted (`0` credits).

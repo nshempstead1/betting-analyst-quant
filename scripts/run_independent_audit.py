@@ -884,6 +884,7 @@ def _run_lomo_and_stacking(
             out["pairs"][f"{avail[i]}+{avail[j]}"] = _score(pair_p, ref_vec=eq_all)
 
     # OOF regularized stacking (evaluated strictly on post-warmup 70% dates!)
+    # Compare stacked vs equal_all AND vs EVERY individual provider on the EXACT SAME ok_s games!
     p_stack, last_w = _oof_stack(avail)
     ok_s = np.isfinite(p_stack)
     if ok_s.sum() >= 30:
@@ -892,13 +893,29 @@ def _run_lomo_and_stacking(
         ll_st = -(ys * np.log(np.clip(p_stack[ok_s], 1e-4, 1 - 1e-4)) + (1 - ys) * np.log(1 - np.clip(p_stack[ok_s], 1e-4, 1 - 1e-4)))
         ll_eq = -(ys * np.log(np.clip(eq_all[ok_s], 1e-4, 1 - 1e-4)) + (1 - ys) * np.log(1 - np.clip(eq_all[ok_s], 1e-4, 1 - 1e-4)))
         ci_st = calendar_block_bootstrap_ci(ds, ll_st - ll_eq, n_boot=500)
+        indiv_same_oof: dict[str, Any] = {}
+        for k in avail:
+            pk_s = np.clip(P[k][ok_s], 1e-4, 1 - 1e-4)
+            ll_k = -(ys * np.log(pk_s) + (1 - ys) * np.log(1 - pk_s))
+            br_k = (pk_s - ys) ** 2
+            ci_k = calendar_block_bootstrap_ci(ds, ll_st - ll_k, n_boot=500)
+            indiv_same_oof[k] = {
+                "log_loss": round(float(ll_k.mean()), 6),
+                "brier": round(float(br_k.mean()), 6),
+                "delta_stacked_minus_model": ci_k["mean"],
+                "ci_95": [ci_k["ci_lo"], ci_k["ci_hi"]],
+                "p_value": ci_k["p_value"],
+            }
         out["oof_stacked"] = {
             "n_oof_games": int(ok_s.sum()),
+            "oof_date_range": f"{ds[0]}..{ds[-1]}",
             "stacked_log_loss": round(float(ll_st.mean()), 6),
+            "stacked_brier": round(float(np.mean((np.clip(p_stack[ok_s], 1e-4, 1 - 1e-4) - ys) ** 2)), 6),
             "equal_all_log_loss_same_oof": round(float(ll_eq.mean()), 6),
             "delta_stacked_minus_equal": ci_st["mean"],
             "ci_95": [ci_st["ci_lo"], ci_st["ci_hi"]],
             "p_value": ci_st["p_value"],
+            "individual_same_oof": indiv_same_oof,
             "final_fold_logit_weights": last_w,
         }
 
@@ -1418,11 +1435,15 @@ def job_bias_ablation_charts() -> None:
                 continue
             dfp = pd.read_csv(pred_abs)
             eid = f"audit_20261222_{sp.lower()}_{mkey}"
+            is_ag_baseline = mkey.startswith("challenger_")
             exp_obj = {
                 "experiment_id": eid,
                 "utc_run_timestamp": now_iso,
+                "verification_tier": "HISTORICALLY_RECONSTRUCTED",
                 "sport": sp,
-                "provider": str(dfp["provider"].iloc[0]) if "provider" in dfp.columns and len(dfp) else mkey,
+                "provider": "antigravity_research_baseline" if is_ag_baseline else (str(dfp["provider"].iloc[0]) if "provider" in dfp.columns and len(dfp) else mkey),
+                "developer": "antigravity" if (is_ag_baseline or mkey == "prod_antigravity") else ("workspace_config" if mkey.startswith("current_") else "baseline"),
+                "is_independent_provider_submission": False,
                 "provider_key": mkey,
                 "model_version": str((md.get("meta") or {}).get("model_version") or mkey),
                 "git_commit": git_rev,
@@ -1448,10 +1469,10 @@ def job_bias_ablation_charts() -> None:
                 validation_summary["failed"] += 1
                 validation_summary["failures"].append({"experiment_id": eid, "rejections": val["rejections"]})
             exp_list.append(exp_obj)
-            metric_rows.append({"experiment_id": eid, **exp_obj["metrics"], "integrity_passed": val["passed"]})
+            metric_rows.append({"experiment_id": eid, "verification_tier": "HISTORICALLY_RECONSTRUCTED", **exp_obj["metrics"], "integrity_passed": val["passed"]})
 
     (PKG_DIR / "experiment_manifest.json").write_text(
-        json.dumps({"generated_utc": now_iso, "n_experiments": len(exp_list), "experiments": exp_list}, indent=2),
+        json.dumps({"generated_utc": now_iso, "verification_tier_summary": {"HISTORICALLY_RECONSTRUCTED": len(exp_list), "TIMESTAMP_VERIFIED_PROSPECTIVE": 0}, "n_experiments": len(exp_list), "experiments": exp_list}, indent=2),
         encoding="utf-8",
     )
     (PKG_DIR / "integrity_checks.json").write_text(
@@ -1462,9 +1483,57 @@ def job_bias_ablation_charts() -> None:
     log_progress("=== JOB 3 COMPLETE ===")
 
 
+def job_refresh_from_predictions() -> None:
+    """Fast deterministic recompute of LOMO stacking (exact matched OOF), modeled execution, and manifests from exported CSVs."""
+    log_progress("=== REFRESH FROM PREDICTIONS START ===")
+    ensure_pkg_dirs()
+    bt_all = json.loads((PKG_DIR / "statistical_tests" / "corrected_backtest_summary.json").read_text())
+    for sp in SPORTS:
+        sl = sp.lower()
+        preds_map: dict[str, pd.DataFrame] = {}
+        for mkey in (bt_all.get(sp) or {}).get("models", {}).keys():
+            pf = PKG_DIR / "predictions" / f"{sl}_{mkey}.csv"
+            if pf.exists():
+                preds_map[mkey] = pd.read_csv(pf)
+        if not preds_map:
+            continue
+        # Refresh execution_results with updated modeled scenario terminology
+        sport_exec: dict[str, Any] = {}
+        for mkey, pdf in preds_map.items():
+            exec_entry: dict[str, Any] = {}
+            if "open_p_home" in pdf.columns and pdf["open_p_home"].notna().sum() >= 30:
+                exec_entry["vs_opening_odds"] = simulate_execution_tiers(pdf, entry_prob_col="open_p_home", close_prob_col="close_p_home", n_boot=500)
+            if "close_p_home" in pdf.columns and pdf["close_p_home"].notna().sum() >= 30:
+                exec_entry["vs_closing_odds"] = simulate_execution_tiers(pdf, entry_prob_col="close_p_home", close_prob_col="close_p_home", n_boot=500)
+            sport_exec[mkey] = exec_entry
+        (PKG_DIR / "execution_results" / f"{sl}_execution.json").write_text(json.dumps(sport_exec, indent=2), encoding="utf-8")
+
+        # Refresh LOMO & OOF stacking with exact same-OOF individual comparisons
+        cur_keys = [k for k in ("prod_antigravity", "current_claude", "current_openai", "current_gemini") if k in preds_map]
+        chal_stat_keys = [k for k in ("prod_antigravity", "challenger_claude_bayes", "challenger_openai_statespace", "challenger_gemini_stat") if k in preds_map]
+        ref_df = next(iter(preds_map.values()))
+        mkt_ref_col = "open_p_home" if ("open_p_home" in ref_df.columns and ref_df["open_p_home"].notna().sum() >= 100) else ("close_p_home" if ("close_p_home" in ref_df.columns and ref_df["close_p_home"].notna().sum() >= 100) else None)
+        lomo_cur = _run_lomo_and_stacking(preds_map, cur_keys, market_col=mkt_ref_col)
+        lomo_chal = _run_lomo_and_stacking(preds_map, chal_stat_keys, market_col=mkt_ref_col)
+        lomo_close = _run_lomo_and_stacking(preds_map, chal_stat_keys, market_col="close_p_home" if ("close_p_home" in ref_df.columns and ref_df["close_p_home"].notna().sum() >= 100) else None)
+        (PKG_DIR / "statistical_tests" / f"{sl}_lomo_ensemble.json").write_text(
+            json.dumps({"current_providers": lomo_cur, "differentiated_challengers": lomo_chal, "challengers_vs_close": lomo_close}, indent=2),
+            encoding="utf-8",
+        )
+        log_progress(f"Refreshed {sp}: LOMO (exact matched OOF) + modeled execution scenarios.")
+
+    # Rewrite manifests with verification_tier & Antigravity provenance
+    job_bias_ablation_charts()
+    log_progress("=== REFRESH FROM PREDICTIONS COMPLETE ===")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--job", required=True, choices=["claims_and_arena", "backtest_and_independence", "bias_ablation_charts", "all"])
+    ap.add_argument(
+        "--job",
+        required=True,
+        choices=["claims_and_arena", "backtest_and_independence", "bias_ablation_charts", "refresh_from_predictions", "all"],
+    )
     ap.add_argument("--sports", nargs="*", default=None)
     args = ap.parse_args()
 
@@ -1474,6 +1543,8 @@ def main() -> int:
         job_backtest_and_independence(args.sports)
     if args.job in ("bias_ablation_charts", "all"):
         job_bias_ablation_charts()
+    if args.job == "refresh_from_predictions":
+        job_refresh_from_predictions()
     return 0
 
 

@@ -59,5 +59,12 @@
     },
     "key_finding": "Genuine architectural independence verified. NHL fundamental (0.672115) beats all pure-stat baselines and 80/20 open blend (-0.000484, 95% Wk CI [-0.001204, +0.000190]) is best Codex candidate, registered frozen for blind prospective eval. No statistically significant gain over opening market or over prod_antigravity on strictly OOF matched games. NCAAB sequential Kalman (0.516380 on 7,412) beats codex_full (0.522839) and is preserved as a separate benchmark."
   },
-  "next_action": "Await prospective blind scoring of frozen NHL v3.1.0 by evaluator; no deployment approval. Optional next research: strengthen pure-fundamental NHL/NBA/NCAAB signals using newly available free/approved point-in-time feeds without inspecting protected holdout."
+  "next_action": "Await prospective blind scoring of frozen NHL v3.1.0 by evaluator; no deployment approval. Optional next research: strengthen pure-fundamental NHL/NBA/NCAAB signals using newly available free/approved point-in-time feeds without inspecting protected holdout.",
+  "forecast_handoff": {
+    "utc": "2026-12-22T20:21:01Z",
+    "state": "preparing inference adapter",
+    "branch": "research/openai/independent-v4",
+    "runner_owner": "Antigravity",
+    "receipt": "requested"
+  }
 }

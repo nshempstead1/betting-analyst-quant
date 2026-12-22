@@ -1198,6 +1198,7 @@ def compute_paper_scoreboard(
         "availability": availability,
         "latest_receipt": receipts[-1] if receipts else None,
         "plays": recent_plays,
+        "codex_ledger": [r for r in dec011_plays if r["provider"] == "codex"],
         "pre_cutover_preserved": _load_pre_cutover_archive_summary(prod_data_dir),
     }
 
@@ -1229,6 +1230,60 @@ def _run_codex_paper_tick(codex_paper_dir: pathlib.Path, timeout: int = 180) -> 
     }
 
 
+def sync_codex_results(paper_dir: pathlib.Path, codex_dir: pathlib.Path) -> Dict[str, int]:
+    """Append verified Codex grade and withdrawal events without rewriting first issues."""
+    path = paper_dir / "play_events.jsonl"
+    seen = {(e.get("issuance_id"), e.get("event_type")) for e in _load_jsonl(path)}
+    events = []
+    errors = 0
+    data = codex_dir / "data"
+
+    def verified(p):
+        raw = p.read_bytes()
+        receipt = json.loads(p.with_suffix(".receipt").read_text())
+        if hashlib.sha256(raw).hexdigest() != receipt["sha256"]:
+            raise ValueError("invalid paper receipt")
+        return json.loads(raw), receipt
+
+    for row in _load_jsonl(paper_dir / "issued_plays.jsonl"):
+        if row.get("provider") != "codex":
+            continue
+        iid = row["issuance_id"]
+        if len(iid) != 64 or any(c not in "0123456789abcdef" for c in iid):
+            continue
+        try:
+            if (iid, "WITHDRAWN") not in seen:
+                for p in sorted((data / "changes" / iid).glob("*.json")):
+                    change, _ = verified(p)
+                    if change["issuance_id"] == iid and change["state"] == "WITHDRAWN":
+                        events.append(dict(issuance_id=iid, event_type="WITHDRAWN", event_utc=change["changed_utc"]))
+                        seen.add((iid, "WITHDRAWN"))
+                        break
+            grade_path = data / "grades" / (iid + ".json")
+            if (iid, "SETTLED") in seen or not grade_path.exists():
+                continue
+            grade, receipt = verified(grade_path)
+            original, issue_receipt = verified(data / "issues" / grade_path.name)
+            if (grade["issue_sha256"] != issue_receipt["sha256"] or
+                    grade["issuance_id"] != iid or original["issuance_id"] != iid or
+                    grade["market_slug"] != row["market_slug"] or
+                    parse_utc(grade["graded_utc"]) < parse_utc(row["scheduled_start_utc"])):
+                raise ValueError("grade mismatch")
+            result = {"WIN":"WON", "LOSS":"LOST", "PUSH":"PUSH", "VOID":"VOID"}[grade["grade"]]
+            cost = float(original["price"]) + float(original["fee"])
+            if not 0 < cost < 1:
+                raise ValueError("invalid cost")
+            unit = (int(result == "WON") - cost) if result in ("WON","LOST") else 0
+            events.append(dict(issuance_id=iid, event_type="SETTLED", event_utc=grade["graded_utc"],
+                               result=result, paper_pnl=round(row["paper_stake"] * unit / cost, 6),
+                               grade_sha256=receipt["sha256"]))
+            seen.add((iid, "SETTLED"))
+        except (ValueError, KeyError, TypeError, OSError):
+            errors += 1
+    _append_jsonl(path, events)
+    return {"events":len(events), "errors":errors}
+
+
 def run_paper_tracking_tick(
     *,
     paper_dir: pathlib.Path = DEFAULT_PAPER_DIR,
@@ -1236,7 +1291,7 @@ def run_paper_tracking_tick(
     codex_paper_dir: pathlib.Path = DEFAULT_CODEX_PAPER_DIR,
     claude_v3_dir: pathlib.Path = DEFAULT_CLAUDE_V3_DIR,
     invoke_codex_tick: bool = True,
-    next_run_minutes: int = 15,
+    next_run_minutes: int = 5,
 ) -> Dict[str, Any]:
     """Execute one centralized evaluator DEC-011 live paper-tracking pass across all 3 agents."""
     if os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1":
@@ -1292,6 +1347,7 @@ def run_paper_tracking_tick(
         total_withdrawn += int(w_res.get("withdrawn_events", 0))
 
     # Build sanitized per-provider receipt per PAPER_TRACKING.md
+    codex_results = sync_codex_results(paper_dir, codex_paper_dir)
     by_pms: Dict[str, Dict[str, Any]] = {}
     for p in all_plays:
         n = _normalize_play_record(p, now_iso)
@@ -1325,6 +1381,7 @@ def run_paper_tracking_tick(
         "next_run_utc": next_iso,
         "paper_only": True,
         "codex_tick": codex_tick_res,
+        "codex_results": codex_results,
         "write_stats": dict(write_stats, withdrawn_events=total_withdrawn),
         "provider_meta": {
             "codex": codex_meta,

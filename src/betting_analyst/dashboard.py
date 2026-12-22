@@ -2445,6 +2445,33 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- TAB 1: TRADING DESK (UNIFIED MODEL PLAYS / CLAUDE / PINNACLE EDGE + SHARED BET SLIP) -->
   <section id="tab-picks">
+    <section id="cx-paper" hidden>
+      <style>
+        #cx-paper{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;margin:0 0 18px;font-variant-numeric:tabular-nums}
+        #cx-paper .cxbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+        #cx-paper h2{margin:0;font-size:20px}
+        #cx-paper .cxfilters{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+        #cx-paper select,#cx-paper button{min-height:34px;font-size:13px}
+        #cx-record{font-size:16px;font-weight:650;margin:12px 0}
+        #cx-list{max-height:62vh;overflow:auto}
+        #cx-list article{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.5fr) 1fr 1fr 1fr 1fr;align-items:center;gap:10px;border-top:1px solid var(--border);padding:12px 4px;font-size:14px}
+        #cx-list small{display:block;font-size:12px;margin-top:3px;opacity:.78}
+        #cx-list article div{overflow-wrap:anywhere}
+        @media(max-width:720px){#cx-paper{padding:10px}#cx-list article{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;font-size:13px}#cx-list article div:nth-child(-n+2){grid-column:span 2}}
+      </style>
+      <div class="cxbar"><h2>Codex · Official paper plays</h2><button class="qbtn" onclick="loadPaperTracking(true)">Refresh results</button></div>
+      <div class="cxfilters">
+        <select aria-label="Play group" id="cx-group" onchange="drawCxPaper()"><option value="all">All issued plays</option><option value="first">Original 69</option></select>
+        <select aria-label="Paper sport" id="cx-sport" onchange="drawCxPaper()"><option value="">All sports</option><option>NHL</option><option>NBA</option><option>NCAAB</option></select>
+        <select aria-label="Paper result" id="cx-status" onchange="drawCxPaper()"><option value="">All results</option><option>Pending</option><option>Settled</option><option>Won</option><option>Lost</option><option>Push</option><option>Void</option><option>Withdrawn</option></select>
+        <select aria-label="Paper market" id="cx-market" onchange="drawCxPaper()"><option value="">All markets</option><option>ML</option><option>SPREAD</option><option>TOTAL</option></select>
+      </div>
+      <div id="cx-record" aria-live="polite">Loading recorded plays…</div>
+      <div id="cx-asof" class="sub"></div>
+      <div id="cx-list"></div>
+      <p class="sub">Original prices and estimated edge after fees · $10 paper stake per play · All times UTC. Withdrawals remain tracked through settlement. No real orders.</p>
+    </section>
+
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
@@ -3794,7 +3821,8 @@ function showTab(t) {
   if (t === 'mm') renderMarketMaker();
   if (t === 'claude') renderClaude();
   if (t === 'arena') renderArena();
-  if (t === 'paper') loadPaperTracking(false);
+  document.getElementById('cx-paper').hidden = t !== 'codex';
+  if (t === 'codex' || t === 'paper') loadPaperTracking(true);
   window.scrollTo(0, 0);
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
@@ -3822,10 +3850,41 @@ async function loadPaperTracking(force = false) {
       if (cntEl) cntEl.textContent = String(PAPER_DATA.counts.total_dec011_plays || 0);
     }
     if (CUR_TAB === 'paper') renderPaperTracking();
+    if (CUR_TAB === 'codex') drawCxPaper();
   } catch (e) {
     console.warn('paper tracking load error', e);
   }
 }
+
+function drawCxPaper(){
+  if(!PAPER_DATA)return;
+  const d=PAPER_DATA, get=id=>document.getElementById('cx-'+id), esc=_ptEsc;
+  const settled=x=>['WON','LOST','PUSH','VOID'].includes(x.current_status);
+  const status=get('status').value;
+  const rows=(d.codex_ledger||d.plays.filter(x=>x.provider==='codex')).filter(x=>{
+    if(get('group').value==='first' && !(x.issue_utc>='2026-12-22T20:36:42Z' && x.issue_utc<'2026-12-22T20:36:59Z'))return false;
+    if(get('sport').value && get('sport').value!==x.sport)return false;
+    if(get('market').value && get('market').value!==x.market)return false;
+    return !status || (status==='Pending'?!settled(x):status==='Settled'?settled(x):status==='Withdrawn'?x.was_withdrawn:status.toUpperCase()===x.current_status);
+  }).sort((a,b)=>String(a.scheduled_start_utc).localeCompare(String(b.scheduled_start_utc))||a.matchup.localeCompare(b.matchup));
+  const n=k=>rows.filter(x=>x.current_status===k).length;
+  const graded=rows.filter(settled), pnl=graded.reduce((s,x)=>s+x.paper_pnl,0);
+  const stake=graded.filter(x=>['WON','LOST'].includes(x.current_status)).reduce((s,x)=>s+x.paper_stake,0);
+  const dollars=x=>(x<0?'−$':'$')+Math.abs(x).toFixed(2);
+  get('record').textContent=rows.length+' plays · '+(rows.length-graded.length)+' pending · '+n('WON')+' W / '+n('LOST')+' L / '+n('PUSH')+' push / '+n('VOID')+' void · P&L '+(graded.length?dollars(pnl):'—')+' · ROI '+(stake?(100*pnl/stake).toFixed(1)+'%':'—');
+  const stamp=t=>String(t||'').slice(5,16).replace('T',' ');
+  const asof=d.generated_utc;
+  get('asof').textContent='Updated '+stamp(asof)+' UTC · Five-minute schedule'+(Date.now()-Date.parse(asof)>600000?' · Delayed feed':'');
+  const cell=(v,k)=>'<div><b>'+esc(v)+'</b><small>'+esc(k)+'</small></div>';
+  get('list').innerHTML=rows.map(x=>{
+    const ln=x.line==null?'':(' '+(x.market==='SPREAD' && x.line>0?'+':'')+x.line);
+    const label=settled(x)?x.current_status+' '+dollars(x.paper_pnl):Date.parse(x.scheduled_start_utc)<=Date.now()?'Awaiting result':'Pending';
+    return '<article data-paper-id="'+esc(x.issuance_id)+'">'+cell(x.matchup,x.sport+' · '+stamp(x.scheduled_start_utc))+cell(x.selection+ln,x.market+' · '+String(x.model_version).split('_').pop())+
+      cell((100*x.displayed_price).toFixed(1)+'¢','Issue price')+cell((100*x.probability).toFixed(1)+'%','Model')+cell((100*x.edge).toFixed(1)+'¢','Net edge')+
+      cell(label,x.was_withdrawn?'Withdrawn':'Issued '+stamp(x.issue_utc))+'</article>';
+  }).join('')||'<p>No plays match these filters.</p>';
+}
+setInterval(()=>{if(CUR_TAB==='codex'||CUR_TAB==='paper')loadPaperTracking(true)},60000);
 
 function _ptEsc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

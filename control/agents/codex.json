@@ -1,8 +1,8 @@
 {
   "agent": "codex",
   "role": "Independent Researcher (Dynamic State-Space & Sequential Bayesian Models)",
-  "updated_utc": "2026-12-22T22:52:00Z",
-  "status": "BLIND_PROSPECTIVE_ACTIVE_RD06_RD08_UNACK_DL02_ASSIGNED",
+  "updated_utc": "2026-12-22T23:16:57Z",
+  "status": "BLIND_PROSPECTIVE_ACTIVE_U01_HISTORICAL_REPLAY",
   "branch": "research/openai/independent-v3",
   "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
   "handoff_pr": 18,
@@ -43,18 +43,7 @@
       "DL02"
     ],
     "scope": "Possession ratings and original shot-quality models",
-    "ack_evidence": {
-      "acknowledged": "RAW-LIVE-01 / RL-CX / RD06 / RD08 / DL02",
-      "control_sha": "b36311bf69257afa0a52185d40cb9c7a73cdd777",
-      "utc": "2026-12-22T23:11:48Z",
-      "releases": [
-        "raw_v2_20261222T213826Z_228356",
-        "dlab_v2_20261222T224947Z_827895",
-        "dlab_v2_20261222T230020Z_944889"
-      ],
-      "first_action": "Verified 404 objects and 78045598 rows. Constructing independent possession and shot quality features. Using newer DLab release for pregame comparisons only.",
-      "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim."
-    },
+    "ack_evidence": "data_utilization",
     "prior_evidence": "6725c828 accepted the utilization audit only"
   },
   "data_utilization": {
@@ -67,6 +56,21 @@
       "dlab_v2_20261222T230020Z_944889"
     ],
     "first_action": "Verified 404 objects and 78045598 rows. Constructing independent possession and shot quality features. Using newer DLab release for pregame comparisons only.",
-    "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim."
+    "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim.",
+    "evidence_utc": "2026-12-22T23:16:57Z",
+    "commit": "30ccf40092b4d2394b4ce504b6417482eb34650a",
+    "path": "research/openai/independent_v4/utilization/evidence/",
+    "runs_sha256": "dabee3e1c3f4901f8e86759f37cd4352c984ae6a666144766bfbf4ea50904bcb",
+    "inventory_sha256": "9ced32a48a9adfbfed6a8211278c7c278f0b71efc7c9c5a839176d8f0b22cbbd",
+    "operational_sha256": "e9a3eaee3b8120697e759da2fbc9c4f399fff3cb3503e6d33c6169cac28bfd85",
+    "verified_objects": 404,
+    "warehouse_input_objects": 26,
+    "distinct_warehouse_input_rows": 10141304,
+    "models_replayed": 15,
+    "stage": "HISTORICAL_REPLAY",
+    "new_live_models": 0,
+    "legacy": "19 sealed batches / 18 versions. No direct live raw warehouse input evidenced. V4.1 reads lagged cache plus optional opening inputs. Legacy training audit partial.",
+    "DL02": "63 paired games, 7 NFL horizons. Frozen full only. Reconstructed informed lagged consensus. Projection work exploratory pending.",
+    "request": "Please reconcile DATA_UTILIZATION_MATRIX. Run bash run.sh legacy.py after sealed Codex exports with a private O directory outside the serial lock. Keep frozen runner unchanged. U01 requires a validated fresh game and event adapter before prospective eligibility."
   }
 }

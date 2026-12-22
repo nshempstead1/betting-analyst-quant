@@ -15,6 +15,7 @@ never block or fail.
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import re
@@ -834,6 +835,267 @@ def fetch_ncaaf_injury_notes(
     return out
 
 
+def _strip_html_tags(raw: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", str(raw or "")))).strip()
+
+
+def _bowl_absence_freshness(status: str, notes: str) -> float:
+    """Prevent double-counting old regular-season injuries already baked into team ratings."""
+    st = str(status or "").lower()
+    nt = str(notes or "").lower()
+    if any(k in st for k in ("playing", "plans to play", "cleared", "available", "active")):
+        return 0.0
+    if any(k in nt for k in ("since october", "since september", "since august")):
+        return 0.0
+    m_wk = re.search(r"since\s+week\s+(\d+)", nt)
+    if m_wk:
+        wk = int(m_wk.group(1))
+        if wk <= 9:
+            return 0.0
+        if wk <= 11:
+            return 0.20
+        if wk == 12:
+            return 0.55
+        return 0.85
+    if any(k in nt for k in ("regular-season finale", "missed ", "left ", "championship")):
+        return 0.90
+    return 1.0
+
+
+def _bowl_absence_miss_prob(status: str) -> float:
+    st = str(status or "").lower()
+    if any(k in st for k in ("playing", "plans to play", "cleared", "available", "active")):
+        return 0.0
+    if "questionable" in st or "game-time" in st or "gtd" in st:
+        return 0.35
+    if "doubtful" in st:
+        return 0.75
+    if any(
+        k in st
+        for k in (
+            "transfer portal",
+            "opt-out",
+            "opt out",
+            "injured",
+            "out",
+            "hired",
+            "fired",
+            "dismissed",
+            "suspended",
+            "draft",
+            "retired",
+        )
+    ):
+        return 1.0
+    return 0.0
+
+
+def _parse_covers_bowl_optouts_html(
+    raw_html: str,
+    known_teams: set[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Parse Covers 2026-27 Bowl Opt-Out Tracker HTML into snap-weighted per-team point impacts."""
+    from betting_analyst.ncaaf_data import resolve_ncaaf_team
+
+    known = set(known_teams or set())
+    pat = re.compile(r"<h3[^>]*>(.*?)</h3>\s*<div[^>]*>\s*<table[^>]*>(.*?)</table>", re.S | re.I)
+    out: dict[str, dict[str, Any]] = {}
+
+    for h3_raw, tbl_raw in pat.findall(raw_html or ""):
+        title = _strip_html_tags(h3_raw)
+        if "opt-out" not in title.lower():
+            continue
+        # Extract team label right before "opt-outs, injuries" (handles headings preceded by bowl metadata)
+        m_team = re.search(
+            r"(?:TV:\s*[A-Za-z0-9\s\.\-\/]+?\s+)?([A-Za-z0-9\.\'\-\(\)&\s]{2,45}?)\s+opt-outs",
+            title,
+            re.I,
+        )
+        team_label = ""
+        if m_team:
+            cand = m_team.group(1).strip()
+            # Strip leftover "ESPN " / "ABC " / "FOX " / "CBS " / "The CW " prefix if attached
+            cand = re.sub(
+                r"^(?:.*?\b(?:ESPN2?|ESPNU|ABC|FOX|FS1|CBS|NBC|The CW|CBSSN|NFLN|Prime Video|TNT)\b\s+)",
+                "",
+                cand,
+                flags=re.I,
+            ).strip()
+            team_label = cand
+
+        svg_m = re.search(r"/ncaaf/([a-z0-9\-]+)\.svg", h3_raw, re.I)
+        svg_code = svg_m.group(1).upper() if svg_m else ""
+
+        tcode = ""
+        if team_label:
+            tcode = resolve_ncaaf_team(team_label, known) or ""
+        if not tcode and svg_code:
+            tcode = resolve_ncaaf_team(svg_code, known) or svg_code
+        if not tcode:
+            continue
+
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tbl_raw, re.S | re.I)
+        off_loss = 0.0
+        def_loss = 0.0
+        qb_loss = 0.0
+        qb_out = False
+        q_var = 0.0
+        impacts_log: list[tuple[float, str]] = []
+
+        for tr in rows[1:]:
+            tds = [_strip_html_tags(td) for td in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
+            if len(tds) < 2:
+                continue
+            who_pos = tds[0]
+            status = tds[1]
+            snaps_str = tds[2] if len(tds) >= 3 else ""
+            notes = tds[3] if len(tds) >= 4 else ""
+
+            mp = _bowl_absence_miss_prob(status)
+            if mp <= 0.05:
+                continue
+            fresh = _bowl_absence_freshness(status, notes)
+            if fresh <= 0.05:
+                continue
+
+            parts = [p.strip() for p in who_pos.rsplit(",", 1)]
+            name = parts[0]
+            pos = parts[1].upper() if len(parts) == 2 else ""
+
+            snaps_num: float | None = None
+            m_sn = re.search(r"\d+", snaps_str.replace(",", ""))
+            if m_sn:
+                snaps_num = float(m_sn.group(0))
+
+            short_tag = (
+                "Portal"
+                if "portal" in status.lower()
+                else ("Draft" if "draft" in status.lower() else ("Opt-Out" if "opt" in status.lower() else ("Coach" if pos in {"HC", "OC", "DC", "STC"} else "Inj")))
+            )
+
+            # Coaching departures
+            if pos in {"HC", "OC", "DC", "STC"}:
+                if pos == "HC":
+                    val = 1.30 * mp * fresh
+                    off_loss += 0.5 * val
+                    def_loss += 0.5 * val
+                elif pos == "OC":
+                    val = 0.70 * mp * fresh
+                    off_loss += val
+                elif pos == "DC":
+                    val = 0.70 * mp * fresh
+                    def_loss += val
+                else:
+                    val = 0.20 * mp * fresh
+                    off_loss += val
+                impacts_log.append((val, f"{pos} {name} ({short_tag})"))
+                continue
+
+            # Player absences weighted by actual season snaps (ignore <120-snap bench depth)
+            snaps_val = snaps_num if snaps_num is not None else 400.0
+            if snaps_val < 120.0:
+                continue
+            snap_mult = float(np.clip(snaps_val / 600.0, 0.30, 1.30))
+
+            if pos == "QB":
+                if snaps_val >= 250.0:
+                    raw_val = min(5.6, 4.4 * snap_mult) * fresh
+                else:
+                    # Backup / early-injured QB (already partially priced in)
+                    raw_val = 0.85 * fresh
+                val = raw_val * mp
+                qb_loss += val
+                if mp >= 0.75 and snaps_val >= 250.0:
+                    qb_out = True
+                if 0.05 < mp < 0.95:
+                    q_var += mp * (1.0 - mp) * (raw_val ** 2)
+                impacts_log.append((val, f"QB {name} ({short_tag})"))
+            elif pos in {"OT", "IOL", "C", "OG", "G", "T", "OL"}:
+                raw_val = 0.95 * snap_mult * fresh
+                val = raw_val * mp
+                off_loss += val
+                impacts_log.append((val, f"{pos} {name} ({short_tag})"))
+            elif pos in {"WR", "RB", "TE", "FB"}:
+                raw_val = 0.90 * snap_mult * fresh
+                val = raw_val * mp
+                off_loss += val
+                impacts_log.append((val, f"{pos} {name} ({short_tag})"))
+            elif pos in {"EDGE", "DE", "DT", "DL", "IDL", "NT", "LB", "ILB", "OLB", "MLB", "CB", "SAF", "S", "FS", "SS", "DB"}:
+                raw_val = 0.85 * snap_mult * fresh
+                val = raw_val * mp
+                def_loss += val
+                impacts_log.append((val, f"{pos} {name} ({short_tag})"))
+            elif pos in {"K", "P"}:
+                val = 0.25 * snap_mult * fresh * mp
+                off_loss += val
+                impacts_log.append((val, f"{pos} {name} ({short_tag})"))
+
+        qb_loss_capped = min(6.0, qb_loss)
+        off_total = min(9.5, off_loss + qb_loss_capped)
+        def_total = min(6.0, def_loss)
+        net_loss = min(12.5, off_total + def_total)
+        if net_loss < 0.40 and not impacts_log:
+            continue
+
+        # Scale off/def proportionally if total hit the 12.5 cap
+        if off_total + def_total > net_loss and (off_total + def_total) > 1e-6:
+            scale = net_loss / (off_total + def_total)
+            off_total *= scale
+            def_total *= scale
+
+        impacts_log.sort(key=lambda x: -x[0])
+        top_notes = [lbl for _, lbl in impacts_log[:4]]
+        extra_n = max(0, len(impacts_log) - 4)
+        note_str = ", ".join(top_notes) + (f" +{extra_n} more" if extra_n else "")
+
+        out[tcode] = {
+            "off_adj_pts": round(-off_total, 2),
+            "def_allow_pts": round(def_total, 2),
+            "net_loss_pts": round(net_loss, 2),
+            "optout_pts_std": round(float(np.sqrt(q_var + (0.18 * net_loss) ** 2)), 3),
+            "qb_out": qb_out,
+            "n_absences": len(impacts_log),
+            "notes": note_str,
+        }
+    return out
+
+
+def fetch_ncaaf_bowl_optouts(
+    cache_dir: str | Path = DEFAULT_CACHE_DIR,
+    ttl_seconds: int = 1800,
+    timeout: int = 15,
+) -> dict[str, dict[str, Any]]:
+    """Fetch snap-weighted 2026-27 NCAAF Bowl opt-outs, transfers, injuries & coaching departures."""
+    cache_path = Path(cache_dir) / "pregame_ncaaf_bowl_optouts.json"
+    cached = _read_json_cache(cache_path, ttl_seconds=ttl_seconds)
+    if isinstance(cached, dict):
+        return cached
+
+    known_teams: set[str] = set()
+    csv_p = Path(cache_dir) / "ncaaf_games.csv"
+    if csv_p.exists():
+        try:
+            df_t = pd.read_csv(csv_p, usecols=["home_team", "away_team"])
+            known_teams = set(df_t["home_team"].dropna().astype(str)) | set(df_t["away_team"].dropna().astype(str))
+        except Exception:
+            known_teams = set()
+
+    try:
+        hdr = {
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
+            "Accept": "text/html",
+        }
+        resp = requests.get("https://www.covers.com/ncaaf/bowl-game-opt-out-tracker", headers=hdr, timeout=timeout)
+        resp.raise_for_status()
+        parsed = _parse_covers_bowl_optouts_html(resp.text, known_teams=known_teams)
+    except Exception:
+        return {}
+
+    if parsed:
+        _write_json_cache(cache_path, parsed)
+    return parsed
+
+
 # ---------------------------------------------------------------------------
 # 4. NFL Live QB & Skill-Player Injury Impact (ESPN + Recent Usage)
 # ---------------------------------------------------------------------------
@@ -969,6 +1231,7 @@ def load_pregame_intel(
             "sport": s,
             "ncaaf_weather": fetch_ncaaf_pregame_weather_map(cache_dir=cache_dir),
             "ncaaf_injuries": fetch_ncaaf_injury_notes(cache_dir=cache_dir),
+            "ncaaf_bowl_optouts": fetch_ncaaf_bowl_optouts(cache_dir=cache_dir),
         }
     return {"sport": s}
 
@@ -1071,6 +1334,8 @@ def build_auto_game_override(
             auto["away_score_adj_pts"] = round(a_adj, 2)
 
     elif s == "NCAAF":
+        h_adj = 0.0
+        a_adj = 0.0
         wx_map = bundle.get("ncaaf_weather") or {}
         wx = wx_map.get(f"{away_team}@{home_team}") or wx_map.get(f"{home_team}@{away_team}")
         if isinstance(wx, dict):
@@ -1088,12 +1353,38 @@ def build_auto_game_override(
                 cold_drag = 0.45 if t_f <= 25.0 else 0.0
                 per_team_drag = round(min(3.5, wind_drag + precip_drag + cold_drag), 2)
                 if per_team_drag >= 0.30:
-                    auto["home_score_adj_pts"] = -per_team_drag
-                    auto["away_score_adj_pts"] = -per_team_drag
+                    h_adj -= per_team_drag
+                    a_adj -= per_team_drag
+
+        opt_map = bundle.get("ncaaf_bowl_optouts") or {}
+        h_opt = opt_map.get(home_team) or {}
+        a_opt = opt_map.get(away_team) or {}
+        if opt_map:
+            auto["has_bowl_optouts"] = True
+        if h_opt:
+            h_adj += float(h_opt.get("off_adj_pts", 0.0))
+            a_adj += float(h_opt.get("def_allow_pts", 0.0))
+            if float(h_opt.get("optout_pts_std", 0.0)) > 0.0:
+                auto["home_injury_pts_std"] = float(h_opt["optout_pts_std"])
+            if h_opt.get("notes"):
+                note_parts.append(f"{home_team} Opt-Outs (-{float(h_opt.get('net_loss_pts', 0.0)):.1f}): {h_opt['notes']}")
+        if a_opt:
+            a_adj += float(a_opt.get("off_adj_pts", 0.0))
+            h_adj += float(a_opt.get("def_allow_pts", 0.0))
+            if float(a_opt.get("optout_pts_std", 0.0)) > 0.0:
+                auto["away_injury_pts_std"] = float(a_opt["optout_pts_std"])
+            if a_opt.get("notes"):
+                note_parts.append(f"{away_team} Opt-Outs (-{float(a_opt.get('net_loss_pts', 0.0)):.1f}): {a_opt['notes']}")
+
+        if abs(h_adj) >= 0.25:
+            auto["home_score_adj_pts"] = round(h_adj, 2)
+        if abs(a_adj) >= 0.25:
+            auto["away_score_adj_pts"] = round(a_adj, 2)
+
         cfb_inj = bundle.get("ncaaf_injuries") or {}
-        if cfb_inj.get(home_team):
+        if cfb_inj.get(home_team) and not h_opt:
             note_parts.append(f"{home_team} Inj: {cfb_inj[home_team]}")
-        if cfb_inj.get(away_team):
+        if cfb_inj.get(away_team) and not a_opt:
             note_parts.append(f"{away_team} Inj: {cfb_inj[away_team]}")
 
     elif s == "NBA":

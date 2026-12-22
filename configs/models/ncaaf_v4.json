@@ -124,7 +124,8 @@
   "paper_trading": {
     "min_ev_pct": 2.5,
     "min_book_depth_usd": 300.0,
-    "max_raw_disagreement_pct": 25.0,
+    "max_raw_disagreement_pct": 15.0,
+    "stake_check_injury": false,
     "market_blend_weight": 0.3,
     "taker_fee_theta": 0.0695,
     "kelly_fraction": 0.25,

@@ -2115,7 +2115,8 @@ def run_paper_snapshot(
         anchor_tags.append(f"NFLWeather+Inj={len(pregame_intel.get('nfl_injuries') or {})} teams")
     elif s == "NCAAF":
         n_wx = len(pregame_intel.get("ncaaf_weather") or {}) // 2
-        anchor_tags.append(f"NCAAFWeather={n_wx} games")
+        n_opt = len(pregame_intel.get("ncaaf_bowl_optouts") or {})
+        anchor_tags.append(f"NCAAFWeather={n_wx} games, BowlOptOuts={n_opt} teams")
     anchor_str = f" | Anchors: {', '.join(anchor_tags)}" if anchor_tags else ""
     print(f"\n[Polymarket US {s}] Model={model_ver} | Fetched {len(events)} live upcoming game events @ {now_utc}{anchor_str}")
 
@@ -2373,12 +2374,31 @@ def run_paper_snapshot(
                 raw_gap = abs(raw_p - mid_side) * 100.0
                 sharp_gap = abs(raw_p - sharp_prob) * 100.0 if sharp_prob is not None else 0.0
                 sharp_edge_c = round((sharp_prob - (price_paid + fee_c)) * 100.0, 2) if sharp_prob is not None else None
-                is_injury_flag = (raw_gap > max_gap_pct) or (sharp_prob is not None and sharp_gap > sharp_injury_gap_pct)
+                min_prior_gp = min(
+                    int((state.get("snaps") or {}).get(home_c, {}).get("prior_games", 0) or 0),
+                    int((state.get("snaps") or {}).get(away_c, {}).get("prior_games", 0) or 0),
+                )
+                is_low_sample = s in {"NCAAF", "NCAAB"} and min_prior_gp < 5
+                is_bowl_blind_gap = (
+                    s == "NCAAF"
+                    and raw_gap > 12.0
+                    and not bool((game_ov or {}).get("has_bowl_optouts"))
+                )
+                is_injury_flag = (
+                    (raw_gap > max_gap_pct)
+                    or (sharp_prob is not None and sharp_gap > sharp_injury_gap_pct)
+                    or is_low_sample
+                    or is_bowl_blind_gap
+                )
                 quarantine_reason = ""
                 if quarantine_taker:
                     quarantine_reason = f"{s} Taker quarantined (monitor-only; $0 stake)"
                 elif mt in quarantined_mtypes:
                     quarantine_reason = f"{s} {mt} quarantined (monitor-only; $0 stake)"
+                elif is_low_sample:
+                    quarantine_reason = f"Low {s} sample ({min_prior_gp} prior games; FCS/unrated mismatch)"
+                elif is_bowl_blind_gap:
+                    quarantine_reason = f"Bowl game >12% gap ({raw_gap:.1f}%) without opt-out feed"
                 elif is_injury_flag:
                     quarantine_reason = f"Raw model vs market/sharp gap ({raw_gap:.1f}%)"
                 tier = (

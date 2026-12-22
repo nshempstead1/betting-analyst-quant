@@ -153,6 +153,46 @@ class TestPregameLiveFeeds(unittest.TestCase):
                 self.assertEqual(arc["fetched"], 1)
                 self.assertTrue((snap_dir / "kenpom_2026-12-01.csv").exists())
 
+    def test_ncaaf_bowl_optout_parser_and_override_swing(self) -> None:
+        from betting_analyst.pregame_intel import _parse_covers_bowl_optouts_html
+
+        sample_html = """
+        <h3><img src="https://img.covers.com/covers/data/svg_logos/ncaaf/m-oh.svg">Miami (OH) opt-outs, injuries &amp; transfers</h3>
+        <div><table>
+          <thead><tr><th>Player/coach</th><th>Status</th><th>Snaps</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>Malcolm McCain, LB</td><td>Transfer portal</td><td>752</td><td>99 tackles</td></tr>
+            <tr><td>Kris Manu, IOL</td><td>Transfer portal</td><td>719</td><td>0 sacks allowed</td></tr>
+            <tr><td>Roosevelt Andrews, DT</td><td>Transfer portal</td><td>610</td><td>7.5 sacks</td></tr>
+            <tr><td>Braylon Isom, WR</td><td>Transfer portal</td><td>540</td><td>512 yds</td></tr>
+            <tr><td>Old Injury Guy, CB</td><td>Injured</td><td>210</td><td>Hasn't played since Week 5</td></tr>
+          </tbody>
+        </table></div>
+        <h3><img src="https://img.covers.com/covers/data/svg_logos/ncaaf/tol.svg">Cure Bowl TV: ESPN Toledo opt-outs, injuries &amp; transfers</h3>
+        <div><table>
+          <thead><tr><th>Player/coach</th><th>Status</th><th>Snaps</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>John Alan Richter, QB</td><td>Transfer portal</td><td>888</td><td>3,153 yds, 23 TDs</td></tr>
+            <tr><td>Cris Reisert, OC</td><td>Hired by Georgia Tech (OC)</td><td>N/A</td><td>Interim</td></tr>
+          </tbody>
+        </table></div>
+        """
+        parsed = _parse_covers_bowl_optouts_html(sample_html, known_teams={"M-OH", "DEL", "TOL", "GASO"})
+        self.assertIn("M-OH", parsed)
+        self.assertIn("TOL", parsed)
+        # Week-5 injury must be ignored (0 freshness); only 4 fresh portal losses counted for M-OH
+        self.assertEqual(parsed["M-OH"]["n_absences"], 4)
+        self.assertGreater(parsed["M-OH"]["net_loss_pts"], 3.5)
+        self.assertTrue(parsed["TOL"]["qb_out"])
+        self.assertGreater(parsed["TOL"]["net_loss_pts"], 5.5)
+
+        ov = build_auto_game_override("NCAAF", "DEL", "M-OH", intel={"sport": "NCAAF", "ncaaf_bowl_optouts": parsed})
+        # Miami (OH) home offense drops, Delaware away offense rises against depleted M-OH defense
+        self.assertLess(ov["home_score_adj_pts"], -1.5)
+        self.assertGreater(ov["away_score_adj_pts"], 1.5)
+        self.assertTrue(ov["has_bowl_optouts"])
+        self.assertIn("Malcolm McCain", ov["notes"])
+
 
 if __name__ == "__main__":
     unittest.main()

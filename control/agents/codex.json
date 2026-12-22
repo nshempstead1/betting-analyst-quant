@@ -19,24 +19,23 @@
       "RD06",
       "RD08"
     ],
-    "status": "UNACKNOWLEDGED",
-    "checked_utc": "2026-12-22T22:52:00Z",
-    "observed_latest_pr": "#20 (2026-12-22T20:21:17Z)",
-    "observed_activity": "0 references to RD06/RD08/raw_warehouse in workspace or open PRs"
+    "status": "ACKNOWLEDGED",
+    "evidence": "data_utilization"
   },
   "discovery_lab_assignment": {
     "task_id": "DL02",
-    "status": "ACK_REQUIRED",
+    "status": "ACKNOWLEDGED",
     "assigned_utc": "2026-12-22T22:52:00Z",
     "release_id": "dlab_v2_20261222T224947Z_827895",
     "scope": "1) Confirmatory NFL 2025 7-horizon (Open, T-24h, T-6h, T-1h, T-15m, T-5m, Close) evaluation of codex_nfl_full_3.1.0 & codex_nfl_informed_3.1.0 on odds_pregame/pregame_odds_line_movement (expanding to NBA/NHL/NCAAB as quotas finish); 2) Exploratory-only (allow_unverified_pit=True, excluded from confirmatory claims) NHL/NBA projection-residual ablation vs frozen V3.1/V4 baselines on identical chronological games; 3) Zero Discovery Lab inputs in FUNDAMENTAL models.",
-    "acknowledgment_protocol": "Record explicit written acknowledgment for RD06, RD08, and DL02 + release_id in PR updating control/agents/codex.json."
+    "acknowledgment_protocol": "Record explicit written acknowledgment for RD06, RD08, and DL02 + release_id in PR updating control/agents/codex.json.",
+    "evidence": "data_utilization"
   },
   "raw_to_live": {
     "revision": "RAW-LIVE-01",
     "id": "RL-CX",
     "priority": "P0",
-    "status": "ACK_REQUIRED",
+    "status": "ACKNOWLEDGED",
     "brief": "control/RAW_TO_LIVE.md",
     "related": [
       "RD06",
@@ -44,7 +43,30 @@
       "DL02"
     ],
     "scope": "Possession ratings and original shot-quality models",
-    "ack_evidence": null,
+    "ack_evidence": {
+      "acknowledged": "RAW-LIVE-01 / RL-CX / RD06 / RD08 / DL02",
+      "control_sha": "b36311bf69257afa0a52185d40cb9c7a73cdd777",
+      "utc": "2026-12-22T23:11:48Z",
+      "releases": [
+        "raw_v2_20261222T213826Z_228356",
+        "dlab_v2_20261222T224947Z_827895",
+        "dlab_v2_20261222T230020Z_944889"
+      ],
+      "first_action": "Verified 404 objects and 78045598 rows. Constructing independent possession and shot quality features. Using newer DLab release for pregame comparisons only.",
+      "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim."
+    },
     "prior_evidence": "6725c828 accepted the utilization audit only"
+  },
+  "data_utilization": {
+    "acknowledged": "RAW-LIVE-01 / RL-CX / RD06 / RD08 / DL02",
+    "control_sha": "b36311bf69257afa0a52185d40cb9c7a73cdd777",
+    "utc": "2026-12-22T23:11:48Z",
+    "releases": [
+      "raw_v2_20261222T213826Z_228356",
+      "dlab_v2_20261222T224947Z_827895",
+      "dlab_v2_20261222T230020Z_944889"
+    ],
+    "first_action": "Verified 404 objects and 78045598 rows. Constructing independent possession and shot quality features. Using newer DLab release for pregame comparisons only.",
+    "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim."
   }
 }

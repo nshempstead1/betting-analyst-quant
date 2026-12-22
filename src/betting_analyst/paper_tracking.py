@@ -500,31 +500,34 @@ def collect_codex_paper_records(
             sp = sub.name.split("-", 1)[0].upper()
             if sp not in ("NHL", "NBA", "NCAAB", "NFL", "NCAAF"):
                 continue
-            for fc_file in sorted(sub.glob("*forecast*.csv")) + sorted(sub.glob("predictions.csv")):
+            for fc_file in sorted(sub.glob("*.json")):
                 try:
-                    with fc_file.open("r", encoding="utf-8", newline="") as f:
-                        for row in csv.DictReader(f):
-                            forecasts.append(
-                                {
-                                    "provider": "codex",
-                                    "model_version": row.get("model_version") or f"codex_{sp.lower()}_informed_paper_v4.1",
-                                    "model_sha256": row.get("model_sha256"),
-                                    "sport": sp,
-                                    "game_id": row.get("game_id"),
-                                    "game_date": row.get("game_date"),
-                                    "home_team": row.get("home_team"),
-                                    "away_team": row.get("away_team"),
-                                    "market": "ML",
-                                    "side": "HOME",
-                                    "p_home": _float_or_none(row.get("p_home")),
-                                    "scheduled_start_utc": row.get("scheduled_start_utc"),
-                                    "forecast_utc": row.get("prediction_utc") or row.get("forecast_saved_utc"),
-                                    "data_cutoff_utc": row.get("data_cutoff_utc"),
-                                    "source": "codex_paper_writer",
-                                }
-                            )
-                except OSError:
+                    fobj = json.loads(fc_file.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
                     continue
+                fc_list = fobj.get("forecasts") if isinstance(fobj, dict) else (fobj if isinstance(fobj, list) else [])
+                for row in fc_list or []:
+                    if not isinstance(row, dict):
+                        continue
+                    forecasts.append(
+                        {
+                            "provider": "codex",
+                            "model_version": row.get("model_version") or f"codex_{sp.lower()}_informed_paper_v4.1",
+                            "model_sha256": row.get("model_sha256"),
+                            "sport": sp,
+                            "game_id": str(row.get("game_id") or ""),
+                            "game_date": row.get("game_date"),
+                            "home_team": row.get("home_team"),
+                            "away_team": row.get("away_team"),
+                            "market": "ML",
+                            "side": "HOME",
+                            "p_home": _float_or_none(row.get("independent_p_home") or row.get("p_home")),
+                            "scheduled_start_utc": row.get("scheduled_start_utc"),
+                            "forecast_utc": row.get("forecast_saved_utc") or row.get("prediction_utc") or fc_file.stem,
+                            "data_cutoff_utc": row.get("data_cutoff_utc"),
+                            "source": "codex_paper_writer",
+                        }
+                    )
 
     if feed_dir.exists():
         for ff in sorted(feed_dir.glob("*.json")):

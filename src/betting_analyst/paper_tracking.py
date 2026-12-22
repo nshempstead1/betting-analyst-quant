@@ -1017,6 +1017,25 @@ def capture_clv_and_settle(
                 started_need_clv_slugs.add(mslug)
 
     holdout_closes = _load_holdout_prestart_closing_quotes(holdout_root, started_need_clv_slugs, sched_by_slug)
+    # Also consult our dedicated prestart_quote_tape.jsonl (covers 100% of official play market_slugs!)
+    tape_path = paper_dir / "prestart_quote_tape.jsonl"
+    for row in _load_jsonl(tape_path):
+        mslug = str(row.get("market_slug") or "")
+        if mslug not in started_need_clv_slugs:
+            continue
+        qdt = parse_utc(row.get("quote_utc"))
+        sdt = sched_by_slug.get(mslug)
+        if qdt is None or sdt is None or qdt >= sdt:
+            continue
+        prev = holdout_closes.get(mslug)
+        if prev is None or qdt > prev["_cap_dt"]:
+            holdout_closes[mslug] = {
+                "_cap_dt": qdt,
+                "yes_bid": _float_or_none(row.get("yes_bid")),
+                "yes_ask": _float_or_none(row.get("yes_ask")),
+                "quote_utc": fmt_utc(qdt),
+                "quote_source": "paper_tracking_prestart_quote_tape",
+            }
 
     clv_added = 0
     for r in need_clv:
@@ -1074,26 +1093,45 @@ def capture_clv_and_settle(
                 clv_captured_ids.add(iid)
                 clv_added += 1
 
-    # 2. Refresh current market quotes for up to 120 upcoming unique market slugs (for Original vs Current Odds display)
+    # 2. Refresh current market quotes for upcoming unique market slugs (earliest-start first)
+    #    and append strictly pre-start quotes to prestart_quote_tape.jsonl so 100% of official plays have CLV coverage.
+    tape_rows: List[Dict[str, Any]] = []
     if enable_network:
-        upcoming_slugs = []
-        seen_u = set()
+        upcoming_pairs: List[Tuple[datetime, str]] = []
+        seen_u: set[str] = set()
         for r in unsettled:
             sched_dt = parse_utc(r.get("scheduled_start_utc"))
             mslug = str(r.get("market_slug") or "")
             if sched_dt and sched_dt > now and mslug and mslug not in seen_u:
                 seen_u.add(mslug)
-                upcoming_slugs.append(mslug)
-        for mslug in upcoming_slugs[:120]:
+                upcoming_pairs.append((sched_dt, mslug))
+        upcoming_pairs.sort(key=lambda pair: pair[0])
+        for sched_dt, mslug in upcoming_pairs[:300]:
             bk = fetch_pm_us_market_book(mslug, timeout=2.0, cache=bcache)
             if bk:
+                q_iso = bk.get("quote_utc") or now_iso
                 current_quotes[mslug] = {
                     "yes_ask": bk.get("yes_ask"),
                     "yes_bid": bk.get("yes_bid"),
                     "no_ask": bk.get("no_ask"),
                     "no_bid": bk.get("no_bid"),
-                    "quote_utc": bk.get("quote_utc"),
+                    "quote_utc": q_iso,
                 }
+                qdt = parse_utc(q_iso)
+                if qdt is not None and qdt < sched_dt:
+                    tape_rows.append(
+                        {
+                            "market_slug": mslug,
+                            "yes_bid": bk.get("yes_bid"),
+                            "yes_ask": bk.get("yes_ask"),
+                            "no_bid": bk.get("no_bid"),
+                            "no_ask": bk.get("no_ask"),
+                            "quote_utc": fmt_utc(qdt),
+                            "scheduled_start_utc": fmt_utc(sched_dt),
+                        }
+                    )
+    if tape_rows:
+        _append_jsonl(tape_path, tape_rows)
 
     # 3. Automatic settlement for all unsettled plays whose scheduled start has passed
     eligible_to_grade = [

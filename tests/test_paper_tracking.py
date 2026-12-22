@@ -313,6 +313,78 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             self.assertEqual(all_t["consensus_disagreement"]["disagreement_opposite_sides"]["wins"], 1)
             self.assertEqual(all_t["consensus_disagreement"]["disagreement_opposite_sides"]["losses"], 1)
 
+    def test_prestart_quote_tape_captures_clv_and_rejects_poststart(self) -> None:
+        """Verify prestart_quote_tape.jsonl records pre-start quotes and feeds CLV once game starts."""
+        play = {
+            "provider": "claude",
+            "model_version": "ncaab_fundamental_v3.0",
+            "sport": "NCAAB",
+            "event_slug": "cbb-duke-unc-2026-12-22",
+            "home_team": "North Carolina",
+            "away_team": "Duke",
+            "market": "ML",
+            "market_slug": "aec-cbb-duke-unc-2026-12-22",
+            "side": "YES",
+            "selection": "Duke ML (YES)",
+            "displayed_price": 0.55,
+            "fee": 0.017,
+            "price_type": "bestAsk",
+            "probability": 0.63,
+            "edge": 0.063,
+            "quote_utc": "2026-12-22T20:34:00Z",
+            "data_cutoff_utc": "2026-12-22T20:31:00Z",
+            "issue_utc": "2026-12-22T20:35:00Z",
+            "scheduled_start_utc": "2026-12-22T22:00:00Z",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            pdir = pathlib.Path(td) / "paper"
+            hdir = pathlib.Path(td) / "empty_holdout"
+            hdir.mkdir(parents=True)
+            record_durable_issues(paper_dir=pdir, plays=[play], durable_write_utc="2026-12-22T20:35:02Z")
+
+            # Tick 1 at 21:50Z (10m before start): prestart_quote_tape should record 0.59/0.61 (mid 0.60)
+            pre_book = {
+                "yes_bid": 0.59,
+                "yes_ask": 0.61,
+                "no_bid": 0.39,
+                "no_ask": 0.41,
+                "quote_utc": "2026-12-22T21:50:00Z",
+                "quote_source": "polymarket_us_public_book_live",
+            }
+            with patch("betting_analyst.paper_tracking.fetch_pm_us_market_book", return_value=pre_book):
+                st1 = capture_clv_and_settle(
+                    paper_dir=pdir,
+                    holdout_root=hdir,
+                    now_dt=datetime(2026, 12, 22, 21, 30, 0, tzinfo=timezone.utc),  # 30m before start (not in 20m window)
+                    enable_network=True,
+                )
+            self.assertEqual(st1["clv_captured_new"], 0)
+            self.assertEqual(st1["current_quotes_refreshed"], 1)
+            self.assertTrue((pdir / "prestart_quote_tape.jsonl").exists())
+
+            # Inject a post-start bogus row into tape (MUST be ignored!)
+            with (pdir / "prestart_quote_tape.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({
+                    "market_slug": "aec-cbb-duke-unc-2026-12-22",
+                    "yes_bid": 0.90,
+                    "yes_ask": 0.92,
+                    "quote_utc": "2026-12-22T22:05:00Z",
+                    "scheduled_start_utc": "2026-12-22T22:00:00Z",
+                }) + "\n")
+
+            # Tick 2 at 22:15Z (after start): CLV must resolve from 21:50Z tape row (mid 0.60 -> +5.0c CLV)
+            with patch("betting_analyst.paper_tracking.fetch_pm_us_market_status", return_value=None), \
+                 patch("betting_analyst.paper_tracking._fetch_espn_final_scores", return_value=[]):
+                st2 = capture_clv_and_settle(
+                    paper_dir=pdir,
+                    holdout_root=hdir,
+                    now_dt=datetime(2026, 12, 22, 22, 15, 0, tzinfo=timezone.utc),
+                    enable_network=True,
+                )
+            self.assertEqual(st2["clv_captured_new"], 1)
+            sb = compute_paper_scoreboard(paper_dir=pdir, prod_data_dir=pdir, as_of_utc="2026-12-22T22:16:00Z")
+            self.assertAlmostEqual(sb["windows"]["all_time"]["totals"]["avg_clv_cents"], 5.0, places=2)
+
     def test_refuses_live_trading_env(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             pdir = pathlib.Path(td)

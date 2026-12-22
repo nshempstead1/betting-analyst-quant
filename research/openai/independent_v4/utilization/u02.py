@@ -195,7 +195,11 @@ def train(s, commit):
     )
 
     def score(mask):
-        return {k: metrics(won[mask], p[mask]) for k, p in pred.items()}
+        return {
+            k: metrics(won[mask], p[mask])
+            for k, p in pred.items()
+            if np.isfinite(p[mask]).all()
+        }
 
     results = score(same)
     delta = np.where(
@@ -218,7 +222,7 @@ def train(s, commit):
         logloss_delta_interval=[float(delta.mean() - rad), float(delta.mean() + rad)],
         coverage=int(paired.sum()),
         test_games=int(test.sum()),
-        first_test=g.day[train].max(),
+        first_test=g.day[test].min(),
         market_test_from=split,
         market_calibration_games=int(first.sum()),
         market_test_weight=w,

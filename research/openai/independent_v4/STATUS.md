@@ -36,3 +36,7 @@ The other sports remain active in V4. The [prior-season transfer check](reports/
 
 ### 20:03 UTC • Official archive handoff resolved
 The [private college study](kenpom_lab/README.md) completed through the central historical archive. Seven tests passed. Results and data from [kenpom.com](https://kenpom.com) remain private. The temporary validation observer has stopped. The separate multi-sport input collector remains active. No deployment or live execution.
+
+## Data utilization
+
+Accepted the [independent warehouse audit](utilization/README.md) for raw_v2_20261222T213826Z_228356.

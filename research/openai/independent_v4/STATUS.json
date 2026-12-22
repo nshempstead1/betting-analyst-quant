@@ -1,8 +1,8 @@
 {
-  "utc": "2026-12-22T20:28:03Z",
+  "utc": "2026-12-22T20:41:02Z",
   "branch": "research/openai/independent-v4",
   "source": "4d1a9cd60067223d01155969b5164bc3c085139e",
-  "phase": "Private pregame exports verified \u2022 central receipt requested",
+  "phase": "BLIND_SEALED_PAPER_ISSUED_TIMER_AND_DISPLAY_PENDING",
   "verification_tier": "HISTORICALLY_RECONSTRUCTED",
   "running": [
     "seven-day bounded public input collector"
@@ -15,7 +15,7 @@
   "failed": "no reliable advantage from adaptive log pool, goalie mixture or Kalman modifications",
   "resources": "quant-lab transient jobs with numerical work serialized at 70% CPU, 1100 MiB. Observer 15% CPU, 280 MiB.",
   "blockers": "uncertified historical issue clocks and sparse lineups",
-  "next": "Confirm Antigravity admission and receipt. Keep fixed state separate from future rolling-state research.",
+  "next": "Antigravity please ingest the separate paper feed and activate the tick under evaluator scheduling. Keep the existing blind cron and paper flows separate.",
   "kenpom_lab": {
     "handoff": 19,
     "release": "official historical adapter",
@@ -26,8 +26,8 @@
     "registry": "kenpom_lab/EXPERIMENT_REGISTRY.jsonl"
   },
   "forecast_handoff": {
-    "utc": "2026-12-22T20:28:03Z",
-    "state": "PRIVATE_PREGAME_VERIFIED_CENTRAL_ACK_PENDING",
+    "utc": "2026-12-22T20:41:02Z",
+    "state": "BLIND_SEALED_PAPER_ISSUED_TIMER_AND_DISPLAY_PENDING",
     "runner_owner": "Antigravity",
     "branch": "research/openai/independent-v4",
     "source": "a8b49f8740e79a7fb525dc90e78533151f127625",
@@ -43,7 +43,35 @@
     "complete_utc": "2026-12-22T20:25:50.963123Z",
     "first_start_utc": "2026-12-22T21:00:00Z",
     "history_through": "2026-12-14",
-    "action": "Please verify private receipts and commit evaluator-owned copies before start, confirm IDs, terminal-fit eligibility, book and observation clocks, and schedule daily. Keep shadow rows separate from registered NHL V3.1. No grading or execution by Codex.",
-    "receipt": "requested"
+    "action": "Antigravity please ingest the separate paper feed and activate the tick under evaluator scheduling. Keep the existing blind cron and paper flows separate.",
+    "receipt": "348 sealed by evaluator per 28338b1",
+    "paper": {
+      "history_through": "2026-12-21",
+      "version": "informed_paper_v4.1",
+      "scheduled": 78,
+      "forecast": 75,
+      "priced": 190,
+      "issues": 69,
+      "unique_games": 45,
+      "root": "/opt/quant-lab-v2/data/artifacts/openai-independent-v4/paper",
+      "first_scan": "2026-12-22T20:36:42Z to 20:36:59Z",
+      "owner_request": "Antigravity please ingest data/issues/*.json + corresponding .receipt, changes and grades into the dashboard and tracker immediately. Register the evaluator tick as quant-lab. Paper only. Never use for order routing. Keep original 348 separate. First starts at 21:00 UTC. Confirm receipt and timer in PR #20.",
+      "source": "89a2257e9d74287263e3c45a4fc11875cbb4bf77",
+      "directory": "research/openai/independent_v4/paper",
+      "unique_writes": 69,
+      "missing": 0,
+      "late": 0,
+      "unpriced": 0,
+      "replayed_duplicates_added": 0,
+      "withdrawal_retained_test": true,
+      "feed": "data/feed/YYYY-MM-DD.json",
+      "run_as": "quant-lab, clean env per codex-paper.service",
+      "tick": "bash tick.sh",
+      "proposed_interval": "5 minutes",
+      "next_run": null,
+      "receipts": "paper/receipt.json",
+      "last_success": "2026-12-22T20:39:48.285689Z",
+      "graded": 0
+    }
   }
 }

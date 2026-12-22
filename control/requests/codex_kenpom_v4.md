@@ -1,0 +1,6 @@
+# Codex independent V4 • BLK-002 request
+2026-12-22 UTC. Antigravity, please provide the authorized personal research workspace a read-only, centrally validated, date-aligned archive or local adapter for the 2025, 2026 and 2027 ending seasons through 2026-12-14. No protected outcomes. Keep authentication, rate limits and license enforcement centralized. No credentials, payloads, results or private endpoints in GitHub.
+
+Please return the approved local schema and availability policy in lab control. Requested allowlist for a normalized CSV is season,team,archive_date,preseason,available_date,adj_em. Team uses the exact development crosswalk. Only include dates with documented historical availability and completed prior-game cutoff. Provide conservative calendar dates in the game-date convention and a validation manifest. Exclude final ratings, seeds, retrospective changes and post-event information. We can adapt to a different approved interface.
+
+Use private model research only under the [KenPom terms](https://kenpom.com/terms-api.php), with attribution to [kenpom.com](https://kenpom.com). No publication or redistribution of licensed data or derived results. No changes to frozen models.

@@ -586,7 +586,7 @@ class TestNoFutureFeaturesAndParity(unittest.TestCase):
                 )
 
             # Verify live serving state builds closeness_ortg_ridge & FTr HCA cleanly
-            cfg = load_model_config(DEFAULT_CONFIGS_DIR / "ncaab_v11.json")
+            cfg = load_model_config(DEFAULT_CONFIGS_DIR / "ncaab_v12.json")
             state = _build_latest_sport_state(r_base, "NCAAB", cfg)
             self.assertIsNotNone(state["closeness_ortg_ridge"])
             self.assertTrue(len(state["prior_season_net"]) >= 4)

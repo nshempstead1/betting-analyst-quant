@@ -1,7 +1,7 @@
 {
   "sport": "NCAAF",
-  "model_version": "ncaaf_v3",
-  "description": "NCAAF v3: Cross-pollinated v2 + point-in-time Sport Kalman ratings & uncertainty (OOS -0.00254 LL, -0.00080 Brier, ECE 0.0166->0.0151 across 2,286 games)",
+  "model_version": "ncaaf_v4",
+  "description": "NCAAF v4: v3 + 3-Signal Sequential Covariance Kalman (Score + PPA + Past-Close-Line + Score-Luck Fade); OOS 2,413 games: LL 0.51766->0.51720 (-0.00046), Brier 0.17471->0.17434, Acc 73.31%->74.18%, Margin MAE 12.478->12.388",
   "features": [
     "home_talent",
     "away_talent",
@@ -58,7 +58,17 @@
     "min_season_games",
     "kalman_net_diff",
     "kalman_var",
-    "kalman_prob_home"
+    "kalman_prob_home",
+    "k3_sc_m",
+    "k3_sc_sd",
+    "k3_sc_z",
+    "k3_ef_m",
+    "k3_ef_z",
+    "k3_ln_m",
+    "k3_ln_sd",
+    "k3_ln_z",
+    "k3_luck_fade",
+    "k3_prob_home"
   ],
   "elo": {
     "k_factor": 24.0,
@@ -81,11 +91,11 @@
     "mc_blend_weight": 0.04,
     "cal_reg_strength": 0.03,
     "logistic_cs": [
-      0.005,
-      0.015,
-      0.04,
-      0.1,
-      0.25
+      0.001,
+      0.003,
+      0.01,
+      0.03,
+      0.08
     ],
     "ridge_alphas": [
       30.0,

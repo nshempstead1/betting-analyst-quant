@@ -829,9 +829,9 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertEqual({m["market_type"] for m in mkts}, {"ML", "SPREAD", "TOTAL"})
 
         # 5. Editable config loads & fits cleanly on synthetic basketball dataset
-        cfg_path = Path(__file__).resolve().parents[1] / "configs" / "models" / "ncaab_v11.json"
+        cfg_path = Path(__file__).resolve().parents[1] / "configs" / "models" / "ncaab_v12.json"
         cfg = load_model_config(cfg_path)
-        self.assertEqual(cfg["model_version"], "ncaab_v11")
+        self.assertEqual(cfg["model_version"], "ncaab_v12")
         df_syn = _make_synthetic_sport_df("NBA", n_games=180, seed=19)
         ens = ConfigurableEnsemble(cfg).fit(df_syn)
         drivers = ens.explain_single_row(df_syn.iloc[[0]], top_k=3)
@@ -841,22 +841,22 @@ class TestBettingAnalyst(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             lp = Path(tmpdir) / "ledger.jsonl"
             lp.write_text(
-                '{"trade_id":"t1","model_version":"ncaab_v11","market_type":"ML","confidence_tier":"A (Solid)",'
+                '{"trade_id":"t1","model_version":"ncaab_v12","market_type":"ML","confidence_tier":"A (Solid)",'
                 '"status":"WON","paper_stake_usd":20.0,"paper_pnl_usd":25.0,"blended_prob":0.55,'
                 '"actual_outcome":1,"brier":0.2025,"clv_cents":2.5}\n',
                 encoding="utf-8",
             )
             diag = diagnose_paper_ledger(lp)
-            self.assertIn("ncaab_v11", diag)
+            self.assertIn("ncaab_v12", diag)
             self.assertIn("CLV=+2.50c", diag)
 
     def test_multi_sport_pm_us_models_and_paper_ledger(self) -> None:
         cfg_dir = Path(__file__).resolve().parents[1] / "configs" / "models"
         for fname, sport in (
             ("nfl_v6.json", "NFL"),
-            ("nba_v7.json", "NBA"),
-            ("nhl_v7.json", "NHL"),
-            ("ncaab_v11.json", "NCAAB"),
+            ("nba_v8.json", "NBA"),
+            ("nhl_v8.json", "NHL"),
+            ("ncaab_v12.json", "NCAAB"),
         ):
             cfg = load_model_config(cfg_dir / fname)
             self.assertEqual(cfg["sport"], sport)
@@ -1474,9 +1474,9 @@ class TestBettingAnalyst(unittest.TestCase):
 
     def test_ncaab_v5_config_and_tempo_free_features(self) -> None:
         cfg_path = DEFAULT_SPORT_CONFIGS["NCAAB"]
-        self.assertEqual(cfg_path.name, "ncaab_v11.json")
+        self.assertEqual(cfg_path.name, "ncaab_v12.json")
         cfg = load_model_config(cfg_path)
-        self.assertEqual(cfg["model_version"], "ncaab_v11")
+        self.assertEqual(cfg["model_version"], "ncaab_v12")
         self.assertEqual(cfg["sport"], "NCAAB")
         self.assertAlmostEqual(float(cfg["paper_trading"]["market_blend_weight"]), 0.14, places=4)
         self.assertGreaterEqual(float(cfg["ensemble"]["mc_blend_weight"]), 0.30)
@@ -2397,9 +2397,9 @@ class TestBettingAnalyst(unittest.TestCase):
             project_player_prop_prob,
         )
 
-        # 1. Verify promoted v6 configs are active cleanly
-        self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v7.json")
-        self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v7.json")
+        # 1. Verify promoted active configs are active cleanly
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NBA"].name, "nba_v8.json")
+        self.assertEqual(DEFAULT_SPORT_CONFIGS["NHL"].name, "nhl_v8.json")
         self.assertEqual(DEFAULT_SPORT_CONFIGS["NFL"].name, "nfl_v6.json")
         self.assertEqual(DEFAULT_PROPS_CONFIG.name, "nfl_props_v4.json")
         self.assertEqual(len(PROP_MARKET_MAP), 12)
@@ -2407,7 +2407,7 @@ class TestBettingAnalyst(unittest.TestCase):
         self.assertIn("football_player_rushing_attempts", PROP_MARKET_MAP)
 
         # 2. Verify 4-pillar ConfigurableEnsemble fits and predicts cleanly
-        cfg = load_model_config(DEFAULT_CONFIGS_DIR / "nba_v7.json")
+        cfg = load_model_config(DEFAULT_CONFIGS_DIR / "nba_v8.json")
         self.assertTrue(cfg["ensemble"]["use_margin_prob_pillar"])
         rng = np.random.default_rng(7)
         n = 220

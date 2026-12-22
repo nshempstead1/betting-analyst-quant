@@ -900,11 +900,13 @@ def run_arena_snapshot(
                     except Exception as exc:
                         errors.append(f"{sp}/{prov_k} challenger fit: {exc}")
 
-            # Precompute SportKalman features once per sport so all providers share the same O(N) pass
+            # Precompute SportKalman & 3-Signal Kalman features once per sport so all providers share one O(N) pass
             df_fit = df_hist
             shared_k_state: Any = None
+            shared_k3_state: Any = None
             loaded_cfgs: dict[str, dict[str, Any]] = {}
             any_needs_kalman = False
+            any_needs_k3 = False
             for prov, cpath in prov_cfgs.items():
                 if prov in custom_models:
                     continue
@@ -914,6 +916,8 @@ def run_arena_snapshot(
                     req_cols = list(cfg_i.get("features") or []) + list(cfg_i.get("total_features") or [])
                     if not cfg_i.get("kalman") and any(str(c).startswith("kalman_") for c in req_cols):
                         any_needs_kalman = True
+                    if not cfg_i.get("k3_kalman") and any(str(c).startswith("k3_") for c in req_cols):
+                        any_needs_k3 = True
                 except Exception as exc:
                     errors.append(f"{sp}/{prov} load: {exc}")
 
@@ -925,9 +929,21 @@ def run_arena_snapshot(
                 try:
                     from betting_analyst.ncaab_challengers import compute_sport_kalman_features
 
-                    df_fit, shared_k_state = compute_sport_kalman_features(df_hist, sp)
+                    df_fit, shared_k_state = compute_sport_kalman_features(df_fit, sp)
                 except Exception as exc:
                     errors.append(f"{sp} shared kalman: {exc}")
+
+            if (
+                any_needs_k3
+                and len(df_hist) >= 2
+                and {"home_team", "away_team", "home_score", "away_score"}.issubset(df_hist.columns)
+            ):
+                try:
+                    from betting_analyst.ncaab_challengers import compute_3sig_kalman_features
+
+                    df_fit, shared_k3_state = compute_3sig_kalman_features(df_fit, sp)
+                except Exception as exc:
+                    errors.append(f"{sp} shared k3 kalman: {exc}")
 
             # Fit each provider's champion config once on the shared sport dataset
             fitted: dict[str, tuple[dict[str, Any], ConfigurableEnsemble, dict[str, Any]]] = {}
@@ -941,12 +957,15 @@ def run_arena_snapshot(
                         int((cfg.get("monte_carlo") or {}).get("n_sims", 2500)), 2500
                     )
                     use_shared_k = shared_k_state is not None and not cfg.get("kalman")
-                    ens = ConfigurableEnsemble(cfg).fit(df_fit if use_shared_k else df_hist)
+                    use_shared_k3 = shared_k3_state is not None and not cfg.get("k3_kalman")
+                    fit_frame = df_fit if (use_shared_k or use_shared_k3) else df_hist
+                    ens = ConfigurableEnsemble(cfg).fit(fit_frame)
                     state = _build_latest_sport_state(
-                        df_fit if use_shared_k else df_hist,
+                        fit_frame,
                         sp,
                         cfg,
                         precomputed_kalman_state=(shared_k_state if use_shared_k else None),
+                        precomputed_k3_state=(shared_k3_state if use_shared_k3 else None),
                     )
                     known_teams.update(state["snaps"].keys())
                     fitted[prov] = (cfg, ens, state)

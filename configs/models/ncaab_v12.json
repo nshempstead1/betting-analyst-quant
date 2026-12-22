@@ -1,7 +1,7 @@
 {
-  "model_version": "ncaab_v11",
+  "model_version": "ncaab_v12",
   "sport": "NCAAB",
-  "description": "NCAAB v11: Cross-pollinated v10 + OpenAI Kalman team/conf covariance & non-conf host uncertainty + Claude pace-scaled SD (OOS -0.01167 LL, -0.00405 Brier, Margin MAE 9.58->9.30 across 6,861 games)",
+  "description": "NCAAB v12: v11 + 3-Signal Sequential Covariance Kalman (Score + Efficiency + Past-Close-Line + Score-Luck Fade); OOS 7,514 games: LL 0.51714->0.51109 (-0.00605), Brier 0.17600->0.17376, Margin MAE 9.360->9.263",
   "elo": {
     "k_factor": 22.0,
     "home_advantage": 92.0,
@@ -105,7 +105,17 @@
     "kalman_net_diff",
     "kalman_var",
     "kalman_host_bonus",
-    "kalman_prob_home"
+    "kalman_prob_home",
+    "k3_sc_m",
+    "k3_sc_sd",
+    "k3_sc_z",
+    "k3_ef_m",
+    "k3_ef_z",
+    "k3_ln_m",
+    "k3_ln_sd",
+    "k3_ln_z",
+    "k3_luck_fade",
+    "k3_prob_home"
   ],
   "ensemble": {
     "logistic_cs": [
@@ -194,6 +204,8 @@
     "neutral_site",
     "altitude_home",
     "min_season_games",
-    "kalman_total_exp"
+    "kalman_total_exp",
+    "k3_sc_t",
+    "k3_ln_t"
   ]
 }

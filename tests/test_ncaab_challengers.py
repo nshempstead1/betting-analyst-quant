@@ -189,6 +189,63 @@ class TestNCAABChallengers(unittest.TestCase):
         self.assertAlmostEqual(live_k["kalman_net_diff"], float(full_df.loc[idx_last, "kalman_net_diff"]), places=4)
         self.assertAlmostEqual(live_k["kalman_prob_home"], float(full_df.loc[idx_last, "kalman_prob_home"]), places=4)
 
+    def test_3sig_kalman_zero_leakage_parity_and_offline_resilience(self) -> None:
+        from betting_analyst.ncaab_challengers import compute_3sig_kalman_features
+        from betting_analyst.past_close_odds import devig_two_way_ml
+
+        # 1. NHL 3-way regulation line rejection (< 0.995 implied prob sum) vs valid 2-way devigging
+        self.assertAlmostEqual(devig_two_way_ml(-110, -110) or 0.0, 0.5, places=6)
+        self.assertIsNone(devig_two_way_ml(+130, +160))
+
+        df_base = self.df.copy()
+        df_base["game_id"] = [f"2026_espn_{10000 + i}" for i in range(len(df_base))]
+        rng = np.random.default_rng(17)
+        df_base["past_close_spread_home"] = rng.uniform(-10.0, 10.0, size=len(df_base))
+        df_base["past_close_total"] = rng.uniform(132.0, 158.0, size=len(df_base))
+        df_base["past_close_p_home"] = rng.uniform(0.22, 0.78, size=len(df_base))
+
+        # 2. Strict prefix-invariance: mutating scores, pace, AND closing lines on/after cutoff changes <= cutoff by 0.0
+        cutoff_date = str(sorted(df_base["game_date"].unique())[-6])
+        df_mut = df_base.copy()
+        fut_mask = df_mut["game_date"] >= cutoff_date
+        df_mut.loc[fut_mask, "home_score"] = 145.0
+        df_mut.loc[fut_mask, "away_score"] = 25.0
+        df_mut.loc[fut_mask, "actual_pace"] = 90.0
+        df_mut.loc[fut_mask, "past_close_spread_home"] = -32.0
+        df_mut.loc[fut_mask, "past_close_total"] = 205.0
+
+        f1, _ = compute_3sig_kalman_features(df_base, "NCAAB", cache_dir="/tmp/nonexistent_k3_cache_test")
+        f2, _ = compute_3sig_kalman_features(df_mut, "NCAAB", cache_dir="/tmp/nonexistent_k3_cache_test")
+        k3_cols = [c for c in f1.columns if c.startswith("k3_")]
+        self.assertGreaterEqual(len(k3_cols), 13)
+        le_mask = df_base["game_date"] <= cutoff_date
+        for col in k3_cols:
+            np.testing.assert_allclose(f1.loc[le_mask, col], f2.loc[le_mask, col], atol=1e-9)
+
+        # 3. Bit-for-bit live-serving parity (seen teams AND brand-new unseen team)
+        last_date = str(df_base["game_date"].max())
+        prefix = df_base[df_base["game_date"] < last_date].copy()
+        _, state = compute_3sig_kalman_features(prefix, "NCAAB", cache_dir="/tmp/nonexistent_k3_cache_test")
+        last_row = f1[f1["game_date"] == last_date].iloc[0]
+        live_k3 = state.predict_matchup(
+            away=str(last_row["away_team"]),
+            home=str(last_row["home_team"]),
+            neutral_site=bool(int(last_row["neutral_site"])),
+            home_conf=str(last_row["home_conf"]),
+            away_conf=str(last_row["away_conf"]),
+        )
+        for col in k3_cols:
+            self.assertAlmostEqual(live_k3[col], float(last_row[col]), places=8)
+
+        # 4. Offline resilience when past_close_* columns & disk cache are both absent
+        df_no_odds = df_base.drop(columns=["past_close_spread_home", "past_close_total", "past_close_p_home"])
+        f_off, st_off = compute_3sig_kalman_features(df_no_odds, "NCAAB", cache_dir="/tmp/nonexistent_k3_cache_test")
+        for col in k3_cols:
+            self.assertTrue(np.all(np.isfinite(f_off[col].to_numpy(dtype=float))), f"Non-finite {col} offline")
+        live_off = st_off.predict_matchup(away="BRAND_NEW_A", home="Team_01", neutral_site=False)
+        for col in k3_cols:
+            self.assertTrue(np.isfinite(live_off[col]))
+
 
 class TestMakerCLVAndMatchedTracking(unittest.TestCase):
     def test_extract_maker_clv_and_arena_summaries(self) -> None:

@@ -116,6 +116,21 @@ def run_morning_refresh_and_grade() -> dict[str, Any]:
         except Exception as exc:
             summary["errors"].append(f"{lbl}: {exc}")
 
+    # Free incremental refresh of strictly completed past games' ESPN closing lines
+    try:
+        from betting_analyst.past_close_odds import refresh_past_close_odds
+
+        pco_counts: dict[str, int] = {}
+        for pco_sp in ("NBA", "NHL", "NCAAB", "NCAAF"):
+            try:
+                res_pco = refresh_past_close_odds(pco_sp, max_fetch=120, pause_s=0.15)
+                pco_counts[pco_sp] = int(res_pco.get("fetched", 0))
+            except Exception as exc:
+                summary["errors"].append(f"past_close_{pco_sp}: {exc}")
+        summary["past_close_refreshed"] = pco_counts
+    except Exception as exc:
+        summary["errors"].append(f"past_close_odds: {exc}")
+
     for sp in SUPPORTED_SPORTS:
         ldg = default_ledger_path(sp)
         if ldg.exists():

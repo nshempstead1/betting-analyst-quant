@@ -106,10 +106,10 @@ SPORT_SERIES_MAP: dict[str, str] = {
 
 DEFAULT_SPORT_CONFIGS: dict[str, Path] = {
     "NFL": DEFAULT_CONFIGS_DIR / "nfl_v6.json",
-    "NBA": DEFAULT_CONFIGS_DIR / "nba_v7.json",
-    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v7.json",
-    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v11.json",
-    "NCAAF": DEFAULT_CONFIGS_DIR / "ncaaf_v3.json",
+    "NBA": DEFAULT_CONFIGS_DIR / "nba_v8.json",
+    "NHL": DEFAULT_CONFIGS_DIR / "nhl_v8.json",
+    "NCAAB": DEFAULT_CONFIGS_DIR / "ncaab_v12.json",
+    "NCAAF": DEFAULT_CONFIGS_DIR / "ncaaf_v4.json",
 }
 
 SPORT_CACHE_FILES: dict[str, str] = {
@@ -733,6 +733,7 @@ def _build_latest_sport_state(
     config: dict[str, Any],
     *,
     precomputed_kalman_state: Any = None,
+    precomputed_k3_state: Any = None,
 ) -> dict[str, Any]:
     """Compute up-to-date post-last-night team ratings, Ridge models & rolling snapshots for any sport."""
     s = sport.strip().upper()
@@ -1151,6 +1152,25 @@ def _build_latest_sport_state(
                 else None
             )
         ),
+        "k3_state": (
+            precomputed_k3_state
+            if precomputed_k3_state is not None
+            else (
+                (
+                    lambda: __import__(
+                        "betting_analyst.ncaab_challengers", fromlist=["compute_3sig_kalman_features"]
+                    ).compute_3sig_kalman_features(df, s, cache_dir=DEFAULT_CACHE_DIR, overrides=config.get("k3_kalman"))[1]
+                )()
+                if (
+                    len(df) >= 2
+                    and any(
+                        str(c).startswith("k3_")
+                        for c in (list(config.get("features") or []) + list(config.get("total_features") or []))
+                    )
+                )
+                else None
+            )
+        ),
     }
 
 
@@ -1267,6 +1287,18 @@ def _project_sport_matchup(
     if kalman_state is not None:
         row.update(
             kalman_state.predict_matchup(
+                away=away,
+                home=home,
+                neutral_site=neutral_site,
+                home_conf=str(h_snap.get("conf", "")),
+                away_conf=str(a_snap.get("conf", "")),
+            )
+        )
+
+    k3_state = state.get("k3_state")
+    if k3_state is not None:
+        row.update(
+            k3_state.predict_matchup(
                 away=away,
                 home=home,
                 neutral_site=neutral_site,

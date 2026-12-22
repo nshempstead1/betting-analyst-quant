@@ -342,14 +342,17 @@ def record_results(games, at, market_scores=None):
 
 def main():
     import shutil
+    from betting_analyst import past_close_odds
+
     cache = STATE/"cache"
     cache.mkdir(parents=True,exist_ok=True)
-    for pattern in ("*_games.csv","*_latest_state.json","pregame*.json"):
+    for pattern in ("*_games.csv","*_latest_state.json","pregame*.json","past_close_odds_*.jsonl"):
         for src in paper.DEFAULT_CACHE_DIR.glob(pattern):
             dest = cache/src.name
             if not dest.exists() or dest.stat().st_mtime < src.stat().st_mtime:
                 shutil.copy2(src,dest)
     paper.DEFAULT_CACHE_DIR = cache
+    past_close_odds.DEFAULT_CACHE_DIR = cache
     games, errors = [], []
     for sport in SPORTS:
         try:

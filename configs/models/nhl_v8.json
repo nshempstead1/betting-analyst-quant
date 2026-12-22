@@ -1,7 +1,7 @@
 {
-  "model_version": "nhl_v7",
+  "model_version": "nhl_v8",
   "sport": "NHL",
-  "description": "NHL v7: Cross-pollinated v6 + Sport Kalman + Claude margin_clip_sigma=2.5 + OpenAI xgb_reg_lambda=42 (OOS -0.00016 LL, -0.00007 Brier, Fav/Dog bias +-0.1pp across 2,916 games)",
+  "description": "NHL v8: v7 + 3-Signal Sequential Covariance Kalman (Score + xG + Past-Close-Line + Score-Luck Fade); OOS 3,207 games: LL 0.66868->0.66727 (-0.00141), Brier 0.23815->0.23747, ECE 0.0155->0.0141, Margin MAE 2.078->2.074",
   "elo": {
     "k_factor": 10.0,
     "home_advantage": 32.0,
@@ -71,7 +71,17 @@
     "xg_luck_diff_home",
     "kalman_net_diff",
     "kalman_var",
-    "kalman_prob_home"
+    "kalman_prob_home",
+    "k3_sc_m",
+    "k3_sc_sd",
+    "k3_sc_z",
+    "k3_ef_m",
+    "k3_ef_z",
+    "k3_ln_m",
+    "k3_ln_sd",
+    "k3_ln_z",
+    "k3_luck_fade",
+    "k3_prob_home"
   ],
   "ensemble": {
     "logistic_cs": [

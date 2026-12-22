@@ -582,6 +582,14 @@ class ConfigurableEnsemble:
             from betting_analyst.ncaab_challengers import compute_sport_kalman_features
 
             work, _ = compute_sport_kalman_features(work, self.sport, overrides=self.config.get("kalman"))
+        if (
+            len(work) >= 2
+            and any(str(c).startswith("k3_") and c not in work.columns for c in all_req)
+            and {"home_team", "away_team", "home_score", "away_score"}.issubset(work.columns)
+        ):
+            from betting_analyst.ncaab_challengers import compute_3sig_kalman_features
+
+            work, _ = compute_3sig_kalman_features(work, self.sport, overrides=self.config.get("k3_kalman"))
         cols = [c for c in requested if c in work.columns]
         if not cols:
             raise ValueError(f"None of the configured features for {self.model_version} exist in dataset.")
@@ -927,6 +935,14 @@ def evaluate_config_walk_forward(
         from betting_analyst.ncaab_challengers import compute_sport_kalman_features
 
         work, _ = compute_sport_kalman_features(work, sport, overrides=config.get("kalman"))
+    if (
+        len(work) >= 20
+        and any(str(c).startswith("k3_") and c not in work.columns for c in req_all)
+        and {"home_team", "away_team", "home_score", "away_score"}.issubset(work.columns)
+    ):
+        from betting_analyst.ncaab_challengers import compute_3sig_kalman_features
+
+        work, _ = compute_3sig_kalman_features(work, sport, overrides=config.get("k3_kalman"))
     if "home_prior_games" in work.columns and "away_prior_games" in work.columns:
         eval_eligible = (work["home_prior_games"] >= 4) & (work["away_prior_games"] >= 4)
     else:

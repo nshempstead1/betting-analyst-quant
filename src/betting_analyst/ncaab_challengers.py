@@ -438,6 +438,527 @@ def compute_sport_kalman_features(
     return out, state
 
 
+# ---------------------------------------------------------------------------
+# 1b. 3-Signal Sequential Covariance Kalman (Score + Efficiency + Past-Close-Line)
+# ---------------------------------------------------------------------------
+class CovKalman:
+    """Day-batched sequential least-squares Kalman filter with full covariance matrix."""
+
+    def __init__(self, capacity: int = 1024) -> None:
+        self.cap = max(128, int(capacity))
+        self.mean = np.zeros(self.cap, dtype=np.float64)
+        self.cov = np.zeros((self.cap, self.cap), dtype=np.float64, order="F")
+        self.ids: dict[Any, int] = {}
+
+    def _grow(self, needed: int) -> None:
+        if needed <= self.cap:
+            return
+        nc = max(self.cap * 2, needed + 128)
+        nm = np.zeros(nc, dtype=np.float64)
+        nm[: self.cap] = self.mean
+        ncv = np.zeros((nc, nc), dtype=np.float64, order="F")
+        ncv[: self.cap, : self.cap] = self.cov
+        self.mean, self.cov, self.cap = nm, ncv, nc
+
+    def add(self, key: Any, mu: float, prec: float) -> int:
+        if key not in self.ids:
+            i = len(self.ids)
+            self._grow(i + 1)
+            self.ids[key] = i
+            self.mean[i] = float(mu)
+            self.cov[i, i] = 1.0 / max(1e-6, float(prec))
+        return self.ids[key]
+
+    def drift(self, keys: set[Any], q: float) -> None:
+        if q <= 0.0:
+            return
+        for k in keys:
+            i = self.ids.get(k)
+            if i is not None:
+                self.cov[i, i] += q
+
+    def carryover(self, keys: set[Any], keep: float, target_var: float) -> None:
+        for k in keys:
+            i = self.ids.get(k)
+            if i is None:
+                continue
+            self.mean[i] *= keep
+            self.cov[i, :] *= keep
+            self.cov[:, i] *= keep
+            self.cov[i, i] += (1.0 - keep * keep) * target_var
+
+    def predict(self, entries: Sequence[tuple[int, float]]) -> tuple[float, float]:
+        mu = 0.0
+        idxs = [i for i, _ in entries]
+        ws = np.array([w for _, w in entries], dtype=np.float64)
+        for i, w in entries:
+            mu += w * self.mean[i]
+        sub = self.cov[np.ix_(idxs, idxs)]
+        var = float(ws @ sub @ ws)
+        return mu, max(0.0, var)
+
+    def update(self, entries: Sequence[tuple[int, float]], y: float, obs_var: float) -> None:
+        n = len(self.ids)
+        mu, p_var = self.predict(entries)
+        s = p_var + obs_var
+        if s <= 1e-12:
+            return
+        innov = float(y) - mu
+        p_vec = np.zeros(n, dtype=np.float64)
+        for i, w in entries:
+            p_vec += w * self.cov[:n, i]
+        k_vec = p_vec / s
+        self.mean[:n] += k_vec * innov
+        dger(-1.0 / s, p_vec, p_vec, a=self.cov[:n, :n], overwrite_a=1)
+
+
+THREE_SIG_KALMAN_SPECS: dict[str, dict[str, dict[str, Any]]] = {
+    "NBA": {
+        "score": dict(hca=2.6, obs_sd=12.6, q_game=0.45, init_sd=5.5, carry=0.68, tot_base=224.0, tot_sd=17.5, q_tot=0.55, init_tot_sd=5.5, use_conf=False),
+        "eff":   dict(hca=2.5, obs_sd=12.2, q_game=0.42, init_sd=5.2, carry=0.68, tot_base=224.0, tot_sd=16.5, q_tot=0.50, init_tot_sd=5.2, use_conf=False),
+        "line":  dict(hca=2.6, obs_sd=3.4,  q_game=0.55, init_sd=5.5, carry=0.70, tot_base=224.0, tot_sd=4.5,  q_tot=0.65, init_tot_sd=5.5, use_conf=False),
+    },
+    "NHL": {
+        "score": dict(hca=0.22, obs_sd=2.35, q_game=0.008, init_sd=0.45, carry=0.62, tot_base=6.1, tot_sd=2.25, q_tot=0.010, init_tot_sd=0.45, use_conf=False),
+        "eff":   dict(hca=0.18, obs_sd=1.15, q_game=0.006, init_sd=0.35, carry=0.65, tot_base=5.8, tot_sd=1.20, q_tot=0.008, init_tot_sd=0.35, use_conf=False),
+        "line":  dict(hca=0.22, obs_sd=0.32, q_game=0.012, init_sd=0.45, carry=0.68, tot_base=6.1, tot_sd=0.38, q_tot=0.015, init_tot_sd=0.45, use_conf=False),
+    },
+    "NFL": {
+        "score": dict(hca=1.8,  obs_sd=13.5, q_game=1.10,   init_sd=5.0,  carry=0.55, tot_base=44.5, tot_sd=13.5, q_tot=1.10,   init_tot_sd=5.0,  use_conf=False),
+        "eff":   dict(hca=0.03, obs_sd=0.22, q_game=0.0005, init_sd=0.10, carry=0.55, tot_base=0.0,  tot_sd=0.22, q_tot=0.0005, init_tot_sd=0.10, use_conf=False),
+        "line":  dict(hca=1.8,  obs_sd=2.2,  q_game=1.20,   init_sd=5.0,  carry=0.60, tot_base=44.5, tot_sd=2.8,  q_tot=1.20,   init_tot_sd=5.0,  use_conf=False),
+    },
+    "NCAAB": {
+        "score": dict(hca=3.4, obs_sd=11.0, q_game=0.75, init_sd=9.5,  carry=0.70, tot_base=144.0, tot_sd=17.5, q_tot=0.80, init_tot_sd=7.5, use_conf=True),
+        "eff":   dict(hca=4.5, obs_sd=14.5, q_game=1.10, init_sd=12.5, carry=0.70, tot_base=205.0, tot_sd=21.0, q_tot=1.10, init_tot_sd=9.5, use_conf=True),
+        "line":  dict(hca=3.4, obs_sd=2.8,  q_game=0.95, init_sd=9.5,  carry=0.72, tot_base=144.0, tot_sd=4.2,  q_tot=0.95, init_tot_sd=7.5, use_conf=True),
+    },
+    "NCAAF": {
+        "score": dict(hca=2.6,  obs_sd=15.5, q_game=1.80,   init_sd=13.0, carry=0.65, tot_base=54.0, tot_sd=17.0, q_tot=1.80,   init_tot_sd=8.0,  use_conf=False),
+        "eff":   dict(hca=0.05, obs_sd=0.35, q_game=0.0015, init_sd=0.22, carry=0.65, tot_base=0.15, tot_sd=0.35, q_tot=0.0015, init_tot_sd=0.15, use_conf=False),
+        "line":  dict(hca=2.6,  obs_sd=3.0,  q_game=2.20,   init_sd=13.0, carry=0.70, tot_base=54.0, tot_sd=4.0,  q_tot=2.20,   init_tot_sd=8.0,  use_conf=False),
+    },
+}
+
+
+def _extract_k3_signal_targets(df: pd.DataFrame, sport: str, sig: str) -> tuple[np.ndarray, np.ndarray]:
+    """Extract strictly post-game observation targets (margin, total) for a 3-Signal Kalman channel."""
+    n = len(df)
+
+    def _col(name: str) -> np.ndarray:
+        if name not in df.columns:
+            return np.full(n, np.nan, dtype=np.float64)
+        return pd.to_numeric(df[name], errors="coerce").to_numpy(dtype=np.float64)
+
+    hs = _col("home_score")
+    as_ = _col("away_score")
+    completed = np.isfinite(hs) & np.isfinite(as_)
+
+    if sig == "score":
+        return np.where(completed, hs - as_, np.nan), np.where(completed, hs + as_, np.nan)
+
+    if sig == "line":
+        sp = _col("past_close_spread_home")
+        tot = _col("past_close_total")
+        if sport == "NHL":
+            cp = _col("past_close_p_home")
+            valid = completed & np.isfinite(cp) & (cp > 0.05) & (cp < 0.95)
+            m = np.full(n, np.nan, dtype=np.float64)
+            if np.any(valid):
+                from scipy.stats import norm
+
+                m[valid] = norm.ppf(np.clip(cp[valid], 0.05, 0.95)) * 2.35
+            return m, np.where(completed, tot, np.nan)
+        return np.where(completed, -sp, np.nan), np.where(completed, tot, np.nan)
+
+    # Efficiency channel (strictly per-game raw efficiency observed AFTER the game completes)
+    if sport == "NBA":
+        ho = _col("raw_game_ortg_home")
+        ao = _col("raw_game_ortg_away")
+        return np.where(completed, ho - ao, np.nan), np.where(completed, ho + ao, np.nan)
+    if sport == "NHL":
+        hxg = _col("raw_game_xg_home")
+        axg = _col("raw_game_xg_away")
+        return np.where(completed, hxg - axg, np.nan), np.where(completed, hxg + axg, np.nan)
+    if sport == "NFL":
+        he = _col("raw_clean_epa_home")
+        ae = _col("raw_clean_epa_away")
+        return np.where(completed, he - ae, np.nan), np.where(completed, he + ae, np.nan)
+    if sport == "NCAAB":
+        pace = _col("actual_pace")
+        valid = completed & np.isfinite(pace) & (pace > 45.0) & (pace < 95.0)
+        safe_pace = np.where(valid, pace, 70.0)
+        ho = np.where(valid, 100.0 * hs / safe_pace, np.nan)
+        ao = np.where(valid, 100.0 * as_ / safe_pace, np.nan)
+        return ho - ao, ho + ao
+    if sport == "NCAAF":
+        hp = _col("raw_game_ppa_home")
+        ap = _col("raw_game_ppa_away")
+        return np.where(completed, hp - ap, np.nan), np.where(completed, hp + ap, np.nan)
+    return np.full(n, np.nan, dtype=np.float64), np.full(n, np.nan, dtype=np.float64)
+
+
+@dataclass
+class _CovKalmanChannelState:
+    spec: dict[str, Any]
+    use_conf: bool
+    kf_m: CovKalman
+    kf_t: CovKalman
+    hca_m: int
+    base_t: int
+    cur_season: int | None
+    team_last_conf: dict[str, str]
+
+    def _predict_linear_ro(
+        self,
+        kf: CovKalman,
+        terms: Sequence[tuple[Any, float, bool, float]],
+        q_drift: float,
+    ) -> tuple[float, float]:
+        """Read-only exact prediction matching pre-game drift + new-entity init variance."""
+        known: list[tuple[int, float, bool]] = []
+        unknown_var = 0.0
+        for key, weight, is_team, init_var in terms:
+            idx = kf.ids.get(key)
+            if idx is not None:
+                known.append((idx, weight, is_team))
+            else:
+                unknown_var += (weight * weight) * (init_var + (q_drift if is_team else 0.0))
+
+        mu = 0.0
+        var = unknown_var
+        if known:
+            idxs = [i for i, _, _ in known]
+            ws = np.array([w for _, w, _ in known], dtype=np.float64)
+            for i, w, is_team in known:
+                mu += w * float(kf.mean[i])
+                if is_team:
+                    var += (w * w) * q_drift
+            sub = kf.cov[np.ix_(idxs, idxs)]
+            var += float(ws @ sub @ ws)
+        return mu, max(0.0, var)
+
+    def predict_pair(
+        self,
+        *,
+        away: str,
+        home: str,
+        neutral_site: bool = False,
+        home_conf: str = "",
+        away_conf: str = "",
+    ) -> tuple[float, float, float, float]:
+        spec = self.spec
+        init_var_m = float(spec["init_sd"]) ** 2
+        init_var_t = float(spec["init_tot_sd"]) ** 2
+        conf_var_m = (0.65 * float(spec["init_sd"])) ** 2
+        obs_var_m = float(spec["obs_sd"]) ** 2
+        obs_var_t = float(spec["tot_sd"]) ** 2
+
+        terms_m: list[tuple[Any, float, bool, float]] = [
+            (home, 1.0, True, init_var_m),
+            (away, -1.0, True, init_var_m),
+        ]
+        if not neutral_site:
+            terms_m.append(("__HCA__", 1.0, False, 0.0))
+        if self.use_conf:
+            hc = str(home_conf or "").strip() or self.team_last_conf.get(home, "UNK")
+            ac = str(away_conf or "").strip() or self.team_last_conf.get(away, "UNK")
+            if hc == "nan":
+                hc = self.team_last_conf.get(home, "UNK")
+            if ac == "nan":
+                ac = self.team_last_conf.get(away, "UNK")
+            if hc != ac:
+                terms_m.append(("C:" + hc, 1.0, False, conf_var_m))
+                terms_m.append(("C:" + ac, -1.0, False, conf_var_m))
+
+        terms_t: list[tuple[Any, float, bool, float]] = [
+            ("__BASE__", 1.0, False, 0.0),
+            (home, 1.0, True, init_var_t),
+            (away, 1.0, True, init_var_t),
+        ]
+
+        mu_m, v_m = self._predict_linear_ro(self.kf_m, terms_m, float(spec["q_game"]))
+        mu_t, v_t = self._predict_linear_ro(self.kf_t, terms_t, float(spec["q_tot"]))
+        return mu_m, math.sqrt(obs_var_m + v_m), mu_t, math.sqrt(obs_var_t + v_t)
+
+
+class ThreeSignalKalmanState:
+    """Read-only end-of-history 3-Signal Covariance Kalman state for exact live serving parity."""
+
+    def __init__(
+        self,
+        *,
+        sport: str,
+        score_ch: _CovKalmanChannelState,
+        eff_ch: _CovKalmanChannelState,
+        line_ch: _CovKalmanChannelState,
+    ) -> None:
+        self.sport = sport
+        self.score_ch = score_ch
+        self.eff_ch = eff_ch
+        self.line_ch = line_ch
+
+    def predict_matchup(
+        self,
+        *,
+        away: str,
+        home: str,
+        neutral_site: bool = False,
+        home_conf: str = "",
+        away_conf: str = "",
+    ) -> dict[str, float]:
+        sc_m, sc_sd, sc_t, _ = self.score_ch.predict_pair(
+            away=away, home=home, neutral_site=neutral_site, home_conf=home_conf, away_conf=away_conf
+        )
+        ef_m, ef_sd, _, _ = self.eff_ch.predict_pair(
+            away=away, home=home, neutral_site=neutral_site, home_conf=home_conf, away_conf=away_conf
+        )
+        ln_m, ln_sd, ln_t, _ = self.line_ch.predict_pair(
+            away=away, home=home, neutral_site=neutral_site, home_conf=home_conf, away_conf=away_conf
+        )
+        sc_z = sc_m / max(sc_sd, 1e-4)
+        ef_z = ef_m / max(ef_sd, 1e-4)
+        ln_z = ln_m / max(ln_sd, 1e-4)
+        prob_h = float(np.clip(ndtr(sc_z), 1e-4, 1.0 - 1e-4))
+        return {
+            "k3_sc_m": float(sc_m),
+            "k3_sc_sd": float(sc_sd),
+            "k3_sc_z": float(sc_z),
+            "k3_sc_t": float(sc_t),
+            "k3_ef_m": float(ef_m),
+            "k3_ef_sd": float(ef_sd),
+            "k3_ef_z": float(ef_z),
+            "k3_ln_m": float(ln_m),
+            "k3_ln_sd": float(ln_sd),
+            "k3_ln_z": float(ln_z),
+            "k3_ln_t": float(ln_t),
+            "k3_luck_fade": float(sc_m - ln_m),
+            "k3_prob_home": prob_h,
+        }
+
+
+def _run_cov_kalman_channel(
+    d: pd.DataFrame,
+    sport: str,
+    sig: str,
+    spec: dict[str, Any],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, _CovKalmanChannelState]:
+    y_m, y_t = _extract_k3_signal_targets(d, sport, sig)
+    n = len(d)
+    pred_m = np.zeros(n, dtype=np.float64)
+    pred_m_sd = np.full(n, float(spec["obs_sd"]), dtype=np.float64)
+    pred_t = np.full(n, float(spec["tot_base"]), dtype=np.float64)
+    pred_t_sd = np.full(n, float(spec["tot_sd"]), dtype=np.float64)
+
+    cap = 1536 if sport == "NCAAB" else 1024
+    kf_m = CovKalman(capacity=cap)
+    kf_t = CovKalman(capacity=cap)
+
+    hca_m = kf_m.add("__HCA__", float(spec["hca"]), 1.0 / max(0.01, (0.35 * max(abs(float(spec["hca"])), 0.05)) ** 2))
+    base_t = kf_t.add("__BASE__", float(spec["tot_base"]), 1.0 / max(0.01, (0.15 * max(abs(float(spec["tot_base"])), 1.0)) ** 2))
+
+    team_keys_m: set[str] = set()
+    team_keys_t: set[str] = set()
+    conf_keys_m: set[str] = set()
+    team_last_conf: dict[str, str] = {}
+
+    use_conf = bool(spec.get("use_conf", False)) and ("home_conf" in d.columns) and ("away_conf" in d.columns)
+    init_prec_m = 1.0 / (float(spec["init_sd"]) ** 2)
+    init_prec_t = 1.0 / (float(spec["init_tot_sd"]) ** 2)
+    conf_prec_m = 1.0 / ((0.65 * float(spec["init_sd"])) ** 2)
+    obs_var_m = float(spec["obs_sd"]) ** 2
+    obs_var_t = float(spec["tot_sd"]) ** 2
+    q_game = float(spec["q_game"])
+    q_tot = float(spec["q_tot"])
+    carry = float(spec["carry"])
+
+    dates = d["game_date"].astype(str).str[:10].to_numpy() if "game_date" in d.columns else np.arange(n).astype(str)
+    if "season" in d.columns and d["season"].notna().any():
+        seasons = pd.to_numeric(d["season"], errors="coerce").ffill().bfill().fillna(2025).astype(int).to_numpy()
+    else:
+        seasons = np.full(n, 2025, dtype=int)
+    homes = d["home_team"].astype(str).to_numpy()
+    aways = d["away_team"].astype(str).to_numpy()
+    neuts = (
+        pd.to_numeric(d["neutral_site"], errors="coerce").fillna(0).astype(int).to_numpy()
+        if "neutral_site" in d.columns
+        else np.zeros(n, dtype=int)
+    )
+    hconfs = d["home_conf"].fillna("UNK").astype(str).to_numpy() if use_conf else None
+    aconfs = d["away_conf"].fillna("UNK").astype(str).to_numpy() if use_conf else None
+
+    cur_season: int | None = None
+    i = 0
+    while i < n:
+        day = dates[i]
+        j = i
+        while j < n and dates[j] == day:
+            j += 1
+        s_day = int(seasons[i])
+        if cur_season is not None and s_day != cur_season:
+            kf_m.carryover(team_keys_m, carry, float(spec["init_sd"]) ** 2)
+            kf_t.carryover(team_keys_t, carry, float(spec["init_tot_sd"]) ** 2)
+            if use_conf:
+                kf_m.carryover(conf_keys_m, min(0.90, carry + 0.15), (0.65 * float(spec["init_sd"])) ** 2)
+        cur_season = s_day
+
+        # Step 1: Register new entities & apply pre-game random-walk drift for teams playing on day d
+        day_teams_m: set[str] = set()
+        day_teams_t: set[str] = set()
+        for idx in range(i, j):
+            ht, at = homes[idx], aways[idx]
+            if ht not in team_keys_m:
+                kf_m.add(ht, 0.0, init_prec_m)
+                kf_t.add(ht, 0.0, init_prec_t)
+                team_keys_m.add(ht)
+                team_keys_t.add(ht)
+            if at not in team_keys_m:
+                kf_m.add(at, 0.0, init_prec_m)
+                kf_t.add(at, 0.0, init_prec_t)
+                team_keys_m.add(at)
+                team_keys_t.add(at)
+            day_teams_m.add(ht)
+            day_teams_m.add(at)
+            day_teams_t.add(ht)
+            day_teams_t.add(at)
+            if use_conf and hconfs is not None and aconfs is not None:
+                hc_raw = hconfs[idx] if (hconfs[idx] and hconfs[idx] != "nan") else "UNK"
+                ac_raw = aconfs[idx] if (aconfs[idx] and aconfs[idx] != "nan") else "UNK"
+                team_last_conf[ht] = hc_raw
+                team_last_conf[at] = ac_raw
+                hc_k = "C:" + hc_raw
+                ac_k = "C:" + ac_raw
+                if hc_k not in conf_keys_m:
+                    kf_m.add(hc_k, 0.0, conf_prec_m)
+                    conf_keys_m.add(hc_k)
+                if ac_k not in conf_keys_m:
+                    kf_m.add(ac_k, 0.0, conf_prec_m)
+                    conf_keys_m.add(ac_k)
+
+        kf_m.drift(day_teams_m, q_game)
+        kf_t.drift(day_teams_t, q_tot)
+
+        # Step 2: Predict ALL games on day d strictly BEFORE any day d update (zero leakage)
+        day_entries_m: list[list[tuple[int, float]]] = []
+        day_entries_t: list[list[tuple[int, float]]] = []
+        for idx in range(i, j):
+            ht, at, neu = homes[idx], aways[idx], neuts[idx]
+            em: list[tuple[int, float]] = [(kf_m.ids[ht], 1.0), (kf_m.ids[at], -1.0)]
+            if not neu:
+                em.append((hca_m, 1.0))
+            if use_conf and hconfs is not None and aconfs is not None:
+                hc_raw = hconfs[idx] if (hconfs[idx] and hconfs[idx] != "nan") else "UNK"
+                ac_raw = aconfs[idx] if (aconfs[idx] and aconfs[idx] != "nan") else "UNK"
+                if hc_raw != ac_raw:
+                    em.append((kf_m.ids["C:" + hc_raw], 1.0))
+                    em.append((kf_m.ids["C:" + ac_raw], -1.0))
+            et: list[tuple[int, float]] = [(base_t, 1.0), (kf_t.ids[ht], 1.0), (kf_t.ids[at], 1.0)]
+            mu_m, v_m = kf_m.predict(em)
+            mu_t, v_t = kf_t.predict(et)
+            pred_m[idx] = mu_m
+            pred_m_sd[idx] = math.sqrt(obs_var_m + v_m)
+            pred_t[idx] = mu_t
+            pred_t_sd[idx] = math.sqrt(obs_var_t + v_t)
+            day_entries_m.append(em)
+            day_entries_t.append(et)
+
+        # Step 3: Update ALL completed games on day d AFTER predictions are recorded
+        for k_loc, idx in enumerate(range(i, j)):
+            if math.isfinite(y_m[idx]):
+                ym_val = float(y_m[idx])
+                if sig == "score":
+                    cap_m = 3.5 * float(spec["obs_sd"])
+                    ym_val = cap_m * math.tanh(ym_val / cap_m)
+                kf_m.update(day_entries_m[k_loc], ym_val, obs_var_m)
+            if math.isfinite(y_t[idx]):
+                kf_t.update(day_entries_t[k_loc], float(y_t[idx]), obs_var_t)
+
+        i = j
+
+    ch_state = _CovKalmanChannelState(
+        spec=spec,
+        use_conf=use_conf,
+        kf_m=kf_m,
+        kf_t=kf_t,
+        hca_m=hca_m,
+        base_t=base_t,
+        cur_season=cur_season,
+        team_last_conf=team_last_conf,
+    )
+    return pred_m, pred_m_sd, pred_t, pred_t_sd, ch_state
+
+
+def compute_3sig_kalman_features(
+    df: pd.DataFrame,
+    sport: str,
+    *,
+    cache_dir: Any = None,
+    overrides: dict[str, Any] | None = None,
+) -> tuple[pd.DataFrame, ThreeSignalKalmanState]:
+    """Attach strictly day-batched zero-leakage 3-Signal Covariance Kalman (`k3_*`) features.
+
+    Channels:
+      1. `score`: score margin & total with Huber blowout damping (`3.5 * obs_sd * tanh(...)`).
+      2. `eff`: raw per-game efficiency (ORtg/xG/EPA/PPA/Pace-adjusted scoring).
+      3. `line`: strictly past completed games' closing lines (NEVER current day's odds).
+      4. `k3_luck_fade = k3_sc_m - k3_ln_m`: fades teams running hot above sharp-line strength.
+    """
+    from betting_analyst.past_close_odds import attach_past_close_columns
+
+    s = sport.strip().upper()
+    base_specs = THREE_SIG_KALMAN_SPECS.get(s, THREE_SIG_KALMAN_SPECS["NBA"])
+    specs: dict[str, dict[str, Any]] = {k: dict(v) for k, v in base_specs.items()}
+    if overrides:
+        for ch_name, ch_ovr in overrides.items():
+            if ch_name in specs and isinstance(ch_ovr, dict):
+                specs[ch_name].update(ch_ovr)
+
+    work = attach_past_close_columns(df, s, cache_dir=cache_dir)
+    orig_index = work.index
+    sort_cols = [c for c in ("game_date", "game_id") if c in work.columns]
+    if sort_cols:
+        order = work.sort_values(sort_cols, kind="mergesort").index.to_numpy()
+    else:
+        order = np.arange(len(work))
+    d = work.loc[order].reset_index(drop=True)
+
+    sc_m, sc_sd, sc_t, _, sc_state = _run_cov_kalman_channel(d, s, "score", specs["score"])
+    ef_m, ef_sd, _, _, ef_state = _run_cov_kalman_channel(d, s, "eff", specs["eff"])
+    ln_m, ln_sd, ln_t, _, ln_state = _run_cov_kalman_channel(d, s, "line", specs["line"])
+
+    sc_z = sc_m / np.maximum(sc_sd, 1e-4)
+    ef_z = ef_m / np.maximum(ef_sd, 1e-4)
+    ln_z = ln_m / np.maximum(ln_sd, 1e-4)
+    prob_h = np.clip(ndtr(sc_z), 1e-4, 1.0 - 1e-4)
+
+    out = df.copy()
+    for col_name, arr in (
+        ("k3_sc_m", sc_m),
+        ("k3_sc_sd", sc_sd),
+        ("k3_sc_z", sc_z),
+        ("k3_sc_t", sc_t),
+        ("k3_ef_m", ef_m),
+        ("k3_ef_sd", ef_sd),
+        ("k3_ef_z", ef_z),
+        ("k3_ln_m", ln_m),
+        ("k3_ln_sd", ln_sd),
+        ("k3_ln_z", ln_z),
+        ("k3_ln_t", ln_t),
+        ("k3_luck_fade", sc_m - ln_m),
+        ("k3_prob_home", prob_h),
+    ):
+        s_vals = pd.Series(arr, index=order)
+        out[col_name] = s_vals.reindex(orig_index).to_numpy(dtype=np.float64)
+
+    state = ThreeSignalKalmanState(
+        sport=s,
+        score_ch=sc_state,
+        eff_ch=ef_state,
+        line_ch=ln_state,
+    )
+    return out, state
+
+
 class OpenAIKalmanNCAAB:
     """Live point-in-time `openai_ncaab_kalman_v3` (OpenAI Kalman + Claude pace-scaled heteroscedastic SD + regularized temp)."""
 

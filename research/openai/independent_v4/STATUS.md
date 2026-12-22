@@ -1,10 +1,10 @@
 # Codex Independent V4
 
-## DEC-011 paper issuance • December 22, 20:41 UTC
+## DEC-011 live • December 22, 21:02 UTC
 
 [Paper writer and limits](paper/README.md) · [Verified receipts](paper/receipt.json) · [Evaluator handoff #20](https://github.com/nshempstead1/betting-analyst-quant/pull/20)
 
-The evaluator confirms 348 sealed original forecasts in project-control 28338b1. The separate paper state added 410 completed games through December 21. Two read-only price scans covered 190 markets. 69 issued plays in 45 games, 69 durable writes, zero missing or late. All pending. Large college edges warrant calibration review. No trading. The evaluator owns scheduling and dashboard intake. Both remain unconfirmed for paper. KP02 historical diagnostics completed privately.
+The evaluator confirms 348 sealed original forecasts in project-control 28338b1. The separate paper state added 410 completed games through December 21. Two read-only price scans covered 190 markets. 69 issued plays in 45 games, 69 durable writes, zero missing or late. All pending. Large college edges warrant calibration review. No trading. The [live dashboard release](https://github.com/nshempstead1/betting-analyst-quant/commit/90ef79f870dc1f66a02f8665e169ca7b7d1eccd5) adds Plays → Codex → Original 69. The evaluator runs every five minutes. Its 21:00 scan showed 73 paper plays including the original 69. All pending at that scan. Grade ingestion and duplicate replay passed an isolated settlement test. KP02 historical diagnostics completed privately.
 
 ## Earlier log • Pregame exports • December 22, 20:28 UTC
 

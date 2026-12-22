@@ -98,10 +98,32 @@ class TestSportsDataIOIsolation(unittest.TestCase):
                 load_verified_discovery_records([p_rep], purpose="backtesting")
 
     def test_discovery_fetcher_never_falls_back_to_trial_key(self) -> None:
-        with patch.dict(os.environ, {"SPORTSDATAIO_API_KEY": "trial-key-should-not-be-used"}, clear=True):
-            with self.assertRaises(RuntimeError) as ctx:
-                fetch_discovery_lab_json("https://api.sportsdata.io/v3/nba/scores/json/GamesByDate/2025-12-15")
-            self.assertIn("SPORTSDATAIO_DISCOVERY_API_KEY", str(ctx.exception))
+        from betting_analyst.sportsdataio_isolated import load_discovery_lab_key
+        with tempfile.TemporaryDirectory() as td:
+            missing_env = pathlib.Path(td) / "missing.env"
+            with patch.dict(os.environ, {"SPORTSDATAIO_API_KEY": "trial-key-should-not-be-used"}, clear=True):
+                self.assertIsNone(load_discovery_lab_key("NBA", env_path=missing_env))
+                with self.assertRaises(RuntimeError) as ctx:
+                    fetch_discovery_lab_json(
+                        "https://api.sportsdata.io/v3/nba/scores/json/GamesByDate/2025-12-15",
+                        sport="NBA",
+                        env_path=missing_env,
+                    )
+                self.assertIn("Discovery Lab API key", str(ctx.exception))
+
+            # Per-sport keys load cleanly from isolated discovery env file
+            disc_env = pathlib.Path(td) / "discovery.env"
+            disc_env.write_text(
+                "SPORTSDATAIO_DISCOVERY_NFL_KEY=nfl_fake_val\n"
+                "SPORTSDATAIO_DISCOVERY_NBA_KEY=nba_fake_val\n"
+                "SPORTSDATAIO_DISCOVERY_CBB_KEY=cbb_fake_val\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(load_discovery_lab_key("NFL", env_path=disc_env), "nfl_fake_val")
+                self.assertEqual(load_discovery_lab_key("NBA", env_path=disc_env), "nba_fake_val")
+                self.assertEqual(load_discovery_lab_key("NCAAB", env_path=disc_env), "cbb_fake_val")
+                self.assertIsNone(load_discovery_lab_key("NHL", env_path=disc_env))
 
 
 if __name__ == "__main__":

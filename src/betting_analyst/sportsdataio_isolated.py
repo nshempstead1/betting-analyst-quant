@@ -180,23 +180,79 @@ def save_isolated_snapshot(
     return out_path
 
 
+DEFAULT_DISCOVERY_ENV_PATH = pathlib.Path("/etc/polymarket-quant-sportsdataio-discovery.env")
+
+DISCOVERY_SPORT_ENV_VARS: Dict[str, str] = {
+    "NFL": "SPORTSDATAIO_DISCOVERY_NFL_KEY",
+    "NBA": "SPORTSDATAIO_DISCOVERY_NBA_KEY",
+    "NHL": "SPORTSDATAIO_DISCOVERY_NHL_KEY",
+    "CBB": "SPORTSDATAIO_DISCOVERY_CBB_KEY",
+    "NCAAB": "SPORTSDATAIO_DISCOVERY_CBB_KEY",
+    "CFB": "SPORTSDATAIO_DISCOVERY_CFB_KEY",
+    "NCAAF": "SPORTSDATAIO_DISCOVERY_CFB_KEY",
+}
+
+
+def load_discovery_lab_key(
+    sport: str,
+    *,
+    env_path: pathlib.Path = DEFAULT_DISCOVERY_ENV_PATH,
+) -> Optional[str]:
+    """Load a sport-specific Discovery Lab API key from env or root-only discovery env file.
+
+    Intentionally NEVER falls back to the scrambled trial `SPORTSDATAIO_API_KEY`.
+    """
+    sp = str(sport or "").upper().strip()
+    var_name = DISCOVERY_SPORT_ENV_VARS.get(sp)
+    if var_name:
+        val = os.environ.get(var_name, "").strip()
+        if val:
+            return val
+    generic = os.environ.get("SPORTSDATAIO_DISCOVERY_API_KEY", "").strip()
+    if generic:
+        return generic
+    if env_path.exists():
+        found: Dict[str, str] = {}
+        for line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            if s.startswith("export "):
+                s = s[7:].strip()
+            k, v = s.split("=", 1)
+            found[k.strip()] = v.strip().strip('"').strip("'")
+        if var_name and found.get(var_name):
+            return found[var_name]
+        if found.get("SPORTSDATAIO_DISCOVERY_API_KEY"):
+            return found["SPORTSDATAIO_DISCOVERY_API_KEY"]
+    return None
+
+
 def fetch_discovery_lab_json(
     url: str,
     *,
+    sport: Optional[str] = None,
     api_key: Optional[str] = None,
+    env_path: pathlib.Path = DEFAULT_DISCOVERY_ENV_PATH,
     timeout: int = 20,
 ) -> Any:
     """Fetch a read-only JSON endpoint from SportsDataIO Discovery Lab.
 
-    Requires a dedicated Discovery Lab key (`SPORTSDATAIO_DISCOVERY_API_KEY`) —
-    intentionally refuses to fall back to `SPORTSDATAIO_API_KEY` (trial) so
-    scrambled trial data can never silently enter the Discovery Lab store.
+    Requires a dedicated Discovery Lab key (`SPORTSDATAIO_DISCOVERY_<SPORT>_KEY` or
+    `SPORTSDATAIO_DISCOVERY_API_KEY`) — intentionally refuses to fall back to
+    `SPORTSDATAIO_API_KEY` (trial) so scrambled trial data can never silently enter
+    the Discovery Lab store.
     """
-    key = api_key or os.environ.get("SPORTSDATAIO_DISCOVERY_API_KEY", "").strip()
+    key = (api_key or "").strip()
+    if not key and sport:
+        key = load_discovery_lab_key(sport, env_path=env_path) or ""
+    if not key:
+        key = os.environ.get("SPORTSDATAIO_DISCOVERY_API_KEY", "").strip()
     if not key:
         raise RuntimeError(
-            "SPORTSDATAIO_DISCOVERY_API_KEY is not configured. Register for a free "
-            "personal Discovery Lab key at https://discoverylab.sportsdata.io/ "
+            f"Discovery Lab API key for sport={sport or 'ANY'} is not configured. "
+            "Run /root/setup-discovery-lab-keys.sh to store keys in "
+            "/etc/polymarket-quant-sportsdataio-discovery.env "
             "(do NOT reuse the scrambled trial SPORTSDATAIO_API_KEY)."
         )
     req = urllib.request.Request(
@@ -204,6 +260,7 @@ def fetch_discovery_lab_json(
         headers={
             "Ocp-Apim-Subscription-Key": key,
             "User-Agent": "quant-v2-discovery-research/1.0",
+            "Accept": "application/json",
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:

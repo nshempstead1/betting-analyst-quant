@@ -1,6 +1,6 @@
 # Agent Handoffs & Onboarding Instructions (Claude Code & Codex)
 
-**Last Updated (UTC):** `2026-12-22T20:35:00Z`
+**Last Updated (UTC):** `2026-12-22T22:31:00Z`
 
 ---
 
@@ -35,7 +35,7 @@
 2. **SportsDataIO Isolation (STRICTLY ENFORCED):**
    - `/opt/quant-lab-v2/data/sportsdataio_trial/` (`0700 root:root`): **SCRAMBLED TRIAL DATA — FORBIDDEN** from all training, backtesting, production, and holdout pipelines.
    - `/opt/quant-lab-v2/data/sportsdataio_replay/` (`0750 root:quant-lab`): Unscrambled Replay dev/integration snapshots ONLY (blocked from backtesting).
-   - `/opt/quant-lab-v2/data/sportsdataio_discovery/` (`0750 root:quant-lab`): Reserved for real unscrambled Discovery Lab personal historical data once `SPORTSDATAIO_DISCOVERY_API_KEY` is configured (`src/betting_analyst/sportsdataio_isolated.py`).
+   - `/opt/quant-lab-v2/data/sportsdataio_discovery/` (`0750 root:quant-lab`, Parquet `0440`, `manifest.json` verified `18/18` hashes & `422,126` rows as `quant-lab`): **UNSCRAMBLED VERIFIED (`DEC-018`)** personal free Discovery Lab archive covering last completed season (`NFL 2025`, `CFB 2025`, `NBA 2025–26`, `NHL 2025–26`, `CBB 2025–26`). Includes NBA expected player minutes (`28,824` rows, auto-resuming to 100%), NHL projected starting goalies/skaters (`59,714` rows, auto-resuming to 100%), NFL weekly projections (`14,659`) + second-level `Consensus` line movement (`286,987` ticks, auto-resuming to all 285 games), and 100% CBB/CFB Consensus odds. **STRICT FAMILY RULE:** `player_game_projections` is `VENDOR_DERIVED` (`ENHANCED` family ONLY); `game_odds` / `game_odds_line_movement` are `MARKET_PRICE` (`MARKET_INFORMED` / horizon eval ONLY); **NEVER** mix into pure `FUNDAMENTAL` models. See `control/evaluations/SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md`.
 
 ---
 

@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "updated_utc": "2026-12-22T20:00:00Z",
+  "updated_utc": "2026-12-22T22:31:00Z",
   "historical_reconstructed_datasets": {
     "NFL": {
       "path": "/opt/betting-analyst-quant/data/cache/nfl_games.csv",
@@ -150,6 +150,29 @@
     "credential_file": "/etc/polymarket-quant-sportsdataio.env (0600 root:root)",
     "isolated_data_dir": "/opt/quant-lab-v2/data/sportsdataio_trial/ (0700 root:root — DENIED to quant-lab)",
     "isolation_rule": "Trial/scrambled data strictly isolated from production, frozen historical datasets, and prospective holdout."
+  },
+  "sportsdataio_discovery_lab_personal": {
+    "status": "AUTHENTICATED_UNSCRAMBLED_VERIFIED",
+    "published_utc": "2026-12-22T22:29:40Z",
+    "license_scope": "Personal non-commercial free Discovery Lab tier (last completed season per sport); NO redistribution, NO public repo commits, NO web app exposure.",
+    "credential_file": "/etc/polymarket-quant-sportsdataio-discovery.env (0600 root:root — DENIED to quant-lab)",
+    "server_path": "/opt/quant-lab-v2/data/sportsdataio_discovery/",
+    "manifest_path": "/opt/quant-lab-v2/data/sportsdataio_discovery/manifest.json",
+    "permissions": "0750 root:quant-lab (Parquet 0440; 18/18 SHA-256 & row counts independently verified as quant-lab)",
+    "api_base_url": "https://api.sportsdata.io/api/{sport}/{fantasy,odds}/json/",
+    "rate_limit": "~250 calls per rolling 24h per sport key (HTTP 403 quota replenishment); auto-resume cron at /etc/cron.d/quant-v2-discovery-lab-resume (00:15 UTC daily)",
+    "authorized_seasons": {
+      "NFL": "2025 (2025REG+POST; 33 endpoints; 1.000x exact match vs nflverse)",
+      "NBA": "2026 (2025-26; 22 endpoints; unscrambled expected player minutes & Consensus odds)",
+      "NHL": "2026 (2025-26; 21 endpoints; unscrambled projected goalies/skaters & Consensus odds)",
+      "NCAAB": "2026 (2025-26; 20 endpoints; 6,516 games & 5,665 Consensus odds; no InjuredPlayers endpoint)",
+      "NCAAF": "2025 (2025; 23 endpoints; 893 games, stadiums, season stats & 934 Consensus odds; InjuredPlayers 404)"
+    },
+    "total_datasets": 18,
+    "total_rows": 422126,
+    "total_mb": 9.47,
+    "governance_rule": "player_game_projections is VENDOR_DERIVED (ENHANCED family ONLY); game_odds and game_odds_line_movement are MARKET_PRICE (MARKET_INFORMED / horizon eval ONLY); NEVER mix into pure FUNDAMENTAL models or scrambled sportsdataio_trial/.",
+    "verification_report": "control/evaluations/SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md"
   },
   "protected_prospective_holdout": {
     "path": "/opt/quant-lab-v2/prospective_holdout/",

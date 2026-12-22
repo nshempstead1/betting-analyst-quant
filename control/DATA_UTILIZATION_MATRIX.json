@@ -1,0 +1,184 @@
+{
+  "schema_version": "1.0",
+  "audited_utc": "2026-12-22T22:52:00Z",
+  "host": "seeker-02",
+  "data_source_adoption_summary": {
+    "raw_warehouse_78m": {
+      "acquired": true,
+      "release_id": "raw_v2_20261222T213826Z_228356",
+      "rows": 78045598,
+      "live_models_consuming": 0,
+      "live_models_total": 14,
+      "offline_research_consuming": ["claude_code/v3/nhl/raw.py (RD07 starting, commit 1a38f58)"]
+    },
+    "kenpom_official_pit": {
+      "acquired": true,
+      "dates": 188,
+      "live_models_consuming_pit_archive": 0,
+      "live_models_using_legacy_static_csv": ["antigravity/ncaab_v12 (data/kenpom_ratings.csv)"],
+      "offline_research_consuming": ["claude_code/EXP-006", "codex/kpcode/official.py"]
+    },
+    "sportsdataio_discovery_lab_v2": {
+      "acquired": true,
+      "release_id": "dlab_v2_20261222T224947Z_827895",
+      "datasets": 27,
+      "rows": 432418,
+      "live_models_consuming": 0,
+      "offline_research_consuming": ["antigravity/nfl_7_horizon_confirmatory_and_nba_nhl_exploratory"]
+    },
+    "polymarket_us_live_books": {
+      "acquired": true,
+      "live_models_consuming": 14,
+      "live_models_total": 14,
+      "last_refresh_utc": "2026-12-22T22:50:21Z"
+    },
+    "historical_consensus_odds": {
+      "acquired": "PARTIAL_RESUMING",
+      "live_models_consuming": 3,
+      "consuming_models": [
+        "codex/codex_nba_informed_paper_v4.1",
+        "codex/codex_nhl_informed_paper_v4.1",
+        "codex/codex_ncaab_informed_paper_v4.1"
+      ]
+    },
+    "timestamped_historical_injuries": {
+      "acquired": "INCOMPLETE",
+      "live_models_consuming": 0,
+      "note": "Weekly nflverse_injuries only historically; prospective timestamped capture started 2026-12-22"
+    }
+  },
+  "active_models": [
+    {
+      "provider": "antigravity",
+      "sport": "NFL",
+      "model_version": "nfl_v6",
+      "classification": "FUNDAMENTAL",
+      "available_datasets": ["raw_warehouse/NFL", "discovery_lab/NFL", "polymarket_live"],
+      "consumed_datasets": ["data/cache/nfl_games.csv", "polymarket_us_live"],
+      "features_generated": "30 features (Elo, EPA/play EWMA, sack rate, QB pre-game, weather/dome, 25k MC)",
+      "historical_coverage": "2020-2026 (1,917 games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:19Z",
+      "inference_evidence": "paper_tracking.py -> pm_us_paper.py (96 forecasts, 16 plays; raw_warehouse=False, sportsdataio=False)"
+    },
+    {
+      "provider": "antigravity",
+      "sport": "NBA",
+      "model_version": "nba_v8",
+      "classification": "FUNDAMENTAL",
+      "available_datasets": ["raw_warehouse/NBA", "discovery_lab/NBA", "polymarket_live"],
+      "consumed_datasets": ["data/cache/nba_games.csv", "polymarket_us_live"],
+      "features_generated": "69 features (opp-adj ORtg/DRtg Ridge, Four Factors EWMA, fatigue, altitude, 3-signal Kalman, MC)",
+      "historical_coverage": "2022-2026 (5,358 games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:19Z",
+      "inference_evidence": "paper_tracking.py (53 forecasts, 24 plays) + blind_prospective_runner.py; raw_warehouse=False"
+    },
+    {
+      "provider": "antigravity",
+      "sport": "NHL",
+      "model_version": "nhl_v8",
+      "classification": "FUNDAMENTAL",
+      "available_datasets": ["raw_warehouse/NHL", "discovery_lab/NHL", "polymarket_live"],
+      "consumed_datasets": ["data/cache/nhl_games.csv", "polymarket_us_live"],
+      "features_generated": "66 features (shots/goals/xG Ridge, PDO, special teams, goalie GSAx EWMA, Poisson MC)",
+      "historical_coverage": "2022-2026 (5,837 games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:19Z",
+      "inference_evidence": "paper_tracking.py (65 forecasts, 15 plays) + blind_prospective_runner.py; raw_warehouse=False"
+    },
+    {
+      "provider": "antigravity",
+      "sport": "NCAAB",
+      "model_version": "ncaab_v12",
+      "classification": "ENHANCED",
+      "available_datasets": ["raw_warehouse/NCAAB", "kenpom_official_pit", "discovery_lab/NCAAB", "polymarket_live"],
+      "consumed_datasets": ["data/cache/ncaab_games.csv", "data/kenpom_ratings.csv (legacy static CSV)", "polymarket_us_live"],
+      "features_generated": "95 features (Ridge, Huber damping, Four Factors, HCA/altitude, Elo+Linear+XGB + static KenPom CSV)",
+      "historical_coverage": "2025-2027 (13,781 games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:19Z",
+      "inference_evidence": "pm_us_paper.py (kenpom=True legacy CSV, raw_warehouse=False); 196 forecasts, 15 plays"
+    },
+    {
+      "provider": "antigravity",
+      "sport": "NCAAF",
+      "model_version": "ncaaf_v4",
+      "classification": "FUNDAMENTAL",
+      "available_datasets": ["raw_warehouse/NCAAF", "discovery_lab/NCAAF", "polymarket_live"],
+      "consumed_datasets": ["data/cache/ncaaf_games.csv", "polymarket_us_live"],
+      "features_generated": "66 features (efficiency Ridge, Elo, HCA, pace/totals, MC)",
+      "historical_coverage": "2022-2026 (4,573 games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:19Z",
+      "inference_evidence": "paper_tracking.py (146 forecasts, 72 plays); raw_warehouse=False, sportsdataio=False"
+    },
+    {
+      "provider": "claude",
+      "sport": "NHL",
+      "model_version": "nhl_fundamental_v3.0",
+      "classification": "FUNDAMENTAL",
+      "available_datasets": ["raw_warehouse/NHL", "discovery_lab/NHL", "polymarket_live"],
+      "consumed_datasets": ["claude/data_private/nhl_box.jsonl", "nhl_public_schedule", "polymarket_us_live (play selection only)"],
+      "features_generated": "Bayesian hierarchical team offense/defense + partial pooling + goalie adjustment (frozen SHA-256 74843dea...)",
+      "historical_coverage": "2023-2026 (2,624 OOS games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:19Z",
+      "inference_evidence": "blind_prospective_runner.py (11 sealed) + paper_tracking.py (11 forecasts, 9 plays); raw_warehouse wired in offline RD07 v3/nhl/raw.py only"
+    },
+    {
+      "provider": "claude",
+      "sport": "ALL_5_LEGACY_DESK",
+      "model_version": "claude_v1 / claude_v2 / claude_cfb_v1",
+      "classification": "LEGACY_DESK",
+      "available_datasets": ["raw_warehouse/ALL", "kenpom_official_pit", "discovery_lab/ALL", "polymarket_live"],
+      "consumed_datasets": ["data/cache/*_games.csv", "polymarket_us_live"],
+      "features_generated": "Legacy ConfigurableEnsemble JSON configs (model_sha256 90992e03...; 0.999+ corr with Antigravity)",
+      "historical_coverage": "Same as legacy *_games.csv",
+      "last_successful_refresh_utc": "2026-12-22T22:50:19Z",
+      "inference_evidence": "paper_tracking.py (1,086 combined desk forecasts); 0 usage of raw_warehouse, KenPom PIT, or Discovery Lab"
+    },
+    {
+      "provider": "codex",
+      "sport": "NBA",
+      "model_version": "codex_nba_informed_paper_v4.1",
+      "classification": "MARKET_INFORMED",
+      "available_datasets": ["raw_warehouse/NBA", "discovery_lab/NBA", "past_close_odds_nba.jsonl", "polymarket_live"],
+      "consumed_datasets": ["data/cache/nba_games.csv", "past_close_odds_nba.jsonl", "polymarket_us_live"],
+      "features_generated": "Dynamic state-space/Kalman + market-informed blend (SHA-256 e1ceedbe...)",
+      "historical_coverage": "2022-2026 (5,358 games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:16Z",
+      "inference_evidence": "codex_tick (rc=0), paper_tracking.py (9 forecasts, 7 plays), blind_prospective_runner.py (12 sealed); raw_warehouse=NOT_CONSUMED"
+    },
+    {
+      "provider": "codex",
+      "sport": "NHL",
+      "model_version": "codex_nhl_informed_paper_v4.1",
+      "classification": "MARKET_INFORMED",
+      "available_datasets": ["raw_warehouse/NHL", "discovery_lab/NHL", "past_close_odds_nhl.jsonl", "polymarket_live"],
+      "consumed_datasets": ["data/cache/nhl_games.csv", "past_close_odds_nhl.jsonl", "official-rosters", "polymarket_us_live"],
+      "features_generated": "Dynamic state-space + market-informed blend (SHA-256 c21192e5...)",
+      "historical_coverage": "2022-2026 (5,837 games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:16Z",
+      "inference_evidence": "paper_tracking.py (33 forecasts, 10 plays), blind_prospective_runner.py (55 sealed); raw_warehouse=NOT_CONSUMED"
+    },
+    {
+      "provider": "codex",
+      "sport": "NCAAB",
+      "model_version": "codex_ncaab_full_paper_v4.1 / codex_ncaab_informed_paper_v4.1",
+      "classification": "FUNDAMENTAL / MARKET_INFORMED",
+      "available_datasets": ["raw_warehouse/NCAAB", "kenpom_official_pit", "discovery_lab/NCAAB", "past_close_odds_ncaab.jsonl", "polymarket_live"],
+      "consumed_datasets": ["data/cache/ncaab_games.csv", "past_close_odds_ncaab.jsonl (informed only)", "polymarket_us_live"],
+      "features_generated": "Sequential dynamic state-space (full: fundamental; informed: market-anchored, SHA-256 d8fb96a5...); kpcode/official.py offline only",
+      "historical_coverage": "2025-2027 (13,781 games)",
+      "last_successful_refresh_utc": "2026-12-22T22:50:16Z",
+      "inference_evidence": "paper_tracking.py (50 full + 320 informed forecasts, 88 plays), blind_prospective_runner.py (281 sealed); raw_warehouse=NOT_CONSUMED"
+    },
+    {
+      "provider": "codex",
+      "sport": "NFL / NCAAF",
+      "model_version": "NONE_LIVE",
+      "classification": "UNAVAILABLE",
+      "available_datasets": ["raw_warehouse/NFL", "raw_warehouse/NCAAF", "discovery_lab/NFL", "discovery_lab/NCAAF"],
+      "consumed_datasets": [],
+      "features_generated": "None live (offline V3.1 exports only)",
+      "historical_coverage": "Offline V3.1 only",
+      "last_successful_refresh_utc": null,
+      "inference_evidence": "Explicitly marked UNAVAILABLE in scoreboard_latest.json (0 live plays)"
+    }
+  ]
+}

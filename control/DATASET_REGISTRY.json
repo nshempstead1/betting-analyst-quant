@@ -152,26 +152,30 @@
     "isolation_rule": "Trial/scrambled data strictly isolated from production, frozen historical datasets, and prospective holdout."
   },
   "sportsdataio_discovery_lab_personal": {
-    "status": "AUTHENTICATED_UNSCRAMBLED_VERIFIED",
-    "published_utc": "2026-12-22T22:29:40Z",
+    "status": "HARDENED_IMMUTABLE_V2_VERIFIED",
+    "release_id": "dlab_v2_20261222T224947Z_827895",
+    "published_utc": "2026-12-22T22:49:47Z",
+    "storage_mode": "CONTENT_ADDRESSED_IMMUTABLE_OBJECTS (objects/sha256/ chmod 0440 + manifests/releases/ + atomic normalized/ symlinks + rollback)",
+    "physical_outcome_separation": true,
+    "poststart_odds_quarantined_rows": 135,
+    "projection_pit_policy": "UNVERIFIABLE_HISTORICAL_PIT — ALL 3 historical projection tables (NFL/NBA/NHL) lack publication timestamps and NBA Started was 99.97% post-hoc (stripped); EXCLUDED from confirmatory backtests via load_discovery_lab_parquet(allow_unverified_pit=False).",
     "license_scope": "Personal non-commercial free Discovery Lab tier (last completed season per sport); NO redistribution, NO public repo commits, NO web app exposure.",
     "credential_file": "/etc/polymarket-quant-sportsdataio-discovery.env (0600 root:root — DENIED to quant-lab)",
     "server_path": "/opt/quant-lab-v2/data/sportsdataio_discovery/",
-    "manifest_path": "/opt/quant-lab-v2/data/sportsdataio_discovery/manifest.json",
-    "permissions": "0750 root:quant-lab (Parquet 0440; 18/18 SHA-256 & row counts independently verified as quant-lab)",
+    "manifest_path": "/opt/quant-lab-v2/data/sportsdataio_discovery/manifests/active_manifest.json",
+    "permissions": "0750 root:quant-lab (objects & release manifests 0440; 27/27 SHA-256, rows, symlinks & zero-leakage verified as quant-lab)",
     "api_base_url": "https://api.sportsdata.io/api/{sport}/{fantasy,odds}/json/",
-    "rate_limit": "~250 calls per rolling 24h per sport key (HTTP 403 quota replenishment); auto-resume cron at /etc/cron.d/quant-v2-discovery-lab-resume (00:15 UTC daily)",
-    "authorized_seasons": {
-      "NFL": "2025 (2025REG+POST; 33 endpoints; 1.000x exact match vs nflverse)",
-      "NBA": "2026 (2025-26; 22 endpoints; unscrambled expected player minutes & Consensus odds)",
-      "NHL": "2026 (2025-26; 21 endpoints; unscrambled projected goalies/skaters & Consensus odds)",
-      "NCAAB": "2026 (2025-26; 20 endpoints; 6,516 games & 5,665 Consensus odds; no InjuredPlayers endpoint)",
-      "NCAAF": "2025 (2025; 23 endpoints; 893 games, stadiums, season stats & 934 Consensus odds; InjuredPlayers 404)"
+    "rate_limit": "~250 calls per rolling 24h per sport key (HTTP 403 quota replenishment); auto-resume cron at /etc/cron.d/quant-v2-discovery-lab-resume (00:15 & 23:00 UTC daily)",
+    "line_movement_support": {
+      "NFL": "SUPPORTED (75/285 games cached, 286,987 strictly pregame ticks, resuming)",
+      "NBA": "SUPPORTED (~495 ticks/game; queued after remaining 54 core dates)",
+      "NHL": "SUPPORTED (~531 ticks/game; queued after remaining 81 core dates)",
+      "NCAAB": "SUPPORTED (~86 ticks/game; queued after 3 bulk reference endpoints)",
+      "NCAAF": "UNSUPPORTED_SINGLE_TICK_ONLY (verified 11/11 games return 1 closing tick only)"
     },
-    "total_datasets": 18,
-    "total_rows": 422126,
-    "total_mb": 9.47,
-    "governance_rule": "player_game_projections is VENDOR_DERIVED (ENHANCED family ONLY); game_odds and game_odds_line_movement are MARKET_PRICE (MARKET_INFORMED / horizon eval ONLY); NEVER mix into pure FUNDAMENTAL models or scrambled sportsdataio_trial/.",
+    "total_datasets": 27,
+    "total_rows": 432418,
+    "governance_rule": "odds_pregame is MARKET_PRICE_PREGAME (confirmatory horizon/market-informed only); outcomes/ is SETTLEMENT_OUTCOME (blocked from features); projections/ is VENDOR_DERIVED_UNVERIFIED_PIT (exploratory only, blocked from confirmatory backtests & FUNDAMENTAL models).",
     "verification_report": "control/evaluations/SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md"
   },
   "protected_prospective_holdout": {

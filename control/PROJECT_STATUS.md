@@ -1,23 +1,27 @@
 # Quant V2 Multi-Agent Research Platform — Project Status
 
-**Last Updated (UTC):** `2026-12-22T22:31:00Z`  
+**Last Updated (UTC):** `2026-12-22T22:52:00Z`  
 **Control Branch:** `research/project-control` (based on `audit/independent-verification-2026-12-22` @ `039a189`)  
 **Production Branch:** `deploy/prod` @ `c6bf977` (**READ-ONLY DASHBOARD & DEC-011 TRACKING ONLY — `POLYMARKET_LIVE_TRADING=0`, ZERO AUTOMATED ORDERS**)  
 **Server:** Hetzner `seeker-02` (`4 vCPU`, `7.6 GiB RAM`, `107 GB` free disk)
 
 ---
 
+## Centralized Data Utilization Matrix (`DEC-019`) — LIVE AUDIT PUBLISHED
+
+**See [DATA_UTILIZATION_MATRIX.md](DATA_UTILIZATION_MATRIX.md) & [DATA_UTILIZATION_MATRIX.json](DATA_UTILIZATION_MATRIX.json).** Direct code/runtime audit of all `14` active live paper models proves **`0/14` active live models currently consume the `78.0M`-row raw warehouse, the sanitized KenPom PIT archive, or SportsDataIO Discovery Lab** (Claude `1a38f58` acknowledged `RD05`/`RD07` and began offline `raw_warehouse` integration in `v3/nhl/raw.py`; Codex `RD06`/`RD08` remain `UNACKNOWLEDGED`). **No new data purchases are needed** — priority is proving adoption, measuring matched chronological improvement, and measuring cross-agent play independence.
+
+## SportsDataIO Discovery Lab v2 Hardened (`DEC-019`) — ACTIVE (`dlab_v2_20261222T224947Z_827895`)
+
+**IMMUTABLE, OUTCOME-SEPARATED & PIT-GUARDED (`27` datasets · `432,418` rows · `27/27` independently verified as `quant-lab` · `18/18` regression tests PASS).** Physical separation isolated final scores in `outcomes/settlement_outcomes.parquet`, automatically quarantined **`135` post-start odds rows** (`108` NCAAB, `23` NCAAF, `3` NBA, `1` NHL), and proved all 3 historical projection tables (`NFL`/`NBA`/`NHL`) lack publication timestamps (`NBA Started` `99.97%` post-hoc — stripped) so projections are **automatically excluded from confirmatory backtests** via `load_discovery_lab_parquet(allow_unverified_pit=False)`. Confirmatory NFL `2025` 7-horizon benchmark (`N=74`) & exploratory NBA/NHL ablations published in [SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md](evaluations/SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md). Auto-resume cron (`00:15` & `23:00 UTC`) completes remaining NBA/NHL/NFL/NCAAB dates & line movement. `DL01` (Claude) and `DL02` (Codex) assigned with **`ACK_REQUIRED`**.
+
 ## Centralized Raw Sports Data Warehouse (`DEC-017` v2 Hardened) — ACTIVE (`raw_v2_20261222T213826Z_228356`)
 
-**LIVE & INDEPENDENTLY VERIFIED (`78,045,598` exact reconciled rows · `404` immutable content-addressed Zstd Parquet datasets · `5.5 GB` disk / `107 GB` free · `0` errors).** Hardened before scheduled daily refresh with immutable `objects/sha256/` storage (`0440`), atomic symlink switching & rollback, historical dataset preservation on `--daily-only` (`370` carried forward + `34` live-checked), strict promotion blocking on any error, expanded Official NHL API shift charts (`1,394/1,394` 2025 games + `328` 2026 games = `1,309,891` shift rows inside manifest), and **`404/404` independent SHA-256 + row-count verification as unprivileged `quant-lab`** (plus `403/403` bit-for-bit replay of prior release `raw_v2_20261222T213600Z_619619`). `RD05–RD08` are `READY_UNACKNOWLEDGED` (neither Claude nor Codex has yet acknowledged; Claude currently running `exp004_nba_fundamental.py`). See [RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md](evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md).
-
-## SportsDataIO Discovery Lab 5-Sport Free Keys (`DEC-018`) — ACTIVE & UNSCRAMBLED VERIFIED
-
-**ALL 5 KEYS VERIFIED `HTTP 200 OK` & `100% UNSCRAMBLED` (`/opt/quant-lab-v2/data/sportsdataio_discovery/`, `0750 root:quant-lab`, Parquet `0440`, `18/18` hashes & `422,126` rows independently verified as `quant-lab`).** Authorized strictly for the last completed season (`NFL 2025`, `CFB 2025`, `NBA 2025–26`, `NHL 2025–26`, `CBB 2025–26`; ~`250` calls/24h per key). Pass 1 archived NBA expected player minutes (`28,824`), NHL projected starting goalies/skaters (`59,714`), NFL weekly projections (`14,659`) + second-level `Consensus` line movement (`286,987` ticks), and `100%` of CBB/CFB Consensus odds; remaining NBA/NHL dates & NFL line-movement games auto-resume via `/etc/cron.d/quant-v2-discovery-lab-resume` (`00:15 UTC`). Scrambled trial (`/opt/quant-lab-v2/data/sportsdataio_trial/`, `0700 root:root`) remains strictly quarantined. See [SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md](evaluations/SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md).
+**LIVE & INDEPENDENTLY VERIFIED (`78,045,598` exact reconciled rows · `404` immutable content-addressed Zstd Parquet datasets · `5.5 GB` disk / `107 GB` free · `0` errors).** Hardened with immutable `objects/sha256/` storage (`0440`), atomic symlink switching & rollback, historical preservation on `--daily-only`, expanded Official NHL API shift charts (`1,309,891` rows across `1,722` games), and `404/404` `quant-lab` verification. Claude acknowledged `RD05`/`RD07` (`1a38f58`); Codex `RD06`/`RD08` remain `READY_UNACKNOWLEDGED`. See [RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md](evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md).
 
 ## Model Plays & Records (DEC-011) — December 22, 2026
 
-**ACTIVE & VERIFIED ON LIVE DASHBOARD (`deploy/prod` @ `c6bf977`, read-only / zero automated orders).** Upgraded `Live Paper` -> **`Model Plays & Records`** tab (`GET /api/paper-tracking` HTTP `200`) with automatic multi-market settlement (Polymarket US resolution + ESPN public scoreboards, incl. OT/PUSH/VOID/Props and withdrawn plays), independent pre-start CLV capture (`prestart_quote_tape.jsonl` capturing `123` upcoming live books + holdout tape), pre-issuance live book refresh & `STALE_QUOTE` flagging, OpenAI `LATE_PERSISTENCE` / chronology enforcement, Daily/Weekly/Monthly/All-Time windows, Consensus & Disagreement performance, and Original vs Current vs Closing odds. All `379` initial official plays preserved intact (`385` total official plays, `302` unique exposures, `9` withdrawn retained, `231` transparently flagged `STALE_QUOTE`, `0` timing/persistence/unpriced exceptions; `5`-min evaluator cron). Full QC investigation of NCAAF/NCAAB play counts & live ESPN settlement verification in [DEC011_QC_SETTLEMENT_AND_REMEDIATION_REPORT.md](evaluations/DEC011_QC_SETTLEMENT_AND_REMEDIATION_REPORT.md).
+**ACTIVE & VERIFIED ON LIVE DASHBOARD (`deploy/prod` @ `c6bf977`, read-only / zero automated orders).** Last successful 5-min tick `2026-12-22T22:50:51Z` (`29` scan receipts, `427` official issued plays / `341` unique exposures, `8` settled plays, `140` live quotes refreshed, `0` unpriced plays). Full QC & settlement report in [DEC011_QC_SETTLEMENT_AND_REMEDIATION_REPORT.md](evaluations/DEC011_QC_SETTLEMENT_AND_REMEDIATION_REPORT.md).
 
 ## Executive Snapshot
 | Workstream | Owner | Status | Key Artifact / Verification |

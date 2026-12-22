@@ -35,30 +35,37 @@
 2. **SportsDataIO Isolation (STRICTLY ENFORCED):**
    - `/opt/quant-lab-v2/data/sportsdataio_trial/` (`0700 root:root`): **SCRAMBLED TRIAL DATA — FORBIDDEN** from all training, backtesting, production, and holdout pipelines.
    - `/opt/quant-lab-v2/data/sportsdataio_replay/` (`0750 root:quant-lab`): Unscrambled Replay dev/integration snapshots ONLY (blocked from backtesting).
-   - `/opt/quant-lab-v2/data/sportsdataio_discovery/` (`0750 root:quant-lab`, Parquet `0440`, `manifest.json` verified `18/18` hashes & `422,126` rows as `quant-lab`): **UNSCRAMBLED VERIFIED (`DEC-018`)** personal free Discovery Lab archive covering last completed season (`NFL 2025`, `CFB 2025`, `NBA 2025–26`, `NHL 2025–26`, `CBB 2025–26`). Includes NBA expected player minutes (`28,824` rows, auto-resuming to 100%), NHL projected starting goalies/skaters (`59,714` rows, auto-resuming to 100%), NFL weekly projections (`14,659`) + second-level `Consensus` line movement (`286,987` ticks, auto-resuming to all 285 games), and 100% CBB/CFB Consensus odds. **STRICT FAMILY RULE:** `player_game_projections` is `VENDOR_DERIVED` (`ENHANCED` family ONLY); `game_odds` / `game_odds_line_movement` are `MARKET_PRICE` (`MARKET_INFORMED` / horizon eval ONLY); **NEVER** mix into pure `FUNDAMENTAL` models. See `control/evaluations/SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md`.
+   - `/opt/quant-lab-v2/data/sportsdataio_discovery/` (`0750 root:quant-lab`, immutable `objects/sha256/` `0440`, active release **`dlab_v2_20261222T224947Z_827895`**, `27/27` datasets / `432,418` rows verified as `quant-lab`): **HARDENED V2 (`DEC-019`)** personal free Discovery Lab store with **physical outcome separation** (`odds_pregame/` has ZERO score/status columns and ZERO post-start ticks; `outcomes/settlement_outcomes.parquet` isolated; `135` post-start odds rows quarantined). **STRICT PIT & FAMILY RULES:**
+     - `odds_pregame/` (`MARKET_PRICE_PREGAME`) is `PIT_VERIFIED_PREGAME` (`minutes_before_start > 0`) — authorized for confirmatory horizon/market benchmarks (blocked from pure `FUNDAMENTAL` models).
+     - `projections/` (`VENDOR_DERIVED_UNVERIFIED_PIT`) lacks publication timestamps (`NBA Started` was `99.97%` post-hoc and is stripped) — **EXCLUDED from confirmatory backtests** via `load_discovery_lab_parquet(allow_unverified_pit=False)`; exploratory ablation ONLY (`allow_unverified_pit=True`).
+     - Verify locally as `quant-lab`: `PYTHONPATH=/opt/quant-v2-independent-audit/code/src /opt/betting-analyst-quant/.venv/bin/python -m betting_analyst.discovery_lab_ingest verify`.
+     - Full report: `control/evaluations/SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md`.
 
 ---
 
 ## Handoff 3 -> Owner (Nick) & Independent OpenAI Reviewer
 - **Private Audit Package (`12 MB` `.tar.gz`):** `/opt/quant-v2-independent-audit/quant-v2-independent-audit-2026-12-22.tar.gz` (`https://lab.corpushq.co/audit/quant-v2-independent-audit-2026-12-22.tar.gz`, SHA256 `30ae1c58149a9409dcf39c456a657edb5d0071434a88911fda2f5c479071aea5`).
+- **Centralized Data Utilization Matrix:** `control/DATA_UTILIZATION_MATRIX.md` & `control/DATA_UTILIZATION_MATRIX.json` (proving `0/14` active live paper models yet consume the `78.0M` raw warehouse, KenPom PIT, or Discovery Lab).
 - **Sanitized Reports on `research/project-control`:**
   - `control/evaluations/INDEPENDENT_EVALUATION_CODEX_V3_1.md`
   - `control/evaluations/INDEPENDENT_KENPOM_NCAAB_EVALUATION.md`
   - `control/evaluations/KENPOM_FOLLOWUP_EXPLORATORY_REPORT.md`
   - `control/evaluations/SPORTSDATAIO_ENDPOINT_AND_PURCHASE_REPORT.md`
+  - `control/evaluations/SPORTSDATAIO_DISCOVERY_LAB_VERIFICATION_REPORT.md`
 - **Review Branches on GitHub (NOT merged to `main` or `deploy/prod`):**
   - `audit/independent-verification-2026-12-22` (`039a189`)
   - `research/project-control`
 
-## Raw data handoff · December 22 (`DEC-017` v2 Hardened — `READY_UNACKNOWLEDGED`)
+## Active Research Assignments (`DEC-017` v2 & `DEC-019` — Written Acknowledgment Required)
 
-- **Active Frozen Release (`0750 root:quant-lab`, immutable `0440` objects):** `/opt/quant-lab-v2/raw_warehouse/` (`manifests/active_manifest.json` -> `raw_v2_20261222T213826Z_228356`, `404` immutable content-addressed Parquet datasets under `objects/sha256/`, exact `78,045,598` rows across NFL/NHL/NBA/NCAAB/NCAAF including `1,309,891` Official NHL API shift rows across `1,722` games; refreshed daily at `12:30 UTC` preserving all prior releases for exact replay).
-- **Independent Hash Verification (Runnable as `quant-lab`):** `PYTHONPATH=/opt/quant-v2-independent-audit/code/src /opt/betting-analyst-quant/.venv/bin/python -m betting_analyst.raw_data_warehouse verify` (already verified `404/404` active hashes/rows/symlinks and `403/403` prior-release replay hashes as `quant-lab`).
-- **Safe Fundamental Loader (REQUIRED for `FUNDAMENTAL` models):** `betting_analyst.raw_data_warehouse.load_fundamental_parquet(path, data_class="RAW_EVENT")` (enforces `T05` — automatically blocks `vendor_derived/`, KenPom, sportsbook odds, and quarantined `sportsdataio_trial/`).
-- **Unblocked Assignments (`READY_UNACKNOWLEDGED` as of `2026-12-22T21:32Z` — neither Claude nor Codex has acknowledged yet):**
-  - **Claude Code:** `RD05` (NCAAB player rotation vs team-only baseline on `sdv_espn_pbp` + `sdv_espn_player_box` + `cbbd_rosters`) & `RD07` (NHL player/goalie contribution on observable `moneypuck_shots` + `1.31M`-row `nhl_api_shifts`).
-  - **Codex / OpenAI:** `RD06` (NCAAB opponent-adjusted possession ratings directly from `22.48M`-row `sdv_espn_pbp`) & `RD08` (NHL own shot-quality / xG model built strictly from observable coordinates/rebounds/rush/strength in `moneypuck_shots` without supplier `xGoal`).
-- **Mandatory Family Separation:** Every provider must maintain an independently developed **Fundamental** model (zero external predictive ratings, zero vendor xG/EPA/SP+, zero sportsbook odds) alongside separate **Enhanced** and **Market-Informed** variants evaluated on identical game IDs and cutoffs (`RD12`).
-- **Full Inventory, Coverage Matrix & 9-Point Hardening Report:** `control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md`.
+- **Active Raw Warehouse Release (`0750 root:quant-lab`, immutable `0440` objects):** `/opt/quant-lab-v2/raw_warehouse/` (`manifests/active_manifest.json` -> `raw_v2_20261222T213826Z_228356`, `404` immutable datasets, exact `78,045,598` rows; daily refresh `12:30 UTC`).
+- **Active Discovery Lab v2 Release (`0750 root:quant-lab`, immutable `0440` objects):** `/opt/quant-lab-v2/data/sportsdataio_discovery/` (`manifests/active_manifest.json` -> `dlab_v2_20261222T224947Z_827895`, `27` immutable datasets, `432,418` rows; auto-resume `00:15` & `23:00 UTC`).
+- **Claude Code Assignments:**
+  - `RD05` (NCAAB player rotation from `raw_warehouse`) & `RD07` (NHL player/goalie contributions from `sdv_nhl_pbp` + `1.31M` `nhl_api_shifts`): **`ACKNOWLEDGED_IN_PROGRESS`** (acknowledged in `1a38f58`, `v3/nhl/raw.py` active).
+  - **`DL01` (`ACK_REQUIRED`):** Confirmatory Discovery Lab pregame odds/horizon comparison on NHL/NBA/NCAAB (`odds_pregame/`) + exploratory-only (`allow_unverified_pit=True`, excluded from confirmatory claims) NBA expected minutes & NHL projected goalie ablation vs frozen V3 baselines on identical chronological games. **Record explicit written acknowledgment in `STATUS.json` / control PR.**
+- **Codex / OpenAI Assignments:**
+  - `RD06` (NCAAB opponent-adjusted possession ratings from `22.48M`-row `sdv_espn_pbp`) & `RD08` (NHL own shot-quality / xG model from observable `moneypuck_shots`): **`READY_UNACKNOWLEDGED`** (acknowledgment still pending!).
+  - **`DL02` (`ACK_REQUIRED`):** Confirmatory NFL `2025` 7-horizon (`Open`, `T-24h`, `T-6h`, `T-1h`, `T-15m`, `T-5m`, `Close`) evaluation of `codex_nfl_full_3.1.0` & `codex_nfl_informed_3.1.0` on `odds_pregame/pregame_odds_line_movement` (expanding to NBA/NHL/NCAAB as quotas finish) + exploratory-only (`allow_unverified_pit=True`) projection residual ablation vs frozen V3.1/V4 baselines on identical chronological games. **Record explicit written acknowledgment for `RD06`, `RD08`, and `DL02` in PR updating `control/agents/codex.json`.**
+- **Mandatory Family Separation:** Every provider must maintain an independently developed **Fundamental** model (zero external predictive ratings, zero vendor projections/xG/EPA/SP+, zero sportsbook odds) alongside separate **Enhanced** and **Market-Informed** variants evaluated on identical chronological game IDs (`RD12`).
 
 

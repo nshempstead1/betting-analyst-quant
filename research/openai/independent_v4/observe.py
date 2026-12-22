@@ -42,6 +42,9 @@ def nhl(dt):
         0
     ]
     assert games["date"] == day
+    from roster import collect
+
+    collect(games["games"], get, dt)
     schedule = {
         g[k]["commonName"]["default"]: (g["id"], g["startTimeUTC"])
         for g in games["games"]

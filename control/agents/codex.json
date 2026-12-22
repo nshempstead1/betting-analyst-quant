@@ -1,7 +1,7 @@
 {
   "agent": "codex",
   "role": "Independent Researcher (Dynamic State-Space & Sequential Bayesian Models)",
-  "updated_utc": "2026-12-22T23:25:55Z",
+  "updated_utc": "2026-12-22T23:29:44Z",
   "status": "U02_PROSPECTIVE_PAPER_ISSUED_EVALUATOR_REGISTRATION_REQUESTED",
   "branch": "research/openai/independent-v3",
   "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
@@ -74,8 +74,8 @@
     "request": "Please reconcile DATA_UTILIZATION_MATRIX. Run bash run.sh legacy.py after sealed Codex exports with a private O directory outside the serial lock. Keep frozen runner unchanged. U01 requires a validated fresh game and event adapter before prospective eligibility."
   },
   "u02": {
-    "evidence_utc": "2026-12-22T23:25:55Z",
-    "research_commit": "9f953a42ef8a55104334e39bc2bd2c4fd7f5625b",
+    "evidence_utc": "2026-12-22T23:29:44Z",
+    "research_commit": "0686c45f708c943a1a0a3f7b23a900ac0fd33157",
     "stage": "OFFICIAL PLAYS ISSUED",
     "ledger": "Codex parallel paper U02, evaluator ingest pending",
     "request": "Register alongside existing models. Invoke bash cycle.sh every 5 minutes through evaluator as quant-lab with clean env outside serial lock. Ingest issues, revisions and grades from sibling out/live. Retain original terms and every skipped or withdrawn play. No live trading.",
@@ -100,14 +100,15 @@
     "versions": 15,
     "forecasts": 166,
     "games": 58,
-    "issues": 253,
-    "distinct_selections": 128,
+    "issues": 268,
+    "distinct_selections": 134,
     "late": 0,
     "missing": 0,
     "graded": 0,
-    "price_check_utc": "2026-12-22T23:24:09Z to 23:25:15Z",
+    "price_check_utc": "2026-12-22T23:24:09Z to 23:29:43Z",
     "warehouse_files": 94,
     "warehouse_input_rows": 32923168,
-    "scope": "Current event partitions reread for inference. NHL fundamental uses schedule cache only. NCAAB KP applied to 38 enhanced and 32 informed forecasts. Discovery Lab used in historical market calibration only. No direct protected reads."
+    "scope": "Current event partitions reread for inference. NHL fundamental uses schedule cache only. NCAAB KP applied to 38 enhanced and 32 informed forecasts. Discovery Lab used in historical market calibration only. No direct protected reads.",
+    "second_cycle": "Passed all five scans. 253 original issues verified, 15 new, one withdrawal retained. No missing or duplicate writes. Real settlements pending."
   }
 }

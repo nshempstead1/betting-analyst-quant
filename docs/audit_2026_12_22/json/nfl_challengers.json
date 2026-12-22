@@ -1,0 +1,401 @@
+{
+  "providers": [
+    "challenger_claude_bayes",
+    "challenger_gemini_stat",
+    "challenger_openai_statespace",
+    "prod_antigravity"
+  ],
+  "n_common_games": 1062,
+  "matrices": {
+    "raw_prob_corr": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.705435,
+        "challenger_openai_statespace": 0.899143,
+        "prod_antigravity": 0.81547
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.705435,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.849092,
+        "prod_antigravity": 0.846508
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.899143,
+        "challenger_gemini_stat": 0.849092,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.913399
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.81547,
+        "challenger_gemini_stat": 0.846508,
+        "challenger_openai_statespace": 0.913399,
+        "prod_antigravity": 1.0
+      }
+    },
+    "log_odds_corr": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.698505,
+        "challenger_openai_statespace": 0.892629,
+        "prod_antigravity": 0.811897
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.698505,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.841075,
+        "prod_antigravity": 0.847535
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.892629,
+        "challenger_gemini_stat": 0.841075,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.910245
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.811897,
+        "challenger_gemini_stat": 0.847535,
+        "challenger_openai_statespace": 0.910245,
+        "prod_antigravity": 1.0
+      }
+    },
+    "margin_corr": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.714684,
+        "challenger_openai_statespace": 0.897555,
+        "prod_antigravity": 0.818254
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.714684,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.861907,
+        "prod_antigravity": 0.870327
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.897555,
+        "challenger_gemini_stat": 0.861907,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.923538
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.818254,
+        "challenger_gemini_stat": 0.870327,
+        "challenger_openai_statespace": 0.923538,
+        "prod_antigravity": 1.0
+      }
+    },
+    "total_corr": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.611274,
+        "challenger_openai_statespace": 0.841808,
+        "prod_antigravity": 0.655175
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.611274,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.804229,
+        "prod_antigravity": 0.698817
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.841808,
+        "challenger_gemini_stat": 0.804229,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.792528
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.655175,
+        "challenger_gemini_stat": 0.698817,
+        "challenger_openai_statespace": 0.792528,
+        "prod_antigravity": 1.0
+      }
+    },
+    "residual_corr": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.974781,
+        "challenger_openai_statespace": 0.98761,
+        "prod_antigravity": 0.976394
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.974781,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.980873,
+        "prod_antigravity": 0.978464
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.98761,
+        "challenger_gemini_stat": 0.980873,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.988101
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.976394,
+        "challenger_gemini_stat": 0.978464,
+        "challenger_openai_statespace": 0.988101,
+        "prod_antigravity": 1.0
+      }
+    },
+    "market_relative_corr": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.635766,
+        "challenger_openai_statespace": 0.77948,
+        "prod_antigravity": 0.52417
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.635766,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.70347,
+        "prod_antigravity": 0.657779
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.77948,
+        "challenger_gemini_stat": 0.70347,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.679815
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.52417,
+        "challenger_gemini_stat": 0.657779,
+        "challenger_openai_statespace": 0.679815,
+        "prod_antigravity": 1.0
+      }
+    },
+    "mean_abs_prob_diff_pp": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 0.0,
+        "challenger_gemini_stat": 8.544,
+        "challenger_openai_statespace": 5.735,
+        "prod_antigravity": 8.127
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 8.544,
+        "challenger_gemini_stat": 0.0,
+        "challenger_openai_statespace": 7.365,
+        "prod_antigravity": 8.09
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 5.735,
+        "challenger_gemini_stat": 7.365,
+        "challenger_openai_statespace": 0.0,
+        "prod_antigravity": 5.73
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 8.127,
+        "challenger_gemini_stat": 8.09,
+        "challenger_openai_statespace": 5.73,
+        "prod_antigravity": 0.0
+      }
+    },
+    "mean_abs_margin_diff": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 0.0,
+        "challenger_gemini_stat": 2.73,
+        "challenger_openai_statespace": 2.395,
+        "prod_antigravity": 2.427
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 2.73,
+        "challenger_gemini_stat": 0.0,
+        "challenger_openai_statespace": 3.054,
+        "prod_antigravity": 2.174
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 2.395,
+        "challenger_gemini_stat": 3.054,
+        "challenger_openai_statespace": 0.0,
+        "prod_antigravity": 2.127
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 2.427,
+        "challenger_gemini_stat": 2.174,
+        "challenger_openai_statespace": 2.127,
+        "prod_antigravity": 0.0
+      }
+    },
+    "mean_abs_total_diff": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 0.0,
+        "challenger_gemini_stat": 2.674,
+        "challenger_openai_statespace": 2.386,
+        "prod_antigravity": 2.489
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 2.674,
+        "challenger_gemini_stat": 0.0,
+        "challenger_openai_statespace": 3.33,
+        "prod_antigravity": 1.668
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 2.386,
+        "challenger_gemini_stat": 3.33,
+        "challenger_openai_statespace": 0.0,
+        "prod_antigravity": 3.004
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 2.489,
+        "challenger_gemini_stat": 1.668,
+        "challenger_openai_statespace": 3.004,
+        "prod_antigravity": 0.0
+      }
+    },
+    "opposite_side_rate": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 0.0,
+        "challenger_gemini_stat": 0.275,
+        "challenger_openai_statespace": 0.2166,
+        "prod_antigravity": 0.3296
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.275,
+        "challenger_gemini_stat": 0.0,
+        "challenger_openai_statespace": 0.2561,
+        "prod_antigravity": 0.2863
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.2166,
+        "challenger_gemini_stat": 0.2561,
+        "challenger_openai_statespace": 0.0,
+        "prod_antigravity": 0.2674
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.3296,
+        "challenger_gemini_stat": 0.2863,
+        "challenger_openai_statespace": 0.2674,
+        "prod_antigravity": 0.0
+      }
+    },
+    "within_0_5pp": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.0348,
+        "challenger_openai_statespace": 0.049,
+        "prod_antigravity": 0.0348
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.0348,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.0433,
+        "prod_antigravity": 0.0273
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.049,
+        "challenger_gemini_stat": 0.0433,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.0612
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.0348,
+        "challenger_gemini_stat": 0.0273,
+        "challenger_openai_statespace": 0.0612,
+        "prod_antigravity": 1.0
+      }
+    },
+    "within_1pp": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.0716,
+        "challenger_openai_statespace": 0.1177,
+        "prod_antigravity": 0.0791
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.0716,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.08,
+        "prod_antigravity": 0.0631
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.1177,
+        "challenger_gemini_stat": 0.08,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.1102
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.0791,
+        "challenger_gemini_stat": 0.0631,
+        "challenger_openai_statespace": 0.1102,
+        "prod_antigravity": 1.0
+      }
+    },
+    "within_2pp": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.1412,
+        "challenger_openai_statespace": 0.2411,
+        "prod_antigravity": 0.1676
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.1412,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.1789,
+        "prod_antigravity": 0.1375
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.2411,
+        "challenger_gemini_stat": 0.1789,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.2128
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.1676,
+        "challenger_gemini_stat": 0.1375,
+        "challenger_openai_statespace": 0.2128,
+        "prod_antigravity": 1.0
+      }
+    },
+    "within_3pp": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.209,
+        "challenger_openai_statespace": 0.355,
+        "prod_antigravity": 0.2316
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.209,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.275,
+        "prod_antigravity": 0.2062
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.355,
+        "challenger_gemini_stat": 0.275,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.3079
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.2316,
+        "challenger_gemini_stat": 0.2062,
+        "challenger_openai_statespace": 0.3079,
+        "prod_antigravity": 1.0
+      }
+    },
+    "within_5pp": {
+      "challenger_claude_bayes": {
+        "challenger_claude_bayes": 1.0,
+        "challenger_gemini_stat": 0.3456,
+        "challenger_openai_statespace": 0.5499,
+        "prod_antigravity": 0.3748
+      },
+      "challenger_gemini_stat": {
+        "challenger_claude_bayes": 0.3456,
+        "challenger_gemini_stat": 1.0,
+        "challenger_openai_statespace": 0.4228,
+        "prod_antigravity": 0.3616
+      },
+      "challenger_openai_statespace": {
+        "challenger_claude_bayes": 0.5499,
+        "challenger_gemini_stat": 0.4228,
+        "challenger_openai_statespace": 1.0,
+        "prod_antigravity": 0.5254
+      },
+      "prod_antigravity": {
+        "challenger_claude_bayes": 0.3748,
+        "challenger_gemini_stat": 0.3616,
+        "challenger_openai_statespace": 0.5254,
+        "prod_antigravity": 1.0
+      }
+    }
+  }
+}

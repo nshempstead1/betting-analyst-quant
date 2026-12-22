@@ -2383,6 +2383,7 @@ DASHBOARD_HTML = """<!doctype html>
           <small>Research &amp; App</small>
           <button onclick="showTab('record')">Model Tracking &amp; Results</button>
           <button id="nt-arena" onclick="showTab('arena')">Model Arena / Research Archive (<span id="ar-cnt">0</span>)</button>
+          <button id="nt-integrity" onclick="showTab('integrity')">Model Integrity &amp; Validation</button>
           <button id="btn-install-pwa" class="hidden" onclick="installPwaApp()">Install Edge App</button>
           <span id="updated-pill" class="pill">Live</span>
         </div>
@@ -3294,6 +3295,63 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
+  <!-- TAB MODEL INTEGRITY & VALIDATION (Phase 9 Staging) -->
+  <section id="tab-integrity" class="hidden" style="display:grid;gap:14px;">
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <b style="font-size:15px;">Model Integrity &amp; Validation</b>
+        <span id="int-repro-pill" class="pill">Loading audit...</span>
+      </div>
+      <div class="sub-pills">
+        <button onclick="showTab('record')">Model Tracking</button>
+        <button onclick="showTab('results')">3-Model Results</button>
+        <button onclick="showTab('arena')">Model Arena</button>
+        <button class="active" onclick="showTab('integrity')">Integrity &amp; Validation</button>
+      </div>
+    </div>
+    <div id="int-banner" class="card" style="padding:12px 14px;border-left:4px solid #f59e0b;font-size:12px;line-height:1.5;">
+      <b>Audit Notice:</b> Historical maker returns are explicitly labeled <b>HYPOTHETICAL</b> unless backed by verified live fill receipts. Post-start records are quarantined from live metrics, and missing closing lines are never treated as 0&cent; CLV.
+    </div>
+    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 14px;">
+      <span class="sub" style="font-size:12px;">Sport filter for backtest, independence heatmap, execution &amp; calibration:</span>
+      <div class="ctrl-row">
+        <select id="int-sport" onchange="renderModelIntegrity()">
+          <option value="NCAAB">NCAAB (Flagship)</option>
+          <option value="NFL">NFL</option>
+          <option value="NBA">NBA</option>
+          <option value="NHL">NHL</option>
+          <option value="NCAAF">NCAAF</option>
+        </select>
+        <button class="qbtn" onclick="loadModelIntegrity(true)">&#8635; Reload Audit</button>
+      </div>
+    </div>
+    <div id="int-summary-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;"></div>
+    <div class="card" style="padding:12px 14px;">
+      <div style="font-weight:600;margin-bottom:8px;">1. Historical Walk-Forward Performance vs Market Benchmark (Matched Games, Pushes Included)</div>
+      <div id="int-backtest-tbl" style="overflow-x:auto;font-size:12px;"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-weight:600;margin-bottom:8px;">2. Model Independence Heatmap (Current Server Providers vs Differentiated Challengers)</div>
+        <div id="int-indep-box" style="overflow-x:auto;font-size:12px;"></div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-weight:600;margin-bottom:8px;">3. Verified vs Hypothetical Execution ROI &amp; Adverse-Selection Stress</div>
+        <div id="int-exec-box" style="overflow-x:auto;font-size:12px;"></div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-weight:600;margin-bottom:8px;">4. Calibration Reliability &amp; ECE</div>
+        <div id="int-cal-box" style="overflow-x:auto;font-size:12px;"></div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <div style="font-weight:600;margin-bottom:8px;">5. Provider Availability, Contamination Quarantine &amp; Missing Evidence</div>
+        <div id="int-prov-box" style="overflow-x:auto;font-size:12px;"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- TAB TRACKING: MODEL TRACKING, CALIBRATION & RESULTS -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
@@ -3305,6 +3363,7 @@ DASHBOARD_HTML = """<!doctype html>
         <button class="active" onclick="showTab('record')">Model Tracking</button>
         <button onclick="showTab('results')">3-Model Results</button>
         <button onclick="showTab('arena')">Model Arena</button>
+        <button onclick="showTab('integrity')">Integrity &amp; Validation</button>
       </div>
     </div>
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 14px;">
@@ -3680,7 +3739,8 @@ function showTab(t) {
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
-  const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena'].includes(t) ? 'record' : t);
+  document.getElementById('tab-integrity')?.classList.toggle('hidden', t !== 'integrity');
+  const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena', 'integrity'].includes(t) ? 'record' : t);
   ['picks', 'games', 'gamenight', 'proj', 'trade', 'record', 'account'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === topActive);
     document.getElementById('mn-' + k)?.classList.toggle('active', k === topActive);
@@ -3691,9 +3751,119 @@ function showTab(t) {
   if (t === 'mm') renderMarketMaker();
   if (t === 'claude') renderClaude();
   if (t === 'arena') renderArena();
+  if (t === 'integrity') loadModelIntegrity(false);
   window.scrollTo(0, 0);
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
+}
+
+let INTEGRITY_DATA = null;
+async function loadModelIntegrity(force) {
+  if (INTEGRITY_DATA && !force) { renderModelIntegrity(); return; }
+  const pill = document.getElementById('int-repro-pill');
+  if (pill) pill.textContent = 'Loading...';
+  try {
+    const res = await fetch('/api/model_integrity', { cache: 'no-store' });
+    INTEGRITY_DATA = await res.json();
+    renderModelIntegrity();
+  } catch (e) {
+    if (pill) pill.textContent = 'Unavailable';
+    const el = document.getElementById('int-backtest-tbl');
+    if (el) el.innerHTML = '<div class="sub">Audit integrity artifacts not found on this host.</div>';
+  }
+}
+
+function renderModelIntegrity() {
+  const d = INTEGRITY_DATA;
+  if (!d) return;
+  const sp = (document.getElementById('int-sport')?.value || 'NCAAB').toUpperCase();
+  const pill = document.getElementById('int-repro-pill');
+  const val = (d.integrity_checks || {}).validation_summary || {};
+  if (pill) {
+    pill.textContent = d.available
+      ? `Verified ${val.passed || 0}/${val.total || 0} experiments · ${d.generated_utc || ''}`
+      : 'Audit package not staged';
+  }
+  const arena = d.arena_forensics || {};
+  const bt = (d.backtest_summary || {})[sp] || {};
+  const sg = document.getElementById('int-summary-grid');
+  if (sg) {
+    sg.innerHTML = [
+      ['Historical Eval Dataset', `${bt.n_total_dataset_rows || 0} games`, `Open odds: ${bt.open_odds_coverage || 0} · Close: ${bt.close_odds_coverage || 0}`],
+      ['Arena Post-Start Quarantined', `${arena.post_start_settled_ge_0m ?? '—'} rows`, `>=15m late: ${arena.post_start_settled_ge_15m ?? '—'} (excluded, preserved)`],
+      ['Genuine Pregame CLV Coverage', `${arena.genuine_clv_coverage_pct ?? '—'}%`, `Placeholder CLV=0 excluded: ${arena.clv_zero_with_closing_eq_snapshot ?? '—'}`],
+      ['Incomplete 3-LLM Consensus', `${arena.ensemble_3llm_markets_incomplete_missing_llm ?? '—'} mkts`, `Now strictly blocked unless 3/3 active`],
+    ].map(([t, v, s]) => `<div class="card" style="padding:10px 12px;"><div class="sub" style="font-size:11px;">${t}</div><div style="font-size:18px;font-weight:700;margin:2px 0;">${v}</div><div class="sub" style="font-size:11px;">${s}</div></div>`).join('');
+  }
+  const btEl = document.getElementById('int-backtest-tbl');
+  if (btEl) {
+    const models = bt.models || {};
+    const keys = Object.keys(models);
+    if (!keys.length) {
+      btEl.innerHTML = '<div class="sub">No backtest summary loaded for ' + sp + '.</div>';
+    } else {
+      const rows = keys.map(k => {
+        const m = models[k] || {};
+        const mk = m.matched_market_ml || {};
+        const spm = m.matched_spread || {};
+        const ci = (mk.ll_diff_ci && mk.ll_diff_ci.ci_lo != null) ? `[${mk.ll_diff_ci.ci_lo.toFixed(4)}, ${mk.ll_diff_ci.ci_hi.toFixed(4)}]` : '—';
+        return `<tr><td><b>${escHtml(k)}</b></td><td>${m.n_games ?? '—'}</td><td>${m.log_loss != null ? m.log_loss.toFixed(5) : '—'}</td><td>${m.brier != null ? m.brier.toFixed(5) : '—'}</td><td>${m.ece != null ? m.ece.toFixed(4) : '—'}</td><td>${mk.ll_diff_model_minus_market != null ? (mk.ll_diff_model_minus_market >= 0 ? '+' : '') + mk.ll_diff_model_minus_market.toFixed(5) : '—'}</td><td>${ci}</td><td>${spm.model_mae_incl_pushes ?? '—'} vs ${spm.vegas_mae_incl_pushes ?? '—'}</td></tr>`;
+      }).join('');
+      btEl.innerHTML = `<table class="tbl"><thead><tr><th>Model</th><th>N</th><th>Log-Loss</th><th>Brier</th><th>ECE</th><th>&Delta;LL vs Close</th><th>95% CI</th><th>Spread MAE (Model vs Vegas incl. pushes)</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+  }
+  const indEl = document.getElementById('int-indep-box');
+  if (indEl) {
+    const cur = ((d.independence || {})[sp] || {}).current || {};
+    const chal = ((d.independence || {})[sp] || {}).challengers || {};
+    const fmtMat = (title, obj) => {
+      const ps = obj.providers || [];
+      const mat = (obj.matrices || {}).raw_prob_corr || {};
+      if (ps.length < 2) return `<div class="sub">${title}: unavailable</div>`;
+      const hdr = ps.map(p => `<th>${escHtml(p.replace('prod_','').replace('current_','').replace('challenger_',''))}</th>`).join('');
+      const body = ps.map(a => `<tr><td><b>${escHtml(a.replace('prod_','').replace('current_','').replace('challenger_',''))}</b></td>` + ps.map(b => {
+        const v = (mat[a] || {})[b];
+        const bg = (v != null && a !== b && v > 0.99) ? 'rgba(239,68,68,0.22)' : (v != null && a !== b && v < 0.95 ? 'rgba(34,197,94,0.18)' : 'transparent');
+        return `<td style="background:${bg};">${v != null ? v.toFixed(4) : '—'}</td>`;
+      }).join('') + '</tr>').join('');
+      return `<div style="margin-bottom:10px;"><div class="sub" style="margin-bottom:4px;"><b>${title}</b> (N=${obj.n_common_games || 0})</div><table class="tbl"><thead><tr><th></th>${hdr}</tr></thead><tbody>${body}</tbody></table></div>`;
+    };
+    indEl.innerHTML = fmtMat('Current Server Providers', cur) + fmtMat('Differentiated Challengers', chal);
+  }
+  const exEl = document.getElementById('int-exec-box');
+  if (exEl) {
+    const ex = ((d.execution_results || {})[sp] || {}).prod_antigravity || {};
+    const ref = ex.vs_opening_odds || ex.vs_closing_odds || {};
+    const thr3 = ((ref.thresholds || {}).prob_point_edge || {})['3%'] || {};
+    const tiers = [
+      ['Theoretical Fair Value', thr3.theoretical_fair_value, 'HYPOTHETICAL'],
+      ['Maker 100% Fill', thr3.hypothetical_maker_100pct, 'HYPOTHETICAL'],
+      ['Conservative Adverse-Selection Maker', thr3.conservative_simulated_maker, 'SIMULATED'],
+      ['Executable Taker (Ask + Fee)', thr3.executable_taker, 'EXECUTABLE EST.'],
+      ['Executable Taker (+2c Adverse)', (thr3.adverse_stress_taker || {})['+2c'], 'STRESS'],
+    ];
+    const rows = tiers.map(([lbl, obj, tag]) => {
+      const o = obj || {};
+      const ci = Array.isArray(o.roi_ci_95) ? `[${o.roi_ci_95[0]}%, ${o.roi_ci_95[1]}%]` : '—';
+      return `<tr><td>${lbl} <span class="pill" style="font-size:10px;">${tag}</span></td><td>${o.n_filled ?? o.n_positions ?? 0}</td><td>${o.fill_rate != null ? (o.fill_rate*100).toFixed(0)+'%' : '—'}</td><td>${o.roi_pct != null ? o.roi_pct.toFixed(2)+'%' : '—'}</td><td>${ci}</td></tr>`;
+    }).join('');
+    exEl.innerHTML = `<div class="sub" style="margin-bottom:4px;">Antigravity @ 3% Prob-Point Edge (${ex.vs_opening_odds ? 'vs Opening Odds' : 'vs Closing Odds'})</div><table class="tbl"><thead><tr><th>Execution Tier</th><th>Filled</th><th>Fill%</th><th>ROI</th><th>95% CI</th></tr></thead><tbody>${rows}<tr><td>Verified Live Fills <span class="pill" style="font-size:10px;">UNAVAILABLE</span></td><td colspan="4" class="sub">No historical exchange fill receipts</td></tr></tbody></table>`;
+  }
+  const calEl = document.getElementById('int-cal-box');
+  if (calEl) {
+    const c = (d.calibration || {})[sp] || {};
+    const rows = Object.keys(c).slice(0, 6).map(k => {
+      const v = c[k] || {};
+      return `<tr><td><b>${escHtml(k)}</b></td><td>${v.ece != null ? v.ece.toFixed(4) : '—'}</td><td>${v.cal_intercept != null ? v.cal_intercept.toFixed(3) : '—'}</td><td>${v.cal_slope != null ? v.cal_slope.toFixed(3) : '—'}</td></tr>`;
+    }).join('');
+    calEl.innerHTML = `<table class="tbl"><thead><tr><th>Model</th><th>ECE</th><th>Intercept</th><th>Slope</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="sub">No calibration data</td></tr>'}</tbody></table>`;
+  }
+  const prEl = document.getElementById('int-prov-box');
+  if (prEl) {
+    const unav = bt.unavailable_benchmarks || {};
+    const missRows = Object.entries(unav).map(([k, v]) => `<li><b>${escHtml(k)}:</b> ${escHtml(String(v))}</li>`).join('');
+    prEl.innerHTML = `<div class="sub" style="margin-bottom:6px;">Explicitly Unavailable Benchmarks (never fabricated):</div><ul style="margin:0 0 8px 16px;padding:0;line-height:1.5;">${missRows || '<li>None listed</li>'}</ul><div class="sub">GitHub committed Arena LLM rows: <b>${(d.provider_availability || {}).github_committed_arena_ledger_llm_rows ?? '—'}</b> | Live server archive providers: <b>${Object.keys((d.provider_availability || {}).server_archive_arena_ledger_row_counts || {}).join(', ') || '—'}</b></div>`;
+  }
 }
 
 // Claude board: its own read-only file and endpoint. Orders use the dashboard's normal preview and confirm steps.
@@ -9977,6 +10147,55 @@ async function quoteGamedayTicketCombo() {
 """
 
 
+def load_model_integrity_payload(audit_root: Path | None = None) -> dict[str, Any]:
+    """Load Phase 9 Model Integrity & Validation audit artifacts with graceful fallback."""
+    candidates = [
+        audit_root,
+        Path("/opt/quant-v2-independent-audit/quant-v2-independent-audit"),
+        PROJECT_ROOT / "audit_reports" / "quant-v2-independent-audit",
+    ]
+    pkg = next((p for p in candidates if p is not None and p.exists()), None)
+    if pkg is None:
+        return {"ok": True, "available": False, "generated_utc": None}
+
+    def _read_json(rel: str) -> dict[str, Any]:
+        fp = pkg / rel
+        if not fp.exists():
+            return {}
+        try:
+            return json.loads(fp.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    sports = ("NFL", "NBA", "NHL", "NCAAB", "NCAAF")
+    independence: dict[str, Any] = {}
+    execution_results: dict[str, Any] = {}
+    calibration: dict[str, Any] = {}
+    for sp in sports:
+        sl = sp.lower()
+        independence[sp] = {
+            "current": _read_json(f"correlation_matrices/{sl}_current_providers.json"),
+            "challengers": _read_json(f"correlation_matrices/{sl}_challengers.json"),
+        }
+        execution_results[sp] = _read_json(f"execution_results/{sl}_execution.json")
+        calibration[sp] = _read_json(f"calibration/{sl}_calibration.json")
+
+    checks = _read_json("integrity_checks.json")
+    return {
+        "ok": True,
+        "available": True,
+        "generated_utc": checks.get("generated_utc"),
+        "integrity_checks": checks,
+        "provider_availability": _read_json("provider_availability.json"),
+        "arena_forensics": _read_json("execution_results/arena_and_pm_forensics.json"),
+        "backtest_summary": _read_json("statistical_tests/corrected_backtest_summary.json"),
+        "claims_reproduction": _read_json("statistical_tests/claims_reproduction.json"),
+        "independence": independence,
+        "execution_results": execution_results,
+        "calibration": calibration,
+    }
+
+
 def make_handler(
     ledger_dir: Path = LEDGER_DIR,
     reports_dir: Path = REPORTS_DIR,
@@ -10299,6 +10518,8 @@ def make_handler(
                 with refresh_lock:
                     st = dict(arena_scan_state)
                 self._send_json(200, {"ok": True, **st})
+            elif parsed.path == "/api/model_integrity":
+                self._send_json(200, load_model_integrity_payload())
             elif parsed.path == "/api/projections":
                 try:
                     from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books

@@ -1,0 +1,655 @@
+{
+  "prod_antigravity": {
+    "ece": 0.013661,
+    "cal_intercept": -0.04663,
+    "cal_slope": 1.05625,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 11,
+        "mean_pred": 0.2858,
+        "mean_actual": 0.27273,
+        "gap": 0.01307
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 221,
+        "mean_pred": 0.36809,
+        "mean_actual": 0.37557,
+        "gap": -0.00747
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 808,
+        "mean_pred": 0.45868,
+        "mean_actual": 0.45421,
+        "gap": 0.00447
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1194,
+        "mean_pred": 0.54929,
+        "mean_actual": 0.52596,
+        "gap": 0.02333
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 783,
+        "mean_pred": 0.64256,
+        "mean_actual": 0.63729,
+        "gap": 0.00527
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 182,
+        "mean_pred": 0.73122,
+        "mean_actual": 0.76374,
+        "gap": -0.03251
+      },
+      {
+        "bin_lo": 0.8,
+        "bin_hi": 0.9,
+        "n": 8,
+        "mean_pred": 0.81051,
+        "mean_actual": 0.875,
+        "gap": -0.06449
+      }
+    ]
+  },
+  "current_claude": {
+    "ece": 0.018312,
+    "cal_intercept": -0.03979,
+    "cal_slope": 1.08432,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 9,
+        "mean_pred": 0.28947,
+        "mean_actual": 0.22222,
+        "gap": 0.06724
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 188,
+        "mean_pred": 0.36741,
+        "mean_actual": 0.34043,
+        "gap": 0.02699
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 845,
+        "mean_pred": 0.45668,
+        "mean_actual": 0.46272,
+        "gap": -0.00605
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1265,
+        "mean_pred": 0.55044,
+        "mean_actual": 0.52411,
+        "gap": 0.02633
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 754,
+        "mean_pred": 0.64245,
+        "mean_actual": 0.66048,
+        "gap": -0.01803
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 144,
+        "mean_pred": 0.73153,
+        "mean_actual": 0.73611,
+        "gap": -0.00458
+      },
+      {
+        "bin_lo": 0.8,
+        "bin_hi": 0.9,
+        "n": 2,
+        "mean_pred": 0.81047,
+        "mean_actual": 1.0,
+        "gap": -0.18953
+      }
+    ]
+  },
+  "current_openai": {
+    "ece": 0.015332,
+    "cal_intercept": -0.03603,
+    "cal_slope": 1.04979,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 11,
+        "mean_pred": 0.27732,
+        "mean_actual": 0.18182,
+        "gap": 0.0955
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 214,
+        "mean_pred": 0.36669,
+        "mean_actual": 0.36449,
+        "gap": 0.0022
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 826,
+        "mean_pred": 0.45841,
+        "mean_actual": 0.46005,
+        "gap": -0.00164
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1231,
+        "mean_pred": 0.55029,
+        "mean_actual": 0.52315,
+        "gap": 0.02713
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 764,
+        "mean_pred": 0.64275,
+        "mean_actual": 0.65314,
+        "gap": -0.01039
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 156,
+        "mean_pred": 0.73148,
+        "mean_actual": 0.76282,
+        "gap": -0.03134
+      },
+      {
+        "bin_lo": 0.8,
+        "bin_hi": 0.9,
+        "n": 5,
+        "mean_pred": 0.81286,
+        "mean_actual": 0.8,
+        "gap": 0.01286
+      }
+    ]
+  },
+  "current_gemini": {
+    "ece": 0.019426,
+    "cal_intercept": -0.03069,
+    "cal_slope": 1.06047,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 9,
+        "mean_pred": 0.28014,
+        "mean_actual": 0.11111,
+        "gap": 0.16903
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 214,
+        "mean_pred": 0.36691,
+        "mean_actual": 0.35981,
+        "gap": 0.0071
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 835,
+        "mean_pred": 0.45729,
+        "mean_actual": 0.46587,
+        "gap": -0.00858
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1259,
+        "mean_pred": 0.55033,
+        "mean_actual": 0.52184,
+        "gap": 0.02849
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 741,
+        "mean_pred": 0.64321,
+        "mean_actual": 0.65857,
+        "gap": -0.01536
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 144,
+        "mean_pred": 0.73058,
+        "mean_actual": 0.76389,
+        "gap": -0.03331
+      },
+      {
+        "bin_lo": 0.8,
+        "bin_hi": 0.9,
+        "n": 5,
+        "mean_pred": 0.80946,
+        "mean_actual": 0.8,
+        "gap": 0.00946
+      }
+    ]
+  },
+  "challenger_claude_bayes": {
+    "ece": 0.007327,
+    "cal_intercept": 0.01936,
+    "cal_slope": 0.96321,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 6,
+        "mean_pred": 0.27434,
+        "mean_actual": 0.33333,
+        "gap": -0.05899
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 177,
+        "mean_pred": 0.36833,
+        "mean_actual": 0.40113,
+        "gap": -0.0328
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 888,
+        "mean_pred": 0.45988,
+        "mean_actual": 0.46959,
+        "gap": -0.00971
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1459,
+        "mean_pred": 0.54977,
+        "mean_actual": 0.54558,
+        "gap": 0.00419
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 616,
+        "mean_pred": 0.63844,
+        "mean_actual": 0.63961,
+        "gap": -0.00117
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 61,
+        "mean_pred": 0.72336,
+        "mean_actual": 0.7541,
+        "gap": -0.03074
+      }
+    ]
+  },
+  "challenger_openai_statespace": {
+    "ece": 0.069787,
+    "cal_intercept": 0.07841,
+    "cal_slope": 0.43337,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.0,
+        "bin_hi": 0.1,
+        "n": 1,
+        "mean_pred": 0.0866,
+        "mean_actual": 1.0,
+        "gap": -0.9134
+      },
+      {
+        "bin_lo": 0.1,
+        "bin_hi": 0.2,
+        "n": 35,
+        "mean_pred": 0.1694,
+        "mean_actual": 0.4,
+        "gap": -0.2306
+      },
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 189,
+        "mean_pred": 0.26078,
+        "mean_actual": 0.45503,
+        "gap": -0.19425
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 382,
+        "mean_pred": 0.35621,
+        "mean_actual": 0.41099,
+        "gap": -0.05479
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 635,
+        "mean_pred": 0.4526,
+        "mean_actual": 0.51811,
+        "gap": -0.06551
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 800,
+        "mean_pred": 0.54934,
+        "mean_actual": 0.53,
+        "gap": 0.01934
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 667,
+        "mean_pred": 0.64565,
+        "mean_actual": 0.57421,
+        "gap": 0.07143
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 369,
+        "mean_pred": 0.74722,
+        "mean_actual": 0.63415,
+        "gap": 0.11307
+      },
+      {
+        "bin_lo": 0.8,
+        "bin_hi": 0.9,
+        "n": 124,
+        "mean_pred": 0.83985,
+        "mean_actual": 0.75806,
+        "gap": 0.08179
+      },
+      {
+        "bin_lo": 0.9,
+        "bin_hi": 1.0,
+        "n": 5,
+        "mean_pred": 0.91823,
+        "mean_actual": 0.8,
+        "gap": 0.11823
+      }
+    ]
+  },
+  "challenger_gemini_stat": {
+    "ece": 0.010241,
+    "cal_intercept": -0.03044,
+    "cal_slope": 1.01569,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 42,
+        "mean_pred": 0.38679,
+        "mean_actual": 0.42857,
+        "gap": -0.04179
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 846,
+        "mean_pred": 0.46497,
+        "mean_actual": 0.46454,
+        "gap": 0.00043
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1610,
+        "mean_pred": 0.54716,
+        "mean_actual": 0.53292,
+        "gap": 0.01424
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 651,
+        "mean_pred": 0.63732,
+        "mean_actual": 0.63134,
+        "gap": 0.00598
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 58,
+        "mean_pred": 0.72576,
+        "mean_actual": 0.7931,
+        "gap": -0.06735
+      }
+    ]
+  },
+  "challenger_gemini_mkt": {
+    "ece": 0.024171,
+    "cal_intercept": 0.08115,
+    "cal_slope": 0.94092,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 41,
+        "mean_pred": 0.2735,
+        "mean_actual": 0.36585,
+        "gap": -0.09236
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 416,
+        "mean_pred": 0.36644,
+        "mean_actual": 0.43269,
+        "gap": -0.06625
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 946,
+        "mean_pred": 0.45299,
+        "mean_actual": 0.44503,
+        "gap": 0.00796
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1058,
+        "mean_pred": 0.54496,
+        "mean_actual": 0.56522,
+        "gap": -0.02026
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 561,
+        "mean_pred": 0.64108,
+        "mean_actual": 0.66488,
+        "gap": -0.0238
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 157,
+        "mean_pred": 0.73683,
+        "mean_actual": 0.72611,
+        "gap": 0.01072
+      },
+      {
+        "bin_lo": 0.8,
+        "bin_hi": 0.9,
+        "n": 28,
+        "mean_pred": 0.81547,
+        "mean_actual": 0.89286,
+        "gap": -0.07739
+      }
+    ]
+  },
+  "baseline_home_rate": {
+    "ece": 0.000809,
+    "cal_intercept": 0.6995,
+    "cal_slope": -3.64613,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 3207,
+        "mean_pred": 0.53739,
+        "mean_actual": 0.5382,
+        "gap": -0.00081
+      }
+    ]
+  },
+  "baseline_elo": {
+    "ece": 0.039779,
+    "cal_intercept": 0.06866,
+    "cal_slope": 0.61997,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.1,
+        "bin_hi": 0.2,
+        "n": 8,
+        "mean_pred": 0.18645,
+        "mean_actual": 0.25,
+        "gap": -0.06355
+      },
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 90,
+        "mean_pred": 0.25527,
+        "mean_actual": 0.3,
+        "gap": -0.04473
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 358,
+        "mean_pred": 0.35813,
+        "mean_actual": 0.43296,
+        "gap": -0.07483
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 779,
+        "mean_pred": 0.4556,
+        "mean_actual": 0.50706,
+        "gap": -0.05146
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1003,
+        "mean_pred": 0.5481,
+        "mean_actual": 0.5334,
+        "gap": 0.0147
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 702,
+        "mean_pred": 0.64538,
+        "mean_actual": 0.61823,
+        "gap": 0.02715
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 230,
+        "mean_pred": 0.73772,
+        "mean_actual": 0.65652,
+        "gap": 0.0812
+      },
+      {
+        "bin_lo": 0.8,
+        "bin_hi": 0.9,
+        "n": 37,
+        "mean_pred": 0.82926,
+        "mean_actual": 0.72973,
+        "gap": 0.09953
+      }
+    ]
+  },
+  "baseline_logistic": {
+    "ece": 0.023435,
+    "cal_intercept": 0.04363,
+    "cal_slope": 0.73773,
+    "reliability_bins": [
+      {
+        "bin_lo": 0.2,
+        "bin_hi": 0.3,
+        "n": 55,
+        "mean_pred": 0.26224,
+        "mean_actual": 0.32727,
+        "gap": -0.06504
+      },
+      {
+        "bin_lo": 0.3,
+        "bin_hi": 0.4,
+        "n": 244,
+        "mean_pred": 0.36395,
+        "mean_actual": 0.40164,
+        "gap": -0.03769
+      },
+      {
+        "bin_lo": 0.4,
+        "bin_hi": 0.5,
+        "n": 807,
+        "mean_pred": 0.45788,
+        "mean_actual": 0.49071,
+        "gap": -0.03282
+      },
+      {
+        "bin_lo": 0.5,
+        "bin_hi": 0.6,
+        "n": 1243,
+        "mean_pred": 0.5483,
+        "mean_actual": 0.53419,
+        "gap": 0.01411
+      },
+      {
+        "bin_lo": 0.6,
+        "bin_hi": 0.7,
+        "n": 695,
+        "mean_pred": 0.64096,
+        "mean_actual": 0.63165,
+        "gap": 0.00931
+      },
+      {
+        "bin_lo": 0.7,
+        "bin_hi": 0.8,
+        "n": 147,
+        "mean_pred": 0.73556,
+        "mean_actual": 0.65986,
+        "gap": 0.0757
+      },
+      {
+        "bin_lo": 0.8,
+        "bin_hi": 0.9,
+        "n": 16,
+        "mean_pred": 0.82776,
+        "mean_actual": 0.875,
+        "gap": -0.04724
+      }
+    ]
+  }
+}

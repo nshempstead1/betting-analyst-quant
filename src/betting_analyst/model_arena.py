@@ -95,23 +95,73 @@ def _sigmoid(x: float) -> float:
     return z / (1.0 + z)
 
 
+def _parse_utc_dt(ts: Any) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        s = str(ts).strip().replace("Z", "+00:00")
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def _is_record_pregame_valid(r: dict[str, Any], *, min_lead_seconds: float = 0.0) -> bool:
+    """Return False if a prediction was generated at or after scheduled game start."""
+    pred_ts = _parse_utc_dt(r.get("prediction_utc") or r.get("snapshot_utc"))
+    start_ts = _parse_utc_dt(r.get("scheduled_start_utc") or r.get("start_time"))
+    if pred_ts is None or start_ts is None:
+        return True
+    return (start_ts - pred_ts).total_seconds() > float(min_lead_seconds)
+
+
 def compute_meta_ensemble_prob(
     provider_probs: dict[str, float],
     *,
     weights: dict[str, float] | None = None,
     ref_price: float = 0.5,
     min_edge_cents: float = 1.5,
+    require_all_three: bool = True,
 ) -> dict[str, Any]:
-    """Pool LLM provider probabilities in log-odds space and compute consensus/disagreement stats."""
-    llm_items = [(k, _clip_prob(v)) for k, v in provider_probs.items() if k in LLM_PROVIDERS and v is not None]
+    """Pool LLM provider probabilities in log-odds space and enforce 3-provider completeness.
+
+    Never silently presents a 1- or 2-provider prediction as a complete 3-model consensus.
+    """
+    present_map = {k: _clip_prob(v) for k, v in provider_probs.items() if k in LLM_PROVIDERS and v is not None}
+    missing = [p for p in LLM_PROVIDERS if p not in present_map]
+    llm_items = list(present_map.items())
+    total_n = len(llm_items)
+    complete = len(missing) == 0
+
     if not llm_items:
         return {
             "ensemble_prob": None,
+            "ensemble_complete": False,
+            "missing_providers": list(LLM_PROVIDERS),
             "agree_count": 0,
             "total_llms": 0,
             "disagreement_pct": 0.0,
-            "consensus_tag": "NONE",
+            "consensus_tag": "INCOMPLETE (0/3)",
             "agreeing_providers": [],
+        }
+
+    probs_only = [p for _, p in llm_items]
+    disagreement_pct = round((max(probs_only) - min(probs_only)) * 100.0, 1) if len(probs_only) >= 2 else 0.0
+    agreeing = [prov for prov, prob in llm_items if (prob - ref_price) * 100.0 >= min_edge_cents]
+    agree_n = len(agreeing)
+
+    if require_all_three and not complete:
+        return {
+            "ensemble_prob": None,
+            "ensemble_complete": False,
+            "missing_providers": missing,
+            "agree_count": agree_n,
+            "total_llms": total_n,
+            "disagreement_pct": disagreement_pct,
+            "consensus_tag": f"INCOMPLETE ({total_n}/3, missing {','.join(missing)})",
+            "agreeing_providers": agreeing,
         }
 
     w_sum = 0.0
@@ -124,12 +174,6 @@ def compute_meta_ensemble_prob(
         l_sum += w * _logit(prob)
     ens_p = round(_sigmoid(l_sum / max(w_sum, 1e-9)), 5)
 
-    probs_only = [p for _, p in llm_items]
-    disagreement_pct = round((max(probs_only) - min(probs_only)) * 100.0, 1) if len(probs_only) >= 2 else 0.0
-    agreeing = [prov for prov, prob in llm_items if (prob - ref_price) * 100.0 >= min_edge_cents]
-    agree_n = len(agreeing)
-    total_n = len(llm_items)
-
     if total_n >= 2 and agree_n == total_n:
         tag = f"{agree_n}/{total_n} CONSENSUS"
     elif agree_n >= 2:
@@ -141,6 +185,8 @@ def compute_meta_ensemble_prob(
 
     return {
         "ensemble_prob": ens_p,
+        "ensemble_complete": complete,
+        "missing_providers": missing,
         "agree_count": agree_n,
         "total_llms": total_n,
         "disagreement_pct": disagreement_pct,
@@ -362,18 +408,25 @@ def _extract_maker_clv_cents(r: dict[str, Any]) -> float | None:
 
 
 def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct: float = 2.5) -> dict[str, Any]:
-    """Compute per-provider live forward W-L/ROI/CLV (own +EV picks) and paired Brier/Log-Loss."""
-    settled_all = [r for r in records if r.get("status") in {"WON", "LOST"}]
-    pending_all = [r for r in records if r.get("status") == "PENDING"]
+    """Compute strictly pregame per-provider W-L/ROI/CLV (own +EV picks) and paired Brier/Log-Loss.
 
-    # Own-pick subset: ONLY contracts where THIS provider actually saw >= min_own_ev_pct
+    Quarantines post-start contaminated records without modifying or deleting historical data,
+    and explicitly separates executable taker ROI (after fees), hypothetical 100%-fill maker ROI,
+    conservative adverse-selection maker ROI, and verified fills (None unless receipt-backed).
+    """
+    raw_settled = [r for r in records if r.get("status") in {"WON", "LOST"}]
+    settled_all = [r for r in raw_settled if _is_record_pregame_valid(r)]
+    contaminated_post_start = len(raw_settled) - len(settled_all)
+    pending_all = [r for r in records if r.get("status") == "PENDING" and _is_record_pregame_valid(r)]
+
+    # Own-pick subset: ONLY pregame contracts where THIS provider actually saw >= min_own_ev_pct
     own_settled = [r for r in settled_all if _is_provider_own_pick(r, min_own_ev_pct=min_own_ev_pct)]
     own_pending = [r for r in pending_all if _is_provider_own_pick(r, min_own_ev_pct=min_own_ev_pct)]
 
     wins = sum(1 for r in own_settled if r.get("status") == "WON")
     losses = len(own_settled) - wins
 
-    # Paired probabilistic metrics across ALL common settled rows (fair apples-to-apples scoring)
+    # Paired probabilistic metrics across ALL common valid pregame settled rows
     probs_paired = [_clip_prob(float(r.get("model_prob") or 0.5)) for r in settled_all]
     outcomes_paired = [1 if r.get("status") == "WON" else 0 for r in settled_all]
     briers = [(p - y) ** 2 for p, y in zip(probs_paired, outcomes_paired)]
@@ -394,13 +447,12 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct:
     if mkt_briers and sum(mkt_briers) > 1e-9:
         brier_skill_vs_mkt = round(1.0 - (sum(mod_briers_paired) / sum(mkt_briers)), 4)
 
-    # Strictly settled-only Taker CLV & Maker CLV on THIS provider's own picks (never include pending/upcoming 0.0 rows!)
+    # Strictly pregame settled-only Taker CLV & Maker CLV (missing CLV stays unavailable, NEVER 0.0!)
     clvs: list[float] = []
     maker_clvs: list[float] = []
     for r in own_settled:
         c_val = r.get("clv_cents")
         if c_val is not None:
-            # Exclude un-updated entry placeholders where closing_captured_utc == snapshot_utc and clv == 0
             if not (
                 float(c_val) == 0.0
                 and r.get("closing_captured_utc")
@@ -417,20 +469,49 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct:
     maker_beat_close_pct = (
         round(100.0 * sum(1 for c in maker_clvs if c > 0.0) / len(maker_clvs), 1) if maker_clvs else None
     )
+    clv_coverage_pct = round(100.0 * len(clvs) / len(own_settled), 1) if own_settled else 0.0
 
     staked = sum(float(r.get("paper_stake_usd") or 0.0) for r in own_settled)
     taker_pnl = sum(float(r.get("paper_pnl_usd") or 0.0) for r in own_settled)
     maker_pnl = sum(float(r.get("maker_paper_pnl_usd") or 0.0) for r in own_settled)
 
+    # Conservative simulated maker PnL: models adverse selection (only fills when closing price
+    # moves against or <= bid + 1c, or assumes +2c adverse slippage when closing price is unavailable)
+    cons_mkr_pnl = 0.0
+    cons_mkr_staked = 0.0
+    for r in own_settled:
+        st_u = float(r.get("paper_stake_usd") or 0.0)
+        mb = r.get("maker_bid_price")
+        if st_u <= 0 or mb is None or not (0.01 <= float(mb) <= 0.98):
+            continue
+        mb_f = float(mb)
+        close_p = r.get("closing_market_prob")
+        won = r.get("status") == "WON"
+        if close_p is not None and 0.01 <= float(close_p) <= 0.99:
+            # Fill probability model: fills if close <= bid + 0.01 (price came back to our bid);
+            # otherwise misses the winning runaway move (adverse selection!)
+            if float(close_p) <= mb_f + 0.01:
+                cons_mkr_staked += st_u
+                cons_mkr_pnl += st_u * ((1.0 / mb_f) - 1.0) if won else -st_u
+        else:
+            # No closing quote: conservative +2c adverse execution penalty
+            eff_m = min(0.99, mb_f + 0.02)
+            cons_mkr_staked += st_u
+            cons_mkr_pnl += st_u * ((1.0 / eff_m) - 1.0) if won else -st_u
+
     own_probs = [_clip_prob(float(r.get("model_prob") or 0.5)) for r in own_settled]
     win_rate = round(100.0 * wins / len(own_settled), 2) if own_settled else None
     exp_wr = round(100.0 * sum(own_probs) / len(own_probs), 2) if own_probs else None
     cal_gap = round(win_rate - exp_wr, 2) if (win_rate is not None and exp_wr is not None) else None
+    hyp_maker_roi = round(100.0 * maker_pnl / staked, 2) if staked > 0 else None
+    exec_taker_roi = round(100.0 * taker_pnl / staked, 2) if staked > 0 else None
+    cons_maker_roi = round(100.0 * cons_mkr_pnl / cons_mkr_staked, 2) if cons_mkr_staked > 0 else None
 
     return {
         "total": len(own_settled) + len(own_pending),
         "pending": len(own_pending),
         "settled": len(own_settled),
+        "contaminated_post_start_count": contaminated_post_start,
         "paired_settled": len(settled_all),
         "paired_pending": len(pending_all),
         "wins": wins,
@@ -442,6 +523,7 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct:
         "log_loss": round(float(sum(lls) / len(lls)), 5) if lls else None,
         "brier_skill_vs_market": brier_skill_vs_mkt,
         "clv_count": len(clvs),
+        "clv_coverage_pct": clv_coverage_pct,
         "mean_clv_cents": mean_clv,
         "beat_close_pct": beat_close_pct,
         "maker_clv_count": len(maker_clvs),
@@ -449,16 +531,24 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]], *, min_own_ev_pct:
         "maker_beat_close_pct": maker_beat_close_pct,
         "staked_usd": round(staked, 2),
         "taker_pnl_usd": round(taker_pnl, 2),
-        "taker_roi_pct": round(100.0 * taker_pnl / staked, 2) if staked > 0 else None,
+        "taker_roi_pct": exec_taker_roi,
+        "executable_taker_roi_pct": exec_taker_roi,
         "maker_pnl_usd": round(maker_pnl, 2),
-        "maker_roi_pct": round(100.0 * maker_pnl / staked, 2) if staked > 0 else None,
+        "maker_roi_pct": hyp_maker_roi,
+        "hypothetical_maker_roi_pct": hyp_maker_roi,
+        "maker_roi_status": "HYPOTHETICAL_100PCT_FILL",
+        "conservative_maker_roi_pct": cons_maker_roi,
+        "conservative_maker_fill_rate_pct": round(100.0 * cons_mkr_staked / staked, 1) if staked > 0 else None,
+        "verified_fills_roi_pct": None,
     }
 
 
 def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Apples-to-apples comparison on the exact common settled (market_slug, side) intersection across core providers."""
+    """Apples-to-apples comparison on the exact common valid pregame settled (market_slug, side) intersection."""
     core_order = ("openai", "ensemble_3llm", "claude", "gemini", "incumbent")
-    settled = [r for r in records if str(r.get("status") or "") in {"WON", "LOST"}]
+    raw_settled = [r for r in records if str(r.get("status") or "") in {"WON", "LOST"}]
+    settled = [r for r in raw_settled if _is_record_pregame_valid(r)]
+    contaminated_post_start = len(raw_settled) - len(settled)
     by_key: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
     present_provs: set[str] = set()
     for r in settled:
@@ -476,6 +566,7 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
     if len(active_core) < 2:
         return {
             "common_markets_count": 0,
+            "contaminated_post_start_excluded": contaminated_post_start,
             "providers_matched": active_core,
             "market_brier": None,
             "market_log_loss": None,
@@ -488,6 +579,7 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
     if not common_keys:
         return {
             "common_markets_count": 0,
+            "contaminated_post_start_excluded": contaminated_post_start,
             "providers_matched": active_core,
             "market_brier": None,
             "market_log_loss": None,
@@ -543,12 +635,18 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
             if mc_val is not None:
                 maker_clvs.append(mc_val)
             ask = r.get("price_paid")
+            eff_c = r.get("effective_cost")
             bid = r.get("maker_bid_price")
             if ask is not None and 0.01 <= float(ask) <= 0.99:
                 a_f = float(ask)
-                t_pnl += ((1.0 / a_f) - 1.0) if y == 1.0 else -1.0
+                if eff_c is not None and 0.01 <= float(eff_c) <= 0.999:
+                    cost_f = float(eff_c)
+                else:
+                    _, fee_c = polymarket_us_fee_adj_ev_pct(p, a_f, theta=DEFAULT_TAKER_FEE_THETA)
+                    cost_f = min(0.999, a_f + fee_c)
+                t_pnl += ((1.0 / cost_f) - 1.0) if y == 1.0 else -1.0
                 tn += 1
-                if (p - a_f) >= 0.05:
+                if (p - cost_f) >= 0.05:
                     e5_rows.append(r)
             if bid is not None and 0.01 <= float(bid) <= 0.99:
                 b_f = float(bid)
@@ -571,8 +669,14 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
         for r in e5_rows:
             y = 1.0 if str(r.get("status")) == "WON" else 0.0
             a_f = float(r.get("price_paid") or 0.5)
+            eff_c = r.get("effective_cost")
+            if eff_c is not None and 0.01 <= float(eff_c) <= 0.999:
+                cost_f = float(eff_c)
+            else:
+                _, fee_c = polymarket_us_fee_adj_ev_pct(0.5, a_f, theta=DEFAULT_TAKER_FEE_THETA)
+                cost_f = min(0.999, a_f + fee_c)
             b_f = float(r.get("maker_bid_price") or a_f)
-            e5_t += ((1.0 / a_f) - 1.0) if y == 1.0 else -1.0
+            e5_t += ((1.0 / cost_f) - 1.0) if y == 1.0 else -1.0
             e5_m += ((1.0 / b_f) - 1.0) if y == 1.0 else -1.0
             mc_e5 = _extract_maker_clv_cents(r)
             if mc_e5 is not None:
@@ -594,6 +698,7 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
             "log_loss": round(llm_avg, 5) if llm_avg is not None else None,
             "market_log_loss": round(llmk_avg, 5) if llmk_avg is not None else None,
             "clv_count": len(clvs),
+            "clv_coverage_pct": round(100.0 * len(clvs) / n, 1) if n else 0.0,
             "mean_clv_cents": round(sum(clvs) / len(clvs), 2) if clvs else None,
             "beat_close_pct": round(100.0 * sum(1 for c in clvs if c > 0.0) / len(clvs), 1) if clvs else None,
             "maker_clv_count": len(maker_clvs),
@@ -603,6 +708,7 @@ def _summarize_matched_head_to_head(records: Sequence[dict[str, Any]]) -> dict[s
             ),
             "taker_roi_pct": round(100.0 * t_pnl / tn, 2) if tn else None,
             "maker_roi_pct": round(100.0 * m_pnl / mn, 2) if mn else None,
+            "maker_roi_status": "HYPOTHETICAL_100PCT_FILL",
             "edge5c_n": len(e5_rows),
             "edge5c_wins": e5_w,
             "edge5c_losses": len(e5_rows) - e5_w,
@@ -759,13 +865,11 @@ def build_consensus_board_from_records(
         if not prov_probs:
             continue
 
-        meta = compute_meta_ensemble_prob(prov_probs, ref_price=mkr, min_edge_cents=1.5)
+        meta = compute_meta_ensemble_prob(prov_probs, ref_price=mkr, min_edge_cents=1.5, require_all_three=True)
         ens_p = meta["ensemble_prob"]
-        if ens_p is None and "incumbent" in prov_probs:
-            ens_p = prov_probs["incumbent"]
 
         ens_maker_edge = round((float(ens_p) - mkr) * 100.0, 1) if ens_p is not None else None
-        t_ev, fee_c = polymarket_us_fee_adj_ev_pct(float(ens_p or 0.5), ask, theta=DEFAULT_TAKER_FEE_THETA)
+        t_ev, fee_c = polymarket_us_fee_adj_ev_pct(float(ens_p if ens_p is not None else 0.5), ask, theta=DEFAULT_TAKER_FEE_THETA)
         ens_taker_edge = round((float(ens_p) - (ask + fee_c)) * 100.0, 1) if ens_p is not None else None
 
         item = {
@@ -802,6 +906,8 @@ def build_consensus_board_from_records(
             "gemini_prob": prov_probs.get("gemini"),
             "incumbent_prob": prov_probs.get("incumbent"),
             "ensemble_prob": round(float(ens_p), 4) if ens_p is not None else None,
+            "ensemble_complete": bool(meta.get("ensemble_complete", False)),
+            "missing_providers": list(meta.get("missing_providers") or []),
             "ensemble_maker_edge_pct": ens_maker_edge,
             "ensemble_taker_edge_pct": ens_taker_edge,
             "ensemble_taker_ev_pct": round(float(t_ev), 2) if ens_p is not None else None,
@@ -820,6 +926,7 @@ def build_consensus_board_from_records(
 
     board.sort(
         key=lambda x: (
+            -int(bool(x.get("ensemble_complete"))),
             -int(x.get("agree_count") or 0),
             -float(x.get("ensemble_maker_edge_pct") if x.get("ensemble_maker_edge_pct") is not None else -999.0),
         )
@@ -836,11 +943,13 @@ def run_arena_snapshot(
     max_events_per_sport: int = 40,
     min_ev_pct: float = 1.0,
     flat_stake_usd: float = 25.0,
+    mc_sims: int = 2500,
 ) -> dict[str, Any]:
-    """Run all available providers (Claude, OpenAI, Gemini, Incumbent) + 3-LLM Ensemble on live Polymarket US games."""
+    """Run all available providers (Claude, OpenAI, Gemini, Incumbent) + strict 3-LLM Ensemble on live pregame markets."""
     cfg_map = discover_provider_configs(quant_lab_root=quant_lab_root, sports=sports)
     oos = load_quant_lab_oos_leaderboard(Path(quant_lab_root) / "state" / "shared" / "experiments.jsonl")
     now_utc = _utc_now()
+    now_dt = _parse_utc_dt(now_utc) or datetime.now(timezone.utc)
 
     existing = _load_ledger(ledger_path)
     idx_by_id = {str(r.get("arena_id")): i for i, r in enumerate(existing) if r.get("arena_id")}
@@ -849,6 +958,7 @@ def run_arena_snapshot(
         sp: {p: str(cp) for p, cp in pm.items()} for sp, pm in cfg_map.items()
     }
     errors: list[str] = []
+    rejected_post_start = 0
 
     for sp_raw in sports:
         sp = sp_raw.strip().upper()
@@ -949,12 +1059,12 @@ def run_arena_snapshot(
             fitted: dict[str, tuple[dict[str, Any], ConfigurableEnsemble, dict[str, Any]]] = {}
             for prov, cfg in loaded_cfgs.items():
                 try:
-                    # Keep MC sims crisp (2500) so 4 providers x 5 sports finishes comfortably in ~60-90s
+                    target_sims = max(100, int(mc_sims))
                     cfg.setdefault("simulation", {})["n_sims"] = min(
-                        int((cfg.get("simulation") or {}).get("n_sims", 2500)), 2500
+                        int((cfg.get("simulation") or {}).get("n_sims", target_sims)), target_sims
                     )
                     cfg.setdefault("monte_carlo", {})["n_sims"] = min(
-                        int((cfg.get("monte_carlo") or {}).get("n_sims", 2500)), 2500
+                        int((cfg.get("monte_carlo") or {}).get("n_sims", target_sims)), target_sims
                     )
                     use_shared_k = shared_k_state is not None and not cfg.get("kalman")
                     use_shared_k3 = shared_k3_state is not None and not cfg.get("k3_kalman")
@@ -1004,6 +1114,13 @@ def run_arena_snapshot(
                     continue
                 mkts = parse_pm_us_event_markets(ev, sp, away_c, home_c)
                 if not mkts:
+                    continue
+
+                # Strict pregame prediction-time gate (Audit 2.2): reject any event already started
+                sched_start_str = mkts[0].get("start_time") or ev.get("startTime")
+                sched_start_dt = _parse_utc_dt(sched_start_str)
+                if sched_start_dt is not None and now_dt >= sched_start_dt:
+                    rejected_post_start += 1
                     continue
 
                 ev_txt = " ".join(
@@ -1147,11 +1264,16 @@ def run_arena_snapshot(
                             prov: (py if side == "YES" else round(1.0 - py, 5))
                             for prov, py in prov_yes_probs.items()
                         }
+                        # Strict 3-provider gate (Audit 2.7): only emit ensemble_3llm when all 3 LLMs succeeded
                         meta = compute_meta_ensemble_prob(
-                            side_probs, weights=llm_weights, ref_price=mkr_px, min_edge_cents=1.5
+                            side_probs,
+                            weights=llm_weights,
+                            ref_price=mkr_px,
+                            min_edge_cents=1.5,
+                            require_all_three=True,
                         )
                         all_side_probs = dict(side_probs)
-                        if meta["ensemble_prob"] is not None:
+                        if meta["ensemble_complete"] and meta["ensemble_prob"] is not None:
                             all_side_probs["ensemble_3llm"] = float(meta["ensemble_prob"])
 
                         sharp_line = (-float(line) if (mt == "SPREAD" and line is not None) else line)
@@ -1195,10 +1317,21 @@ def run_arena_snapshot(
                             arena_id = f"{prov}__{m['market_slug']}__{side}"
                             if arena_id in idx_by_id:
                                 prev_r = existing[idx_by_id[arena_id]]
-                                if prev_r.get("status") == "PENDING":
+                                # Update closing quote ONLY if strictly pregame and strictly later than initial snapshot
+                                prev_snap_dt = _parse_utc_dt(prev_r.get("snapshot_utc"))
+                                prev_start_dt = _parse_utc_dt(prev_r.get("start_time")) or sched_start_dt
+                                is_later_quote = (prev_snap_dt is None) or (now_dt > prev_snap_dt)
+                                is_still_pregame = (prev_start_dt is None) or (now_dt < prev_start_dt)
+                                if prev_r.get("status") == "PENDING" and is_later_quote and is_still_pregame:
                                     prev_r["closing_yes_bid"] = yb
                                     prev_r["closing_yes_ask"] = ya
                                     prev_r["closing_captured_utc"] = now_utc
+                                    prev_r["closing_source"] = "arena_snapshot_poll"
+                                    prev_r["closing_quote_age_s"] = 0.0
+                                    if prev_start_dt is not None:
+                                        prev_r["clv_seconds_before_start"] = round(
+                                            (prev_start_dt - now_dt).total_seconds(), 1
+                                        )
                                     c_side = ya if side == "YES" else round(1.0 - yb, 4)
                                     prev_r["clv_cents"] = round((c_side - float(prev_r.get("price_paid") or ask_px)) * 100.0, 2)
                                     prev_r["closing_market_prob"] = round(mid_side, 4)
@@ -1224,7 +1357,13 @@ def run_arena_snapshot(
                                 "sport": sp,
                                 "event_slug": mkts[0]["event_slug"],
                                 "event_date": mkts[0]["event_date"],
-                                "start_time": mkts[0].get("start_time"),
+                                "start_time": sched_start_str,
+                                "scheduled_start_utc": sched_start_str,
+                                "prediction_utc": now_utc,
+                                "data_cutoff_utc": now_utc,
+                                "quote_utc": now_utc,
+                                "is_pregame_valid": True,
+                                "mc_sims_per_game": int(mc_sims),
                                 "market_slug": m["market_slug"],
                                 "market_type": mt,
                                 "line": float(line) if line is not None else None,
@@ -1249,10 +1388,14 @@ def run_arena_snapshot(
                                 "proj_vs_line": proj_cmp.get("proj_vs_line"),
                                 "proj_gap": proj_cmp.get("proj_gap"),
                                 "snapshot_utc": now_utc,
-                                "closing_yes_bid": yb,
-                                "closing_yes_ask": ya,
-                                "closing_captured_utc": now_utc,
-                                "closing_market_prob": round(mid_side, 4),
+                                # Audit 2.3: never initialize closing prices to entry snapshot prices!
+                                "closing_yes_bid": None,
+                                "closing_yes_ask": None,
+                                "closing_captured_utc": None,
+                                "closing_source": None,
+                                "closing_quote_age_s": None,
+                                "clv_seconds_before_start": None,
+                                "closing_market_prob": None,
                                 "clv_cents": None,
                                 "maker_clv_cents": None,
                                 "status": "PENDING",
@@ -1272,6 +1415,7 @@ def run_arena_snapshot(
         save_report=True,
     )
     payload["added_by_provider"] = added_by_provider
+    payload["rejected_post_start"] = rejected_post_start
     payload["errors"] = errors
     return payload
 
@@ -1280,8 +1424,9 @@ def capture_arena_clv(
     ledger_path: Path = DEFAULT_ARENA_LEDGER,
     *,
     ws_live_books: dict[str, dict[str, Any]] | None = None,
+    max_quote_age_seconds: float = 600.0,
 ) -> int:
-    """Capture closing BBO & CLV on pending Model Arena rows (prefers WebSocket L2, zero extra REST load)."""
+    """Capture last valid pregame closing BBO & CLV on pending Model Arena rows (Audit 2.3)."""
     records = _load_ledger(ledger_path)
     pending = [r for r in records if r.get("status") == "PENDING"]
     if not pending:
@@ -1290,11 +1435,12 @@ def capture_arena_clv(
         try:
             from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books
 
-            ws_live_books, _ = load_fresh_ws_books(max_age_seconds=600.0)
+            ws_live_books, _ = load_fresh_ws_books(max_age_seconds=max_quote_age_seconds)
         except Exception:
             ws_live_books = {}
 
     now_utc = _utc_now()
+    now_dt = _parse_utc_dt(now_utc) or datetime.now(timezone.utc)
     updated = 0
     for r in pending:
         slug = str(r.get("market_slug") or "")
@@ -1304,13 +1450,34 @@ def capture_arena_clv(
         yb, ya = ws.get("yes_bid"), ws.get("yes_ask")
         if yb is None or ya is None or not (0.01 <= float(yb) < float(ya) <= 0.99):
             continue
+
+        quote_ts_str = str(ws.get("received_utc") or ws.get("ts_utc") or now_utc)
+        quote_dt = _parse_utc_dt(quote_ts_str) or now_dt
+        quote_age_s = max(0.0, (now_dt - quote_dt).total_seconds())
+        if quote_age_s > max_quote_age_seconds:
+            continue
+
+        # Strict pregame closing-line check: NEVER record an in-game/post-start quote as pregame close
+        start_dt = _parse_utc_dt(r.get("scheduled_start_utc") or r.get("start_time"))
+        if start_dt is not None and quote_dt >= start_dt:
+            continue
+
+        # Never treat the exact entry snapshot timestamp as an independent closing observation
+        snap_dt = _parse_utc_dt(r.get("prediction_utc") or r.get("snapshot_utc"))
+        if snap_dt is not None and quote_dt <= snap_dt:
+            continue
+
         yb_f, ya_f = round(float(yb), 4), round(float(ya), 4)
         side = str(r.get("side") or "YES").upper()
         c_side = ya_f if side == "YES" else round(1.0 - yb_f, 4)
         mid_side = round(0.5 * (yb_f + ya_f), 4) if side == "YES" else round(1.0 - 0.5 * (yb_f + ya_f), 4)
         r["closing_yes_bid"] = yb_f
         r["closing_yes_ask"] = ya_f
-        r["closing_captured_utc"] = str(ws.get("received_utc") or now_utc)
+        r["closing_captured_utc"] = quote_ts_str
+        r["closing_source"] = str(ws.get("source") or "polymarket_ws_l2")
+        r["closing_quote_age_s"] = round(quote_age_s, 1)
+        if start_dt is not None:
+            r["clv_seconds_before_start"] = round((start_dt - quote_dt).total_seconds(), 1)
         r["closing_market_prob"] = mid_side
         r["clv_cents"] = round((c_side - float(r.get("price_paid") or c_side)) * 100.0, 2)
         mb = r.get("maker_bid_price")
@@ -1353,14 +1520,15 @@ def grade_arena_ledger(
         res = _lookup_game_result(lk, str(r.get("event_date") or ""), str(r.get("away_team") or ""), str(r.get("home_team") or ""))
         if res is None:
             continue
-        a_s, h_s, _ = res
+        a_s, h_s, hw = res
         mt = str(r.get("market_type") or "").upper()
         side = str(r.get("side") or "YES").upper()
         line = r.get("line")
 
         outcome: int | None = None
         if mt == "ML":
-            yes_won = a_s > h_s
+            # Use official home_win flag (correctly resolves NHL OT/SO ties where regulation goals match)
+            yes_won = (int(hw) == 0) if hw in (0, 1) else (a_s > h_s)
             outcome = int(yes_won if side == "YES" else (not yes_won))
         elif mt == "SPREAD" and line is not None:
             diff = (a_s - h_s) + float(line)

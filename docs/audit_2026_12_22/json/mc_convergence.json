@@ -1,0 +1,212 @@
+{
+  "NFL": {
+    "1000": {
+      "mean_ms_per_game": 0.75,
+      "ml_prob_mean": 0.58737,
+      "ml_prob_sd_pp": 1.4026,
+      "ml_prob_range_pp": 3.249,
+      "spread_prob_sd_pp": 1.314,
+      "total_prob_sd_pp": 0.9176
+    },
+    "2500": {
+      "mean_ms_per_game": 0.98,
+      "ml_prob_mean": 0.60102,
+      "ml_prob_sd_pp": 1.2151,
+      "ml_prob_range_pp": 2.83,
+      "spread_prob_sd_pp": 1.0666,
+      "total_prob_sd_pp": 0.5526
+    },
+    "10000": {
+      "mean_ms_per_game": 2.49,
+      "ml_prob_mean": 0.5998,
+      "ml_prob_sd_pp": 0.4508,
+      "ml_prob_range_pp": 1.217,
+      "spread_prob_sd_pp": 0.4263,
+      "total_prob_sd_pp": 0.3975
+    },
+    "25000": {
+      "mean_ms_per_game": 4.64,
+      "ml_prob_mean": 0.60274,
+      "ml_prob_sd_pp": 0.1981,
+      "ml_prob_range_pp": 0.527,
+      "spread_prob_sd_pp": 0.2853,
+      "total_prob_sd_pp": 0.2201
+    },
+    "100000": {
+      "mean_ms_per_game": 16.89,
+      "ml_prob_mean": 0.6016,
+      "ml_prob_sd_pp": 0.0944,
+      "ml_prob_range_pp": 0.248,
+      "spread_prob_sd_pp": 0.1189,
+      "total_prob_sd_pp": 0.1077
+    }
+  },
+  "NBA": {
+    "1000": {
+      "mean_ms_per_game": 0.47,
+      "ml_prob_mean": 0.6234,
+      "ml_prob_sd_pp": 0.6066,
+      "ml_prob_range_pp": 1.5,
+      "spread_prob_sd_pp": 1.3221,
+      "total_prob_sd_pp": 1.4926
+    },
+    "2500": {
+      "mean_ms_per_game": 0.61,
+      "ml_prob_mean": 0.61768,
+      "ml_prob_sd_pp": 0.7351,
+      "ml_prob_range_pp": 1.84,
+      "spread_prob_sd_pp": 0.582,
+      "total_prob_sd_pp": 1.1466
+    },
+    "10000": {
+      "mean_ms_per_game": 1.31,
+      "ml_prob_mean": 0.61772,
+      "ml_prob_sd_pp": 0.2474,
+      "ml_prob_range_pp": 0.51,
+      "spread_prob_sd_pp": 0.3888,
+      "total_prob_sd_pp": 0.2808
+    },
+    "25000": {
+      "mean_ms_per_game": 2.75,
+      "ml_prob_mean": 0.6183,
+      "ml_prob_sd_pp": 0.3429,
+      "ml_prob_range_pp": 0.816,
+      "spread_prob_sd_pp": 0.3432,
+      "total_prob_sd_pp": 0.4406
+    },
+    "100000": {
+      "mean_ms_per_game": 9.28,
+      "ml_prob_mean": 0.61911,
+      "ml_prob_sd_pp": 0.1726,
+      "ml_prob_range_pp": 0.395,
+      "spread_prob_sd_pp": 0.1453,
+      "total_prob_sd_pp": 0.0675
+    }
+  },
+  "NHL": {
+    "1000": {
+      "mean_ms_per_game": 0.63,
+      "ml_prob_mean": 0.5652,
+      "ml_prob_sd_pp": 1.1584,
+      "ml_prob_range_pp": 3.0,
+      "spread_prob_sd_pp": 0.9757,
+      "total_prob_sd_pp": 1.4873
+    },
+    "2500": {
+      "mean_ms_per_game": 1.15,
+      "ml_prob_mean": 0.57072,
+      "ml_prob_sd_pp": 0.8185,
+      "ml_prob_range_pp": 2.16,
+      "spread_prob_sd_pp": 0.6293,
+      "total_prob_sd_pp": 1.0655
+    },
+    "10000": {
+      "mean_ms_per_game": 2.77,
+      "ml_prob_mean": 0.57622,
+      "ml_prob_sd_pp": 0.2538,
+      "ml_prob_range_pp": 0.59,
+      "spread_prob_sd_pp": 0.1654,
+      "total_prob_sd_pp": 0.7095
+    },
+    "25000": {
+      "mean_ms_per_game": 6.39,
+      "ml_prob_mean": 0.57553,
+      "ml_prob_sd_pp": 0.2246,
+      "ml_prob_range_pp": 0.548,
+      "spread_prob_sd_pp": 0.2496,
+      "total_prob_sd_pp": 0.6153
+    },
+    "100000": {
+      "mean_ms_per_game": 21.34,
+      "ml_prob_mean": 0.57389,
+      "ml_prob_sd_pp": 0.125,
+      "ml_prob_range_pp": 0.279,
+      "spread_prob_sd_pp": 0.1525,
+      "total_prob_sd_pp": 0.1221
+    }
+  },
+  "NCAAB": {
+    "1000": {
+      "mean_ms_per_game": 0.47,
+      "ml_prob_mean": 0.6546,
+      "ml_prob_sd_pp": 1.0922,
+      "ml_prob_range_pp": 2.6,
+      "spread_prob_sd_pp": 1.1952,
+      "total_prob_sd_pp": 1.4056
+    },
+    "2500": {
+      "mean_ms_per_game": 0.57,
+      "ml_prob_mean": 0.64792,
+      "ml_prob_sd_pp": 0.6942,
+      "ml_prob_range_pp": 1.6,
+      "spread_prob_sd_pp": 0.6966,
+      "total_prob_sd_pp": 1.1635
+    },
+    "10000": {
+      "mean_ms_per_game": 1.26,
+      "ml_prob_mean": 0.64534,
+      "ml_prob_sd_pp": 0.3441,
+      "ml_prob_range_pp": 0.67,
+      "spread_prob_sd_pp": 0.3893,
+      "total_prob_sd_pp": 0.2421
+    },
+    "25000": {
+      "mean_ms_per_game": 2.65,
+      "ml_prob_mean": 0.6464,
+      "ml_prob_sd_pp": 0.3486,
+      "ml_prob_range_pp": 0.84,
+      "spread_prob_sd_pp": 0.3198,
+      "total_prob_sd_pp": 0.4377
+    },
+    "100000": {
+      "mean_ms_per_game": 9.16,
+      "ml_prob_mean": 0.64676,
+      "ml_prob_sd_pp": 0.177,
+      "ml_prob_range_pp": 0.429,
+      "spread_prob_sd_pp": 0.1434,
+      "total_prob_sd_pp": 0.0705
+    }
+  },
+  "NCAAF": {
+    "1000": {
+      "mean_ms_per_game": 0.73,
+      "ml_prob_mean": 0.69545,
+      "ml_prob_sd_pp": 0.4489,
+      "ml_prob_range_pp": 1.041,
+      "spread_prob_sd_pp": 1.2988,
+      "total_prob_sd_pp": 0.9788
+    },
+    "2500": {
+      "mean_ms_per_game": 0.97,
+      "ml_prob_mean": 0.70459,
+      "ml_prob_sd_pp": 1.3519,
+      "ml_prob_range_pp": 3.335,
+      "spread_prob_sd_pp": 1.0467,
+      "total_prob_sd_pp": 0.5842
+    },
+    "10000": {
+      "mean_ms_per_game": 2.14,
+      "ml_prob_mean": 0.7086,
+      "ml_prob_sd_pp": 0.5682,
+      "ml_prob_range_pp": 1.197,
+      "spread_prob_sd_pp": 0.3241,
+      "total_prob_sd_pp": 0.481
+    },
+    "25000": {
+      "mean_ms_per_game": 4.51,
+      "ml_prob_mean": 0.71196,
+      "ml_prob_sd_pp": 0.2561,
+      "ml_prob_range_pp": 0.669,
+      "spread_prob_sd_pp": 0.2228,
+      "total_prob_sd_pp": 0.1801
+    },
+    "100000": {
+      "mean_ms_per_game": 16.33,
+      "ml_prob_mean": 0.71132,
+      "ml_prob_sd_pp": 0.0829,
+      "ml_prob_range_pp": 0.219,
+      "spread_prob_sd_pp": 0.1873,
+      "total_prob_sd_pp": 0.0879
+    }
+  }
+}

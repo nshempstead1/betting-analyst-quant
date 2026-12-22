@@ -1,0 +1,479 @@
+{
+  "generated_utc": "2026-12-22T18:15:57Z",
+  "validation_summary": {
+    "total": 52,
+    "passed": 52,
+    "failed": 0,
+    "failures": []
+  },
+  "experiment_metrics": [
+    {
+      "experiment_id": "audit_20261222_nfl_prod_antigravity",
+      "n_games": 1062,
+      "log_loss": 0.617588,
+      "brier": 0.214669,
+      "margin_mae": 9.8916,
+      "total_mae": 10.4508,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_current_claude",
+      "n_games": 1062,
+      "log_loss": 0.617401,
+      "brier": 0.214585,
+      "margin_mae": 9.9047,
+      "total_mae": 10.4513,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_current_openai",
+      "n_games": 1062,
+      "log_loss": 0.617601,
+      "brier": 0.214672,
+      "margin_mae": 9.9068,
+      "total_mae": 10.4519,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_current_gemini",
+      "n_games": 1062,
+      "log_loss": 0.616857,
+      "brier": 0.214301,
+      "margin_mae": 9.8955,
+      "total_mae": 10.454,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_challenger_claude_bayes",
+      "n_games": 1062,
+      "log_loss": 0.639436,
+      "brier": 0.224674,
+      "margin_mae": 10.2204,
+      "total_mae": 10.5581,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_challenger_openai_statespace",
+      "n_games": 1062,
+      "log_loss": 0.632686,
+      "brier": 0.221501,
+      "margin_mae": 10.2339,
+      "total_mae": 10.7864,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_challenger_gemini_stat",
+      "n_games": 1062,
+      "log_loss": 0.645599,
+      "brier": 0.227322,
+      "margin_mae": 10.3019,
+      "total_mae": 10.6875,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_baseline_home_rate",
+      "n_games": 1062,
+      "log_loss": 0.690126,
+      "brier": 0.24849,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_baseline_elo",
+      "n_games": 1062,
+      "log_loss": 0.643353,
+      "brier": 0.225745,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_baseline_logistic",
+      "n_games": 1062,
+      "log_loss": 0.631714,
+      "brier": 0.220841,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_prod_antigravity",
+      "n_games": 2954,
+      "log_loss": 0.596282,
+      "brier": 0.205296,
+      "margin_mae": 11.024,
+      "total_mae": 14.7669,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_current_claude",
+      "n_games": 2954,
+      "log_loss": 0.599211,
+      "brier": 0.206467,
+      "margin_mae": 11.1068,
+      "total_mae": 14.7763,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_current_openai",
+      "n_games": 2954,
+      "log_loss": 0.598961,
+      "brier": 0.206363,
+      "margin_mae": 11.0918,
+      "total_mae": 14.7746,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_current_gemini",
+      "n_games": 2954,
+      "log_loss": 0.598478,
+      "brier": 0.20615,
+      "margin_mae": 11.0727,
+      "total_mae": 14.7696,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_challenger_claude_bayes",
+      "n_games": 2954,
+      "log_loss": 0.618506,
+      "brier": 0.214902,
+      "margin_mae": 11.437,
+      "total_mae": 15.2061,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_challenger_openai_statespace",
+      "n_games": 2954,
+      "log_loss": 0.604374,
+      "brier": 0.20862,
+      "margin_mae": 11.2518,
+      "total_mae": 14.8609,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_challenger_gemini_stat",
+      "n_games": 2954,
+      "log_loss": 0.620158,
+      "brier": 0.21525,
+      "margin_mae": 11.4814,
+      "total_mae": 15.0286,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_challenger_gemini_mkt",
+      "n_games": 2954,
+      "log_loss": 0.591041,
+      "brier": 0.202723,
+      "margin_mae": 10.9328,
+      "total_mae": 14.7431,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_baseline_home_rate",
+      "n_games": 2954,
+      "log_loss": 0.689944,
+      "brier": 0.248398,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_baseline_elo",
+      "n_games": 2954,
+      "log_loss": 0.625085,
+      "brier": 0.217001,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nba_baseline_logistic",
+      "n_games": 2954,
+      "log_loss": 0.611388,
+      "brier": 0.211505,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_prod_antigravity",
+      "n_games": 3207,
+      "log_loss": 0.668734,
+      "brier": 0.238163,
+      "margin_mae": 2.0766,
+      "total_mae": 1.8507,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_current_claude",
+      "n_games": 3207,
+      "log_loss": 0.669515,
+      "brier": 0.238565,
+      "margin_mae": 2.0805,
+      "total_mae": 1.8489,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_current_openai",
+      "n_games": 3207,
+      "log_loss": 0.669688,
+      "brier": 0.238639,
+      "margin_mae": 2.0808,
+      "total_mae": 1.8498,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_current_gemini",
+      "n_games": 3207,
+      "log_loss": 0.669677,
+      "brier": 0.238642,
+      "margin_mae": 2.0807,
+      "total_mae": 1.849,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_challenger_claude_bayes",
+      "n_games": 3207,
+      "log_loss": 0.6774,
+      "brier": 0.242262,
+      "margin_mae": 2.1042,
+      "total_mae": 1.8645,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_challenger_openai_statespace",
+      "n_games": 3207,
+      "log_loss": 0.695983,
+      "brier": 0.250218,
+      "margin_mae": 2.1164,
+      "total_mae": 1.8923,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_challenger_gemini_stat",
+      "n_games": 3207,
+      "log_loss": 0.679651,
+      "brier": 0.243394,
+      "margin_mae": 2.1172,
+      "total_mae": 1.8578,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_challenger_gemini_mkt",
+      "n_games": 3207,
+      "log_loss": 0.669544,
+      "brier": 0.238483,
+      "margin_mae": 2.0851,
+      "total_mae": 1.858,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_baseline_home_rate",
+      "n_games": 3207,
+      "log_loss": 0.69038,
+      "brier": 0.248617,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_baseline_elo",
+      "n_games": 3207,
+      "log_loss": 0.682027,
+      "brier": 0.244355,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_baseline_logistic",
+      "n_games": 3207,
+      "log_loss": 0.679452,
+      "brier": 0.243205,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_prod_antigravity",
+      "n_games": 7533,
+      "log_loss": 0.510502,
+      "brier": 0.173182,
+      "margin_mae": 9.259,
+      "total_mae": 13.6765,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_current_gemini",
+      "n_games": 7533,
+      "log_loss": 0.516845,
+      "brier": 0.175542,
+      "margin_mae": 9.442,
+      "total_mae": 13.6902,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_challenger_claude_bayes",
+      "n_games": 7533,
+      "log_loss": 0.572727,
+      "brier": 0.195322,
+      "margin_mae": 10.6995,
+      "total_mae": 14.0423,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_challenger_openai_statespace",
+      "n_games": 7533,
+      "log_loss": 0.528468,
+      "brier": 0.179549,
+      "margin_mae": 9.6914,
+      "total_mae": 13.7781,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_challenger_gemini_stat",
+      "n_games": 7533,
+      "log_loss": 0.557174,
+      "brier": 0.189509,
+      "margin_mae": 10.3989,
+      "total_mae": 13.9759,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_challenger_gemini_mkt",
+      "n_games": 7533,
+      "log_loss": 0.510447,
+      "brier": 0.172339,
+      "margin_mae": 9.3235,
+      "total_mae": 13.6045,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_baseline_home_rate",
+      "n_games": 7533,
+      "log_loss": 0.648938,
+      "brier": 0.228218,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_baseline_elo",
+      "n_games": 7533,
+      "log_loss": 0.574353,
+      "brier": 0.196037,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_baseline_logistic",
+      "n_games": 7533,
+      "log_loss": 0.550251,
+      "brier": 0.18727,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_prod_antigravity",
+      "n_games": 2420,
+      "log_loss": 0.517063,
+      "brier": 0.174358,
+      "margin_mae": 12.379,
+      "total_mae": 12.7891,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_current_claude",
+      "n_games": 2420,
+      "log_loss": 0.518106,
+      "brier": 0.174855,
+      "margin_mae": 12.6953,
+      "total_mae": 12.7865,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_current_openai",
+      "n_games": 2420,
+      "log_loss": 0.518118,
+      "brier": 0.174823,
+      "margin_mae": 12.6682,
+      "total_mae": 12.7842,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_current_gemini",
+      "n_games": 2420,
+      "log_loss": 0.517679,
+      "brier": 0.174678,
+      "margin_mae": 12.6632,
+      "total_mae": 12.7872,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_challenger_claude_bayes",
+      "n_games": 2420,
+      "log_loss": 0.600602,
+      "brier": 0.207937,
+      "margin_mae": 15.2624,
+      "total_mae": 12.9018,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_challenger_openai_statespace",
+      "n_games": 2420,
+      "log_loss": 0.540053,
+      "brier": 0.18217,
+      "margin_mae": 13.2518,
+      "total_mae": 12.9693,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_challenger_gemini_stat",
+      "n_games": 2420,
+      "log_loss": 0.571587,
+      "brier": 0.195035,
+      "margin_mae": 14.0103,
+      "total_mae": 12.8389,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_challenger_gemini_mkt",
+      "n_games": 2420,
+      "log_loss": 0.514041,
+      "brier": 0.172127,
+      "margin_mae": 12.0428,
+      "total_mae": 12.7175,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_baseline_home_rate",
+      "n_games": 2420,
+      "log_loss": 0.665122,
+      "brier": 0.236093,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_baseline_elo",
+      "n_games": 2420,
+      "log_loss": 0.586223,
+      "brier": 0.200435,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_baseline_logistic",
+      "n_games": 2420,
+      "log_loss": 0.550878,
+      "brier": 0.186965,
+      "margin_mae": null,
+      "total_mae": null,
+      "integrity_passed": true
+    }
+  ]
+}

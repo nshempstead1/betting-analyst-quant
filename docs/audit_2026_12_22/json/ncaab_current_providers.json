@@ -1,0 +1,159 @@
+{
+  "providers": [
+    "current_gemini",
+    "prod_antigravity"
+  ],
+  "n_common_games": 7533,
+  "matrices": {
+    "raw_prob_corr": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.98766
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.98766,
+        "prod_antigravity": 1.0
+      }
+    },
+    "log_odds_corr": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.98928
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.98928,
+        "prod_antigravity": 1.0
+      }
+    },
+    "margin_corr": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.987721
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.987721,
+        "prod_antigravity": 1.0
+      }
+    },
+    "total_corr": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.997258
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.997258,
+        "prod_antigravity": 1.0
+      }
+    },
+    "residual_corr": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.996262
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.996262,
+        "prod_antigravity": 1.0
+      }
+    },
+    "market_relative_corr": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.822749
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.822749,
+        "prod_antigravity": 1.0
+      }
+    },
+    "mean_abs_prob_diff_pp": {
+      "current_gemini": {
+        "current_gemini": 0.0,
+        "prod_antigravity": 2.651
+      },
+      "prod_antigravity": {
+        "current_gemini": 2.651,
+        "prod_antigravity": 0.0
+      }
+    },
+    "mean_abs_margin_diff": {
+      "current_gemini": {
+        "current_gemini": 0.0,
+        "prod_antigravity": 1.475
+      },
+      "prod_antigravity": {
+        "current_gemini": 1.475,
+        "prod_antigravity": 0.0
+      }
+    },
+    "mean_abs_total_diff": {
+      "current_gemini": {
+        "current_gemini": 0.0,
+        "prod_antigravity": 0.467
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.467,
+        "prod_antigravity": 0.0
+      }
+    },
+    "opposite_side_rate": {
+      "current_gemini": {
+        "current_gemini": 0.0,
+        "prod_antigravity": 0.2058
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.2058,
+        "prod_antigravity": 0.0
+      }
+    },
+    "within_0_5pp": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.1714
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.1714,
+        "prod_antigravity": 1.0
+      }
+    },
+    "within_1pp": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.2997
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.2997,
+        "prod_antigravity": 1.0
+      }
+    },
+    "within_2pp": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.5099
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.5099,
+        "prod_antigravity": 1.0
+      }
+    },
+    "within_3pp": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.6545
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.6545,
+        "prod_antigravity": 1.0
+      }
+    },
+    "within_5pp": {
+      "current_gemini": {
+        "current_gemini": 1.0,
+        "prod_antigravity": 0.8499
+      },
+      "prod_antigravity": {
+        "current_gemini": 0.8499,
+        "prod_antigravity": 1.0
+      }
+    }
+  }
+}

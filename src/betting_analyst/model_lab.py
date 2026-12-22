@@ -948,9 +948,21 @@ def evaluate_config_walk_forward(
     else:
         eval_eligible = pd.Series(True, index=work.index)
 
+    work["_date_key"] = work["game_date"].astype(str).str[:10]
+    u_dates = sorted(work["_date_key"].dropna().unique().tolist())
     n = len(work)
     start_idx = max(300, int(n * warmup_frac))
-    step = max(100, (n - start_idx) // n_refits)
+    # Snap start cutoff to a strict whole-date boundary so no single game_date straddles train & eval
+    start_date = str(work.iloc[min(start_idx, n - 1)]["_date_key"])
+    eval_dates = [d for d in u_dates if d >= start_date]
+    if not eval_dates:
+        eval_dates = u_dates[max(1, len(u_dates) // 2) :]
+    dates_per_fold = max(1, math.ceil(len(eval_dates) / max(1, int(n_refits))))
+    fold_bounds: list[tuple[str, str | None]] = []
+    for f_i in range(0, len(eval_dates), dates_per_fold):
+        d_start = eval_dates[f_i]
+        d_end = eval_dates[f_i + dates_per_fold] if (f_i + dates_per_fold) < len(eval_dates) else None
+        fold_bounds.append((d_start, d_end))
 
     pub_win_cols = [c for c in ("home_prior_win_pct", "away_prior_win_pct") if c in work.columns]
     pub_avg_cols = [
@@ -973,10 +985,13 @@ def evaluate_config_walk_forward(
 
     chunks: list[pd.DataFrame] = []
     last_ens: ConfigurableEnsemble | None = None
-    for cut in range(start_idx, n, step):
-        end = min(n, cut + step)
-        tr, te = work.iloc[:cut], work.iloc[cut:end]
-        if te.empty:
+    for d_start, d_end in fold_bounds:
+        tr = work[work["_date_key"] < d_start]
+        if d_end is None:
+            te = work[work["_date_key"] >= d_start]
+        else:
+            te = work[(work["_date_key"] >= d_start) & (work["_date_key"] < d_end)]
+        if tr.empty or te.empty or len(tr) < 50:
             continue
         ens = ConfigurableEnsemble(config).fit(tr)
         last_ens = ens
@@ -1125,7 +1140,7 @@ def evaluate_config_walk_forward(
             sport,
         )
 
-    # Benchmark against Real Historical Closing Market Lines (Vegas ML / Spread / Total) when present!
+    # Benchmark against Real Historical Closing Market Lines (Vegas ML / Spread / Total) on IDENTICAL matched game IDs!
     market_bench: dict[str, Any] = {}
     if "market_fair_prob_home" in oos.columns and oos["market_fair_prob_home"].notna().sum() >= 100:
         mkt_sub = oos[oos["market_fair_prob_home"].notna()]
@@ -1134,38 +1149,86 @@ def evaluate_config_walk_forward(
             mkt_sub["home_win"].to_numpy(dtype=np.int64),
             sport,
         )
+        matched_mod_ml = _eval_prob_metrics(
+            mkt_sub["prob_final_hybrid"].to_numpy(dtype=np.float64),
+            mkt_sub["home_win"].to_numpy(dtype=np.int64),
+            sport,
+        )
         vegas_ll = float(models_eval["vegas_closing_ml_benchmark"]["log_loss"])
         vegas_br = float(models_eval["vegas_closing_ml_benchmark"]["brier"])
-        mod_ll = float(models_eval["final_ml_plus_mc_hybrid"]["log_loss"])
-        mod_br = float(models_eval["final_ml_plus_mc_hybrid"]["brier"])
+        mod_ll = float(matched_mod_ml["log_loss"])
+        mod_br = float(matched_mod_ml["brier"])
+        market_bench["n_matched_ml"] = int(len(mkt_sub))
         market_bench["vegas_ml_log_loss"] = round(vegas_ll, 5)
         market_bench["vegas_ml_brier"] = round(vegas_br, 5)
+        market_bench["model_ml_log_loss_matched"] = round(mod_ll, 5)
+        market_bench["model_ml_brier_matched"] = round(mod_br, 5)
         market_bench["model_vs_vegas_ll_gap"] = round(mod_ll - vegas_ll, 5)
         market_bench["brier_skill_vs_market"] = round(1.0 - (mod_br / vegas_br), 5) if vegas_br > 1e-9 else None
-    if "market_spread_home" in oos.columns and oos["prob_spread_home_cal"].notna().sum() >= 100:
-        sp_sub = oos[oos["prob_spread_home_cal"].notna() & ((oos["margin_home"] + oos["market_spread_home"]).abs() > 1e-6)]
-        if len(sp_sub) >= 50:
-            sp_y = (sp_sub["margin_home"] + sp_sub["market_spread_home"] > 0).astype(int).to_numpy()
-            sp_m = _eval_prob_metrics(sp_sub["prob_spread_home_cal"].to_numpy(dtype=np.float64), sp_y, sport)
-            market_bench["spread_ats"] = {
+    if "market_spread_home" in oos.columns and oos["market_spread_home"].notna().sum() >= 100:
+        # Forecasting MAE MUST include pushes (0.0 market error) and evaluate model & Vegas on IDENTICAL game IDs!
+        sp_all = oos[oos["market_spread_home"].notna() & oos["margin_home"].notna()]
+        sp_push_mask = (sp_all["margin_home"] + sp_all["market_spread_home"]).abs() <= 1e-6
+        sp_sub = sp_all[sp_all["prob_spread_home_cal"].notna() & (~sp_push_mask)]
+        if len(sp_all) >= 50:
+            vegas_sp_mae = round(float(np.mean(np.abs(sp_all["margin_home"] + sp_all["market_spread_home"]))), 3)
+            model_sp_mae = round(float(np.mean(np.abs(sp_all["margin_home"] - sp_all["pred_margin_home"]))), 3)
+            sp_entry: dict[str, Any] = {
+                "n_games_all_incl_pushes": int(len(sp_all)),
+                "n_pushes": int(sp_push_mask.sum()),
                 "n_games": int(len(sp_sub)),
-                "log_loss": sp_m["log_loss"],
-                "brier": sp_m["brier"],
-                "ece": sp_m["ece"],
-                "vegas_spread_mae": round(float(np.mean(np.abs(sp_sub["margin_home"] + sp_sub["market_spread_home"]))), 3),
+                "vegas_spread_mae": vegas_sp_mae,
+                "model_margin_mae_matched": model_sp_mae,
+                "model_minus_vegas_spread_mae": round(model_sp_mae - vegas_sp_mae, 3),
+                "vegas_spread_mae_excl_pushes_legacy": (
+                    round(float(np.mean(np.abs(sp_sub["margin_home"] + sp_sub["market_spread_home"]))), 3)
+                    if len(sp_sub) > 0
+                    else None
+                ),
             }
-    if "market_total" in oos.columns and oos["prob_over_cal"].notna().sum() >= 100:
-        tot_sub = oos[oos["prob_over_cal"].notna() & ((oos["total_points"] - oos["market_total"]).abs() > 1e-6)]
-        if len(tot_sub) >= 50:
-            tot_y = (tot_sub["total_points"] > tot_sub["market_total"]).astype(int).to_numpy()
-            tot_m = _eval_prob_metrics(tot_sub["prob_over_cal"].to_numpy(dtype=np.float64), tot_y, sport)
-            market_bench["total_ou"] = {
+            if len(sp_sub) >= 50:
+                sp_y = (sp_sub["margin_home"] + sp_sub["market_spread_home"] > 0).astype(int).to_numpy()
+                sp_m = _eval_prob_metrics(sp_sub["prob_spread_home_cal"].to_numpy(dtype=np.float64), sp_y, sport)
+                sp_entry.update(
+                    {
+                        "log_loss": sp_m["log_loss"],
+                        "brier": sp_m["brier"],
+                        "ece": sp_m["ece"],
+                    }
+                )
+            market_bench["spread_ats"] = sp_entry
+    if "market_total" in oos.columns and oos["market_total"].notna().sum() >= 100:
+        # Forecasting MAE MUST include pushes (0.0 market error) and evaluate model & Vegas on IDENTICAL game IDs!
+        tot_all = oos[oos["market_total"].notna() & oos["total_points"].notna()]
+        tot_push_mask = (tot_all["total_points"] - tot_all["market_total"]).abs() <= 1e-6
+        tot_sub = tot_all[tot_all["prob_over_cal"].notna() & (~tot_push_mask)]
+        if len(tot_all) >= 50:
+            vegas_tot_mae = round(float(np.mean(np.abs(tot_all["total_points"] - tot_all["market_total"]))), 3)
+            model_tot_mae = round(float(np.mean(np.abs(tot_all["total_points"] - tot_all["pred_total"]))), 3)
+            tot_entry: dict[str, Any] = {
+                "n_games_all_incl_pushes": int(len(tot_all)),
+                "n_pushes": int(tot_push_mask.sum()),
                 "n_games": int(len(tot_sub)),
-                "log_loss": tot_m["log_loss"],
-                "brier": tot_m["brier"],
-                "ece": tot_m["ece"],
-                "vegas_total_mae": round(float(np.mean(np.abs(tot_sub["total_points"] - tot_sub["market_total"]))), 3),
+                "vegas_total_mae": vegas_tot_mae,
+                "model_total_mae_matched": model_tot_mae,
+                "model_minus_vegas_total_mae": round(model_tot_mae - vegas_tot_mae, 3),
+                "vegas_total_mae_excl_pushes_legacy": (
+                    round(float(np.mean(np.abs(tot_sub["total_points"] - tot_sub["market_total"]))), 3)
+                    if len(tot_sub) > 0
+                    else None
+                ),
             }
+            if len(tot_sub) >= 50:
+                tot_y = (tot_sub["total_points"] > tot_sub["market_total"]).astype(int).to_numpy()
+                tot_m = _eval_prob_metrics(tot_sub["prob_over_cal"].to_numpy(dtype=np.float64), tot_y, sport)
+                tot_entry.update(
+                    {
+                        "log_loss": tot_m["log_loss"],
+                        "brier": tot_m["brier"],
+                        "ece": tot_m["ece"],
+                    }
+                )
+            market_bench["total_ou"] = tot_entry
 
     # Distribution / Quantile Coverage Diagnostics (50% and 90% Predictive Intervals)
     m_z = np.abs(oos["margin_home"].to_numpy() - oos["pred_margin_home"].to_numpy()) / np.maximum(0.5, oos["fold_margin_std"].to_numpy())
@@ -1181,11 +1244,19 @@ def evaluate_config_walk_forward(
         "total_cal_temp": round(float(last_ens.total_cal_temp), 4) if last_ens else 1.0,
     }
 
+    import hashlib
+
+    cfg_sha256 = hashlib.sha256(json.dumps(config, sort_keys=True).encode("utf-8")).hexdigest()[:16]
     ens_margin_mae = round(float(np.mean(np.abs(oos["margin_home"] - oos["pred_margin_home"]))), 3)
     ens_total_mae = round(float(np.mean(np.abs(oos["total_points"] - oos["pred_total"]))), 3)
     return {
         "model_version": config["model_version"],
+        "config_sha256": cfg_sha256,
         "sport": sport,
+        "split_protocol": "expanding_whole_date_chronological",
+        "mc_sims_per_game": int(mc_sims_per_game),
+        "n_refits": int(n_refits),
+        "warmup_frac": float(warmup_frac),
         "oos_eval_games": int(len(oos)),
         "oos_date_range": f"{oos['game_date'].min()} -> {oos['game_date'].max()}",
         "n_features": len(last_ens.feature_cols) if last_ens else 0,

@@ -1,0 +1,15 @@
+# Original Claims Verification (Phase 5)
+**Generated (UTC):** `2026-12-22T18:15:58Z`
+
+| Sport / Claim | Original Reported | Reproduced (Corrected Whole-Date, Pushes Incl.) | Difference / Finding | Final Status |
+|---|---|---|---|---|
+| **NFL (nfl_v6)** | N=1046, LL=0.61665, MAE=9.911 vs Vegas 9.937 | N=1062, LL=0.61740, MAE=9.893 (Matched Mod=9.893 vs Vegas incl. pushes=9.680; legacy excl. pushes=9.914, pushes=25) | LL Δ=+0.00075; Vegas MAE bug biased Vegas by 0.234 pts! | **INCORRECT** (Vegas advantage reversed once pushes included) |
+| **NBA (nba_v8)** | N=2947, LL=0.59535 | N=2954, LL=0.59573, MAE=11.031 | N Δ=+7, LL Δ=+0.00038 | **PARTIALLY VERIFIED** (OOS LL reproduces closely under whole-date split; no edge vs closing market) |
+| **NHL (nhl_v8)** | N=3207, LL=0.66727 | N=3207, LL=0.66730, MAE=2.074 | N Δ=+0, LL Δ=+0.00003 | **PARTIALLY VERIFIED** (OOS LL reproduces closely under whole-date split; no edge vs closing market) |
+| **NCAAB (ncaab_v12)** | N=7514, LL=0.51109 | N=7533, LL=0.50999, MAE=9.264 | N Δ=+19, LL Δ=-0.00110 | **PARTIALLY VERIFIED** (OOS LL reproduces closely under whole-date split; no edge vs closing market) |
+| **NCAAF (ncaaf_v4)** | N=2413, LL=0.5172 | N=2420, LL=0.51676, MAE=12.385 (Matched Mod=12.385 vs Vegas incl. pushes=11.796; legacy excl. pushes=12.015, pushes=44) | N Δ=+7, LL Δ=-0.00044 | **PARTIALLY VERIFIED** (OOS LL reproduces closely under whole-date split; no edge vs closing market) |
+| **20,183 vs 17,127 Game Count** | 20,183 games claimed vs 17,127 sum of 5 configs | 5 configs sum to `17,127` (`warmup_frac=0.45`, `min_prior>=4`); standalone `winning_formula_lab.py` summed `20,183` (`warmup_frac=0.35`, no `min_prior` filter) | Difference = `3,056` early-season/warmup games included in `winning_formula_lab.py` | **PARTIALLY VERIFIED** (Reconciled) |
+| **+4% to +8% Opening Maker ROI** | Claimed +4% to +8% maker ROI against opening lines | Under 100%-fill hypothetical assumption, subsets can show positive ROI; under realistic adverse-selection (`through` fills) and fee-inclusive taker execution, ROI collapses to negative or statistically indistinguishable from 0% | Driven by unrealistic 100% passive fill assumption ignoring adverse selection | **INCORRECT** (Hypothetical only; fails executable test) |
+| **Advantage over ESPN FPI/BPI** | Claimed superiority over ESPN projections | No timestamped historical ESPN FPI/BPI forecast archive exists on server | Cannot verify without historical ESPN predictions | **INSUFFICIENT DATA** (UNAVAILABLE) |
+| **Gap vs Pinnacle / Circa** | Claimed benchmark comparison vs Pinnacle/Circa | No historical Pinnacle or Circa timestamped odds database exists on server (multi-book ESPN/DraftKings/Bet365/MGM/Caesars archive only) | Live Pinnacle API has 0 credits remaining; historical Circa unavailable | **INSUFFICIENT DATA** (UNAVAILABLE) |
+| **3-Signal Kalman & Score-Luck Fade Gains** | Reported OOS improvement from `k3_kalman` and luck fade | Verified via strict whole-date feature ablation (`FEATURE_ABLATION_REPORT.md`) | `k3_kalman` genuinely helps in some sports; luck fade effect is small/sport-dependent | **PARTIALLY VERIFIED** |

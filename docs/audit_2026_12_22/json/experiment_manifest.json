@@ -1,0 +1,1254 @@
+{
+  "generated_utc": "2026-12-22T18:15:57Z",
+  "n_experiments": 52,
+  "experiments": [
+    {
+      "experiment_id": "audit_20261222_nfl_prod_antigravity",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "prod_antigravity",
+      "provider_key": "prod_antigravity",
+      "model_version": "nfl_v6",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "3159781db6291fc0f05e30aba8bed8a191cd043e890438ed680d95348c2062b5",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_prod_antigravity.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.617588,
+        "brier": 0.214669,
+        "margin_mae": 9.8916,
+        "total_mae": 10.4508
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_current_claude",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "current_claude",
+      "provider_key": "current_claude",
+      "model_version": "claude_nfl_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "f924f67932ae2fe2f5479983192972f6806075e61607f12b171520aa84e99833",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_current_claude.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.617401,
+        "brier": 0.214585,
+        "margin_mae": 9.9047,
+        "total_mae": 10.4513
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_current_openai",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "current_openai",
+      "provider_key": "current_openai",
+      "model_version": "openai_nfl_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "6fbe0d53e4c2f1113227d4e3ba84344d9562ea08799f29fc645473afcb8c9a3a",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_current_openai.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.617601,
+        "brier": 0.214672,
+        "margin_mae": 9.9068,
+        "total_mae": 10.4519
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_current_gemini",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "current_gemini",
+      "provider_key": "current_gemini",
+      "model_version": "gemini_nfl_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "37c597e47fc06a9ef102b228bff9255cb3efb7385041cbb62f073105e5b3fb06",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_current_gemini.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.616857,
+        "brier": 0.214301,
+        "margin_mae": 9.8955,
+        "total_mae": 10.454
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_challenger_claude_bayes",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "claude",
+      "provider_key": "challenger_claude_bayes",
+      "model_version": "claude_bayes_hier_nfl_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "6c9aa1e069f4da4c4035d626e1b32eb94e9a2b76fa34b864b387ad7d49c412f9",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_challenger_claude_bayes.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.639436,
+        "brier": 0.224674,
+        "margin_mae": 10.2204,
+        "total_mae": 10.5581
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_challenger_openai_statespace",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "openai",
+      "provider_key": "challenger_openai_statespace",
+      "model_version": "openai_statespace_kalman_nfl_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "d855bcb19561e7d4fe7c4c5316edad91bd5c132e904ad089f5e07fc4e457a3b5",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_challenger_openai_statespace.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.632686,
+        "brier": 0.221501,
+        "margin_mae": 10.2339,
+        "total_mae": 10.7864
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_challenger_gemini_stat",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_stat",
+      "model_version": "gemini_spline_gam_stat_nfl_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "efe8d730c2cd8559d3d26fac052e78bbd5a5439a848ac70ce05e0a0dbf189ed2",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_challenger_gemini_stat.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.645599,
+        "brier": 0.227322,
+        "margin_mae": 10.3019,
+        "total_mae": 10.6875
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_baseline_home_rate",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "baseline_home_rate",
+      "provider_key": "baseline_home_rate",
+      "model_version": "baseline_home_rate_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "de9f1f0deb84198d963f4d2702cc7d436f6017434642909a92166e93cb253fc5",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_baseline_home_rate.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.690126,
+        "brier": 0.24849,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_baseline_elo",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "baseline_elo",
+      "provider_key": "baseline_elo",
+      "model_version": "baseline_elo_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "b86c965978142d480cd8b506402c3e8a1f6a911ba7a261bb0e8738abccac0510",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_baseline_elo.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.643353,
+        "brier": 0.225745,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nfl_baseline_logistic",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NFL",
+      "provider": "baseline_logistic",
+      "provider_key": "baseline_logistic",
+      "model_version": "baseline_logistic_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "1d414fd5e9ee0cc3558f553daeb5e36a2f6e1c765110241349d05cfac9358789",
+      "dataset_sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "training_period": "2020-09-10..2026-12-21",
+      "evaluation_period": "2023-09-17..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nfl_baseline_logistic.csv",
+      "metrics": {
+        "n_games": 1062,
+        "log_loss": 0.631714,
+        "brier": 0.220841,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_prod_antigravity",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "prod_antigravity",
+      "provider_key": "prod_antigravity",
+      "model_version": "nba_v8",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "26a91819c41c3104e481147611f237bfc32917a84d51f58a8037e22c91fa20d8",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_prod_antigravity.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.596282,
+        "brier": 0.205296,
+        "margin_mae": 11.024,
+        "total_mae": 14.7669
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_current_claude",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "current_claude",
+      "provider_key": "current_claude",
+      "model_version": "claude_nba_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "532da5742c50b50158f0e97c3ce33f8c50a491ab36e0a2c04a613de0fe1648da",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_current_claude.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.599211,
+        "brier": 0.206467,
+        "margin_mae": 11.1068,
+        "total_mae": 14.7763
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_current_openai",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "current_openai",
+      "provider_key": "current_openai",
+      "model_version": "openai_nba_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "040e9c095747f4b8dfc2953208686ab5c6809793710581269b01fd39699b9165",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_current_openai.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.598961,
+        "brier": 0.206363,
+        "margin_mae": 11.0918,
+        "total_mae": 14.7746
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_current_gemini",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "current_gemini",
+      "provider_key": "current_gemini",
+      "model_version": "gemini_nba_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "ff3db82071c4f35db22feb695c716e93b109a18651d092480d21970922b28205",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_current_gemini.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.598478,
+        "brier": 0.20615,
+        "margin_mae": 11.0727,
+        "total_mae": 14.7696
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_challenger_claude_bayes",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "claude",
+      "provider_key": "challenger_claude_bayes",
+      "model_version": "claude_bayes_hier_nba_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "89771814de79c2a8300d19d5502cb2940b00bd729c41d968cfaf627fd4cf1963",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_challenger_claude_bayes.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.618506,
+        "brier": 0.214902,
+        "margin_mae": 11.437,
+        "total_mae": 15.2061
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_challenger_openai_statespace",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "openai",
+      "provider_key": "challenger_openai_statespace",
+      "model_version": "openai_statespace_kalman_nba_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "7b3f4ed483c07adc09dfa6cdebac7ad3ac2bd2c1537136ae0978afee0cad4007",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_challenger_openai_statespace.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.604374,
+        "brier": 0.20862,
+        "margin_mae": 11.2518,
+        "total_mae": 14.8609
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_challenger_gemini_stat",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_stat",
+      "model_version": "gemini_spline_gam_stat_nba_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "efe8d730c2cd8559d3d26fac052e78bbd5a5439a848ac70ce05e0a0dbf189ed2",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_challenger_gemini_stat.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.620158,
+        "brier": 0.21525,
+        "margin_mae": 11.4814,
+        "total_mae": 15.0286
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_challenger_gemini_mkt",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_mkt",
+      "model_version": "gemini_spline_gam_mkt_nba_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "f95cb4126b1526f3178dcb8e37d623f81f970e4eb37790d54172456fbc56a3df",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_challenger_gemini_mkt.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.591041,
+        "brier": 0.202723,
+        "margin_mae": 10.9328,
+        "total_mae": 14.7431
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_baseline_home_rate",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "baseline_home_rate",
+      "provider_key": "baseline_home_rate",
+      "model_version": "baseline_home_rate_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "de9f1f0deb84198d963f4d2702cc7d436f6017434642909a92166e93cb253fc5",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_baseline_home_rate.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.689944,
+        "brier": 0.248398,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_baseline_elo",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "baseline_elo",
+      "provider_key": "baseline_elo",
+      "model_version": "baseline_elo_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "b86c965978142d480cd8b506402c3e8a1f6a911ba7a261bb0e8738abccac0510",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_baseline_elo.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.625085,
+        "brier": 0.217001,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nba_baseline_logistic",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NBA",
+      "provider": "baseline_logistic",
+      "provider_key": "baseline_logistic",
+      "model_version": "baseline_logistic_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "1d414fd5e9ee0cc3558f553daeb5e36a2f6e1c765110241349d05cfac9358789",
+      "dataset_sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "training_period": "2022-10-18..2026-12-21",
+      "evaluation_period": "2024-04-09..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nba_baseline_logistic.csv",
+      "metrics": {
+        "n_games": 2954,
+        "log_loss": 0.611388,
+        "brier": 0.211505,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_prod_antigravity",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "prod_antigravity",
+      "provider_key": "prod_antigravity",
+      "model_version": "nhl_v8",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "af960a7d58f5c086f0acb733e41cdfcd7bc823858b21aae30490fc30e57de337",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_prod_antigravity.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.668734,
+        "brier": 0.238163,
+        "margin_mae": 2.0766,
+        "total_mae": 1.8507
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_current_claude",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "current_claude",
+      "provider_key": "current_claude",
+      "model_version": "claude_nhl_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "da753e934dca0654838b5d2a8b59a418be31932609d55f3daf5b39638aa94889",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_current_claude.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.669515,
+        "brier": 0.238565,
+        "margin_mae": 2.0805,
+        "total_mae": 1.8489
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_current_openai",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "current_openai",
+      "provider_key": "current_openai",
+      "model_version": "openai_nhl_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "a953c41ef62b81980c4aedd73e6dc5bcf5c9fe8613200df6e7f784415d5d3071",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_current_openai.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.669688,
+        "brier": 0.238639,
+        "margin_mae": 2.0808,
+        "total_mae": 1.8498
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_current_gemini",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "current_gemini",
+      "provider_key": "current_gemini",
+      "model_version": "gemini_nhl_config_only_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "e40bd6626370be897e0bf7143fd135ce07ea2ff70816fe8d8294cf020d9181ea",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_current_gemini.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.669677,
+        "brier": 0.238642,
+        "margin_mae": 2.0807,
+        "total_mae": 1.849
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_challenger_claude_bayes",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "claude",
+      "provider_key": "challenger_claude_bayes",
+      "model_version": "claude_bayes_hier_nhl_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "37665db01201facbc5f952364a4e2b9b9bf1952ef80357078f0c3e83014f2024",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_challenger_claude_bayes.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.6774,
+        "brier": 0.242262,
+        "margin_mae": 2.1042,
+        "total_mae": 1.8645
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_challenger_openai_statespace",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "openai",
+      "provider_key": "challenger_openai_statespace",
+      "model_version": "openai_statespace_kalman_nhl_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "8ffd989ba85c3a673affb2b759c241c84594a947eb86916e1b03b20c090f56f0",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_challenger_openai_statespace.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.695983,
+        "brier": 0.250218,
+        "margin_mae": 2.1164,
+        "total_mae": 1.8923
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_challenger_gemini_stat",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_stat",
+      "model_version": "gemini_spline_gam_stat_nhl_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "efe8d730c2cd8559d3d26fac052e78bbd5a5439a848ac70ce05e0a0dbf189ed2",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_challenger_gemini_stat.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.679651,
+        "brier": 0.243394,
+        "margin_mae": 2.1172,
+        "total_mae": 1.8578
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_challenger_gemini_mkt",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_mkt",
+      "model_version": "gemini_spline_gam_mkt_nhl_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "f95cb4126b1526f3178dcb8e37d623f81f970e4eb37790d54172456fbc56a3df",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_challenger_gemini_mkt.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.669544,
+        "brier": 0.238483,
+        "margin_mae": 2.0851,
+        "total_mae": 1.858
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_baseline_home_rate",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "baseline_home_rate",
+      "provider_key": "baseline_home_rate",
+      "model_version": "baseline_home_rate_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "de9f1f0deb84198d963f4d2702cc7d436f6017434642909a92166e93cb253fc5",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_baseline_home_rate.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.69038,
+        "brier": 0.248617,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_baseline_elo",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "baseline_elo",
+      "provider_key": "baseline_elo",
+      "model_version": "baseline_elo_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "b86c965978142d480cd8b506402c3e8a1f6a911ba7a261bb0e8738abccac0510",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_baseline_elo.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.682027,
+        "brier": 0.244355,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_nhl_baseline_logistic",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NHL",
+      "provider": "baseline_logistic",
+      "provider_key": "baseline_logistic",
+      "model_version": "baseline_logistic_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "1d414fd5e9ee0cc3558f553daeb5e36a2f6e1c765110241349d05cfac9358789",
+      "dataset_sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "training_period": "2022-10-07..2026-12-21",
+      "evaluation_period": "2024-10-08..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/nhl_baseline_logistic.csv",
+      "metrics": {
+        "n_games": 3207,
+        "log_loss": 0.679452,
+        "brier": 0.243205,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_prod_antigravity",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "prod_antigravity",
+      "provider_key": "prod_antigravity",
+      "model_version": "ncaab_v12",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "393d870da8fb75d26336e82c82e4506ee00e073e6f07e2de3697d420d22f5170",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_prod_antigravity.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.510502,
+        "brier": 0.173182,
+        "margin_mae": 9.259,
+        "total_mae": 13.6765
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_current_gemini",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "current_gemini",
+      "provider_key": "current_gemini",
+      "model_version": "gemini_ncaab_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "203fddd7b4f8f973f54a80a6f4cee4f8e84e9a7066381cd6d6e0be54048cc012",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_current_gemini.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.516845,
+        "brier": 0.175542,
+        "margin_mae": 9.442,
+        "total_mae": 13.6902
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_challenger_claude_bayes",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "claude",
+      "provider_key": "challenger_claude_bayes",
+      "model_version": "claude_bayes_hier_ncaab_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "1e9a578eb7a5596613ef991c244b3756d0d9e60d5c8de34a382fea62d3c799f2",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_challenger_claude_bayes.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.572727,
+        "brier": 0.195322,
+        "margin_mae": 10.6995,
+        "total_mae": 14.0423
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_challenger_openai_statespace",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "openai",
+      "provider_key": "challenger_openai_statespace",
+      "model_version": "openai_statespace_kalman_ncaab_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "3962f96ec3600f1af3ce57dabd557685a696297f9aa22d40dbca0204fbed1602",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_challenger_openai_statespace.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.528468,
+        "brier": 0.179549,
+        "margin_mae": 9.6914,
+        "total_mae": 13.7781
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_challenger_gemini_stat",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_stat",
+      "model_version": "gemini_spline_gam_stat_ncaab_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "efe8d730c2cd8559d3d26fac052e78bbd5a5439a848ac70ce05e0a0dbf189ed2",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_challenger_gemini_stat.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.557174,
+        "brier": 0.189509,
+        "margin_mae": 10.3989,
+        "total_mae": 13.9759
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_challenger_gemini_mkt",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_mkt",
+      "model_version": "gemini_spline_gam_mkt_ncaab_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "f95cb4126b1526f3178dcb8e37d623f81f970e4eb37790d54172456fbc56a3df",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_challenger_gemini_mkt.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.510447,
+        "brier": 0.172339,
+        "margin_mae": 9.3235,
+        "total_mae": 13.6045
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_baseline_home_rate",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "baseline_home_rate",
+      "provider_key": "baseline_home_rate",
+      "model_version": "baseline_home_rate_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "de9f1f0deb84198d963f4d2702cc7d436f6017434642909a92166e93cb253fc5",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_baseline_home_rate.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.648938,
+        "brier": 0.228218,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_baseline_elo",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "baseline_elo",
+      "provider_key": "baseline_elo",
+      "model_version": "baseline_elo_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "b86c965978142d480cd8b506402c3e8a1f6a911ba7a261bb0e8738abccac0510",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_baseline_elo.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.574353,
+        "brier": 0.196037,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaab_baseline_logistic",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAB",
+      "provider": "baseline_logistic",
+      "provider_key": "baseline_logistic",
+      "model_version": "baseline_logistic_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "1d414fd5e9ee0cc3558f553daeb5e36a2f6e1c765110241349d05cfac9358789",
+      "dataset_sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "training_period": "2024-11-04..2026-12-21",
+      "evaluation_period": "2025-11-12..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaab_baseline_logistic.csv",
+      "metrics": {
+        "n_games": 7533,
+        "log_loss": 0.550251,
+        "brier": 0.18727,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_prod_antigravity",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "prod_antigravity",
+      "provider_key": "prod_antigravity",
+      "model_version": "ncaaf_v4",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "e3033cf4385abd7c6e61627dda293e65e83839c15a55c2d96beb12919217aad3",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_prod_antigravity.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.517063,
+        "brier": 0.174358,
+        "margin_mae": 12.379,
+        "total_mae": 12.7891
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_current_claude",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "current_claude",
+      "provider_key": "current_claude",
+      "model_version": "claude_ncaaf_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "756127f78b11614bebe0e42b60adb519b04bb6760612ded519c956d6ee01b5ba",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_current_claude.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.518106,
+        "brier": 0.174855,
+        "margin_mae": 12.6953,
+        "total_mae": 12.7865
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_current_openai",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "current_openai",
+      "provider_key": "current_openai",
+      "model_version": "openai_ncaaf_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "d004f2d80ee38686722ef6125386e6064bc8072dc98bffff531222dfb2836aa2",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_current_openai.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.518118,
+        "brier": 0.174823,
+        "margin_mae": 12.6682,
+        "total_mae": 12.7842
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_current_gemini",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "current_gemini",
+      "provider_key": "current_gemini",
+      "model_version": "gemini_ncaaf_v2",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "983bed7d89e07d1619426491b153aa934d49301963206e7cc46dd71308cecf81",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_current_gemini.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.517679,
+        "brier": 0.174678,
+        "margin_mae": 12.6632,
+        "total_mae": 12.7872
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_challenger_claude_bayes",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "claude",
+      "provider_key": "challenger_claude_bayes",
+      "model_version": "claude_bayes_hier_ncaaf_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "e35b9520fb417c1def7c1786f80ebd6ef96b2d25af3a45399d49dcb59ec5950d",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_challenger_claude_bayes.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.600602,
+        "brier": 0.207937,
+        "margin_mae": 15.2624,
+        "total_mae": 12.9018
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_challenger_openai_statespace",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "openai",
+      "provider_key": "challenger_openai_statespace",
+      "model_version": "openai_statespace_kalman_ncaaf_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "43659bad20e02a83c2ff632c056af4a501b023f99a01051bdb7f0932b2c80755",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_challenger_openai_statespace.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.540053,
+        "brier": 0.18217,
+        "margin_mae": 13.2518,
+        "total_mae": 12.9693
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_challenger_gemini_stat",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_stat",
+      "model_version": "gemini_spline_gam_stat_ncaaf_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "efe8d730c2cd8559d3d26fac052e78bbd5a5439a848ac70ce05e0a0dbf189ed2",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_challenger_gemini_stat.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.571587,
+        "brier": 0.195035,
+        "margin_mae": 14.0103,
+        "total_mae": 12.8389
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_challenger_gemini_mkt",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "gemini",
+      "provider_key": "challenger_gemini_mkt",
+      "model_version": "gemini_spline_gam_mkt_ncaaf_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "f95cb4126b1526f3178dcb8e37d623f81f970e4eb37790d54172456fbc56a3df",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_challenger_gemini_mkt.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.514041,
+        "brier": 0.172127,
+        "margin_mae": 12.0428,
+        "total_mae": 12.7175
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_baseline_home_rate",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "baseline_home_rate",
+      "provider_key": "baseline_home_rate",
+      "model_version": "baseline_home_rate_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "de9f1f0deb84198d963f4d2702cc7d436f6017434642909a92166e93cb253fc5",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_baseline_home_rate.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.665122,
+        "brier": 0.236093,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_baseline_elo",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "baseline_elo",
+      "provider_key": "baseline_elo",
+      "model_version": "baseline_elo_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "b86c965978142d480cd8b506402c3e8a1f6a911ba7a261bb0e8738abccac0510",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_baseline_elo.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.586223,
+        "brier": 0.200435,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    },
+    {
+      "experiment_id": "audit_20261222_ncaaf_baseline_logistic",
+      "utc_run_timestamp": "2026-12-22T18:15:57Z",
+      "sport": "NCAAF",
+      "provider": "baseline_logistic",
+      "provider_key": "baseline_logistic",
+      "model_version": "baseline_logistic_v1",
+      "git_commit": "d7d7fa2",
+      "config_sha256": "1d414fd5e9ee0cc3558f553daeb5e36a2f6e1c765110241349d05cfac9358789",
+      "dataset_sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "training_period": "2022-08-27..2026-12-21",
+      "evaluation_period": "2024-09-21..2026-12-21",
+      "random_seeds": [
+        42
+      ],
+      "predictions_file": "predictions/ncaaf_baseline_logistic.csv",
+      "metrics": {
+        "n_games": 2420,
+        "log_loss": 0.550878,
+        "brier": 0.186965,
+        "margin_mae": null,
+        "total_mae": null
+      }
+    }
+  ]
+}

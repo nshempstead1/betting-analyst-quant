@@ -1,0 +1,75 @@
+{
+  "generated_utc": "2026-12-22T17:25:08Z",
+  "datasets": {
+    "NFL": {
+      "path": "/opt/betting-analyst-quant/data/cache/nfl_games.csv",
+      "rows": 1917,
+      "sha256": "8d81baf96cfcd20c23dacb539fec17d9a8d71362deed512ebb42ab4544d93d76",
+      "min_date": "2020-09-10",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ]
+    },
+    "NBA": {
+      "path": "/opt/betting-analyst-quant/data/cache/nba_games.csv",
+      "rows": 5358,
+      "sha256": "a2de7feb4b16d532a2912ab9cc0f109afa44f5e3829f1c133d5d875fbbcb4d54",
+      "min_date": "2022-10-18",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ]
+    },
+    "NHL": {
+      "path": "/opt/betting-analyst-quant/data/cache/nhl_games.csv",
+      "rows": 5837,
+      "sha256": "dbbc19d74d14529f9b6fd0a64f570fb2595309293fa59c28277d47f7669469a1",
+      "min_date": "2022-10-07",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ]
+    },
+    "NCAAB": {
+      "path": "/opt/betting-analyst-quant/data/cache/ncaab_games.csv",
+      "rows": 13781,
+      "sha256": "12acafb363e2231d739334afffa5f43acd64c4ba5543fa9e37b6d8991f872479",
+      "min_date": "2024-11-04",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2025,
+        2026,
+        2027
+      ]
+    },
+    "NCAAF": {
+      "path": "/opt/betting-analyst-quant/data/cache/ncaaf_games.csv",
+      "rows": 4573,
+      "sha256": "dce15ca87cff86eb888650a21d4f609591f5c7e8d6853e03e29adc2d92c04afd",
+      "min_date": "2022-08-27",
+      "max_date": "2026-12-21",
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ]
+    }
+  }
+}

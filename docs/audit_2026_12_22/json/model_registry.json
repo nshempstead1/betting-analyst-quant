@@ -1,0 +1,132 @@
+{
+  "generated_utc": "2026-12-22T17:25:08Z",
+  "providers": {
+    "NFL": {
+      "gemini": {
+        "config_path": "/opt/quant-lab-v2/workspaces/gemini/research/providers/gemini/nfl/challenger_v2.json",
+        "model_version": "gemini_nfl_v2",
+        "config_sha256": "37c597e47fc06a9ef102b228bff9255cb3efb7385041cbb62f073105e5b3fb06",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 30,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      },
+      "claude": {
+        "config_path": "/opt/quant-lab-v2/workspaces/claude/research/providers/claude/nfl/challenger_v2.json",
+        "model_version": "claude_nfl_v2",
+        "config_sha256": "f924f67932ae2fe2f5479983192972f6806075e61607f12b171520aa84e99833",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 30,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      },
+      "openai": {
+        "config_path": "/opt/quant-lab-v2/workspaces/openai/research/providers/openai/nfl/challenger_v2.json",
+        "model_version": "openai_nfl_v2",
+        "config_sha256": "6fbe0d53e4c2f1113227d4e3ba84344d9562ea08799f29fc645473afcb8c9a3a",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 30,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      }
+    },
+    "NBA": {
+      "gemini": {
+        "config_path": "/opt/quant-lab-v2/workspaces/gemini/research/providers/gemini/nba/challenger_v2.json",
+        "model_version": "gemini_nba_v2",
+        "config_sha256": "ff3db82071c4f35db22feb695c716e93b109a18651d092480d21970922b28205",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 59,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      },
+      "openai": {
+        "config_path": "/opt/quant-lab-v2/workspaces/openai/research/providers/openai/nba/challenger_v2.json",
+        "model_version": "openai_nba_v2",
+        "config_sha256": "040e9c095747f4b8dfc2953208686ab5c6809793710581269b01fd39699b9165",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 59,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      },
+      "claude": {
+        "config_path": "/opt/quant-lab-v2/workspaces/claude/research/providers/claude/nba/challenger_v2.json",
+        "model_version": "claude_nba_v2",
+        "config_sha256": "532da5742c50b50158f0e97c3ce33f8c50a491ab36e0a2c04a613de0fe1648da",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 59,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      }
+    },
+    "NHL": {
+      "gemini": {
+        "config_path": "/opt/quant-lab-v2/workspaces/gemini/research/providers/gemini/nhl/challenger_config_only_v1.json",
+        "model_version": "gemini_nhl_config_only_v1",
+        "config_sha256": "e40bd6626370be897e0bf7143fd135ce07ea2ff70816fe8d8294cf020d9181ea",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 36,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      },
+      "claude": {
+        "config_path": "/opt/quant-lab-v2/workspaces/claude/research/providers/claude/nhl/challenger_v2.json",
+        "model_version": "claude_nhl_v2",
+        "config_sha256": "da753e934dca0654838b5d2a8b59a418be31932609d55f3daf5b39638aa94889",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 38,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      },
+      "openai": {
+        "config_path": "/opt/quant-lab-v2/workspaces/openai/research/providers/openai/nhl/challenger_v2.json",
+        "model_version": "openai_nhl_v2",
+        "config_sha256": "a953c41ef62b81980c4aedd73e6dc5bcf5c9fe8613200df6e7f784415d5d3071",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 56,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      }
+    },
+    "NCAAB": {
+      "gemini": {
+        "config_path": "/opt/quant-lab-v2/workspaces/gemini/research/providers/gemini/ncaab/challenger_v2.json",
+        "model_version": "gemini_ncaab_v2",
+        "config_sha256": "203fddd7b4f8f973f54a80a6f4cee4f8e84e9a7066381cd6d6e0be54048cc012",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 85,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      }
+    },
+    "NCAAF": {
+      "gemini": {
+        "config_path": "/opt/quant-lab-v2/workspaces/gemini/research/providers/gemini/ncaaf/challenger_v2.json",
+        "model_version": "gemini_ncaaf_v2",
+        "config_sha256": "983bed7d89e07d1619426491b153aa934d49301963206e7cc46dd71308cecf81",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 56,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      },
+      "claude": {
+        "config_path": "/opt/quant-lab-v2/workspaces/claude/research/providers/claude/ncaaf/challenger_v2.json",
+        "model_version": "claude_ncaaf_v2",
+        "config_sha256": "756127f78b11614bebe0e42b60adb519b04bb6760612ded519c956d6ee01b5ba",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 56,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      },
+      "openai": {
+        "config_path": "/opt/quant-lab-v2/workspaces/openai/research/providers/openai/ncaaf/challenger_v2.json",
+        "model_version": "openai_ncaaf_v2",
+        "config_sha256": "d004f2d80ee38686722ef6125386e6064bc8072dc98bffff531222dfb2836aa2",
+        "engine_class": "ConfigurableEnsemble",
+        "n_features": 56,
+        "has_k3_kalman": false,
+        "n_sims_config": 25000
+      }
+    }
+  }
+}

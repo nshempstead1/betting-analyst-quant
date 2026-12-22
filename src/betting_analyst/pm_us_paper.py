@@ -2165,6 +2165,9 @@ def run_paper_snapshot(
         mkts = parse_pm_us_event_markets(ev, s, away_c, home_c)
         if not mkts:
             continue
+        ev_start_dt = _parse_utc_iso(mkts[0].get("start_time") or ev.get("startTime"))
+        if ev_start_dt is not None and datetime.now(timezone.utc) >= ev_start_dt:
+            continue
 
         sp_home_lines = sorted({-float(m["line"]) for m in mkts if m["market_type"] == "SPREAD" and m["line"] is not None})
         tot_lines = sorted({float(m["line"]) for m in mkts if m["market_type"] == "TOTAL" and m["line"] is not None})
@@ -2412,9 +2415,14 @@ def run_paper_snapshot(
                     "model_version": model_ver,
                     "sport": s,
                     "snapshot_utc": now_utc,
+                    "prediction_utc": now_utc,
+                    "data_cutoff_utc": now_utc,
+                    "quote_utc": now_utc,
                     "event_slug": m["event_slug"],
                     "event_date": m["event_date"],
                     "start_time": m["start_time"],
+                    "scheduled_start_utc": m["start_time"],
+                    "is_pregame_valid": True,
                     "market_slug": m["market_slug"],
                     "market_type": mt,
                     "line": line,

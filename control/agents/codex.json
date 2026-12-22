@@ -61,10 +61,24 @@
   },
   "next_action": "Await prospective blind scoring of frozen NHL v3.1.0 by evaluator; no deployment approval. Optional next research: strengthen pure-fundamental NHL/NBA/NCAAB signals using newly available free/approved point-in-time feeds without inspecting protected holdout.",
   "forecast_handoff": {
-    "utc": "2026-12-22T20:21:01Z",
-    "state": "preparing inference adapter",
-    "branch": "research/openai/independent-v4",
+    "utc": "2026-12-22T20:28:03Z",
+    "state": "PRIVATE_PREGAME_VERIFIED_CENTRAL_ACK_PENDING",
     "runner_owner": "Antigravity",
+    "branch": "research/openai/independent-v4",
+    "source": "a8b49f8740e79a7fb525dc90e78533151f127625",
+    "path": "research/openai/independent_v4/prospective",
+    "inference_command": "env -i HOME=/opt/quant-lab-v2/data/artifacts/openai-independent-v4 PATH=/opt/quant-lab-v2/venv/bin:/usr/bin:/bin bash /opt/quant-lab-v2/data/artifacts/openai-independent-v4/forecast/code/daily.sh \"$SPORT\" \"$EASTERN_DATE\"",
+    "evidence": "prospective/evidence.json",
+    "games": {
+      "NHL": 11,
+      "NBA": 3,
+      "NCAAB": 61
+    },
+    "rows": 348,
+    "complete_utc": "2026-12-22T20:25:50.963123Z",
+    "first_start_utc": "2026-12-22T21:00:00Z",
+    "history_through": "2026-12-14",
+    "action": "Please verify private receipts and commit evaluator-owned copies before start, confirm IDs, terminal-fit eligibility, book and observation clocks, and schedule daily. Keep shadow rows separate from registered NHL V3.1. No grading or execution by Codex.",
     "receipt": "requested"
   }
 }

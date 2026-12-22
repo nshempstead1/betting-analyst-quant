@@ -61,8 +61,8 @@
   },
   "next_action": "Await prospective blind scoring of frozen NHL v3.1.0 by evaluator; no deployment approval. Optional next research: strengthen pure-fundamental NHL/NBA/NCAAB signals using newly available free/approved point-in-time feeds without inspecting protected holdout.",
   "forecast_handoff": {
-    "utc": "2026-12-22T20:28:03Z",
-    "state": "PRIVATE_PREGAME_VERIFIED_CENTRAL_ACK_PENDING",
+    "utc": "2026-12-22T20:37:17Z",
+    "state": "DEC011_PAPER_WRITER_ACTIVE_MANUAL_RUN_CENTRAL_TIMER_PENDING",
     "runner_owner": "Antigravity",
     "branch": "research/openai/independent-v4",
     "source": "a8b49f8740e79a7fb525dc90e78533151f127625",
@@ -79,6 +79,18 @@
     "first_start_utc": "2026-12-22T21:00:00Z",
     "history_through": "2026-12-14",
     "action": "Please verify private receipts and commit evaluator-owned copies before start, confirm IDs, terminal-fit eligibility, book and observation clocks, and schedule daily. Keep shadow rows separate from registered NHL V3.1. No grading or execution by Codex.",
-    "receipt": "requested"
+    "receipt": "requested",
+    "paper": {
+      "history_through": "2026-12-21",
+      "version": "informed_paper_v4.1",
+      "scheduled": 78,
+      "forecast": 75,
+      "priced": 190,
+      "issues": 69,
+      "unique_games": 45,
+      "root": "/opt/quant-lab-v2/data/artifacts/openai-independent-v4/paper",
+      "first_scan": "2026-12-22T20:36:42Z to 20:36:59Z",
+      "owner_request": "Antigravity please ingest data/issues/*.json + corresponding .receipt, changes and grades into the dashboard and tracker immediately. Register the evaluator tick as quant-lab. Paper only. Never use for order routing. Keep original 348 separate. First starts at 21:00 UTC. Confirm receipt and timer in PR #20."
+    }
   }
 }

@@ -1,0 +1,127 @@
+[
+  {
+    "batch_sha256": "f46e5e67d73913a6442e33d8c838fb91c526cdcc6fd3cf898011033a6d5c78f2",
+    "games": 11,
+    "models": {
+      "codex_nhl_full_3.1.0": {
+        "games": 11,
+        "sha256": "ce55e02d877951a798a22fe188e675f0c2697c7b4a6d1732d38c0faee46b2a2d"
+      },
+      "codex_nhl_gate_v4_shadow1": {
+        "games": 11,
+        "sha256": "c0dbb9b58bc1e49da388dedc69fe97bd28057790fc7bd5f92db60c5862bcf2e2"
+      },
+      "codex_nhl_informed_3.1.0": {
+        "games": 11,
+        "sha256": "0c1156d45a5aac07a858a90401fb3602746cb7bcd34f9c19fb7de3299e9deaa3"
+      },
+      "codex_nhl_residual_open_3.1.0": {
+        "games": 11,
+        "sha256": "e78c686ac8d8e93fd738b5bf260949d775d3042c79af7a731a7eef0818fee8d0"
+      },
+      "nhl-five-v4.0-dev": {
+        "games": 11,
+        "sha256": "dbdcf198cf2e42d9b38c48df6ece0eb5ad92ef86a6ee3e91ef2e899157884cc7"
+      }
+    },
+    "opening_ml": 11,
+    "prediction_utc": "2026-12-22T20:25:34.716703+00:00",
+    "receipt_sha256": "528915a086d7ca0c5f8eeac98ab13d26261d550e96fcb5b02962cbf9f2f527fb",
+    "recorded_utc": "2026-12-22T20:25:34.720480+00:00",
+    "rows": 55,
+    "runtime_s": 1.929,
+    "scheduled_start_utc_counts": {
+      "2026-12-23T00:00:00+00:00": 6,
+      "2026-12-23T01:00:00+00:00": 3,
+      "2026-12-23T02:30:00+00:00": 1,
+      "2026-12-23T02:40:00+00:00": 1
+    },
+    "sport": "NHL",
+    "spread_rows": 33,
+    "total_rows": 33
+  },
+  {
+    "batch_sha256": "5d0bdd9d0881e7ede76fd8c78cc69cb0853d4662f292d6035aee25b70a451c68",
+    "games": 3,
+    "models": {
+      "codex_nba_full_3.1.0": {
+        "games": 3,
+        "sha256": "2a731c4fe3edeeea5544c32a3f552190332dbc149d5a5975eb9e07f7c30ec28e"
+      },
+      "codex_nba_gate_v4_shadow1": {
+        "games": 3,
+        "sha256": "c34cacf776348eff318ae891ea1b364c5785ae14ec8b736e592bbb0b1d713b1f"
+      },
+      "codex_nba_informed_3.1.0": {
+        "games": 3,
+        "sha256": "9e6f8406f971e45b8827b4ae27e1c3feef4ac737d825a444bbcb675e279ca387"
+      },
+      "codex_nba_residual_open_3.1.0": {
+        "games": 3,
+        "sha256": "26b52e2d5bfc8cb833f1b39a0f3cbde4e26ef5dde7d7bdf5a58d97bde66dbe84"
+      }
+    },
+    "opening_ml": 3,
+    "prediction_utc": "2026-12-22T20:25:37.657516+00:00",
+    "receipt_sha256": "49f00a52dab242228be702d797ce0ff91a657aea7e48b15062cc12b5341920c1",
+    "recorded_utc": "2026-12-22T20:25:37.660528+00:00",
+    "rows": 12,
+    "runtime_s": 1.678,
+    "scheduled_start_utc_counts": {
+      "2026-12-23T00:00:00+00:00": 1,
+      "2026-12-23T01:00:00+00:00": 1,
+      "2026-12-23T03:30:00+00:00": 1
+    },
+    "sport": "NBA",
+    "spread_rows": 9,
+    "total_rows": 9
+  },
+  {
+    "batch_sha256": "3001bba4f9e71e57b2c7cdf078449a5ba700f5b29af4373b714a31a2b55b2d50",
+    "games": 61,
+    "models": {
+      "codex_ncaab_full_3.1.0": {
+        "games": 61,
+        "sha256": "7edcbbdf69e2fd9be53bfbe0911e3362576da7c69eea8071c7f54e7e65145459"
+      },
+      "codex_ncaab_gate_v4_shadow1": {
+        "games": 53,
+        "sha256": "1a493b916648be9cd3a0b05cf81dcceade142b13c2a36811354ce57e7686f7b6"
+      },
+      "codex_ncaab_informed_3.1.0": {
+        "games": 53,
+        "sha256": "3ce30cd1817bfe9d774d24448dff79ee3147d3f47491e7321e52595ab5c3a3a5"
+      },
+      "codex_ncaab_kalman_v4_shadow1": {
+        "games": 61,
+        "sha256": "033ca8675566586b23474713ea7e89bc6d824d908563b376b7648f01645980a8"
+      },
+      "codex_ncaab_residual_open_3.1.0": {
+        "games": 53,
+        "sha256": "84f194f28dd180a2ca50e5fa8029a9d2cca91df8c8dd25f43ab2a412d9260dee"
+      }
+    },
+    "opening_ml": 53,
+    "prediction_utc": "2026-12-22T20:25:50.951642+00:00",
+    "receipt_sha256": "b7e182e3299d93e69727ee6b61e53c395613de052e4a06aea60823c5b50ab0d5",
+    "recorded_utc": "2026-12-22T20:25:50.963123+00:00",
+    "rows": 281,
+    "runtime_s": 12.041,
+    "scheduled_start_utc_counts": {
+      "2026-12-22T21:00:00+00:00": 9,
+      "2026-12-22T22:00:00+00:00": 1,
+      "2026-12-22T23:00:00+00:00": 12,
+      "2026-12-22T23:30:00+00:00": 1,
+      "2026-12-23T00:00:00+00:00": 15,
+      "2026-12-23T00:30:00+00:00": 2,
+      "2026-12-23T01:00:00+00:00": 7,
+      "2026-12-23T01:30:00+00:00": 3,
+      "2026-12-23T02:00:00+00:00": 4,
+      "2026-12-23T03:00:00+00:00": 6,
+      "2026-12-23T04:59:00+00:00": 1
+    },
+    "sport": "NCAAB",
+    "spread_rows": 167,
+    "total_rows": 167
+  }
+]

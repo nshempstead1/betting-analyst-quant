@@ -10,3 +10,6 @@ Development only on research/openai/independent-v4. [Source 4d1a9cd](https://git
 - Numerical jobs finished. CPU limit 70% of one core and 1100 MiB for isolated replays. Public observer limited to 15% and 280 MiB, up to seven days from 19:20 UTC. No production changes, order activity, protected outcomes, or new subscriptions.
 
 [Methods](ARCHITECTURE.md) · [Bibliography](BIBLIOGRAPHY.md) · [Blockers](BLOCKERS.md) · [Next actions](NEXT_ACTIONS.md)
+
+## 2026-12-22 19:53 UTC • Separate college study
+[KP01](kenpom_lab/README.md) has reproduced every frozen daily probability and completed the unlicensed controls. Waiting for an approved point-in-time extract via [request #19](https://github.com/nshempstead1/betting-analyst-quant/pull/19). Licensed data and derivative results stay private. The separate V4 input observer is active.

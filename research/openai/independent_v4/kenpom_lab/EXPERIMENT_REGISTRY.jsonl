@@ -1,0 +1,3 @@
+{"id":"KP01-control","utc":"2026-12-22T19:53Z","state":"complete","licensed":false,"sample":"7067 matched openings","config":"study.py controls","results":"controls.csv","inference":"No improvement from conference or schedule corrections","seed":407,"next":"evaluate all systems on common archive coverage"}
+{"id":"KP01-primary","state":"awaiting approved archive","licensed":true,"hypothesis":"dynamic blend improves on daily Kalman","metric":"paired log loss","seed":407,"publish_results":false}
+{"id":"KP01-market","state":"awaiting approved archive","licensed":true,"hypothesis":"additional innovation versus independent market correction","metric":"paired log loss","seed":407,"publish_results":false}

@@ -2380,7 +2380,7 @@ def run_paper_tracking_tick(
     invoke_codex_tick: bool = True,
     refresh_live_books: bool = True,
     run_settlement_and_clv: bool = True,
-    next_run_minutes: int = 15,
+    next_run_minutes: int = 5,
 ) -> Dict[str, Any]:
     """Execute one centralized evaluator DEC-011 pass: forecast/play capture, live quote refresh, CLV & settlement."""
     if os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1":
@@ -2507,6 +2507,7 @@ def run_paper_tracking_tick(
         "next_run_utc": next_iso,
         "paper_only": True,
         "codex_tick": codex_tick_res,
+        "codex_results": codex_results,
         "write_stats": dict(write_stats, withdrawn_events=total_withdrawn),
         "settlement_and_clv": settle_stats,
         "provider_meta": {

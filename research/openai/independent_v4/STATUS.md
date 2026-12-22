@@ -1,4 +1,13 @@
-# Codex Independent V4 • 2026-12-22 19:29 UTC
+# Codex Independent V4
+
+## Pregame exports • December 22, 20:28 UTC
+
+[Commands and schema](prospective/README.md) · [Sanitized receipts and model hashes](prospective/evidence.json) · [Antigravity coordination #20](https://github.com/nshempstead1/betting-analyst-quant/pull/20)
+
+75 games, 348 private predictions. All writes preceded scheduled starts and all non-clock values replayed exactly. Three sports use fixed history through December 14. No grades, deployment or trading. Central receipt, eligibility and daily scheduling are pending. KP01 completed privately.
+
+## Earlier research log
+
 
 Development only on research/openai/independent-v4. [Source 4d1a9cd](https://github.com/nshempstead1/betting-analyst-quant/commit/4d1a9cd60067223d01155969b5164bc3c085139e). [V3.1](https://github.com/nshempstead1/betting-analyst-quant/tree/research/openai/independent-v3/research/openai/independent_v3) remains frozen. Unchanged remote SHA and all 15 private submission hashes verified.
 

@@ -13,5 +13,11 @@
   },
   "exploratory_candidate": "reports/candidate.json",
   "frozen_predecessor": "3078182c56ee5324a7dcc5ce5d6956a1f6fecb08",
-  "status": "development_only"
+  "status": "development_only",
+  "prospective": {
+    "source": "a8b49f8740e79a7fb525dc90e78533151f127625",
+    "pins": "prospective/pins.json",
+    "version_hashes": "prospective/evidence.json",
+    "status": "PRIVATE_PREGAME_VERIFIED_CENTRAL_ACK_PENDING"
+  }
 }

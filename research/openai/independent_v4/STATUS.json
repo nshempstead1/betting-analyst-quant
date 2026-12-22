@@ -88,6 +88,13 @@
       "dlab_v2_20261222T230020Z_944889"
     ],
     "first_action": "Verified 404 objects and 78045598 rows. Constructing independent possession and shot quality features. Using newer DLab release for pregame comparisons only.",
-    "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim."
+    "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim.",
+    "control_pr": 21,
+    "stage": "historical_replay",
+    "receipt": "utilization/evidence/runs.json",
+    "operational": "utilization/evidence/operational.json",
+    "warehouse_objects": 404,
+    "distinct_projected_objects": 26,
+    "active_U01_versions": 0
   }
 }

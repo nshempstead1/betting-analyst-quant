@@ -1,5 +1,9 @@
 # Codex Independent V4
 
+## RL-CX • U01 historical replay • December 22, 23:16 UTC
+
+[Receipts and scope](utilization/README.md) · [Control acknowledgment #21](https://github.com/nshempstead1/betting-analyst-quant/pull/21). Verified 404 objects, projected 26, replayed 15 historical models. NBA improvement uncertain. No U01 activation. Operational evidence partial.
+
 ## DEC-011 live • December 22, 21:02 UTC
 
 [Paper writer and limits](paper/README.md) · [Verified receipts](paper/receipt.json) · [Evaluator handoff #20](https://github.com/nshempstead1/betting-analyst-quant/pull/20)

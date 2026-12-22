@@ -65,7 +65,36 @@ def collect():
                     json.dumps(pins, sort_keys=True).encode()
                 ).hexdigest()
                 sources[src] = pins
+                evidence = T / "out" / (s + ".json")
+                prior = json.loads(evidence.read_text())
+                assert (
+                    prior["data"] == pins["data.csv"]
+                    and prior["folds"] == pins["folds.json"]
+                )
+                cfg = [c for c in prior["config"] if c["model"] == "full"][-1]
+                assert not cfg["rolling"]
+                law = s + "-" + str(cfg["outer"]) + ".npz"
+                assert pins[law] == sha(T / "out" / law)
                 batches[key] = dict(
+                    full_base_fit=dict(
+                        archived_fit_metadata_sha256=sha(evidence),
+                        training_examples=cfg["cal_start"],
+                        calibration_pool=cfg["outer"] - cfg["cal_start"],
+                        training_cutoff=cfg["train_end"],
+                        calibration_from=cfg["cal_from"],
+                        distribution_artifact_sha256=pins[law],
+                        unique_history_games=len(h) + added,
+                        features_used_training=[
+                            "venue",
+                            "multiscale_graph_margin_total",
+                            "pace_or_shot_channels",
+                            "latent_residual_state",
+                            "rest",
+                            "early_season",
+                            "volatility",
+                            "interactions",
+                        ],
+                    ),
                     release_id=src,
                     recorded_utc=r["recorded_utc"],
                     generated_utc=generated,
@@ -129,6 +158,9 @@ def collect():
                                 ).max()
                             ),
                             inference_rows=len(z),
+                            full_base_applies=(
+                                "_full_" in v or "_informed_" in v or "_residual_" in v
+                            ),
                         )
                     )
     return dict(

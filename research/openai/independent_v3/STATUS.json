@@ -1,1 +1,1 @@
-{"phase":"initial review","utc":"2026-12-22T18:47Z","base":"70f4f9d","branch":"research/openai/independent-v3","experiments":[],"running":[]}
+{"phase":"contract alignment","branch":"research/openai/independent-v3","utc":"2026-12-22T18:54:00Z","control":"dee3c52","models":["graph-v3.0.0","blend60-v3.0.0","residual60-v3.0.0"],"verification_tier":"HISTORICALLY_RECONSTRUCTED","running":["NHL schedule audit"],"tests":"pending","outer_folds":30,"next":"opening-only handoff"}

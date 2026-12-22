@@ -1,9 +1,9 @@
 {
   "schema_version": "2.0",
-  "updated_utc": "2026-12-22T18:50:00Z",
+  "updated_utc": "2026-12-22T19:26:00Z",
   "control_branch": "research/project-control",
   "audit_branch": "audit/independent-verification-2026-12-22",
-  "audit_commit": "d63213f",
+  "audit_commit": "039a189",
   "prod_branch": "deploy/prod",
   "prod_commit": "d7d7fa2",
   "prod_frozen": true,
@@ -11,23 +11,66 @@
     "host": "seeker-02",
     "vcpu": 4,
     "ram_gib": 7.6,
-    "disk_free_gb": 114
+    "disk_free_gb": 113
   },
   "verifier": {
     "script": "scripts/verify_audit_package.py",
     "n_experiments_verified": 52,
     "independent_checks_passed": 2845,
     "errors": 0,
-    "unit_tests_passed": 167
+    "unit_tests_passed": 170
+  },
+  "independent_researchers": {
+    "codex": {
+      "status": "INDEPENDENT_EVAL_COMPLETE_NHL_REGISTERED_BLIND",
+      "release": "3.1.0",
+      "branch": "research/openai/independent-v3",
+      "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+      "handoff_pr": 18,
+      "exports_verified": "13/13 PASS",
+      "preserved_benchmarks": [
+        "codex_ncaab_sequential_kalman_benchmark"
+      ],
+      "prospective_blind_registered": [
+        "codex_nhl_full_3.1.0",
+        "codex_nhl_informed_3.1.0",
+        "codex_nhl_residual_open_3.1.0"
+      ],
+      "evaluation_report": "control/evaluations/INDEPENDENT_EVALUATION_CODEX_V3_1.md"
+    },
+    "claude_code": {
+      "status": "ACTIVE_INDEPENDENT_DEVELOPMENT",
+      "repo": "nshempstead1/betting-analyst-quant-claude",
+      "branch": "research/claude/independent-v3",
+      "latest_commit": "ae685d4",
+      "workspace": "/opt/quant-lab-v2/workspaces/claude/independent-v3",
+      "contract_version_received": "2.0",
+      "experiments_completed": [
+        "EXP-001"
+      ],
+      "experiments_running": [
+        "exp002_nhl_carry_calibration.py"
+      ],
+      "models_in_development": [
+        "nhl_fundamental_v3.0"
+      ]
+    }
   },
   "prospective_holdout": {
     "path": "/opt/quant-lab-v2/prospective_holdout/",
     "permissions": "0700 root:root (hidden from quant-lab agents)",
-    "start_utc": "2026-12-22T18:50:00Z",
-    "collector_module": "src/betting_analyst/prospective_collector.py"
+    "start_utc": "2026-12-22T18:55:15Z",
+    "latest_run_utc": "2026-12-22T19:15:02Z",
+    "completed_runs": 4,
+    "cron_schedule": "*/15 * * * * root (/etc/cron.d/quant-v2-prospective-holdout)",
+    "collector_module": "src/betting_analyst/prospective_collector.py",
+    "registered_blind_models": [
+      "blind_codex_nhl_v3_1_0"
+    ]
   },
   "private_audit_archive": {
     "server_path": "/opt/quant-v2-independent-audit/quant-v2-independent-audit-2026-12-22.tar.gz",
+    "https_url": "https://lab.corpushq.co/audit/quant-v2-independent-audit-2026-12-22.tar.gz",
     "size_mb": 12,
     "sha256": "30ae1c58149a9409dcf39c456a657edb5d0071434a88911fda2f5c479071aea5"
   }

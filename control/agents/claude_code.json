@@ -1,17 +1,44 @@
 {
   "agent": "claude_code",
   "role": "Independent Quantitative Researcher (Bayesian Hierarchical & Player-Impact Models)",
-  "status": "READY_FOR_ASSIGNMENT",
-  "updated_utc": "2026-12-22T18:50:00Z",
-  "workspace": "/opt/quant-lab-v2/workspaces/claude",
+  "status": "ACTIVE_INDEPENDENT_DEVELOPMENT",
+  "updated_utc": "2026-12-22T19:26:00Z",
+  "repo": "nshempstead1/betting-analyst-quant-claude",
+  "branch": "research/claude/independent-v3",
+  "latest_commit": "ae685d4",
+  "workspace": "/opt/quant-lab-v2/workspaces/claude/independent-v3",
   "os_user": "quant-lab",
   "assigned_branch_prefix": "research/claude/",
+  "contract_version": "2.0",
+  "contract_handoff_path": "/opt/quant-lab-v2/control/ (also mirrored at /opt/quant-lab-v2/workspaces/claude/PROJECT_CONTROL_CONTRACT/)",
   "compute_cap": {
     "max_vcpu": 1,
     "max_ram_gib": 1.5,
     "nice": 15
   },
   "holdout_access": "DENIED_BY_OS",
+  "models_in_development": [
+    {
+      "model_id": "nhl_fundamental_v3.0",
+      "sport": "NHL",
+      "system": "fundamental",
+      "status": "TESTED_NOT_FROZEN",
+      "self_reported_result": "EXP-001: 0.67384 log loss vs close 0.66996 (+0.00388, CI [-0.00049, +0.00814]) on 2,624 test games; confirmed starter worth -0.00023 vs expected goalie (upper bound; no historical announcement timestamps)."
+    }
+  ],
+  "experiments_completed": [
+    "EXP-001"
+  ],
+  "experiments_running": [
+    "exp002_nhl_carry_calibration.py"
+  ],
   "submitted_independent_models": [],
-  "next_action": "Read control/EVALUATION_CONTRACT.md and control/HANDOFFS.md; submit independent NCAAB/NHL/NBA challenger with prefix-invariance verification."
+  "resolved_blockers": [
+    "Centralized research/project-control branch, EVALUATION_CONTRACT.md, RESOURCE_ALLOCATION.md, DATASET_REGISTRY.json, and HANDOFFS.md delivered and verified readable by quant-lab."
+  ],
+  "active_blockers": [
+    "No historical announcement timestamps for NHL starters / NBA injuries (historical tests are upper bounds only).",
+    "Prospective daily pre-game run requires evaluator/owner scheduling approval (researchers do not schedule production cron jobs)."
+  ],
+  "next_action": "Complete NHL carry/calibration experiments and NBA/NCAAB independent models under contract v2.0; export private prediction CSVs + manifest matching control/EVALUATION_CONTRACT.md and open handoff PR to research/project-control for independent evaluation."
 }

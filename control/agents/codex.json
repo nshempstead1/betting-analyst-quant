@@ -1,8 +1,8 @@
 {
   "agent": "codex",
   "role": "Independent Quantitative Researcher (State-Space & Opening-Market Microstructure Models)",
-  "status": "READY_FOR_ASSIGNMENT",
-  "updated_utc": "2026-12-22T18:50:00Z",
+  "status": "INDEPENDENT_EVAL_COMPLETE_NHL_REGISTERED_BLIND",
+  "updated_utc": "2026-12-22T19:26:00Z",
   "workspace": "/opt/quant-lab-v2/workspaces/openai",
   "os_user": "quant-lab",
   "assigned_branch_prefix": "research/openai/",
@@ -12,6 +12,52 @@
     "nice": 15
   },
   "holdout_access": "DENIED_BY_OS",
-  "submitted_independent_models": [],
-  "next_action": "Read control/EVALUATION_CONTRACT.md and control/HANDOFFS.md; submit independent opening-market residual or dynamic state-space challenger."
+  "handoff_pr": 18,
+  "handoff_pr_branch": "research/openai/v3-control-handoff",
+  "handoff_pr_commit": "23d4c345a660c0bad4061b1912325b35a7968cc3",
+  "release": "3.1.0",
+  "branch": "research/openai/independent-v3",
+  "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+  "published_commit": "3078182",
+  "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+  "execution_tier": "NO_EXECUTION",
+  "submitted_independent_models": [
+    "codex_nhl_full_3.1.0",
+    "codex_nhl_informed_3.1.0",
+    "codex_nhl_residual_open_3.1.0",
+    "codex_nba_full_3.1.0",
+    "codex_nba_informed_3.1.0",
+    "codex_nba_residual_open_3.1.0",
+    "codex_ncaab_full_3.1.0",
+    "codex_ncaab_informed_3.1.0",
+    "codex_ncaab_residual_open_3.1.0",
+    "codex_ncaaf_full_3.1.0",
+    "codex_ncaaf_informed_3.1.0",
+    "codex_ncaaf_residual_open_3.1.0",
+    "codex_nfl_full_3.1.0"
+  ],
+  "preserved_separate_benchmarks": [
+    "codex_ncaab_sequential_kalman_benchmark"
+  ],
+  "registered_for_prospective_blind_eval": [
+    "codex_nhl_full_3.1.0",
+    "codex_nhl_informed_3.1.0",
+    "codex_nhl_residual_open_3.1.0"
+  ],
+  "independent_eval_summary": {
+    "evaluated_utc": "2026-12-22T19:22:56Z",
+    "exports_verified": "13/13 PASS (SHA256 exact match, 0 PIT violations, max metric diff <= 5.0e-7)",
+    "evaluator_archive": "/opt/quant-lab-v2/eval_submissions/codex_v3_1/",
+    "report_path": "control/evaluations/INDEPENDENT_EVALUATION_CODEX_V3_1.md",
+    "architectural_independence_confirmed": true,
+    "mkt_rel_logit_corr_vs_prod_ag": {
+      "NHL": 0.5995,
+      "NBA": 0.7068,
+      "NCAAB": 0.5384,
+      "NCAAF": 0.5602,
+      "NFL": 0.6871
+    },
+    "key_finding": "Genuine architectural independence verified. NHL fundamental (0.672115) beats all pure-stat baselines and 80/20 open blend (-0.000484, 95% Wk CI [-0.001204, +0.000190]) is best Codex candidate, registered frozen for blind prospective eval. No statistically significant gain over opening market or over prod_antigravity on strictly OOF matched games. NCAAB sequential Kalman (0.516380 on 7,412) beats codex_full (0.522839) and is preserved as a separate benchmark."
+  },
+  "next_action": "Await prospective blind scoring of frozen NHL v3.1.0 by evaluator; no deployment approval. Optional next research: strengthen pure-fundamental NHL/NBA/NCAAB signals using newly available free/approved point-in-time feeds without inspecting protected holdout."
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "updated_utc": "2026-12-22T18:50:00Z",
+  "updated_utc": "2026-12-22T19:26:00Z",
   "production_frozen_baselines": {
     "NFL": {
       "gemini": {
@@ -162,9 +162,249 @@
       "note": "Antigravity-developed differentiated reference baseline from 2026-12-22 audit."
     }
   ],
+  "preserved_separate_benchmarks": [
+    {
+      "model_id": "codex_ncaab_sequential_kalman_benchmark",
+      "sport": "NCAAB",
+      "developer": "codex",
+      "provider": "codex",
+      "is_independent_provider_submission": true,
+      "status": "PRESERVED_SEPARATE_BENCHMARK",
+      "artifact_path_private": "/opt/quant-lab-v2/eval_submissions/codex_v3_1/benchmarks/ncaab_codex_sequential_kalman.csv",
+      "sha256": "20cc915446faa0cd9fc85a27737e7b124ff41ddc38c2aacd8083e9413d8bfdb9",
+      "verified_historical_metrics": {
+        "n_games_7412_cohort": 7412,
+        "log_loss_7412": 0.51638,
+        "brier_7412": 0.175887,
+        "diff_codex_full_minus_seq_7412": 0.006459,
+        "ci_week_95": [0.003964, 0.009332],
+        "n_games_open_matched": 6947,
+        "log_loss_open_matched": 0.53966,
+        "blend_80_open_20_seq_ll": 0.529085
+      },
+      "note": "Daily-assimilated sequential Kalman NCAAB benchmark outperformed Codex V3.1 codex_full by -0.006459 log loss on 7,412 games; preserved separately per evaluator ruling DEC-008."
+    }
+  ],
+  "prospective_blind_registered": [
+    {
+      "registration_id": "blind_codex_nhl_v3_1_0",
+      "registered_utc": "2026-12-22T19:26:00Z",
+      "sport": "NHL",
+      "provider": "codex",
+      "developer": "codex",
+      "branch": "research/openai/independent-v3",
+      "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+      "model_ids": [
+        "codex_nhl_full_3.1.0",
+        "codex_nhl_informed_3.1.0",
+        "codex_nhl_residual_open_3.1.0"
+      ],
+      "verification_tier": "TIMESTAMP_VERIFIED_PROSPECTIVE",
+      "holdout_dir": "/opt/quant-lab-v2/prospective_holdout/",
+      "researcher_holdout_access": "DENIED_BY_OS",
+      "status": "FROZEN_REGISTERED_BLIND_EVAL_ONLY",
+      "deployment_approved": false
+    }
+  ],
   "independent_submissions": {
-    "claude_code": [],
-    "codex": [],
+    "claude_code": [
+      {
+        "model_id": "nhl_fundamental_v3.0",
+        "sport": "NHL",
+        "system": "fundamental",
+        "repo": "nshempstead1/betting-analyst-quant-claude",
+        "branch": "research/claude/independent-v3",
+        "latest_commit": "ae685d4",
+        "developer": "claude_code",
+        "is_independent_provider_submission": true,
+        "status": "IN_DEVELOPMENT_NOT_FROZEN",
+        "note": "EXP-001 self-reported 0.67384 log loss vs close 0.66996 on 2,624 test games; awaiting formal frozen CSV export under contract v2.0 for independent evaluation."
+      }
+    ],
+    "codex": [
+      {
+        "model_id": "codex_nhl_full_3.1.0",
+        "sport": "NHL",
+        "system": "fundamental",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_FROZEN_BLIND_REGISTERED",
+        "sha256": "7bab77dbfcd7d9311b0a339ad34dfe594fa99a1d53fd5b6bec8443ad43def736",
+        "verified_n": 3177,
+        "verified_log_loss": 0.672378
+      },
+      {
+        "model_id": "codex_nhl_informed_3.1.0",
+        "sport": "NHL",
+        "system": "market_informed_80_20",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_FROZEN_BLIND_REGISTERED",
+        "sha256": "522e51e5d2de662344cccd031cd2f2649999e40c11609eb4d4f47a357e87c265",
+        "verified_n": 3177,
+        "verified_log_loss": 0.66936
+      },
+      {
+        "model_id": "codex_nhl_residual_open_3.1.0",
+        "sport": "NHL",
+        "system": "market_residual_open",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_FROZEN_BLIND_REGISTERED",
+        "sha256": "b5b9be35456a28fc174b8e44a8422df59ec8dbf4cb08b3e83dfa0bdfa65d4033",
+        "verified_n": 3177,
+        "verified_log_loss": 0.669643
+      },
+      {
+        "model_id": "codex_nba_full_3.1.0",
+        "sport": "NBA",
+        "system": "fundamental",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "704323e8935559209b6782647be8e96f577629335487a9018926f19bc03c7e71",
+        "verified_n": 2929,
+        "verified_log_loss": 0.607927
+      },
+      {
+        "model_id": "codex_nba_informed_3.1.0",
+        "sport": "NBA",
+        "system": "market_informed_80_20",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "bf51bd86251bf05d3717cd0ffe9c56d98dce1bdc834c1b3b31997c06de22c3f8",
+        "verified_n": 2929,
+        "verified_log_loss": 0.590311
+      },
+      {
+        "model_id": "codex_nba_residual_open_3.1.0",
+        "sport": "NBA",
+        "system": "market_residual_open",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "c3e2604c10b4da4a6d65f9e7f7924b39e31ba2eae561f4fa608d6d4142295031",
+        "verified_n": 2929,
+        "verified_log_loss": 0.590488
+      },
+      {
+        "model_id": "codex_ncaab_full_3.1.0",
+        "sport": "NCAAB",
+        "system": "fundamental",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "d55e71883a35c60088777aee4b57dfca84717d792f52d27a91c7a08174a9b178",
+        "verified_n": 7412,
+        "verified_log_loss": 0.522839
+      },
+      {
+        "model_id": "codex_ncaab_informed_3.1.0",
+        "sport": "NCAAB",
+        "system": "market_informed_80_20",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "8ee40969e7c251c3852555e6a02f2b86524b67ca357a34fd6dc0e2a1f9a884a9",
+        "verified_n": 7067,
+        "verified_log_loss": 0.528089
+      },
+      {
+        "model_id": "codex_ncaab_residual_open_3.1.0",
+        "sport": "NCAAB",
+        "system": "market_residual_open",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "043e564091309053bd1ab4ced7e66d0d4292f6ee2c77a5cc5fb58163d1579450",
+        "verified_n": 7067,
+        "verified_log_loss": 0.527391
+      },
+      {
+        "model_id": "codex_ncaaf_full_3.1.0",
+        "sport": "NCAAF",
+        "system": "fundamental",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "159cf8731de880721a393ba71c941028cfe4de20e0e82245b84a95fb95c062cc",
+        "verified_n": 2512,
+        "verified_log_loss": 0.521049
+      },
+      {
+        "model_id": "codex_ncaaf_informed_3.1.0",
+        "sport": "NCAAF",
+        "system": "market_informed_80_20",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "2ddab2cf10553ec099f91a0f235d0880ecd30eeeadf01b0ce4a2e06422c033ee",
+        "verified_n": 2323,
+        "verified_log_loss": 0.523535
+      },
+      {
+        "model_id": "codex_ncaaf_residual_open_3.1.0",
+        "sport": "NCAAF",
+        "system": "market_residual_open",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "00cf379f48e6e479edc93dfd4feb1326721b966fb5ba631d5f4b4d73324afaf1",
+        "verified_n": 2323,
+        "verified_log_loss": 0.523791
+      },
+      {
+        "model_id": "codex_nfl_full_3.1.0",
+        "sport": "NFL",
+        "system": "fundamental",
+        "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+        "developer": "codex",
+        "is_independent_provider_submission": true,
+        "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+        "execution_tier": "NO_EXECUTION",
+        "status": "INDEPENDENTLY_VERIFIED_HISTORICAL_ONLY",
+        "sha256": "2c56d13f68a318a1185900a94108b030ee89435967a7c36b62e8ea378089ea39",
+        "verified_n": 1044,
+        "verified_log_loss": 0.640542
+      }
+    ],
     "gemini": []
   }
 }

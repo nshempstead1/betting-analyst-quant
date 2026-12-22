@@ -1,9 +1,10 @@
-# OpenAI independent v3
-2026-12-22 18:47 UTC. Isolated Quant V2 development. Base 70f4f9d. No project-control branch visible. Proposed shared contract v1 applies pending coordination. Audit 33179ba reviewed. No holdout, orders, deployments, or provider forecasts. Hardware budget one nice CPU, one BLAS thread, serial research lock and STOP. No experiment running yet.
+# Independent V3 • Historical review ready
 
-Primary hypothesis before testing: discounted opponent graph plus sport-specific prior performances improves full-game home log loss vs an elementary rating and slow graph, NHL first. Paired calendar-week intervals. Separate secondary tests of market midpoint adjustment and residual correction. Five previously explored development sets only. No profitability inference from historical bars. First milestone is implementation and verification.
+2026-12-22 19:00 UTC. Branch research/openai/independent-v3. Source frozen at [5d890dc](https://github.com/nshempstead1/betting-analyst-quant/commit/5d890dc2b580d20493bb8055b1928817efec812e). [Control review #18](https://github.com/nshempstead1/betting-analyst-quant/pull/18) is open. No ongoing job. No merge, deployment or trading.
 
-## 18:54 UTC milestone
-Project control dee3c52 appeared during the first replay. Applying contract 2.0, moving subsequent runs to quant-lab in an isolated artifact directory to preserve the existing worker branch. The earlier T−60 experiment is exploratory only. No fit uses closing odds. Opening-only export in progress. Official NHL schedule reconciliation running. No protected evaluation access. Raw data and private forecasts excluded.
+- 30 outer folds, 17,074 non-tie ML games, 69 registry entries including benchmark comparisons and ablations. Five fundamental and eight opening-based forecast files on the private server. Two additional research systems evaluated on exchange bars for all five sports.
+- v3.1.0 HISTORICALLY_RECONSTRUCTED only. Six local tests, 344 single-provider arithmetic checks from control sections 1–4. All 13 forecasts and five aggregate files reproduced byte for byte. Full multi-provider verification and blind testing pending.
+- NHL is the priority candidate. No credible market improvement. Extra features and regime gate failed to improve results. NFL lacks opening prices. See [findings](FINDINGS.md), [opening results](reports/opening.csv), [journal](RESEARCH_JOURNAL.md), [blockers](BLOCKERS.md) and [next actions](NEXT_ACTIONS.md).
+- Background jobs finished under the lab lock, 75% of one CPU, one numerical thread, nice 16, 1100 MiB cap. Final replay under quant-lab. Private work and historical input copies remain in the dedicated lab artifacts directory.
 
-Core v3.0.0 development results across 30 outer folds, pending perturbation tests. NHL home log loss .67238 versus slow graph .67868. NCAAB .52284 loses to sequential Kalman .51638. Frozen-block Kalman .53021 was misleading. T−60 residual improvements remain inconclusive. No execution study. See reports for paired weekly intervals. No live actions.
+The following documents cover [model design](ARCHITECTURE.md), [research sources](BIBLIOGRAPHY.md), [data](DATA_INVENTORY.md), [models](MODEL_REGISTRY.json) and [experiments](EXPERIMENT_REGISTRY.jsonl).

@@ -1,0 +1,5 @@
+# Next actions
+1. Independent evaluator to check the exact game intersections, independence matrix, settlement and missing-line behavior before blind scoring. Compare NHL informed 3.1.0 to the opening reference as the primary prospective hypothesis. Freeze the issue clock and analysis end date before observation.
+2. Require as-published roster, starter and injury inputs, historical opening observation clocks and NFL odds provenance. Suppress any line lacking its clock. No access to final outcomes by the researcher.
+3. Compare daily versus weekly graph updates on NCAAB. Separate opponent strength from roster turnover with publication-dated returning minutes. Extend NHL with announced-starter probability mixtures, special teams separated from other non-five-on-five play and fatigue. Test NFL drive transitions, NBA possession dispersion and NCAAF roster turnover in isolated ablations.
+4. Test adaptive interval calibration by season and measurement quality. Determine effective game-date sample size before any return study. Historical predictive gains do not certify executable profit.

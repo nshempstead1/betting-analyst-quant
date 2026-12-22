@@ -1,0 +1,2 @@
+# Evaluation limits
+No certified opening publication clocks, injury announcements, roster vintages, verified order depth or NFL opening archive. Scheduled starts on bars may differ from actual starts. Team history is date-based and may include later revisions. Retrospective overlap cannot establish unseen value. The development contract excludes reserved outcomes. The project-wide verifier requires cross-provider artifacts owned by Antigravity. This submission covers one provider. No new costs or permissions are requested.

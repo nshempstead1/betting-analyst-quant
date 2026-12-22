@@ -1,1 +1,23 @@
-{"phase":"contract alignment","branch":"research/openai/independent-v3","utc":"2026-12-22T18:54:00Z","control":"dee3c52","models":["graph-v3.0.0","blend60-v3.0.0","residual60-v3.0.0"],"verification_tier":"HISTORICALLY_RECONSTRUCTED","running":["NHL schedule audit"],"tests":"pending","outer_folds":30,"next":"opening-only handoff"}
+{
+  "updated_utc": "2026-12-22T19:00:32+00:00",
+  "branch": "research/openai/independent-v3",
+  "frozen_source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
+  "control": "16fbbfd",
+  "phase": "historical handoff",
+  "running": [],
+  "completed": 69,
+  "models": 13,
+  "verification_tier": "HISTORICALLY_RECONSTRUCTED",
+  "execution_tier": "NO_EXECUTION",
+  "verified": "6 tests, 344 scoped metric checks, 18 identical regenerated files",
+  "preliminary": "NHL informed delta -0.00045 vs opening with interval crossing zero",
+  "failures": [
+    "no reliable market improvement",
+    "regime and extended features",
+    "NCAAB vs daily Kalman"
+  ],
+  "limits": "0.75 CPU 1100 MiB nice 16",
+  "blockers": "No NFL opening history and no prospective access",
+  "next": "Independent evaluator review and time-stamped input contract",
+  "pr": 18
+}

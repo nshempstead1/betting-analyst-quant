@@ -125,6 +125,8 @@ class TestAuditFixes(unittest.TestCase):
                 "market_slug": slug,
                 "side": "YES",
                 "status": status,
+                "snapshot_utc": "2026-12-20T12:00:00Z",
+                "start_time": "2026-12-20T23:00:00Z",
                 "model_prob": p,
                 "entry_market_mid": 0.50,
                 "price_paid": ask,

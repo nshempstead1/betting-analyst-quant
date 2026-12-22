@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "updated_utc": "2026-12-22T18:50:00Z",
+  "updated_utc": "2026-12-22T20:00:00Z",
   "historical_reconstructed_datasets": {
     "NFL": {
       "path": "/opt/betting-analyst-quant/data/cache/nfl_games.csv",
@@ -101,6 +101,43 @@
       "note": "closing odds only via nflverse"
     }
   },
+  "official_kenpom_pit_archive": {
+    "provenance": "OFFICIAL_KENPOM_API",
+    "license_scope": "Personal non-commercial research use only; NO redistribution, NO public repo commits, NO web app exposure, NO credential sharing.",
+    "server_path": "/opt/quant-lab-v2/data/kenpom_official/",
+    "permissions": "0750 root:quant-lab (read-only for local research agents on seeker-02)",
+    "archive_dates_count": 186,
+    "archive_date_span": [
+      "2025-11-08",
+      "2026-12-20"
+    ],
+    "preseason_seasons": [
+      2025,
+      2026,
+      2027
+    ],
+    "metadata_seasons": [
+      2026,
+      2027
+    ],
+    "pit_rule": "CONSERVATIVE_PRIOR_DAY (archive_date <= game_date - 1 day)",
+    "retrospective_fields_stripped": [
+      "AdjEMFinal",
+      "RankAdjEMFinal",
+      "AdjOEFinal",
+      "RankAdjOEFinal",
+      "AdjDEFinal",
+      "RankAdjDEFinal",
+      "AdjTempoFinal",
+      "RankAdjTempoFinal",
+      "RankChg",
+      "AdjEMChg",
+      "AdjTChg",
+      "Seed",
+      "Event"
+    ],
+    "server_daily_sync_key_status": "PENDING_OWNER_ENTRY (/etc/polymarket-quant-kenpom.env missing on seeker-02)"
+  },
   "protected_prospective_holdout": {
     "path": "/opt/quant-lab-v2/prospective_holdout/",
     "access": "root-only (chmod 700)",
@@ -117,7 +154,6 @@
     "pinnacle_historical_timestamped",
     "circa_historical_timestamped",
     "espn_fpi_bpi_historical_timestamped",
-    "kenpom_historical_point_in_time",
     "kalshi_historical_orderbooks",
     "verified_live_exchange_fills"
   ]

@@ -1,11 +1,11 @@
 # Active Blockers & Data Gaps
 
-**Last Updated (UTC):** `2026-12-22T19:26:00Z`
+**Last Updated (UTC):** `2026-12-22T20:00:00Z`
 
 | ID | Blocker | Severity | Impact | Workaround / Resolution Path |
 |---|---|---|---|---|
 | **BLK-001** | **The Odds API credits exhausted (`0` remaining)** | High | No live or historical Pinnacle / Circa timestamped odds feed; no historical NFL opening lines (`nfl_codex_full` has closing lines only) | Prospective collector uses free public ESPN multi-book odds + Polymarket public L2/trades until Nick approves paid Odds API renewal. Historical Pinnacle/Circa remain `UNAVAILABLE`. |
-| **BLK-002** | **No historical point-in-time KenPom archive** | Medium | Cannot include historical KenPom in walk-forward NCAAB backtests without look-ahead bias | Official KenPom API (`archive(d)` endpoint) would resolve point-in-time NCAAB history upon owner approval; historical KenPom benchmark stays `UNAVAILABLE`. |
+| **BLK-002** | **`/etc/polymarket-quant-kenpom.env` missing on `seeker-02`** | Low | Historical PIT archive (`186` dates + preseason `2025–2027`) is already populated privately on `seeker-02`, but automated daily server-side KenPom API sync awaits owner placing key in `/etc/polymarket-quant-kenpom.env` (`chmod 600 root:root`) | Owner enters `KENPOM_API_KEY` directly on `seeker-02` via secure instructions; never commit or share key with research agents. |
 | **BLK-003** | **No historical timestamped NBA injury / NHL goalie / NFL inactive feeds** | High | Historical confirmed-starter/injury tests (e.g., Claude `EXP-001`) are upper bounds only without announcement timestamps | Isolated prospective collector (`/opt/quant-lab-v2/prospective_holdout/`) captures timestamped NBA (`25` teams), NHL (`32` teams / `22` confirmed goalies), NCAAF (`39` teams opt-outs + `45` weather) starting `2026-12-22T18:55Z`. |
 | **BLK-004** | **No verified historical live exchange fill receipts** | High | Cannot prove real-money execution edge historically | All historical ROI tables explicitly labeled as `HISTORICAL_SPORTSBOOK_PRICE_SIMULATION` or `HISTORICAL_EXCHANGE_ORDERBOOK_REPLAY`; verified live fills labeled `UNAVAILABLE`. |
 | **BLK-005** | **No historical Kalshi or ESPN FPI/BPI timestamped archive** | Low | Benchmarks unavailable for historical comparison | Explicitly marked `UNAVAILABLE` in all manifests and reports (never fabricated). |
@@ -14,4 +14,5 @@
 | **BLK-008** | **Prospective Polymarket JSONL growth (`~860 MB/day` uncompressed)** | Low | `polymarket_orderbooks_and_trades.jsonl` is `39 MB` after 4 runs (`113 GB` free = ~130 days runway) | Add automatic nightly `gzip` rotation of prior UTC date directories in a future maintenance pass. |
 
 ### Recently Resolved
+- **Official KenPom PIT Historical Archive (RESOLVED `2026-12-22T19:59Z`):** Official KenPom paid API verified across all 9 endpoints; `186` sanitized prior-day archive dates (`2025-11-08..2026-12-20`) + `3` preseason files (`2025–2027`) + `teams`/`conferences` stored privately in `/opt/quant-lab-v2/data/kenpom_official/` (all 13 retrospective fields stripped & verified by 6 regression tests). Full independent NCAAB evaluation completed in `control/evaluations/INDEPENDENT_KENPOM_NCAAB_EVALUATION.md`.
 - **Claude Code Control & Contract Blocker (RESOLVED `2026-12-22T19:20Z`):** `research/project-control` branch and `/opt/quant-lab-v2/control/` (`EVALUATION_CONTRACT.md` v2.0, `RESOURCE_ALLOCATION.md`, `DATASET_REGISTRY.json`, `HANDOFFS.md`) are published, verified readable by `quant-lab`, and mirrored to `/opt/quant-lab-v2/workspaces/claude/PROJECT_CONTROL_CONTRACT/`. Claude's `STATUS.json` confirms contract v2.0 has been read.

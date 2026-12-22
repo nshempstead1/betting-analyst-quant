@@ -35,8 +35,24 @@
 
 ---
 
+## Shared KenPom Official API Research Rules (Personal Non-Commercial Use ONLY)
+- **Private Local Archive on `seeker-02` (Read-Only for `quant-lab`):** `/opt/quant-lab-v2/data/kenpom_official/`
+  - `archive_pit/archive_YYYY-MM-DD.json` (`186` dates, `2025-11-08..2026-12-20`) & `archive_pit/preseason_{2025,2026,2027}.json`
+  - `metadata/teams_{2026,2027}.json` & `metadata/conferences_{2026,2027}.json`
+  - **Pre-sanitized & Enforced:** All 13 retrospective fields (`AdjEMFinal`, `RankAdjEMFinal`, `AdjOEFinal`, `RankAdjOEFinal`, `AdjDEFinal`, `RankAdjDEFinal`, `AdjTempoFinal`, `RankAdjTempoFinal`, `RankChg`, `AdjEMChg`, `AdjTChg`, `Seed`, `Event`) are stripped. Always use `PointInTimeKenPomStore(..., allow_same_day=False)` (`archive_date <= game_date - 1 day`).
+- **Mandatory Dual-Track Modeling Rule:** Claude Code and Codex MUST preserve their **pure non-KenPom fundamental models** alongside any **KenPom-enhanced variants** so incremental value of KenPom remains independently measurable.
+- **Strict Licensing & Security Guardrails:**
+  1. **NO credential distribution:** `KENPOM_API_KEY` stays root-only (`/etc/polymarket-quant-kenpom.env`); research agents read ONLY the pre-sanitized local archive files.
+  2. **NO redistribution / NO public exposure:** Never commit raw KenPom rows/JSONs/CSVs to public GitHub, external services, or web apps (aggregate evaluation statistics only).
+  3. **Provenance tagging:** Always distinguish `OFFICIAL_KENPOM_API` from `INTERNAL_KENPOM_EQUIVALENT`, `CBBD_ADJ_FALLBACK`, and `ESPN_BPI_FALLBACK`.
+
+---
+
 ## Handoff 3 -> Owner (Nick) & Independent OpenAI Reviewer
 - **Private Audit Package (`12 MB` `.tar.gz`):** `/opt/quant-v2-independent-audit/quant-v2-independent-audit-2026-12-22.tar.gz` (`https://lab.corpushq.co/audit/quant-v2-independent-audit-2026-12-22.tar.gz`, SHA256 `30ae1c58149a9409dcf39c456a657edb5d0071434a88911fda2f5c479071aea5`).
+- **Sanitized Evaluation Reports on `research/project-control`:**
+  - `control/evaluations/INDEPENDENT_EVALUATION_CODEX_V3_1.md`
+  - `control/evaluations/INDEPENDENT_KENPOM_NCAAB_EVALUATION.md`
 - **Review Branches on GitHub (NOT merged to `main` or `deploy/prod`):**
   - `audit/independent-verification-2026-12-22` (`039a189`)
-  - `research/project-control` (centralized tracking hub, Codex V3.1 independent evaluation report, Claude contract handoff, read-only prospective collector)
+  - `research/project-control` (centralized tracking hub, Codex V3.1 & KenPom PIT evaluations, Claude contract handoff, read-only prospective collector)

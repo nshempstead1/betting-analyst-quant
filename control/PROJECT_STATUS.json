@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "updated_utc": "2026-12-22T19:26:00Z",
+  "updated_utc": "2026-12-22T20:00:00Z",
   "control_branch": "research/project-control",
   "audit_branch": "audit/independent-verification-2026-12-22",
   "audit_commit": "039a189",
@@ -18,7 +18,27 @@
     "n_experiments_verified": 52,
     "independent_checks_passed": 2845,
     "errors": 0,
-    "unit_tests_passed": 170
+    "unit_tests_passed": 176
+  },
+  "kenpom_official_api": {
+    "subscription_authorized": true,
+    "license_scope": "personal_non_commercial_research_only",
+    "endpoints_verified": 9,
+    "private_archive_path": "/opt/quant-lab-v2/data/kenpom_official/",
+    "archive_dates_count": 186,
+    "archive_date_span": [
+      "2025-11-08",
+      "2026-12-20"
+    ],
+    "preseason_seasons": [
+      2025,
+      2026,
+      2027
+    ],
+    "retrospective_fields_stripped": 13,
+    "pit_rule": "archive_date <= game_date - 1 day",
+    "evaluation_report": "control/evaluations/INDEPENDENT_KENPOM_NCAAB_EVALUATION.md",
+    "seeker_02_env_file_configured": false
   },
   "independent_researchers": {
     "codex": {

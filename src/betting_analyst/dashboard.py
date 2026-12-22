@@ -2462,6 +2462,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="cxbar"><h2>Codex · Official paper plays</h2><button class="qbtn" onclick="loadPaperTracking(true)">Refresh results</button></div>
       <div class="cxfilters">
         <select aria-label="Play group" id="cx-group" onchange="drawCxPaper()"><option value="all">All issued plays</option><option value="first">Original 69</option></select>
+        <select aria-label="Record quality" id="cx-quality" onchange="drawCxPaper()"><option value="">All records</option><option value="verified">Verified pregame</option><option value="flagged">Flagged</option></select>
         <select aria-label="Paper sport" id="cx-sport" onchange="drawCxPaper()"><option value="">All sports</option><option>NHL</option><option>NBA</option><option>NCAAB</option></select>
         <select aria-label="Paper result" id="cx-status" onchange="drawCxPaper()"><option value="">All results</option><option>Pending</option><option>Settled</option><option>Won</option><option>Lost</option><option>Push</option><option>Void</option><option>Withdrawn</option></select>
         <select aria-label="Paper market" id="cx-market" onchange="drawCxPaper()"><option value="">All markets</option><option>ML</option><option>SPREAD</option><option>TOTAL</option></select>
@@ -2469,7 +2470,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div id="cx-record" aria-live="polite">Loading recorded plays…</div>
       <div id="cx-asof" class="sub"></div>
       <div id="cx-list"></div>
-      <p class="sub">Original prices and estimated edge after fees · $10 paper stake per play · All times UTC. Withdrawals remain tracked through settlement. No real orders.</p>
+      <p class="sub">Original prices and estimated edge after fees · $10 paper stake per play · All times UTC. All records includes flagged plays. Choose Verified pregame for the strict scorecard. Withdrawals remain tracked through settlement. No real orders.</p>
     </section>
 
     <div class="desk-grid">
@@ -3874,6 +3875,7 @@ function drawCxPaper(){
   const status=get('status').value;
   const rows=(d.codex_ledger||d.plays.filter(x=>x.provider==='codex')).filter(x=>{
     if(get('group').value==='first' && !(x.issue_utc>='2026-12-22T20:36:42Z' && x.issue_utc<'2026-12-22T20:36:59Z'))return false;
+    if(get('quality').value && (get('quality').value==='verified')!==!!x.pregame_valid)return false;
     if(get('sport').value && get('sport').value!==x.sport)return false;
     if(get('market').value && get('market').value!==x.market)return false;
     return !status || (status==='Pending'?!settled(x):status==='Settled'?settled(x):status==='Withdrawn'?x.was_withdrawn:status.toUpperCase()===x.current_status);
@@ -3885,14 +3887,14 @@ function drawCxPaper(){
   get('record').textContent=rows.length+' plays · '+(rows.length-graded.length)+' pending · '+n('WON')+' W / '+n('LOST')+' L / '+n('PUSH')+' push / '+n('VOID')+' void · P&L '+(graded.length?dollars(pnl):'—')+' · ROI '+(stake?(100*pnl/stake).toFixed(1)+'%':'—');
   const stamp=t=>String(t||'').slice(5,16).replace('T',' ');
   const asof=d.generated_utc;
-  get('asof').textContent='Updated '+stamp(asof)+' UTC · Five-minute schedule'+(Date.now()-Date.parse(asof)>600000?' · Delayed feed':'');
+  get('asof').textContent=rows.filter(x=>x.pregame_valid).length+' verified pregame · '+rows.filter(x=>!x.pregame_valid).length+' flagged · '+rows.filter(x=>x.was_withdrawn).length+' withdrawn · Updated '+stamp(asof)+' UTC · Five-minute schedule'+(Date.now()-Date.parse(asof)>600000?' · Delayed feed':'');
   const cell=(v,k)=>'<div><b>'+esc(v)+'</b><small>'+esc(k)+'</small></div>';
   get('list').innerHTML=rows.map(x=>{
     const ln=x.line==null?'':(' '+(x.market==='SPREAD' && x.line>0?'+':'')+x.line);
     const label=settled(x)?x.current_status+' '+dollars(x.paper_pnl):Date.parse(x.scheduled_start_utc)<=Date.now()?'Awaiting result':'Pending';
     return '<article data-paper-id="'+esc(x.issuance_id)+'">'+cell(x.matchup,x.sport+' · '+stamp(x.scheduled_start_utc))+cell(x.selection+ln,x.market+' · '+String(x.model_version).split('_').pop())+
       cell((100*x.displayed_price).toFixed(1)+'¢','Issue price')+cell((100*x.probability).toFixed(1)+'%','Model')+cell((100*x.edge).toFixed(1)+'¢','Net edge')+
-      cell(label,x.was_withdrawn?'Withdrawn':'Issued '+stamp(x.issue_utc))+'</article>';
+      cell(label,(x.was_withdrawn?'Withdrawn':'Issued '+stamp(x.issue_utc))+(x.pregame_valid?'':' · '+(x.flags||[]).join(', ').replaceAll('_',' ').toLowerCase()))+'</article>';
   }).join('')||'<p>No plays match these filters.</p>';
 }
 setInterval(()=>{if(CUR_TAB==='codex'||CUR_TAB==='paper')loadPaperTracking(true)},60000);

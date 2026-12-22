@@ -77,5 +77,17 @@
       "original_filter_verified": 69,
       "settlement_fixture": "WIN LOSS PUSH VOID and replay passed"
     }
+  },
+  "data_utilization": {
+    "acknowledged": "RAW-LIVE-01 / RL-CX / RD06 / RD08 / DL02",
+    "control_sha": "b36311bf69257afa0a52185d40cb9c7a73cdd777",
+    "utc": "2026-12-22T23:11:48Z",
+    "releases": [
+      "raw_v2_20261222T213826Z_228356",
+      "dlab_v2_20261222T224947Z_827895",
+      "dlab_v2_20261222T230020Z_944889"
+    ],
+    "first_action": "Verified 404 objects and 78045598 rows. Constructing independent possession and shot quality features. Using newer DLab release for pregame comparisons only.",
+    "blockers": "Incomplete historical issue clocks, unverified projection timing and live refresh eligibility. No direct live warehouse claim."
   }
 }

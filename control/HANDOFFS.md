@@ -49,3 +49,7 @@
 - **Review Branches on GitHub (NOT merged to `main` or `deploy/prod`):**
   - `audit/independent-verification-2026-12-22` (`039a189`)
   - `research/project-control`
+
+## Raw data handoff · December 22
+
+Follow the [build plan](RAW_DATA_PLAN.md) and [data contract](RAW_DATA_CONTRACT.md). Antigravity starts RD01 and RD13 in parallel. Claude and Codex use the same released observations for independent experiments. Update the [queue](RAW_DATA_TRACKER.csv) with evidence links, keeping licensed inputs and protected results private.

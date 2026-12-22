@@ -1,44 +1,25 @@
 {
   "agent": "claude_code",
-  "role": "Independent Quantitative Researcher (Bayesian Hierarchical & Player-Impact Models)",
-  "status": "ACTIVE_INDEPENDENT_DEVELOPMENT",
-  "updated_utc": "2026-12-22T19:26:00Z",
+  "role": "Independent Researcher (Bayesian Hierarchical & Roster Models)",
+  "updated_utc": "2026-12-22T20:35:00Z",
+  "status": "BLIND_PROSPECTIVE_ACTIVE_AND_KENPOM_EXPERIMENTS_COMPLETE",
   "repo": "nshempstead1/betting-analyst-quant-claude",
   "branch": "research/claude/independent-v3",
-  "latest_commit": "ae685d4",
+  "latest_commit": "472ff5e",
   "workspace": "/opt/quant-lab-v2/workspaces/claude/independent-v3",
-  "os_user": "quant-lab",
-  "assigned_branch_prefix": "research/claude/",
-  "contract_version": "2.0",
-  "contract_handoff_path": "/opt/quant-lab-v2/control/ (also mirrored at /opt/quant-lab-v2/workspaces/claude/PROJECT_CONTROL_CONTRACT/)",
-  "compute_cap": {
-    "max_vcpu": 1,
-    "max_ram_gib": 1.5,
-    "nice": 15
-  },
-  "holdout_access": "DENIED_BY_OS",
-  "models_in_development": [
-    {
-      "model_id": "nhl_fundamental_v3.0",
-      "sport": "NHL",
-      "system": "fundamental",
-      "status": "TESTED_NOT_FROZEN",
-      "self_reported_result": "EXP-001: 0.67384 log loss vs close 0.66996 (+0.00388, CI [-0.00049, +0.00814]) on 2,624 test games; confirmed starter worth -0.00023 vs expected goalie (upper bound; no historical announcement timestamps)."
-    }
-  ],
+  "contract_version_received": "2.0",
   "experiments_completed": [
-    "EXP-001"
+    "EXP-001 (NHL fundamental v3.0: 0.67384 vs close 0.66996 on 2,624 games)",
+    "EXP-002 (NHL carry calibration)",
+    "EXP-003 (NHL players)",
+    "EXP-005 (NCAAB fundamental v3.0: 0.53088 on 5,751 games)",
+    "EXP-006/007/010 (NCAAB Official KenPom PIT: kenpom_bayes=0.52412, -0.00676 [-0.01075, -0.00293] vs fundamental; -0.02160 under 5 games played; +0.00582 vs open)"
   ],
   "experiments_running": [
-    "exp002_nhl_carry_calibration.py"
+    "EXP-004 NBA fundamental (rerun)"
   ],
-  "submitted_independent_models": [],
-  "resolved_blockers": [
-    "Centralized research/project-control branch, EVALUATION_CONTRACT.md, RESOURCE_ALLOCATION.md, DATASET_REGISTRY.json, and HANDOFFS.md delivered and verified readable by quant-lab."
+  "prospective_blind_registered": [
+    "blind_claude_nhl_v3_0 (nhl_fundamental_v3.0, SHA-256 74843dea..., 11 sealed pre-game forecasts on 2026-12-22)"
   ],
-  "active_blockers": [
-    "No historical announcement timestamps for NHL starters / NBA injuries (historical tests are upper bounds only).",
-    "Prospective daily pre-game run requires evaluator/owner scheduling approval (researchers do not schedule production cron jobs)."
-  ],
-  "next_action": "Complete NHL carry/calibration experiments and NBA/NCAAB independent models under contract v2.0; export private prediction CSVs + manifest matching control/EVALUATION_CONTRACT.md and open handoff PR to research/project-control for independent evaluation."
+  "cron_governance": "Standalone /etc/cron.d/claude-v3-prospective retired & consolidated into centralized /etc/cron.d/quant-v2-blind-prospective-inference (15:05 & 21:05 UTC)"
 }

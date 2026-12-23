@@ -313,6 +313,38 @@ class TestAntigravityV4AndReceipts(unittest.TestCase):
             self.assertEqual(cl_plays[0]["side"], "NO")
             self.assertIn("NFL", cl_meta["v31_sports"])
 
+    def test_causal_ridge_future_immutability_and_huber_damping(self) -> None:
+        from betting_analyst.antigravity_v4.causal_ridge import add_causal_ridge_efficiency
+
+        rows = []
+        teams = ["A", "B", "C", "D", "E", "F"]
+        rng = np.random.default_rng(7)
+        for day_i in range(40):
+            gd = f"2025-11-{(day_i % 28) + 1:02d}" if day_i < 28 else f"2025-12-{day_i - 27:02d}"
+            h = teams[day_i % len(teams)]
+            a = teams[(day_i + 1 + (day_i // 6) % 4) % len(teams)]
+            hp = 75.0 + float(rng.normal(0, 8)) + (8.0 if h == "A" else 0.0)
+            ap = 72.0 + float(rng.normal(0, 8))
+            rows.append({
+                "game_id": f"g_{day_i}", "season": 2026, "game_date": gd,
+                "home_team": h, "away_team": a, "is_neutral": 0,
+                "hp": hp, "ap": ap, "tot": hp + ap,
+            })
+        df1 = pd.DataFrame(rows)
+        df2 = df1.copy()
+        # Massively corrupt future games in December!
+        df2.loc[df2["game_date"] >= "2025-12-01", "hp"] = 250.0
+        df2.loc[df2["game_date"] >= "2025-12-01", "ap"] = 10.0
+
+        r1, st1 = add_causal_ridge_efficiency(df1, home_val_col="hp", away_val_col="ap", pace_col="tot", refit_days=5, margin_cap=22.0)
+        r2, _ = add_causal_ridge_efficiency(df2, home_val_col="hp", away_val_col="ap", pace_col="tot", refit_days=5, margin_cap=22.0)
+
+        nov_mask = r1["game_date"] < "2025-12-01"
+        for col in ("ridge_off_h", "ridge_def_h", "ridge_net_diff", "ridge_exp_margin", "ridge_exp_total", "ridge_short_net_diff"):
+            np.testing.assert_allclose(r1.loc[nov_mask, col].values, r2.loc[nov_mask, col].values, rtol=0, atol=1e-12)
+        self.assertIn("A", st1)
+        self.assertTrue(np.isfinite(st1["A"]["ridge_net"]))
+
 
 if __name__ == "__main__":
     unittest.main()

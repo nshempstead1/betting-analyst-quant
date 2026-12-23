@@ -822,7 +822,7 @@ def build_nhl_dataset(tracker: DatasetAccessTracker) -> Dict[str, Any]:
     pre_cols = ["game_id", "team", "prior_games_season", "rest_days", "is_b2b", "games_last_4d", "games_last_6d", "road_streak"] + [f"{c}_ewma" for c in stat_cols] + [f"{c}_short" for c in ("xg_diff", "gsax_own", "shot_share")]
     h_df = tg[tg["is_home"] == 1][pre_cols].rename(columns={c: f"h_{c}" for c in pre_cols if c != "game_id"})
     a_df = tg[tg["is_home"] == 0][pre_cols].rename(columns={c: f"a_{c}" for c in pre_cols if c != "game_id"})
-    df = g_agg[["uid_game", "espn_game_id", "season_end", "game_date", "homeTeamCode", "awayTeamCode", "home_win", "h_goals", "a_goals", "is_playoff"]].rename(
+    df = g_agg[["uid_game", "espn_game_id", "season_end", "game_date", "homeTeamCode", "awayTeamCode", "home_win", "h_goals", "a_goals", "h_own_xg", "a_own_xg", "h_shots", "a_shots", "is_playoff"]].rename(
         columns={"uid_game": "game_id", "season_end": "season", "homeTeamCode": "home_team", "awayTeamCode": "away_team"}
     ).merge(h_df, on="game_id").merge(a_df, on="game_id")
     df["actual_margin"] = df["h_goals"].astype(float) - df["a_goals"].astype(float)

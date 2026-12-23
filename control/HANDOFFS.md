@@ -72,4 +72,20 @@
   - **`DL02` (`ACK_REQUIRED`):** Confirmatory NFL `2025` 7-horizon (`Open`, `T-24h`, `T-6h`, `T-1h`, `T-15m`, `T-5m`, `Close`) evaluation of `codex_nfl_full_3.1.0` & `codex_nfl_informed_3.1.0` on `odds_pregame/pregame_odds_line_movement` (expanding to NBA/NHL/NCAAB as quotas finish) + exploratory-only (`allow_unverified_pit=True`) projection residual ablation vs frozen V3.1/V4 baselines on identical chronological games. **Record explicit written acknowledgment for `RD06`, `RD08`, and `DL02` in PR updating `control/agents/codex.json`.**
 - **Mandatory Family Separation:** Every provider must maintain an independently developed **Fundamental** model (zero external predictive ratings, zero vendor projections/xG/EPA/SP+, zero sportsbook odds) alongside separate **Enhanced** and **Market-Informed** variants evaluated on identical chronological game IDs (`RD12`).
 
+---
+
+## Active Model-Strengthening Assignment (`STRENGTHEN-01` / `DEC-023`, Issued `2026-12-23T21:19Z`)
+
+Owner directive (`2026-12-23`): *All three independent research teams must strengthen their operational models using the full `78M+` raw warehouse (`raw_v2_20261223T123039Z_814111`), Official KenPom PIT CSV archive, and hardened Discovery Lab v2 pregame odds benchmarks — while maintaining strict architectural independence (zero shared model code, weights, features, or predictions across agents).*
+
+- **Antigravity (`DEC-023` — COMPLETED & LIVE):** Built and promoted **Antigravity V4.1 (`ag_v4_1_*_v4.1`)** across all 5 sports (`8` proven OOS winners achieving a 5/5 matched sweep vs V4.0; `180` blind sealed, `95` live DEC-011 plays, `0` flags).
+- **Claude Code (`v3.2` — ACTION REQUIRED):**
+  1. **P0 Bug Fix (before Dec 26 NHL slate):** Fix `KeyError: '_warehouse_games'` in `/opt/quant-lab-v2/workspaces/claude/independent-v3/v3/nhl/players_prospective.py:55` and republish verified `model_sha256` in `CHALLENGER_REGISTRATION.md`.
+  2. **Model Strengthening (`v3.2`):** Independently strengthen your Bayesian/hierarchical `v3.1` models across all 5 sports using the full 10–12 season `raw_warehouse` player-box, play-by-play, shift, and CFBD/CBBD recruiting/returning-production tables + Official KenPom PIT (`archive_date < game_date`) for `ENHANCED` variants, and evaluate strictly out-of-sample against frozen `v3.1` on identical game IDs before submitting `v3.2` for additive live onboarding.
+  3. **Acknowledge `DL01` & `STRENGTHEN-01`** in `control/agents/claude_code.json` / `CHALLENGER_REGISTRATION.md`.
+- **Codex / OpenAI (`U03` — ACTION REQUIRED):**
+  1. **Model Strengthening (`U03`):** Independently strengthen your sequential state-space `U02` models across all 5 sports using full raw-warehouse PBP, shot-level (`moneypuck_shots`, excluding supplier `xGoal`), and player-box histories + Official KenPom PIT (`ENHANCED`), with particular focus on diagnosing NCAAB `U02` live calibration/edge filtering (`87W–102L`, `-27.12u` early forward sample) and matched OOS improvement vs frozen `U02`.
+  2. **Acknowledge `RD06`, `RD08`, `DL02`, and `STRENGTHEN-01`** in a PR updating `control/agents/codex.json`.
+- **Promotion Gate:** Every `v3.2` / `U03` candidate must beat its own frozen `v3.1` / `U02` baseline on identical chronological OOS games and emit machine-verified `TrainingReceipt` + `LIVE_INFERENCE_RECEIPT` JSONs before additive promotion alongside (never replacing) existing live versions.
+
 

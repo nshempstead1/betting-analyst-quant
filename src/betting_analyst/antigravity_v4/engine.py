@@ -34,7 +34,7 @@ import xgboost as xgb
 from scipy.special import expit, logit as sp_logit
 from scipy.stats import norm
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.linear_model import LogisticRegression, Ridge, RidgeCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import SplineTransformer, StandardScaler
 
@@ -424,6 +424,486 @@ class NonlinearDistributionalStack:
             "pred_total": mu_t,
             "pred_total_sigma": sig_t,
         }
+
+
+def _fit_simplex_weights_mse(preds: List[np.ndarray], target: np.ndarray) -> np.ndarray:
+    """Choose non-negative convex weights on inner-chronological val minimizing MSE (zero look-ahead)."""
+    P = np.column_stack(preds)
+    k = P.shape[1]
+    best_w = np.ones(k) / k
+    best_mse = float(np.mean((P @ best_w - target) ** 2))
+    # Deterministic coarse-to-fine simplex grid (k=3 -> Ridge, LGBM, XGB)
+    if k == 3:
+        for w0 in np.linspace(0.0, 1.0, 21):
+            for w1 in np.linspace(0.0, 1.0 - w0, 21):
+                w2 = max(0.0, 1.0 - w0 - w1)
+                w = np.array([w0, w1, w2])
+                s = w.sum()
+                if s <= 0:
+                    continue
+                w /= s
+                mse = float(np.mean((P @ w - target) ** 2))
+                if mse < best_mse:
+                    best_mse = mse
+                    best_w = w
+    return best_w
+
+
+class NonNegativeLogitStacker:
+    """Convex L2-regularized non-negative logit stacker (eliminates collinear negative weights & logit over-scaling)."""
+
+    def __init__(self, l2_prior: float = 0.0015) -> None:
+        self.l2_prior = float(l2_prior)
+        self.coef_: np.ndarray = np.zeros((1, 1), dtype=float)
+        self.intercept_: np.ndarray = np.zeros(1, dtype=float)
+
+    def fit(self, Z: np.ndarray, y: np.ndarray) -> "NonNegativeLogitStacker":
+        from scipy.optimize import minimize
+
+        Z_arr = np.asarray(Z, dtype=float)
+        y_arr = np.asarray(y, dtype=float)
+        k = Z_arr.shape[1]
+        w_prior = np.full(k, 1.0 / max(1, k), dtype=float)
+        x0 = np.concatenate([w_prior, [0.0]])
+        bounds = [(0.0, 1.5)] * k + [(-0.5, 0.5)]
+        sign = 1.0 - 2.0 * y_arr  # +1 for y=0, -1 for y=1
+
+        def obj_and_grad(theta: np.ndarray) -> Tuple[float, np.ndarray]:
+            w = theta[:k]
+            b = theta[k]
+            logits = Z_arr @ w + b
+            s_l = sign * logits
+            # Stable softplus: log(1 + exp(s_l))
+            loss = float(np.mean(np.logaddexp(0.0, s_l)))
+            pen = self.l2_prior * float(np.sum((w - w_prior) ** 2)) + 0.005 * float(b * b)
+            p = expit(logits)
+            diff = (p - y_arr) / len(y_arr)
+            gw = Z_arr.T @ diff + 2.0 * self.l2_prior * (w - w_prior)
+            gb = float(np.sum(diff)) + 0.01 * b
+            return loss + pen, np.concatenate([gw, [gb]])
+
+        res = minimize(obj_and_grad, x0, jac=True, method="L-BFGS-B", bounds=bounds)
+        self.coef_ = res.x[:k].reshape(1, -1)
+        self.intercept_ = np.array([float(res.x[k])], dtype=float)
+        return self
+
+    def predict_proba(self, Z: np.ndarray) -> np.ndarray:
+        Z_arr = np.asarray(Z, dtype=float)
+        logits = Z_arr @ self.coef_[0] + float(self.intercept_[0])
+        p1 = expit(logits)
+        return np.column_stack([1.0 - p1, p1])
+
+
+class NonlinearDistributionalStackV41:
+    """Antigravity V4.1 — Upgraded 5-Pillar Win Stack + RidgeCV/LGBM/XGB Distributional Margin & Total Engine.
+
+    Fixes V4.0's Huber(alpha=1.0) margin under-fitting by stacking standardized RidgeCV + L2 LightGBM +
+    L2 XGBoost strictly via inner-chronological validation, calibrating heteroskedastic residual scale,
+    and combining 5 diverse win-probability pillars (LGBM, XGB, SplineGAM, L2 Logistic, Distributional CDF).
+    """
+
+    def __init__(self, *, seed: int = 42, fast_mode: bool = False) -> None:
+        self.seed = seed
+        self.fast_mode = fast_mode
+        self.imputer = SimpleImputer(strategy="median")
+        self.lgb_cls: Optional[lgb.LGBMClassifier] = None
+        self.xgb_cls: Optional[xgb.XGBClassifier] = None
+        self.gam_cls: Optional[Pipeline] = None
+        self.lin_cls: Optional[Pipeline] = None
+        self.m_ridge: Optional[Pipeline] = None
+        self.m_lgb: Optional[lgb.LGBMRegressor] = None
+        self.m_xgb: Optional[xgb.XGBRegressor] = None
+        self.m_q10: Optional[lgb.LGBMRegressor] = None
+        self.m_q90: Optional[lgb.LGBMRegressor] = None
+        self.t_ridge: Optional[Pipeline] = None
+        self.t_lgb: Optional[lgb.LGBMRegressor] = None
+        self.t_xgb: Optional[xgb.XGBRegressor] = None
+        self.t_q10: Optional[lgb.LGBMRegressor] = None
+        self.t_q90: Optional[lgb.LGBMRegressor] = None
+        self.w_margin: np.ndarray = np.array([0.5, 0.25, 0.25])
+        self.w_total: np.ndarray = np.array([0.5, 0.25, 0.25])
+        self.stacker: Optional[LogisticRegression] = None
+        self.best_hyperparams: Dict[str, Any] = {}
+        self.base_margin_sigma: float = 12.0
+        self.base_total_sigma: float = 14.0
+        self.val_margin_rmse: float = 12.0
+        self.val_total_rmse: float = 14.0
+
+    def _fit_submodels(
+        self,
+        X_tr: np.ndarray,
+        y_tr: np.ndarray,
+        m_tr: np.ndarray,
+        t_tr: np.ndarray,
+        params: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        n_est = params["n_estimators"]
+        lr = params["learning_rate"]
+        leaves = params["num_leaves"]
+        min_leaf = params["min_child_samples"]
+        reg_l2 = params["reg_lambda"]
+
+        lgb_c = lgb.LGBMClassifier(
+            n_estimators=n_est,
+            learning_rate=lr,
+            num_leaves=leaves,
+            max_depth=params["max_depth"],
+            min_child_samples=min_leaf,
+            subsample=0.8,
+            subsample_freq=1,
+            colsample_bytree=0.72,
+            reg_alpha=1.5,
+            reg_lambda=reg_l2,
+            random_state=self.seed,
+            n_jobs=1,
+            verbose=-1,
+        ).fit(X_tr, y_tr)
+
+        xgb_c = xgb.XGBClassifier(
+            n_estimators=n_est,
+            learning_rate=lr,
+            max_depth=params["max_depth"],
+            min_child_weight=max(8, min_leaf // 3),
+            subsample=0.8,
+            colsample_bytree=0.72,
+            reg_alpha=1.5,
+            reg_lambda=reg_l2 * 1.8,
+            eval_metric="logloss",
+            tree_method="hist",
+            random_state=self.seed + 7,
+            n_jobs=1,
+            verbosity=0,
+        ).fit(X_tr, y_tr)
+
+        gam_c = Pipeline([
+            ("scaler", StandardScaler()),
+            ("spline", SplineTransformer(n_knots=4, degree=2, include_bias=False)),
+            ("lr", LogisticRegression(C=params["gam_C"], max_iter=400, solver="lbfgs")),
+        ]).fit(X_tr, y_tr)
+
+        lin_c = Pipeline([
+            ("scaler", StandardScaler()),
+            ("lr", LogisticRegression(C=params["lin_C"], max_iter=400, solver="lbfgs")),
+        ]).fit(X_tr, y_tr)
+
+        alphas = np.array([1.0, 5.0, 20.0, 80.0, 300.0, 1200.0])
+        m_ridge = Pipeline([("scaler", StandardScaler()), ("ridge", RidgeCV(alphas=alphas))]).fit(X_tr, m_tr)
+        t_ridge = Pipeline([("scaler", StandardScaler()), ("ridge", RidgeCV(alphas=alphas))]).fit(X_tr, t_tr)
+
+        def _lgb_reg(obj: str, alpha: Optional[float] = None) -> lgb.LGBMRegressor:
+            kw: Dict[str, Any] = dict(
+                objective=obj,
+                n_estimators=max(90, int(n_est * 0.85)),
+                learning_rate=lr,
+                num_leaves=max(7, leaves // 2),
+                max_depth=params["max_depth"],
+                min_child_samples=max(25, min_leaf),
+                subsample=0.8,
+                subsample_freq=1,
+                colsample_bytree=0.72,
+                reg_alpha=1.5,
+                reg_lambda=reg_l2 * 1.5,
+                random_state=self.seed + 19,
+                n_jobs=1,
+                verbose=-1,
+            )
+            if alpha is not None:
+                kw["alpha"] = alpha
+            return lgb.LGBMRegressor(**kw)
+
+        m_lgb = _lgb_reg("regression").fit(X_tr, m_tr)
+        t_lgb = _lgb_reg("regression").fit(X_tr, t_tr)
+
+        m_xgb = xgb.XGBRegressor(
+            objective="reg:squarederror",
+            n_estimators=max(90, int(n_est * 0.85)),
+            learning_rate=lr,
+            max_depth=params["max_depth"],
+            min_child_weight=max(10, min_leaf // 2),
+            subsample=0.8,
+            colsample_bytree=0.72,
+            reg_alpha=1.5,
+            reg_lambda=reg_l2 * 2.0,
+            tree_method="hist",
+            random_state=self.seed + 29,
+            n_jobs=1,
+            verbosity=0,
+        ).fit(X_tr, m_tr)
+
+        t_xgb = xgb.XGBRegressor(
+            objective="reg:squarederror",
+            n_estimators=max(90, int(n_est * 0.85)),
+            learning_rate=lr,
+            max_depth=params["max_depth"],
+            min_child_weight=max(10, min_leaf // 2),
+            subsample=0.8,
+            colsample_bytree=0.72,
+            reg_alpha=1.5,
+            reg_lambda=reg_l2 * 2.0,
+            tree_method="hist",
+            random_state=self.seed + 31,
+            n_jobs=1,
+            verbosity=0,
+        ).fit(X_tr, t_tr)
+
+        m_q10 = _lgb_reg("quantile", alpha=0.10).fit(X_tr, m_tr)
+        m_q90 = _lgb_reg("quantile", alpha=0.90).fit(X_tr, m_tr)
+        t_q10 = _lgb_reg("quantile", alpha=0.10).fit(X_tr, t_tr)
+        t_q90 = _lgb_reg("quantile", alpha=0.90).fit(X_tr, t_tr)
+
+        return {
+            "lgb_c": lgb_c, "xgb_c": xgb_c, "gam_c": gam_c, "lin_c": lin_c,
+            "m_ridge": m_ridge, "m_lgb": m_lgb, "m_xgb": m_xgb, "m_q10": m_q10, "m_q90": m_q90,
+            "t_ridge": t_ridge, "t_lgb": t_lgb, "t_xgb": t_xgb, "t_q10": t_q10, "t_q90": t_q90,
+        }
+
+    def fit(self, X_raw: np.ndarray, y: np.ndarray, margin: np.ndarray, total: np.ndarray, dates: Sequence[str]) -> "NonlinearDistributionalStackV41":
+        X = self.imputer.fit_transform(X_raw)
+        y_int = y.astype(int)
+        self.base_margin_sigma = float(max(1.5, np.std(margin)))
+        self.base_total_sigma = float(max(1.5, np.std(total)))
+
+        uniq_dates = sorted(set(dates))
+        split_idx = max(1, int(len(uniq_dates) * 0.80))
+        cut_date = uniq_dates[min(split_idx, len(uniq_dates) - 1)]
+        tr_mask = np.array([d < cut_date for d in dates])
+        va_mask = ~tr_mask
+        if tr_mask.sum() < 80 or va_mask.sum() < 30:
+            cut_i = int(len(y_int) * 0.80)
+            tr_mask = np.arange(len(y_int)) < cut_i
+            va_mask = ~tr_mask
+
+        grid = [
+            {"n_estimators": 160, "learning_rate": 0.025, "num_leaves": 15, "max_depth": 3, "min_child_samples": 45, "reg_lambda": 10.0, "gam_C": 0.03, "lin_C": 0.15},
+            {"n_estimators": 220, "learning_rate": 0.02, "num_leaves": 23, "max_depth": 4, "min_child_samples": 65, "reg_lambda": 18.0, "gam_C": 0.015, "lin_C": 0.05},
+        ] if not self.fast_mode else [
+            {"n_estimators": 140, "learning_rate": 0.03, "num_leaves": 15, "max_depth": 3, "min_child_samples": 50, "reg_lambda": 12.0, "gam_C": 0.025, "lin_C": 0.10},
+        ]
+
+        best_ll = float("inf")
+        best_params = grid[0]
+        best_val_feats = None
+        best_wm = np.array([0.5, 0.25, 0.25])
+        best_wt = np.array([0.5, 0.25, 0.25])
+        best_m_rmse = self.base_margin_sigma
+        best_t_rmse = self.base_total_sigma
+
+        for cfg in grid:
+            sub = self._fit_submodels(X[tr_mask], y_int[tr_mask], margin[tr_mask], total[tr_mask], cfg)
+            X_va = X[va_mask]
+            p_lgb = sub["lgb_c"].predict_proba(X_va)[:, 1]
+            p_xgb = sub["xgb_c"].predict_proba(X_va)[:, 1]
+            p_gam = sub["gam_c"].predict_proba(X_va)[:, 1]
+            p_lin = sub["lin_c"].predict_proba(X_va)[:, 1]
+
+            wm = _fit_simplex_weights_mse(
+                [sub["m_ridge"].predict(X_va), sub["m_lgb"].predict(X_va), sub["m_xgb"].predict(X_va)],
+                margin[va_mask],
+            )
+            wt = _fit_simplex_weights_mse(
+                [sub["t_ridge"].predict(X_va), sub["t_lgb"].predict(X_va), sub["t_xgb"].predict(X_va)],
+                total[va_mask],
+            )
+            mu_m = wm[0] * sub["m_ridge"].predict(X_va) + wm[1] * sub["m_lgb"].predict(X_va) + wm[2] * sub["m_xgb"].predict(X_va)
+            mu_t = wt[0] * sub["t_ridge"].predict(X_va) + wt[1] * sub["t_lgb"].predict(X_va) + wt[2] * sub["t_xgb"].predict(X_va)
+            m_rmse = float(max(1.2, np.sqrt(np.mean((mu_m - margin[va_mask]) ** 2))))
+            t_rmse = float(max(1.2, np.sqrt(np.mean((mu_t - total[va_mask]) ** 2))))
+
+            q_sig = np.clip((sub["m_q90"].predict(X_va) - sub["m_q10"].predict(X_va)) / 2.563, 0.45 * m_rmse, 1.8 * m_rmse)
+            sig_m = 0.65 * m_rmse + 0.35 * q_sig
+            p_dist = norm.cdf(mu_m / sig_m)
+
+            p_avg = 0.22 * p_lgb + 0.22 * p_xgb + 0.18 * p_gam + 0.20 * p_lin + 0.18 * p_dist
+            ll = float(log_loss_vec(y_int[va_mask], p_avg).mean())
+            if ll < best_ll:
+                best_ll = ll
+                best_params = cfg
+                best_wm, best_wt = wm, wt
+                best_m_rmse, best_t_rmse = m_rmse, t_rmse
+                best_val_feats = np.column_stack([
+                    safe_logit(p_lgb), safe_logit(p_xgb), safe_logit(p_gam), safe_logit(p_lin), safe_logit(p_dist)
+                ])
+
+        self.best_hyperparams = best_params
+        self.w_margin = best_wm
+        self.w_total = best_wt
+        self.val_margin_rmse = best_m_rmse
+        self.val_total_rmse = best_t_rmse
+
+        n_va_eff = max(100, int(va_mask.sum()))
+        l2_eff = 0.0005 if n_va_eff > 2500 else 0.025
+        self.stacker = NonNegativeLogitStacker(l2_prior=l2_eff)
+        self.stacker.fit(best_val_feats, y_int[va_mask])
+
+        sub_full = self._fit_submodels(X, y_int, margin, total, best_params)
+        self.lgb_cls = sub_full["lgb_c"]
+        self.xgb_cls = sub_full["xgb_c"]
+        self.gam_cls = sub_full["gam_c"]
+        self.lin_cls = sub_full["lin_c"]
+        self.m_ridge = sub_full["m_ridge"]
+        self.m_lgb = sub_full["m_lgb"]
+        self.m_xgb = sub_full["m_xgb"]
+        self.m_q10 = sub_full["m_q10"]
+        self.m_q90 = sub_full["m_q90"]
+        self.t_ridge = sub_full["t_ridge"]
+        self.t_lgb = sub_full["t_lgb"]
+        self.t_xgb = sub_full["t_xgb"]
+        self.t_q10 = sub_full["t_q10"]
+        self.t_q90 = sub_full["t_q90"]
+        return self
+
+    def predict_distributions(self, X_raw: np.ndarray) -> Dict[str, np.ndarray]:
+        X = self.imputer.transform(X_raw)
+        p_lgb = self.lgb_cls.predict_proba(X)[:, 1]
+        p_xgb = self.xgb_cls.predict_proba(X)[:, 1]
+        p_gam = self.gam_cls.predict_proba(X)[:, 1]
+        p_lin = self.lin_cls.predict_proba(X)[:, 1]
+
+        mu_m = (
+            self.w_margin[0] * self.m_ridge.predict(X)
+            + self.w_margin[1] * self.m_lgb.predict(X)
+            + self.w_margin[2] * self.m_xgb.predict(X)
+        )
+        q_sig_m = np.clip(
+            (self.m_q90.predict(X) - self.m_q10.predict(X)) / 2.563,
+            0.45 * self.val_margin_rmse,
+            1.8 * self.val_margin_rmse,
+        )
+        sig_m = 0.65 * self.val_margin_rmse + 0.35 * q_sig_m
+        p_dist = norm.cdf(mu_m / sig_m)
+
+        mu_t = (
+            self.w_total[0] * self.t_ridge.predict(X)
+            + self.w_total[1] * self.t_lgb.predict(X)
+            + self.w_total[2] * self.t_xgb.predict(X)
+        )
+        q_sig_t = np.clip(
+            (self.t_q90.predict(X) - self.t_q10.predict(X)) / 2.563,
+            0.45 * self.val_total_rmse,
+            1.8 * self.val_total_rmse,
+        )
+        sig_t = 0.65 * self.val_total_rmse + 0.35 * q_sig_t
+
+        Z = np.column_stack([safe_logit(p_lgb), safe_logit(p_xgb), safe_logit(p_gam), safe_logit(p_lin), safe_logit(p_dist)])
+        p_home = np.clip(self.stacker.predict_proba(Z)[:, 1], 0.005, 0.995)
+        return {
+            "p_home": p_home,
+            "p_lgb": p_lgb,
+            "p_xgb": p_xgb,
+            "p_gam": p_gam,
+            "p_lin": p_lin,
+            "p_dist": p_dist,
+            "pred_margin": mu_m,
+            "pred_margin_sigma": sig_m,
+            "pred_total": mu_t,
+            "pred_total_sigma": sig_t,
+        }
+
+
+class MarketResidualV41:
+    """Strictly inner-CV regularized Market-Residual model:
+       logit(p) = logit(open_p_home) + w_fund * (logit(p_fund) - logit(open_p_home)) + w_tree * f_tree(X)
+    where (w_fund, w_tree) are selected ONLY on inner-chronological validation so it never overfits the market.
+    """
+
+    def __init__(self, *, seed: int = 42) -> None:
+        self.seed = seed
+        self.imputer = SimpleImputer(strategy="median")
+        self.booster: Optional[lgb.Booster] = None
+        self.w_fund: float = 0.0
+        self.w_tree: float = 0.0
+        self.bias: float = 0.0
+
+    def fit(
+        self,
+        X_raw: np.ndarray,
+        y: np.ndarray,
+        open_p: np.ndarray,
+        fund_p: np.ndarray,
+        dates: Sequence[str],
+    ) -> "MarketResidualV41":
+        X = self.imputer.fit_transform(X_raw)
+        y_int = y.astype(int)
+        l_open = safe_logit(open_p)
+        l_diff = safe_logit(fund_p) - l_open
+
+        uniq_dates = sorted(set(dates))
+        split_idx = max(1, int(len(uniq_dates) * 0.78))
+        cut_date = uniq_dates[min(split_idx, len(uniq_dates) - 1)]
+        tr_m = np.array([d < cut_date for d in dates])
+        va_m = ~tr_m
+        if tr_m.sum() < 60 or va_m.sum() < 25:
+            ci = int(len(y_int) * 0.78)
+            tr_m = np.arange(len(y_int)) < ci
+            va_m = ~tr_m
+
+        # 1. Fit shallow heavily-regularized residual tree on inner train
+        dtr = lgb.Dataset(X[tr_m], label=y_int[tr_m], init_score=l_open[tr_m])
+        bst_inner = lgb.train(
+            {
+                "objective": "binary",
+                "learning_rate": 0.015,
+                "num_leaves": 5,
+                "max_depth": 2,
+                "min_child_samples": max(60, int(tr_m.sum() * 0.03)),
+                "subsample": 0.8,
+                "subsample_freq": 1,
+                "colsample_bytree": 0.7,
+                "reg_alpha": 3.0,
+                "reg_lambda": 30.0,
+                "seed": self.seed,
+                "n_jobs": 1,
+                "verbose": -1,
+            },
+            dtr,
+            num_boost_round=70,
+        )
+        va_tree = bst_inner.predict(X[va_m], raw_score=True)
+
+        # 2. Optimize shrunk (w_fund, w_tree) on inner-val log-loss
+        best_ll = float(log_loss_vec(y_int[va_m], expit(l_open[va_m])).mean())
+        best_wf, best_wt = 0.0, 0.0
+        for wf in (0.0, 0.04, 0.08, 0.12, 0.18, 0.25, 0.35):
+            for wt in (0.0, 0.25, 0.50, 0.75, 1.0):
+                p_try = expit(l_open[va_m] + wf * l_diff[va_m] + wt * va_tree)
+                ll = float(log_loss_vec(y_int[va_m], p_try).mean())
+                if ll < best_ll - 1e-6:
+                    best_ll = ll
+                    best_wf, best_wt = wf, wt
+
+        self.w_fund = best_wf
+        self.w_tree = best_wt
+
+        # 3. Refit residual tree on 100% of training window
+        if self.w_tree > 0.0:
+            dfull = lgb.Dataset(X, label=y_int, init_score=l_open)
+            self.booster = lgb.train(
+                {
+                    "objective": "binary",
+                    "learning_rate": 0.015,
+                    "num_leaves": 5,
+                    "max_depth": 2,
+                    "min_child_samples": max(60, int(len(y_int) * 0.03)),
+                    "subsample": 0.8,
+                    "subsample_freq": 1,
+                    "colsample_bytree": 0.7,
+                    "reg_alpha": 3.0,
+                    "reg_lambda": 30.0,
+                    "seed": self.seed,
+                    "n_jobs": 1,
+                    "verbose": -1,
+                },
+                dfull,
+                num_boost_round=70,
+            )
+        return self
+
+    def predict_proba(self, X_raw: np.ndarray, open_p: np.ndarray, fund_p: np.ndarray) -> np.ndarray:
+        X = self.imputer.transform(X_raw)
+        l_open = safe_logit(open_p)
+        l_diff = safe_logit(fund_p) - l_open
+        tree_off = self.booster.predict(X, raw_score=True) if (self.booster is not None and self.w_tree > 0.0) else 0.0
+        return np.clip(expit(l_open + self.w_fund * l_diff + self.w_tree * tree_off), 0.005, 0.995)
 
 
 def run_expanding_walk_forward_suite(

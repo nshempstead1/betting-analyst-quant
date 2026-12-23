@@ -46,6 +46,7 @@ from betting_analyst.antigravity_v4.feature_builders import (
     build_nfl_dataset,
     build_nhl_dataset,
 )
+from betting_analyst.antigravity_v4.feature_builders_v41 import build_v41_dataset
 from betting_analyst.utilization_receipts import (
     DatasetAccessTracker,
     sha256_file,
@@ -295,10 +296,13 @@ def _assemble_live_feature_row(
     medians: Dict[str, float],
     game: Dict[str, Any],
     *,
-    kp_em_diff: Optional[float] = None,
-    kp_tempo_sum: Optional[float] = None,
+    h_ridge: Optional[Dict[str, float]] = None,
+    a_ridge: Optional[Dict[str, float]] = None,
+    h_pbox: Optional[Dict[str, float]] = None,
+    a_pbox: Optional[Dict[str, float]] = None,
+    kp_vals: Optional[Dict[str, float]] = None,
 ) -> Dict[str, float]:
-    """Reconstruct every Antigravity V4 feature vector cleanly from latest causal raw-warehouse states."""
+    """Reconstruct every Antigravity V4 & V4.1 feature vector cleanly from latest causal raw-warehouse states."""
     row: Dict[str, float] = {}
     gdate = datetime.strptime(game["game_date"], "%Y-%m-%d")
 
@@ -339,9 +343,12 @@ def _assemble_live_feature_row(
     a_nrtg = g(a_st, "net_rtg_ewma", "a_net_rtg_ewma")
     h_poss = g(h_st, "est_poss_ewma", "h_est_poss_ewma")
     a_poss = g(a_st, "est_poss_ewma", "a_est_poss_ewma")
+    is_neut = 1.0 if game.get("neutral_site") else 0.0
+    is_hadv = 1.0 - is_neut
+    min_gp = min(g(h_st, "prior_games_season", "h_prior_games_season"), g(a_st, "prior_games_season", "a_prior_games_season"))
 
-    overrides = {
-        "is_neutral": 1.0 if game.get("neutral_site") else 0.0,
+    overrides: Dict[str, float] = {
+        "is_neutral": is_neut,
         "is_conf": 1.0 if game.get("conference_game") else 0.0,
         "rest_diff": h_rest - a_rest,
         "b2b_diff": a_b2b - h_b2b,
@@ -372,12 +379,64 @@ def _assemble_live_feature_row(
         "ypp_net_diff": (g(h_st, "ypp_ewma", "h_ypp_ewma") - g(h_st, "def_ypp_allowed_ewma", "h_def_ypp_allowed_ewma")) - (g(a_st, "ypp_ewma", "a_ypp_ewma") - g(a_st, "def_ypp_allowed_ewma", "a_def_ypp_allowed_ewma")),
         "yds_drive_net_diff": (g(h_st, "yds_per_drive_ewma", "h_yds_per_drive_ewma") - g(h_st, "def_yds_per_drive_ewma", "h_def_yds_per_drive_ewma")) - (g(a_st, "yds_per_drive_ewma", "a_yds_per_drive_ewma") - g(a_st, "def_yds_per_drive_ewma", "a_def_yds_per_drive_ewma")),
         "score_drive_net_diff": (g(h_st, "scoring_drive_rate_ewma", "h_scoring_drive_rate_ewma") - g(h_st, "def_scoring_drive_rate_ewma", "h_def_scoring_drive_rate_ewma")) - (g(a_st, "scoring_drive_rate_ewma", "a_scoring_drive_rate_ewma") - g(a_st, "def_scoring_drive_rate_ewma", "a_def_scoring_drive_rate_ewma")),
-        "min_gp": min(g(h_st, "prior_games_season", "h_prior_games_season"), g(a_st, "prior_games_season", "a_prior_games_season")),
+        "min_gp": min_gp,
     }
-    if kp_em_diff is not None and kp_tempo_sum is not None:
-        overrides["kp_pit_em_diff"] = kp_em_diff
-        overrides["kp_pit_tempo_sum"] = kp_tempo_sum
+
+    # Exact live V4.1 Causal Ridge Efficiency features
+    if h_ridge and a_ridge:
+        oh, dh = float(h_ridge.get("ridge_off", 0.0)), float(h_ridge.get("ridge_def", 0.0))
+        oa, da = float(a_ridge.get("ridge_off", 0.0)), float(a_ridge.get("ridge_def", 0.0))
+        mu = float(h_ridge.get("_ridge_mu", 0.0))
+        hca = float(h_ridge.get("_ridge_hca", 0.0)) * is_hadv
+        net_d = (oh + dh) - (oa + da)
+        sh_d = float(h_ridge.get("ridge_short_net", oh + dh)) - float(a_ridge.get("ridge_short_net", oa + da))
+        overrides.update({
+            "ridge_off_h": oh, "ridge_def_h": dh, "ridge_off_a": oa, "ridge_def_a": da,
+            "ridge_net_diff": net_d, "ridge_hca": hca,
+            "ridge_exp_margin": net_d + hca,
+            "ridge_exp_total": 2.0 * mu + (oh - da) + (oa - dh),
+            "ridge_short_net_diff": sh_d, "ridge_momentum_diff": sh_d - net_d,
+        })
+        if "ridge_pace" in h_ridge and "ridge_pace" in a_ridge:
+            ph, pa = float(h_ridge["ridge_pace"]), float(a_ridge["ridge_pace"])
+            overrides["ridge_pace_h"] = ph
+            overrides["ridge_pace_a"] = pa
+            overrides["ridge_exp_pace"] = float(h_ridge.get("_ridge_pace_mu", 0.0)) + ph + pa
+        for nm in ("xg", "sh"):
+            if f"ridge_{nm}_off" in h_ridge and f"ridge_{nm}_off" in a_ridge:
+                eoh, edh = float(h_ridge[f"ridge_{nm}_off"]), float(h_ridge[f"ridge_{nm}_def"])
+                eoa, eda = float(a_ridge[f"ridge_{nm}_off"]), float(a_ridge[f"ridge_{nm}_def"])
+                overrides[f"ridge_{nm}_off_h"] = eoh
+                overrides[f"ridge_{nm}_def_h"] = edh
+                overrides[f"ridge_{nm}_off_a"] = eoa
+                overrides[f"ridge_{nm}_def_a"] = eda
+                overrides[f"ridge_{nm}_net_diff"] = (eoh + edh) - (eoa + eda)
+
+    # Exact live V4.1 Basketball Player-Box features
+    if h_pbox and a_pbox:
+        overrides.update({
+            "h_pbox_top3_gs_ewma": float(h_pbox.get("pbox_top3_gs_ewma", 0.45)),
+            "a_pbox_top3_gs_ewma": float(a_pbox.get("pbox_top3_gs_ewma", 0.45)),
+            "pbox_top3_gs_diff": float(h_pbox.get("pbox_top3_gs_ewma", 0.45)) - float(a_pbox.get("pbox_top3_gs_ewma", 0.45)),
+            "h_pbox_continuity": float(h_pbox.get("pbox_continuity", 0.70)),
+            "a_pbox_continuity": float(a_pbox.get("pbox_continuity", 0.70)),
+            "pbox_continuity_diff": float(h_pbox.get("pbox_continuity", 0.70)) - float(a_pbox.get("pbox_continuity", 0.70)),
+            "h_pbox_returning_min": float(h_pbox.get("pbox_returning_min", 0.55)),
+            "a_pbox_returning_min": float(a_pbox.get("pbox_returning_min", 0.55)),
+            "pbox_returning_min_diff": float(h_pbox.get("pbox_returning_min", 0.55)) - float(a_pbox.get("pbox_returning_min", 0.55)),
+            "pbox_bench_diff": float(h_pbox.get("pbox_bench_share_ewma", 0.25)) - float(a_pbox.get("pbox_bench_share_ewma", 0.25)),
+        })
+
+    # Official KenPom PIT (strictly prior-day archive)
+    if kp_vals:
+        overrides["kp_pit_em_diff"] = kp_vals["em_diff"]
+        overrides["kp_pit_o_diff"] = kp_vals["o_diff"]
+        overrides["kp_pit_d_diff"] = kp_vals["d_diff"]
+        overrides["kp_pit_tempo_sum"] = kp_vals["tempo_sum"]
         overrides["kp_pit_avail"] = 1.0
+        overrides["kp_pit_early_em"] = kp_vals["em_diff"] / (1.0 + min_gp / 8.0)
+        if "ridge_net_diff" in overrides:
+            overrides["kp_vs_ridge_gap"] = kp_vals["em_diff"] - overrides["ridge_net_diff"]
     elif "kp_pit_avail" in row:
         overrides["kp_pit_avail"] = 0.0
 
@@ -387,11 +446,10 @@ def _assemble_live_feature_row(
     return row
 
 
-def _latest_kenpom_pit(tracker: DatasetAccessTracker, today_iso: str) -> Tuple[Optional[str], Dict[str, Tuple[float, float]]]:
+def _latest_kenpom_pit(tracker: DatasetAccessTracker, today_iso: str) -> Tuple[Optional[str], Dict[str, Tuple[float, float, float, float]]]:
     arch_dir = pathlib.Path("/opt/quant-lab-v2/data/kenpom_official/archive_pit")
     if not arch_dir.exists():
         return None, {}
-    # Strictly prior day (archive_date < today_iso)!
     cands: List[Tuple[str, pathlib.Path]] = []
     for p in sorted(arch_dir.glob("kenpom_pit_*.csv")):
         d_str = p.stem.replace("kenpom_pit_", "")
@@ -404,14 +462,16 @@ def _latest_kenpom_pit(tracker: DatasetAccessTracker, today_iso: str) -> Tuple[O
         latest, store="kenpom_official_pit", release_id=f"kenpom_pit_{arch_date}",
         data_class="EXTERNAL_RATING_PIT", sport="NCAAB", source="official_kenpom_pit", season=arch_date[:4],
     )
-    tmap: Dict[str, Tuple[float, float]] = {}
+    tmap: Dict[str, Tuple[float, float, float, float]] = {}
     for _, r in kdf.iterrows():
         nm = str(r.get("Team") or r.get("TeamName") or "").strip().lower()
         try:
             em = float(r["AdjEM"])
+            ao = float(r.get("AdjO") if pd.notna(r.get("AdjO")) else r.get("AdjOE"))
+            ad = float(r.get("AdjD") if pd.notna(r.get("AdjD")) else r.get("AdjDE"))
             tm = float(r.get("AdjT") if pd.notna(r.get("AdjT")) else r.get("AdjTempo"))
-            if nm and np.isfinite(em) and np.isfinite(tm):
-                tmap[nm] = (em, tm)
+            if nm and np.isfinite(em) and np.isfinite(ao) and np.isfinite(ad) and np.isfinite(tm):
+                tmap[nm] = (em, ao, ad, tm)
         except (KeyError, TypeError, ValueError):
             continue
     return arch_date, tmap
@@ -428,12 +488,14 @@ def run_live_inference_for_sport(sport: str, *, workspace: pathlib.Path, date_ta
     if not upcoming:
         print(f"  [{sp}] No upcoming pregame games found in next {SPORT_LOOKAHEAD_DAYS[sp]}d", flush=True)
 
-    # 2. Rebuild latest causal states directly from certified raw_warehouse via DatasetAccessTracker
+    # 2. Rebuild latest causal states directly from certified raw_warehouse (superset supporting V4.0 + V4.1!)
     tracker = DatasetAccessTracker(
         allowed_data_classes=("RAW_EVENT", "RAW_BOX_STATS", "ROSTER_AVAILABILITY", "SCHEDULE_VENUE", "EXTERNAL_RATING_PIT")
     )
-    bundle = SPORT_BUILDERS[sp](tracker)
+    bundle = build_v41_dataset(sp, tracker, cutoff_before_date=date_tag)
     states, medians, data_cutoff_date = _extract_latest_team_feature_states(bundle["df"], cutoff_before_date=date_tag)
+    ridge_states = bundle.get("latest_ridge_states") or {}
+    pbox_states = bundle.get("latest_pbox_states") or {}
 
     kp_date, kp_map = (None, {})
     if sp == "NCAAB":
@@ -442,20 +504,26 @@ def run_live_inference_for_sport(sport: str, *, workspace: pathlib.Path, date_ta
     access_summary = tracker.summary()
     rw_rel = access_summary["release_ids"].get("raw_warehouse", "unknown")
 
-    # 3. Load trained frozen Antigravity V4 artifacts for all operational families
+    # 3. Load trained frozen Antigravity V4.0 AND promoted V4.1 artifacts
     art_dir = workspace / "artifacts"
-    families_to_run = [("ag_v4_fundamental", "FUNDAMENTAL")]
+    families_to_run: List[Tuple[str, str, str]] = [
+        ("ag_v4_fundamental", "FUNDAMENTAL", "ag_v4_fundamental_v4.0"),
+        ("ag_v4_1_fundamental", "FUNDAMENTAL", "ag_v4_1_fundamental_v4.1"),
+    ]
     if sp in ("NCAAB", "NFL"):
-        families_to_run.append(("ag_v4_enhanced", "ENHANCED"))
+        families_to_run.append(("ag_v4_enhanced", "ENHANCED", "ag_v4_enhanced_v4.0"))
+        families_to_run.append(("ag_v4_1_enhanced", "ENHANCED", "ag_v4_1_enhanced_v4.1"))
     if sp in ("NBA", "NCAAB", "NCAAF"):
-        families_to_run.append(("ag_v4_market_residual", "MARKET_RESIDUAL"))
+        families_to_run.append(("ag_v4_market_residual", "MARKET_RESIDUAL", "ag_v4_market_residual_v4.0"))
+    if sp in ("NBA", "NCAAB", "NCAAF", "NFL", "NHL"):
+        families_to_run.append(("ag_v4_1_market_residual", "MARKET_RESIDUAL", "ag_v4_1_market_residual_v4.1"))
 
     pred_rows: List[Dict[str, Any]] = []
     model_receipts: Dict[str, Any] = {}
     now_pred_utc = utc_now_iso()
     now_dt = _parse_utc(now_pred_utc)
 
-    for fam, fam_cls in families_to_run:
+    for fam, fam_cls, mv_label in families_to_run:
         art_p = art_dir / f"{sp_l}_{fam}.pkl"
         if not art_p.exists():
             continue
@@ -468,8 +536,9 @@ def run_live_inference_for_sport(sport: str, *, workspace: pathlib.Path, date_ta
         n_skipped_no_open = 0
 
         base_art = None
-        if fam == "ag_v4_market_residual":
-            base_p = art_dir / f"{sp_l}_ag_v4_fundamental.pkl"
+        if fam in ("ag_v4_market_residual", "ag_v4_1_market_residual"):
+            base_name = "ag_v4_1_fundamental" if fam.startswith("ag_v4_1_") else "ag_v4_fundamental"
+            base_p = art_dir / f"{sp_l}_{base_name}.pkl"
             if base_p.exists():
                 with base_p.open("rb") as f_base:
                     base_art = pickle.load(f_base)
@@ -488,17 +557,29 @@ def run_live_inference_for_sport(sport: str, *, workspace: pathlib.Path, date_ta
                 n_skipped_unmatched += 1
                 continue
 
-            kp_em_d = kp_t_s = None
-            if sp == "NCAAB" and fam == "ag_v4_enhanced" and kp_map:
+            h_rg = _match_team_state(ridge_states, sport=sp, abbrev=g["home_abbrev"], location=g["home_location"], display=g["home_display"]) if ridge_states else None
+            a_rg = _match_team_state(ridge_states, sport=sp, abbrev=g["away_abbrev"], location=g["away_location"], display=g["away_display"]) if ridge_states else None
+            h_pb = _match_team_state(pbox_states, sport=sp, abbrev=g["home_abbrev"], location=g["home_location"], display=g["home_display"]) if pbox_states else None
+            a_pb = _match_team_state(pbox_states, sport=sp, abbrev=g["away_abbrev"], location=g["away_location"], display=g["away_display"]) if pbox_states else None
+
+            kp_vals = None
+            if sp == "NCAAB" and "enhanced" in fam and kp_map:
                 hk = g["home_location"].lower().strip()
                 ak = g["away_location"].lower().strip()
                 hv = kp_map.get(hk) or kp_map.get(hk.replace("state", "st."))
                 av = kp_map.get(ak) or kp_map.get(ak.replace("state", "st."))
                 if hv and av:
-                    kp_em_d = hv[0] - av[0]
-                    kp_t_s = hv[1] + av[1]
+                    kp_vals = {
+                        "em_diff": hv[0] - av[0],
+                        "o_diff": hv[1] - av[1],
+                        "d_diff": av[2] - hv[2],
+                        "tempo_sum": hv[3] + av[3],
+                    }
 
-            frow = _assemble_live_feature_row(feats, h_st, a_st, medians, g, kp_em_diff=kp_em_d, kp_tempo_sum=kp_t_s)
+            frow = _assemble_live_feature_row(
+                feats, h_st, a_st, medians, g,
+                h_ridge=h_rg, a_ridge=a_rg, h_pbox=h_pb, a_pbox=a_pb, kp_vals=kp_vals,
+            )
             X = np.array([[frow[c] for c in feats]], dtype=float)
 
             if fam == "ag_v4_market_residual":
@@ -511,6 +592,14 @@ def run_live_inference_for_sport(sport: str, *, workspace: pathlib.Path, date_ta
                 p_home = float(np.clip(expit(init_s + raw_res)[0], 0.005, 0.995))
                 Xf = np.array([[frow.get(c, medians.get(c, 0.0)) for c in base_art["features"]]], dtype=float)
                 dist = base_art["model"].predict_distributions(Xf)
+                pred_m, sig_m, pred_t, sig_t = float(dist["pred_margin"][0]), float(dist["pred_margin_sigma"][0]), float(dist["pred_total"][0]), float(dist["pred_total_sigma"][0])
+            elif fam == "ag_v4_1_market_residual":
+                if g.get("open_p_home") is None or base_art is None:
+                    n_skipped_no_open += 1
+                    continue
+                Xf = np.array([[frow.get(c, medians.get(c, 0.0)) for c in base_art["features"]]], dtype=float)
+                dist = base_art["model"].predict_distributions(Xf)
+                p_home = float(art["model"].predict_proba(X, np.array([float(g["open_p_home"])]), dist["p_home"])[0])
                 pred_m, sig_m, pred_t, sig_t = float(dist["pred_margin"][0]), float(dist["pred_margin_sigma"][0]), float(dist["pred_total"][0]), float(dist["pred_total_sigma"][0])
             else:
                 dist = art["model"].predict_distributions(X)
@@ -536,7 +625,7 @@ def run_live_inference_for_sport(sport: str, *, workspace: pathlib.Path, date_ta
                     "feature_availability_utc": cutoff_ts,
                     "data_cutoff_utc": cutoff_ts,
                     "provider": "antigravity_v4",
-                    "model_version": f"{fam}_v4.0",
+                    "model_version": mv_label,
                     "model_family": fam_cls,
                     "model_sha256": art_sha,
                     "dataset_release_id": rw_rel,
@@ -546,13 +635,13 @@ def run_live_inference_for_sport(sport: str, *, workspace: pathlib.Path, date_ta
                     "pred_total": round(pred_t, 4),
                     "pred_total_sigma": round(sig_t, 4),
                     "open_p_home": g.get("open_p_home"),
-                    "kenpom_pit_date": kp_date if fam == "ag_v4_enhanced" else None,
+                    "kenpom_pit_date": kp_date if "enhanced" in fam else None,
                     "verification_tier": "TIMESTAMP_VERIFIED_PROSPECTIVE",
                 }
             )
             n_emitted += 1
 
-        model_receipts[f"{fam}_v4.0"] = {
+        model_receipts[mv_label] = {
             "model_family": fam_cls,
             "model_artifact_sha256": art_sha,
             "features_used_at_live_inference": feats,

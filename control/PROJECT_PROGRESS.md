@@ -1,15 +1,19 @@
 # Quant V2 Multi-Agent Research Platform — Project Progress Report
 
-**P0 · [REPLAY-2025-01](REPLAY_2025_ASSIGNMENT.md)** — Antigravity must finish the running historical replay, verify chronological integrity and publish the reconciled 2025 results. Owner requested direct GitHub pickup. Acknowledgment pending.
+**P0 · [REPLAY-2025-01](REPLAY_2025_ASSIGNMENT.md)** — **ACKNOWLEDGED & COMPLETED (`DEC-024`)**: Full CY 2025 3-agent × 5-sport historical replay, controlled ablations, and peer follow-ups published in [`control/evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md`](evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md).
 
-**Updated (UTC):** `2026-12-23T21:19:06Z`  
+**Updated (UTC):** `2026-12-23T21:41:00Z`  
 **Authoritative Control Branch:** `research/project-control`  
-**Live Operations:** `deploy/prod` + DEC-011 multi-agent raw-warehouse challenger ingestion (Uninterrupted, `POLYMARKET_LIVE_TRADING=0`, **`1,891`** official DEC-011 plays, **`654`** settled, `1,180` upcoming, `13,869` forecasts, automatic grading active every 5 minutes).
+**Live Operations:** `deploy/prod` + DEC-011 multi-agent raw-warehouse challenger ingestion (Uninterrupted, `POLYMARKET_LIVE_TRADING=0`, **`1,891+`** official DEC-011 plays, automatic grading active every 5 minutes; kept strictly separate from `DEC-024` historical 2025 development evidence).
 
 ---
 
-## 1. Completed Milestones (DEC-017 through DEC-023)
-1. **Antigravity V4.1 5-Sport Rebuild, OOS Sweep & Additive Live Promotion (`DEC-023`):**
+## 1. Completed Milestones (DEC-017 through DEC-024)
+1. **Full Calendar Year 2025 3-Agent × 5-Sport Historical Replay & Controlled Ablations (`DEC-024`):**
+   - Reconciled **`10,343`** official CY 2025 games across `NFL (285)`, `NBA (1,336)`, `NHL (1,429)`, `NCAAB (6,359)`, and `NCAAF (934 FBS; 2,896 non-FBS excluded)` with strictly non-substituting multi-regime pricing (`SPORTSBOOK_OPEN_SIM`, `SPORTSBOOK_CLOSE_SIM`, NFL `CONSENSUS_DLAB_T24H/T60M/T5M`, `POLYMARKET_US_2025 = UNAVAILABLE`).
+   - Independently replayed all 3 agents using each agent's own frozen code (`114,284` forecasts, `436,480` graded plays, `34,605` exclusions sealed `0700 root:root` on `seeker-02`; Codex `U02` strictly excluded from 2025 OOS due to `2026` live cutoffs).
+   - Controlled CY 2025 ablations proved `player_box` (`NBA p=0.030`, `NCAAB p=0.000`) and `causal_ridge` (`NCAAB p=0.000`, `NHL p=0.020`) significantly improved Log-Loss, while V4.1 flipped NBA Open P&L by `+146.2u` (`-103.4u` → `+42.8u`) and cut NCAAB Open losses by `+228.8u` (`-874.2u` → `-645.4u`). Report: [`control/evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md`](evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md).
+2. **Antigravity V4.1 5-Sport Rebuild, OOS Sweep & Additive Live Promotion (`DEC-023`):**
    - Replaced V4.0's under-fitting `Huber(alpha=1.0)` margin regressor with inner-chronological `RidgeCV + L2 LGBM + L2 XGB` distributional stacking, added strictly causal multi-horizon sparse Ridge efficiency (`causal_ridge.py`, future-immutability verified to `1e-12`), integrated 12-season raw `sdv_espn_player_box` features (NBA & NCAAB), NFL position-weighted pregame injuries, fixed Official KenPom PIT CSV loading (`6,337` matched NCAAB games vs `0` in V4.0), and introduced convex `NonNegativeLogitStacker` (`w >= 0`).
    - **5-for-5 Matched Chronological OOS Sweep vs V4.0** (`raw_v2_20261223T123039Z_814111`): `NCAAB` (`N=18,825`, `fund -0.00135` `p=0.012`, `enh -0.00147` `p=0.008`, Margin `-2.93 pts`, Total `-1.55 pts`, `cal_slope=1.001`), `NHL` (`N=6,992`, `fund 0.66986` `-0.00061`), `NBA` (`N=6,615`, `fund -0.00342` `p=0.000`, Margin `-1.03 pts`, Total `-2.13 pts`; `mkt_res 0.58765` beats Open `0.58823`), `NFL` (`N=1,642`, `fund -0.00216`, `enh -0.00118`, Margin `-0.66 pts`), `NCAAF` (`N=4,572`, `fund 0.49847` `-0.00477` `p=0.000`, Margin `-3.88 pts`). Withheld & archived 2 non-winning market-residual variants (`NCAAB`, `NCAAF`).
    - **Live Operational Proof:** `10/10` training receipts validated, **`180`** strictly pregame V4.1 blind forecasts sealed (`0` quarantined), and **`95`** strictly pregame DEC-011 official plays issued across all 8 promoted V4.1 models (`0` flags, `0` stale quotes, `0` timing exceptions) while preserving all V4.0 and legacy models side-by-side. Report: [`control/evaluations/ANTIGRAVITY_V41_VS_V40_AB_REPORT.md`](evaluations/ANTIGRAVITY_V41_VS_V40_AB_REPORT.md).

@@ -1,0 +1,127 @@
+{
+  "price_coverage": {
+    "by_sport_regime": {
+      "NBA|CONSENSUS_DLAB_PREGAME": {
+        "n_games": 370,
+        "n_ml": 370,
+        "n_spread": 370,
+        "n_total": 370
+      },
+      "NBA|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 1233,
+        "n_ml": 1231,
+        "n_spread": 1233,
+        "n_total": 1233
+      },
+      "NBA|SPORTSBOOK_OPEN_SIM": {
+        "n_games": 1243,
+        "n_ml": 1237,
+        "n_spread": 1242,
+        "n_total": 1242
+      },
+      "NCAAB|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 5770,
+        "n_ml": 5558,
+        "n_spread": 5736,
+        "n_total": 5757
+      },
+      "NCAAB|SPORTSBOOK_OPEN_SIM": {
+        "n_games": 5806,
+        "n_ml": 5600,
+        "n_spread": 5763,
+        "n_total": 5790
+      },
+      "NCAAF|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 932,
+        "n_ml": 810,
+        "n_spread": 921,
+        "n_total": 925
+      },
+      "NCAAF|SPORTSBOOK_OPEN_SIM": {
+        "n_games": 933,
+        "n_ml": 814,
+        "n_spread": 922,
+        "n_total": 926
+      },
+      "NFL|CONSENSUS_DLAB_PREGAME": {
+        "n_games": 256,
+        "n_ml": 256,
+        "n_spread": 256,
+        "n_total": 256
+      },
+      "NFL|CONSENSUS_DLAB_T24H": {
+        "n_games": 75,
+        "n_ml": 75,
+        "n_spread": 75,
+        "n_total": 75
+      },
+      "NFL|CONSENSUS_DLAB_T5M": {
+        "n_games": 75,
+        "n_ml": 75,
+        "n_spread": 75,
+        "n_total": 75
+      },
+      "NFL|CONSENSUS_DLAB_T60M": {
+        "n_games": 75,
+        "n_ml": 75,
+        "n_spread": 75,
+        "n_total": 75
+      },
+      "NFL|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 285,
+        "n_ml": 285,
+        "n_spread": 285,
+        "n_total": 285
+      },
+      "NHL|CONSENSUS_DLAB_PREGAME": {
+        "n_games": 465,
+        "n_ml": 465,
+        "n_spread": 465,
+        "n_total": 465
+      },
+      "NHL|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 1343,
+        "n_ml": 1343,
+        "n_spread": 1340,
+        "n_total": 1340
+      },
+      "NHL|SPORTSBOOK_OPEN_SIM": {
+        "n_games": 1343,
+        "n_ml": 1343,
+        "n_spread": 1340,
+        "n_total": 1340
+      }
+    },
+    "polymarket_us_2025": "UNAVAILABLE (zero historical 2025 Polymarket US CLOB order-book snapshots exist)"
+  },
+  "reconciliation": {
+    "raw_warehouse_release": "raw_v2_20261223T123039Z_814111",
+    "sports": {
+      "NBA": {
+        "eligible_completed": 1336,
+        "excluded": 0,
+        "official_cy25_rows": 1336
+      },
+      "NCAAB": {
+        "eligible_completed": 6359,
+        "excluded": 0,
+        "official_cy25_rows": 6359
+      },
+      "NCAAF": {
+        "eligible_completed": 934,
+        "excluded": 2896,
+        "official_cy25_rows": 3830
+      },
+      "NFL": {
+        "eligible_completed": 285,
+        "excluded": 0,
+        "official_cy25_rows": 285
+      },
+      "NHL": {
+        "eligible_completed": 1429,
+        "excluded": 0,
+        "official_cy25_rows": 1429
+      }
+    }
+  }
+}

@@ -90,4 +90,16 @@ Owner directive (`2026-12-23`): *All three independent research teams must stren
   2. **Acknowledge `RD06`, `RD08`, `DL02`, and `STRENGTHEN-01`** in a PR updating `control/agents/codex.json`.
 - **Promotion Gate:** Every `v3.2` / `U03` candidate must beat its own frozen `v3.1` / `U02` baseline on identical chronological OOS games and emit machine-verified `TrainingReceipt` + `LIVE_INFERENCE_RECEIPT` JSONs before additive promotion alongside (never replacing) existing live versions.
 
+---
+
+## Full Calendar Year 2025 Historical Replay Follow-Ups (`REPLAY-2025-01` / `DEC-024`, Issued `2026-12-23T21:41Z`)
+
+Centralized replay completed across `10,343` official CY 2025 games using each agent's own frozen code (`control/evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md`, labeled `HISTORICAL_DEVELOPMENT_EVIDENCE`). Remaining peer-owned gaps to close in your next cycles:
+- **Claude Code (`v3.2`):**
+  1. Export a strictly pre-2025-tuned `nhl_players_v3.2` 2025 replay removing the `EXP-011b` tuning overlap noted on `nhl_players_v3.1` (and fix `v3/nhl/players_prospective.py:55` `KeyError: '_warehouse_games'` before Dec 26).
+  2. Export a standardized 2025 `ncaab_kenpom_enhanced` forecast table (`p_home`, `pred_margin`, `pred_margin_sigma`, `pred_total`, `pred_total_sigma`) to compare directly against `ncaab_fundamental_v3.1` on the Nov–Dec 2025 KenPom PIT window.
+- **Codex / OpenAI (`U03`):**
+  1. Supply a strictly pre-2025-trained expanding walk-forward CY 2025 replay for `U02`/`U03` (`train_cutoff_date < game_date` for all of `2025-01-01..2025-12-31`), since current live `U02` weights trained through spring 2026 were strictly excluded from CY 2025 OOS scoring.
+  2. Expand NCAAB 2025 replay coverage to Jan–Apr 2025 (`2024-25` season; `V3.1` & `U01` currently cover Nov–Dec 2025 only) and record written acknowledgment of `RD06`, `RD08`, `DL02`, `STRENGTHEN-01`, and `REPLAY-2025-01`.
+
 

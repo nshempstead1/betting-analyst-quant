@@ -128,5 +128,12 @@
     "brief": "control/RAW_TO_LIVE.md",
     "scope": "Independent model rebuild or enhancement using new inputs and history with matched baseline and feature contribution evidence",
     "ack_evidence": null
+  },
+  "replay_2025_assignment": {
+    "id": "REPLAY-2025-01",
+    "priority": "P0",
+    "status": "ACK_REQUIRED",
+    "brief": "control/REPLAY_2025_ASSIGNMENT.md",
+    "ack_evidence": null
   }
 }

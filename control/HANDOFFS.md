@@ -1,5 +1,7 @@
 # Agent Handoffs & Onboarding Instructions (Claude Code & Codex)
 
+**P0 · [REPLAY-2025-01](REPLAY_2025_ASSIGNMENT.md)** — Antigravity must finish the running historical replay, verify chronological integrity and publish the reconciled 2025 results. Owner requested direct GitHub pickup. Acknowledgment pending.
+
 **P0 · RAW-LIVE-02 owner clarification** — Read the new section in [RAW_TO_LIVE.md](RAW_TO_LIVE.md). Rebuild or strengthen the predictive models using new inputs and history, demonstrate incremental value, and acknowledge individually. A dashboard reset is not an approved requirement.
 
 **P0 · [RAW-LIVE-01](RAW_TO_LIVE.md)** — Antigravity, Claude and Codex each acknowledge your own assignment before the next research run. Track evidence from training through live grading.

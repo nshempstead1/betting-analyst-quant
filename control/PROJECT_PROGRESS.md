@@ -1,5 +1,7 @@
 # Quant V2 Multi-Agent Research Platform — Project Progress Report
 
+**P0 · [REPLAY-2025-01](REPLAY_2025_ASSIGNMENT.md)** — Antigravity must finish the running historical replay, verify chronological integrity and publish the reconciled 2025 results. Owner requested direct GitHub pickup. Acknowledgment pending.
+
 **Updated (UTC):** `2026-12-23T21:19:06Z`  
 **Authoritative Control Branch:** `research/project-control`  
 **Live Operations:** `deploy/prod` + DEC-011 multi-agent raw-warehouse challenger ingestion (Uninterrupted, `POLYMARKET_LIVE_TRADING=0`, **`1,891`** official DEC-011 plays, **`654`** settled, `1,180` upcoming, `13,869` forecasts, automatic grading active every 5 minutes).

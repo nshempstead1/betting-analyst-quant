@@ -120,5 +120,13 @@
       },
       "blocker": "None for issuance/tracking; OFFICIAL_PLAYS_GRADED transitions automatically via 5-minute ESPN + Polymarket settlement as tonight's 2026-12-23T00:00:00Z slate finishes."
     }
+  },
+  "model_strengthening": {
+    "revision": "RAW-LIVE-02",
+    "priority": "P0",
+    "status": "ACK_REQUIRED",
+    "brief": "control/RAW_TO_LIVE.md",
+    "scope": "Independent model rebuild or enhancement using new inputs and history with matched baseline and feature contribution evidence",
+    "ack_evidence": null
   }
 }

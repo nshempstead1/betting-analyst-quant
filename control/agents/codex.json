@@ -46,5 +46,13 @@
     "scope": "Possession ratings and original shot-quality models",
     "ack_evidence": null,
     "prior_evidence": "6725c828 accepted the utilization audit only"
+  },
+  "model_strengthening": {
+    "revision": "RAW-LIVE-02",
+    "priority": "P0",
+    "status": "ACK_REQUIRED",
+    "brief": "control/RAW_TO_LIVE.md",
+    "scope": "Independent model rebuild or enhancement using new inputs and history with matched baseline and feature contribution evidence",
+    "ack_evidence": null
   }
 }

@@ -56,5 +56,13 @@
     "scope": "Player rotations and goalie contributions",
     "ack_evidence": null,
     "prior_evidence": "20c0acc documented RD05 and RD07 work"
+  },
+  "model_strengthening": {
+    "revision": "RAW-LIVE-02",
+    "priority": "P0",
+    "status": "ACK_REQUIRED",
+    "brief": "control/RAW_TO_LIVE.md",
+    "scope": "Independent model rebuild or enhancement using new inputs and history with matched baseline and feature contribution evidence",
+    "ack_evidence": null
   }
 }

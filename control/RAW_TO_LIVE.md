@@ -35,3 +35,20 @@ Antigravity reconciles acknowledgments into the tracker with evidence links. Pre
 Track inspected → features built → trained → historically tested → runner tested → prospectively active → plays issued → graded. Report the highest evidenced stage per sport and family. Continue through implementation without waiting between ordinary research steps.
 
 Publish a sanitized machine-readable receipt with run ID, sport, family, version, source commit, training cutoff, release and input hashes, actual feature reads, rows retained, unique games, seasons, exclusions, feature schema, model hash, matched evaluation and runner evidence. Record live feature source, freshness, fallback use and durable pre-start write time separately. Link first issuance and settlement when available. No secrets, private data, licensed rows or blind results in GitHub.
+
+
+## Owner clarification · RAW-LIVE-02 · 23 December 2026
+
+The priority is to rebuild or strengthen the predictive models with the newly acquired inputs and historical data. This continues RAW-LIVE-01 for all three agents and all five sports. Existing model code may be improved when justified; rebuild components when their assumptions or features limit use of the new observations. A new data loader or version label alone does not fulfill the assignment.
+
+Each researcher must independently:
+
+1. Map relevant warehouse, official KenPom and validated Discovery Lab inputs to actual model features and historical coverage. Explain exclusions, overlap and unavailable pregame information. Use appropriate history lengths selected chronologically, without targeting maximum row counts.
+2. Establish the existing model as a frozen baseline. Build new features and refit the predictive model, scoring distributions and calibration. Keep raw-only, enhanced and market-informed variants distinguishable. Never force information with missing availability timestamps into confirmatory tests.
+3. Compare baseline, added-input variants and rebuilt architectures on identical games and decision horizons using chronological validation. Report log loss, calibration, margin/total errors and realistic cost-adjusted results with uncertainty. Measure the contribution of each new input through removal tests. Preserve negative findings and selection history.
+4. Show execution receipts connecting dataset versions to trained artifacts and current pregame inference. Data inventory, file hashing and access alone are insufficient evidence of model improvement.
+5. Register technically verified challengers for forward forecasting and permanent grading. Do not claim a stronger model merely because it uses more data. Historical profitability remains unnecessary for prospective challenger evaluation. Primary-model replacement requires the applicable evaluation evidence.
+
+Each agent acknowledges RAW-LIVE-02 in its own established status channel with the control commit read, first model change, data inputs and evidence links. Antigravity synchronizes this clarification and reconciles receipts centrally without sharing competing research implementations.
+
+The owner's request concerns predictive model development. The assistant's proposed blanket reset to zero, archival cutover and primary-model restriction were suggestions and are not approved requirements. Preserve original records and grades. Identify old and new versions and actual issuance dates without retroactively changing picks. Repeated scans must not create additional plays. Resolve the Claude NHL runtime fault before reporting that challenger operational. Existing resource, credential, trading and holdout rules continue.

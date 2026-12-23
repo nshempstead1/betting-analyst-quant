@@ -1,15 +1,18 @@
 # Quant V2 Multi-Agent Research Platform — Project Progress Report
 
-**P0 · [REPLAY-2025-01](REPLAY_2025_ASSIGNMENT.md)** — **ACKNOWLEDGED & COMPLETED (`DEC-024`)**: Full CY 2025 3-agent × 5-sport historical replay, controlled ablations, and peer follow-ups published in [`control/evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md`](evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md).
+**P0 · [REPLAY-2025-01](REPLAY_2025_ASSIGNMENT.md)** — **ACKNOWLEDGED & COMPLETED (`DEC-024` + `DEC-025`)**: Full CY 2025 3-agent × 5-sport consolidated apples-to-apples report (`1%–10%` thresholds, `ML/SPREAD/TOTAL`, flat `$100` stakes, ablations, monthly P&L) and `78,059,625`-row warehouse accounting published in [`control/evaluations/CONSOLIDATED_2025_APPLES_TO_APPLES_REPORT.md`](evaluations/CONSOLIDATED_2025_APPLES_TO_APPLES_REPORT.md) and [`control/WAREHOUSE_78M_ROW_ACCOUNTING.md`](WAREHOUSE_78M_ROW_ACCOUNTING.md).
 
-**Updated (UTC):** `2026-12-23T21:41:00Z`  
+**Updated (UTC):** `2026-12-23T21:52:00Z`  
 **Authoritative Control Branch:** `research/project-control`  
-**Live Operations:** `deploy/prod` + DEC-011 multi-agent raw-warehouse challenger ingestion (Uninterrupted, `POLYMARKET_LIVE_TRADING=0`, **`1,891+`** official DEC-011 plays, automatic grading active every 5 minutes; kept strictly separate from `DEC-024` historical 2025 development evidence).
+**Live Operations:** `deploy/prod` + DEC-011 multi-agent raw-warehouse challenger ingestion (Uninterrupted, `POLYMARKET_LIVE_TRADING=0`, **`1,891+`** official DEC-011 plays, automatic grading active every 5 minutes; kept strictly separate from `DEC-024`/`DEC-025` historical 2025 development evidence).
 
 ---
 
-## 1. Completed Milestones (DEC-017 through DEC-024)
-1. **Full Calendar Year 2025 3-Agent × 5-Sport Historical Replay & Controlled Ablations (`DEC-024`):**
+## 1. Completed Milestones (DEC-017 through DEC-025)
+1. **Consolidated CY 2025 Apples-to-Apples Evaluation & `78,059,625`-Row Warehouse Accounting (`DEC-025`):**
+   - Graded **`487,423`** plays at `>=1%` EV using flat `$100` stakes (`0700 root:root` private ledger on `seeker-02`), generating strict 3-agent matched-game tables, separate `ML / SPREAD / TOTAL` breakdowns with `+1%`/`+2%` slippage sensitivity, complete `1%, 2%, 3%, 5%, 10%` edge-threshold curves, monthly P&L, and controlled feature ablations ([`CONSOLIDATED_2025_APPLES_TO_APPLES_REPORT.md`](evaluations/CONSOLIDATED_2025_APPLES_TO_APPLES_REPORT.md), [`consolidated_2025_edge_thresholds_usd100.csv`](evaluations/replay_2025/consolidated_2025_edge_thresholds_usd100.csv)).
+   - Completed exact table-by-table accounting of all **`78,059,625`** raw warehouse rows (`raw_v2_20261223T123039Z_814111`): `26,171,244` (`33.5%`) `VENDOR_DERIVED` excluded by governance, `51,888,381` (`66.5%`) eligible clean rows — `18,023,530` (`34.7%` of eligible) actively consumed into features (`AG V4.1: 5.50M`, `Claude v3.1: 7.16M`, `Codex U01/U02: 11.79M`) and `33,864,851` eligible rows remaining unconsumed (led by `22.48M` NCAAB `sdv_espn_pbp`) ([`WAREHOUSE_78M_ROW_ACCOUNTING.md`](WAREHOUSE_78M_ROW_ACCOUNTING.md)).
+2. **Full Calendar Year 2025 3-Agent × 5-Sport Historical Replay & Controlled Ablations (`DEC-024`):**
    - Reconciled **`10,343`** official CY 2025 games across `NFL (285)`, `NBA (1,336)`, `NHL (1,429)`, `NCAAB (6,359)`, and `NCAAF (934 FBS; 2,896 non-FBS excluded)` with strictly non-substituting multi-regime pricing (`SPORTSBOOK_OPEN_SIM`, `SPORTSBOOK_CLOSE_SIM`, NFL `CONSENSUS_DLAB_T24H/T60M/T5M`, `POLYMARKET_US_2025 = UNAVAILABLE`).
    - Independently replayed all 3 agents using each agent's own frozen code (`114,284` forecasts, `436,480` graded plays, `34,605` exclusions sealed `0700 root:root` on `seeker-02`; Codex `U02` strictly excluded from 2025 OOS due to `2026` live cutoffs).
    - Controlled CY 2025 ablations proved `player_box` (`NBA p=0.030`, `NCAAB p=0.000`) and `causal_ridge` (`NCAAB p=0.000`, `NHL p=0.020`) significantly improved Log-Loss, while V4.1 flipped NBA Open P&L by `+146.2u` (`-103.4u` → `+42.8u`) and cut NCAAB Open losses by `+228.8u` (`-874.2u` → `-645.4u`). Report: [`control/evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md`](evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md).

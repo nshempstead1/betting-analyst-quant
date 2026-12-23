@@ -218,6 +218,101 @@ class TestAntigravityV4AndReceipts(unittest.TestCase):
             self.assertAlmostEqual(_money_float("0.51"), 0.51)
             self.assertIsNone(_money_float(None))
 
+    def test_codex_u02_and_claude_v31_wiring(self) -> None:
+        import json as _json
+        from betting_analyst.blind_prospective_runner import parse_codex_u02_forecast_json
+        from betting_analyst.paper_tracking import (
+            _collect_claude_v31_challengers,
+            collect_codex_paper_records,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            # 1. Codex U02 forecast JSON + issue JSON
+            u02_live = root / "u02" / "out" / "live"
+            (u02_live / "NFL-2026-12-24").mkdir(parents=True)
+            (u02_live / "issues").mkdir(parents=True)
+            fc_p = u02_live / "NFL-2026-12-24" / "2026-12-23T19:00:00Z.json"
+            fc_p.write_text(_json.dumps({
+                "prediction_utc": "2026-12-23T19:00:00Z",
+                "forecasts": [{
+                    "game_id": "g_nfl_1", "game_date": "2026-12-24",
+                    "home_team": "PHI", "away_team": "HOU",
+                    "model_version": "codex_nfl_fundamental_U02_1",
+                    "model_sha256": "deadbeef",
+                    "p_home": 0.42, "open_p_home": 0.38,
+                    "scheduled_start_utc": "2026-12-25T01:15:00Z",
+                    "data_cutoff_utc": "2026-12-23T18:59:00Z",
+                }],
+            }), encoding="utf-8")
+            (u02_live / "issues" / "a1.json").write_text(_json.dumps({
+                "issuance_id": "a" * 64, "sport": "NFL",
+                "model_version": "codex_nfl_fundamental_U02_1",
+                "model_sha256": "deadbeef", "game_id": "g_nfl_1",
+                "game_date": "2026-12-24", "home_team": "PHI", "away_team": "HOU",
+                "event_slug": "nfl-hou-phi", "market": "ML", "market_slug": "aec-nfl-hou-phi",
+                "side": "NO", "selection": "PHI ML (NO)", "price": 0.35, "bestAsk": 0.35,
+                "bestBid": 0.34, "fee": 0.01, "probability": 0.42, "edge": 0.06,
+                "quote_utc": "2026-12-23T19:01:00Z", "prediction_utc": "2026-12-23T19:00:00Z",
+                "data_cutoff_utc": "2026-12-23T18:59:00Z", "issue_utc": "2026-12-23T19:01:05Z",
+                "scheduled_start_utc": "2026-12-25T01:15:00Z",
+            }), encoding="utf-8")
+
+            parsed = parse_codex_u02_forecast_json(fc_p, "NFL")
+            self.assertEqual(len(parsed), 1)
+            self.assertEqual(parsed[0]["provider"], "codex_u02")
+            self.assertEqual(parsed[0]["model_version"], "codex_nfl_fundamental_U02_1")
+
+            c_plays, c_fcs, c_meta = collect_codex_paper_records(root / "empty_v4", codex_u02_dir=root / "u02")
+            self.assertEqual(len(c_plays), 1)
+            self.assertEqual(len(c_fcs), 1)
+            self.assertEqual(c_meta["u02_issues"], 1)
+            self.assertIn("NFL", c_meta["u02_sports"])
+
+            # 2. Claude v3.1 challenger CSV + arena market
+            cl_dir = root / "claude"
+            nfl_dir = cl_dir / "predictions" / "prospective" / "nfl_fundamental_v3.1"
+            nfl_dir.mkdir(parents=True)
+            pd.DataFrame([{
+                "game_id": "2026_16_HOU_PHI", "game_date": "2026-12-24",
+                "home_team": "PHI", "away_team": "HOU",
+                "model_version": "nfl_fundamental_v3.1", "model_sha256": "cl_sha",
+                "warehouse_release": "raw_v2_test", "model_family": "fundamental",
+                "p_home": 0.55, "pred_margin": 2.0, "pred_margin_sd": 12.0,
+                "pred_total": 45.0, "pred_total_sd": 13.0,
+                "scheduled_start_utc": "2026-12-25T01:15:00Z",
+                "prediction_utc": "2026-12-23T19:00:00Z",
+                "feature_availability_utc": "2026-12-23T12:30:00Z",
+                "data_cutoff_utc": "2026-12-22T23:59:59Z",
+            }]).to_csv(nfl_dir / "nfl_20261223T190000Z.csv", index=False)
+
+            prod_dir = root / "prod"
+            (prod_dir / "reports").mkdir(parents=True)
+            (prod_dir / "reports" / "model_arena_latest.json").write_text(_json.dumps({
+                "generated_utc": "2026-12-23T19:05:00Z",
+                "consensus_board": [{
+                    "sport": "NFL", "event_slug": "nfl-hou-phi", "event_date": "2026-12-24",
+                    "start_time": "2026-12-25T01:15:00Z", "market_slug": "aec-nfl-hou-phi",
+                    "market_type": "ML", "line": None, "matchup": "HOU @ PHI",
+                    "side": "NO", "price_paid": 0.35, "maker_bid_price": 0.34,
+                    "live_quote_utc": "2026-12-23T19:05:00Z",
+                }],
+            }), encoding="utf-8")
+
+            cl_plays, cl_fcs, cl_meta = _collect_claude_v31_challengers(
+                claude_v3_dir=cl_dir,
+                prod_data_dir=prod_dir,
+                now_str="2026-12-23T19:06:00Z",
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(len(cl_fcs), 1)
+            self.assertEqual(len(cl_plays), 1)
+            self.assertEqual(cl_plays[0]["model_version"], "nfl_fundamental_v3.1")
+            self.assertEqual(cl_plays[0]["side"], "NO")
+            self.assertIn("NFL", cl_meta["v31_sports"])
+
 
 if __name__ == "__main__":
     unittest.main()

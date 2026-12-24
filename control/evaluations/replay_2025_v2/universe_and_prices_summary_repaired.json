@@ -1,0 +1,406 @@
+{
+  "price_coverage": {
+    "by_sport_regime": {
+      "NBA|CONSENSUS_DLAB_PREGAME": {
+        "n_games": 370,
+        "n_ml": 370,
+        "n_spread": 370,
+        "n_stale": 0,
+        "n_total": 370,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 370,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 370
+        }
+      },
+      "NBA|CONSENSUS_DLAB_T15M": {
+        "n_games": 6,
+        "n_ml": 6,
+        "n_spread": 6,
+        "n_stale": 0,
+        "n_total": 6,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 6,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 6
+        }
+      },
+      "NBA|CONSENSUS_DLAB_T24H": {
+        "n_games": 6,
+        "n_ml": 6,
+        "n_spread": 6,
+        "n_stale": 0,
+        "n_total": 6,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 6,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 6
+        }
+      },
+      "NBA|CONSENSUS_DLAB_T5M": {
+        "n_games": 6,
+        "n_ml": 6,
+        "n_spread": 6,
+        "n_stale": 0,
+        "n_total": 6,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 6,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 6
+        }
+      },
+      "NBA|CONSENSUS_DLAB_T60M": {
+        "n_games": 6,
+        "n_ml": 6,
+        "n_spread": 6,
+        "n_stale": 0,
+        "n_total": 6,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 6,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 6
+        }
+      },
+      "NBA|CONSENSUS_DLAB_T6H": {
+        "n_games": 6,
+        "n_ml": 6,
+        "n_spread": 6,
+        "n_stale": 0,
+        "n_total": 6,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 6,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 6
+        }
+      },
+      "NBA|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 1233,
+        "n_ml": 1231,
+        "n_spread": 1233,
+        "n_stale": 0,
+        "n_total": 1233,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 1233,
+        "timing_statuses": {
+          "VERIFIED_PREGAME_CLOSE_SIM": 1233
+        }
+      },
+      "NBA|SPORTSBOOK_OPEN_SIM": {
+        "n_games": 1243,
+        "n_ml": 1237,
+        "n_spread": 1242,
+        "n_stale": 0,
+        "n_total": 1242,
+        "n_unverified_open": 1243,
+        "n_verified_fresh": 0,
+        "timing_statuses": {
+          "UNVERIFIED_OPEN_TIMING": 1243
+        }
+      },
+      "NCAAB|CONSENSUS_DLAB_PREGAME": {
+        "n_games": 1776,
+        "n_ml": 1706,
+        "n_spread": 1776,
+        "n_stale": 0,
+        "n_total": 1776,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 1776,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 1776
+        }
+      },
+      "NCAAB|CONSENSUS_DLAB_T15M": {
+        "n_games": 117,
+        "n_ml": 112,
+        "n_spread": 117,
+        "n_stale": 30,
+        "n_total": 117,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 87,
+        "timing_statuses": {
+          "STALE_QUOTE_EXCLUDED": 30,
+          "VERIFIED_DECISION_TIME": 87
+        }
+      },
+      "NCAAB|CONSENSUS_DLAB_T24H": {
+        "n_games": 75,
+        "n_ml": 68,
+        "n_spread": 75,
+        "n_stale": 0,
+        "n_total": 72,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 75,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 75
+        }
+      },
+      "NCAAB|CONSENSUS_DLAB_T5M": {
+        "n_games": 117,
+        "n_ml": 112,
+        "n_spread": 117,
+        "n_stale": 25,
+        "n_total": 117,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 92,
+        "timing_statuses": {
+          "STALE_QUOTE_EXCLUDED": 25,
+          "VERIFIED_DECISION_TIME": 92
+        }
+      },
+      "NCAAB|CONSENSUS_DLAB_T60M": {
+        "n_games": 117,
+        "n_ml": 111,
+        "n_spread": 117,
+        "n_stale": 7,
+        "n_total": 117,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 110,
+        "timing_statuses": {
+          "STALE_QUOTE_EXCLUDED": 7,
+          "VERIFIED_DECISION_TIME": 110
+        }
+      },
+      "NCAAB|CONSENSUS_DLAB_T6H": {
+        "n_games": 117,
+        "n_ml": 110,
+        "n_spread": 117,
+        "n_stale": 0,
+        "n_total": 117,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 117,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 117
+        }
+      },
+      "NCAAB|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 5770,
+        "n_ml": 5558,
+        "n_spread": 5736,
+        "n_stale": 0,
+        "n_total": 5757,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 5770,
+        "timing_statuses": {
+          "VERIFIED_PREGAME_CLOSE_SIM": 5770
+        }
+      },
+      "NCAAB|SPORTSBOOK_OPEN_SIM": {
+        "n_games": 5806,
+        "n_ml": 5600,
+        "n_spread": 5763,
+        "n_stale": 0,
+        "n_total": 5790,
+        "n_unverified_open": 5806,
+        "n_verified_fresh": 0,
+        "timing_statuses": {
+          "UNVERIFIED_OPEN_TIMING": 5806
+        }
+      },
+      "NCAAF|CONSENSUS_DLAB_PREGAME": {
+        "n_games": 670,
+        "n_ml": 614,
+        "n_spread": 670,
+        "n_stale": 1,
+        "n_total": 670,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 669,
+        "timing_statuses": {
+          "STALE_QUOTE_EXCLUDED": 1,
+          "VERIFIED_DECISION_TIME": 669
+        }
+      },
+      "NCAAF|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 932,
+        "n_ml": 810,
+        "n_spread": 921,
+        "n_stale": 0,
+        "n_total": 925,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 932,
+        "timing_statuses": {
+          "VERIFIED_PREGAME_CLOSE_SIM": 932
+        }
+      },
+      "NCAAF|SPORTSBOOK_OPEN_SIM": {
+        "n_games": 933,
+        "n_ml": 814,
+        "n_spread": 922,
+        "n_stale": 0,
+        "n_total": 926,
+        "n_unverified_open": 933,
+        "n_verified_fresh": 0,
+        "timing_statuses": {
+          "UNVERIFIED_OPEN_TIMING": 933
+        }
+      },
+      "NFL|CONSENSUS_DLAB_PREGAME": {
+        "n_games": 256,
+        "n_ml": 256,
+        "n_spread": 256,
+        "n_stale": 0,
+        "n_total": 256,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 256,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 256
+        }
+      },
+      "NFL|CONSENSUS_DLAB_T15M": {
+        "n_games": 173,
+        "n_ml": 173,
+        "n_spread": 173,
+        "n_stale": 0,
+        "n_total": 173,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 173,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 173
+        }
+      },
+      "NFL|CONSENSUS_DLAB_T24H": {
+        "n_games": 173,
+        "n_ml": 173,
+        "n_spread": 173,
+        "n_stale": 0,
+        "n_total": 173,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 173,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 173
+        }
+      },
+      "NFL|CONSENSUS_DLAB_T5M": {
+        "n_games": 173,
+        "n_ml": 173,
+        "n_spread": 173,
+        "n_stale": 0,
+        "n_total": 173,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 173,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 173
+        }
+      },
+      "NFL|CONSENSUS_DLAB_T60M": {
+        "n_games": 173,
+        "n_ml": 173,
+        "n_spread": 173,
+        "n_stale": 0,
+        "n_total": 173,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 173,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 173
+        }
+      },
+      "NFL|CONSENSUS_DLAB_T6H": {
+        "n_games": 173,
+        "n_ml": 173,
+        "n_spread": 173,
+        "n_stale": 0,
+        "n_total": 173,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 173,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 173
+        }
+      },
+      "NFL|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 285,
+        "n_ml": 285,
+        "n_spread": 285,
+        "n_stale": 0,
+        "n_total": 285,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 285,
+        "timing_statuses": {
+          "VERIFIED_PREGAME_CLOSE_SIM": 285
+        }
+      },
+      "NHL|CONSENSUS_DLAB_PREGAME": {
+        "n_games": 592,
+        "n_ml": 592,
+        "n_spread": 592,
+        "n_stale": 0,
+        "n_total": 592,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 592,
+        "timing_statuses": {
+          "VERIFIED_DECISION_TIME": 592
+        }
+      },
+      "NHL|SPORTSBOOK_CLOSE_SIM": {
+        "n_games": 1343,
+        "n_ml": 1343,
+        "n_spread": 1340,
+        "n_stale": 0,
+        "n_total": 1340,
+        "n_unverified_open": 0,
+        "n_verified_fresh": 1343,
+        "timing_statuses": {
+          "VERIFIED_PREGAME_CLOSE_SIM": 1343
+        }
+      },
+      "NHL|SPORTSBOOK_OPEN_SIM": {
+        "n_games": 1343,
+        "n_ml": 1343,
+        "n_spread": 1340,
+        "n_stale": 0,
+        "n_total": 1340,
+        "n_unverified_open": 1343,
+        "n_verified_fresh": 0,
+        "timing_statuses": {
+          "UNVERIFIED_OPEN_TIMING": 1343
+        }
+      }
+    },
+    "discovery_lab_release_id": "dlab_v2_20261224T001533Z_899705",
+    "polymarket_us_2025": "UNAVAILABLE (zero historical 2025 Polymarket US CLOB order-book snapshots exist)",
+    "staleness_limits_minutes": {
+      "CONSENSUS_DLAB_PREGAME": 60.0,
+      "CONSENSUS_DLAB_T15M": 60.0,
+      "CONSENSUS_DLAB_T24H": 1440.0,
+      "CONSENSUS_DLAB_T5M": 60.0,
+      "CONSENSUS_DLAB_T60M": 180.0,
+      "CONSENSUS_DLAB_T6H": 360.0,
+      "SPORTSBOOK_CLOSE_SIM": 60.0,
+      "SPORTSBOOK_OPEN_SIM": 10080.0
+    },
+    "timing_status_counts": {
+      "STALE_QUOTE_EXCLUDED": 63,
+      "UNVERIFIED_OPEN_TIMING": 9325,
+      "VERIFIED_DECISION_TIME": 5039,
+      "VERIFIED_PREGAME_CLOSE_SIM": 9563
+    }
+  },
+  "reconciliation": {
+    "raw_warehouse_release": "raw_v2_20261223T123039Z_814111",
+    "sports": {
+      "NBA": {
+        "eligible_completed": 1336,
+        "excluded": 0,
+        "official_cy25_rows": 1336
+      },
+      "NCAAB": {
+        "eligible_completed": 6359,
+        "excluded": 0,
+        "official_cy25_rows": 6359
+      },
+      "NCAAF": {
+        "eligible_completed": 934,
+        "excluded": 2896,
+        "official_cy25_rows": 3830
+      },
+      "NFL": {
+        "eligible_completed": 285,
+        "excluded": 0,
+        "official_cy25_rows": 285
+      },
+      "NHL": {
+        "eligible_completed": 1429,
+        "excluded": 0,
+        "official_cy25_rows": 1429
+      }
+    }
+  }
+}

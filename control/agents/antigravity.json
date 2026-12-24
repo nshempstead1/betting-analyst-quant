@@ -133,27 +133,39 @@
   "replay_2025_timing_rebuild": {
     "id": "REPLAY-2025-02",
     "priority": "P0",
-    "status": "ACKNOWLEDGED_IN_PROGRESS",
+    "status": "ANTIGRAVITY_COMPLETE_AWAITING_PEER_REFITS",
     "brief": "control/REPLAY_2025_TIMING_REBUILD.md",
     "dispatch_commit": "95d0b573457bcc2063449d5f2d864dc64bb7e243",
     "scope": "Repair quote-time/feature-time alignment, coordinate all three independent chronological rebuilds, rerun matched comparison, iterate failed candidates with unused evaluation",
     "ack_evidence": {
       "acknowledged_utc": "2026-12-24T00:58:30Z",
+      "completed_antigravity_utc": "2026-12-24T01:44:00Z",
       "control_commit_read": "17c11f9bdd0f8dfd0de05cbd3a4e5a642f6ceb39",
       "execution_os_user": "antigravity-research (training/inference) + root evaluator (pricing/grading)",
       "warehouse_release_id": "raw_v2_20261223T123039Z_814111",
       "discovery_lab_release_id": "dlab_v2_20261224T001533Z_899705",
       "kenpom_pit_latest_archive": "kenpom_2026-12-22.csv",
-      "first_action": "Acknowledged REPLAY-2025-02 (commit 17c11f9), reconciled stale ACK_REQUIRED fields across agent JSONs without forging peer acks, dispatched Claude & Codex REPLAY-2025-02 subassignments in HANDOFFS.md, and started Decision-Time Contract repair + 7-failure-mode regression tests + Antigravity V4.2 iterative rebuild under nested chronological CV.",
+      "first_action": "Acknowledged REPLAY-2025-02 (commit 17c11f9), reconciled stale ACK_REQUIRED fields across agent JSONs without forging peer acks, dispatched Claude & Codex REPLAY-2025-02 subassignments in HANDOFFS.md, implemented Decision-Time Contract (timing_contract.py) + 13/13 unit tests, repaired NFL/NBA/NCAAB ET->UTC bugs & college DLab join, built/evaluated Antigravity V4.2 (v4.2a/b/c/d) under pre-registered gate, and published TIMING_AUDIT + timing-repaired 3-agent comparison.",
+      "deliverables": [
+        "control/evaluations/REPLAY_2025_TIMING_AUDIT.md",
+        "control/evaluations/REPLAY_2025_TIMING_REPAIRED_COMPARISON.md",
+        "control/experiments/V42_PREREGISTERED_GATE.md",
+        "control/EXPERIMENT_REGISTRY.jsonl (15 new V4.2a/b/c/d records preserving all failures)",
+        "control/evaluations/replay_2025_v2/timing_repaired_2025_summary.json",
+        "control/evaluations/replay_2025_v2/timing_repaired_2025_betting.csv"
+      ],
+      "v42_gate_summary": {
+        "VALIDATED_IMPROVEMENT": ["NBA ag_v4_2_fundamental_v4.2"],
+        "INCONCLUSIVE_ACCURACY_WIN": ["NHL ag_v4_2_fundamental_v4.2 (-0.00258 LL)", "NBA ag_v4_2_market_residual_v4.2 (-0.00024 LL)", "NCAAB ag_v4_2_market_residual_v4.2 (-0.00046 LL)", "NCAAF ag_v4_2_market_residual_v4.2 (-0.00145 LL)", "NCAAF ag_v4_2_market_residual_v4.2d (-0.00124 LL)"],
+        "FAILED_PRESERVED_WITHHELD": ["NFL v4.2c/v4.2d fund/enh", "NCAAB v4.2c fund/enh", "NCAAF v4.2c/v4.2d fund", "v4.2a/v4.2b post-stack BetaCalibrator (4/4 dev_2024 degradation)"]
+      },
       "current_jobs": [
         "polymarket-quant-dashboard (active, HTTP 200, POLYMARKET_LIVE_TRADING=0)",
-        "polymarket-quant-daemon (active, 5-min DEC-011 settlement & live forecasting)",
-        "REPLAY-2025-02 pricing-time contract repair & TIMING_AUDIT",
-        "Antigravity V4.2 diagnostic & iterative rebuild across failed sports/markets"
+        "polymarket-quant-daemon (active, 5-min DEC-011 settlement & live forecasting)"
       ],
       "blockers": [
-        "BLK-PEER-CLAUDE-V32: Claude Code remote UI session on seeker-02 has been idle since 2026-12-22T23:56Z; NHL players_prospective.py:55 KeyError fix, EXP-011b overlap removal, and v3.2 chronological refits require Claude owner session (Antigravity will NOT substitute code or forge ack).",
-        "BLK-PEER-CODEX-U03: Codex app-server session on seeker-02 has been idle since 2026-12-22T23:30Z; strictly pre-2025 chronological U02/U03 refits and Jan-Apr 2025 NCAAB expansion require Codex owner session (Antigravity will NOT substitute code or forge ack; existing strictly-OOS U01 and V3.1 baselines will be re-evaluated honestly under the repaired timing contract)."
+        "BLK-PEER-CLAUDE-V32: Claude Code remote UI session on seeker-02 has been idle since 2026-12-22T23:56Z; NHL players_prospective.py:55 KeyError fix, EXP-011b overlap removal, and v3.2 chronological refits require Claude owner session (Antigravity did NOT substitute code or forge ack).",
+        "BLK-PEER-CODEX-U03: Codex app-server session on seeker-02 has been idle since 2026-12-22T23:30Z; strictly pre-2025 chronological U02/U03 refits and Jan-Apr 2025 NCAAB expansion require Codex owner session (Antigravity did NOT substitute code or forge ack; existing strictly-OOS U01 and V3.1 baselines were re-evaluated honestly under the repaired timing contract)."
       ]
     }
   }

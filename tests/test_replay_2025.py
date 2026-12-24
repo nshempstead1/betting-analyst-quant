@@ -6,10 +6,12 @@ import unittest
 import numpy as np
 
 from betting_analyst.replay_2025.universe_and_prices import (
+    _et_date_time_to_utc,
     _extract_book_quote,
     american_pair_to_novig,
     american_to_decimal,
 )
+from betting_analyst.replay_2025.timing_contract import validate_decision_time
 from betting_analyst.replay_2025.evaluate_2025_replay import (
     _game_clustered_roi_ci,
     _max_drawdown,
@@ -71,6 +73,136 @@ class TestReplay2025Integrity(unittest.TestCase):
         stakes = np.ones(40)
         lo, hi = _game_clustered_roi_ci(gids, pnls, stakes, n_boot=200, seed=7)
         self.assertTrue(np.isfinite(lo) and np.isfinite(hi) and lo <= hi)
+
+    def test_nfl_et_to_utc_conversion(self) -> None:
+        # Winter EST (UTC-5): 13:00 ET -> 18:00Z
+        self.assertEqual(_et_date_time_to_utc("2025-11-16", "13:00"), "2025-11-16T18:00:00Z")
+        # Early-season EDT (UTC-4): 13:00 ET -> 17:00Z
+        self.assertEqual(_et_date_time_to_utc("2025-09-14", "13:00"), "2025-09-14T17:00:00Z")
+
+    def test_timing_contract_valid_verified_decision_time(self) -> None:
+        rec = validate_decision_time(
+            sport="NFL",
+            game_id="2025_10_BUF_KC",
+            model_version="ag_v4_2_fundamental",
+            price_regime="CONSENSUS_DLAB_T24H",
+            quote_source="dlab_v2/pregame_odds_line_movement",
+            scheduled_start_utc="2025-11-16T18:00:00Z",
+            quote_timestamp_utc="2025-11-15T16:30:00Z",  # 90m before T-24h decision (fresh!)
+            train_label_cutoff_utc="2025-11-12T05:00:00Z",
+            max_feature_availability_utc="2025-11-12T05:00:00Z",
+        )
+        self.assertEqual(rec.timing_classification, "VERIFIED_DECISION_TIME")
+        self.assertTrue(rec.validated_for_profitability)
+        self.assertAlmostEqual(rec.quote_age_minutes, 90.0, places=2)
+
+    def test_timing_contract_rejects_later_features(self) -> None:
+        rec = validate_decision_time(
+            sport="NFL",
+            game_id="2025_10_BUF_KC",
+            model_version="ag_v4_2_enhanced",
+            price_regime="CONSENSUS_DLAB_T24H",
+            quote_source="dlab_v2",
+            scheduled_start_utc="2025-11-16T18:00:00Z",
+            quote_timestamp_utc="2025-11-15T17:00:00Z",
+            train_label_cutoff_utc="2025-11-12T05:00:00Z",
+            max_feature_availability_utc="2025-11-16T16:30:00Z",  # Sunday inactives after Saturday T-24h!
+        )
+        self.assertEqual(rec.timing_classification, "FEATURE_AFTER_DECISION_REJECTED")
+        self.assertFalse(rec.validated_for_profitability)
+
+    def test_timing_contract_flags_unavailable_opening_timestamp(self) -> None:
+        rec = validate_decision_time(
+            sport="NBA",
+            game_id="401700001",
+            model_version="ag_v4_1_fundamental_v4.1",
+            price_regime="SPORTSBOOK_OPEN_SIM",
+            quote_source="past_close_odds_nba.jsonl (open)",
+            scheduled_start_utc="2025-02-10T00:00:00Z",
+            quote_timestamp_utc=None,
+            train_label_cutoff_utc="2025-02-09T06:00:00Z",
+            max_feature_availability_utc="2025-02-09T06:00:00Z",
+        )
+        self.assertEqual(rec.timing_classification, "UNVERIFIED_OPEN_TIMING")
+        self.assertFalse(rec.validated_for_profitability)
+
+    def test_timing_contract_rejects_later_trained_weights(self) -> None:
+        rec = validate_decision_time(
+            sport="NCAAB",
+            game_id="401712345",
+            model_version="codex_u02_live_2026",
+            price_regime="CONSENSUS_DLAB_T60M",
+            quote_source="dlab_v2",
+            scheduled_start_utc="2025-11-20T00:00:00Z",
+            quote_timestamp_utc="2025-11-19T22:50:00Z",
+            train_label_cutoff_utc="2026-04-01T00:00:00Z",  # Trained into 2026!
+            max_feature_availability_utc="2025-11-19T06:00:00Z",
+        )
+        self.assertEqual(rec.timing_classification, "LATER_TRAINED_WEIGHTS_REJECTED")
+        self.assertFalse(rec.validated_for_profitability)
+
+    def test_timing_contract_rejects_revised_data(self) -> None:
+        rec = validate_decision_time(
+            sport="NBA",
+            game_id="401700002",
+            model_version="exploratory_proj",
+            price_regime="CONSENSUS_DLAB_T60M",
+            quote_source="dlab_v2",
+            scheduled_start_utc="2025-11-20T00:00:00Z",
+            quote_timestamp_utc="2025-11-19T22:45:00Z",
+            train_label_cutoff_utc="2025-10-01T00:00:00Z",
+            max_feature_availability_utc="2025-11-19T06:00:00Z",
+            data_revised_after_decision=True,
+        )
+        self.assertEqual(rec.timing_classification, "REVISED_DATA_UNVERIFIED")
+        self.assertFalse(rec.validated_for_profitability)
+
+    def test_timing_contract_excludes_stale_quotes(self) -> None:
+        rec = validate_decision_time(
+            sport="NFL",
+            game_id="2025_10_BUF_KC",
+            model_version="ag_v4_2_fundamental",
+            price_regime="CONSENSUS_DLAB_T60M",
+            quote_source="dlab_v2",
+            scheduled_start_utc="2025-11-16T18:00:00Z",
+            quote_timestamp_utc="2025-11-15T12:00:00Z",  # 29h old at T-60m (> 180m limit!)
+            train_label_cutoff_utc="2025-11-12T05:00:00Z",
+            max_feature_availability_utc="2025-11-12T05:00:00Z",
+        )
+        self.assertEqual(rec.timing_classification, "STALE_QUOTE_EXCLUDED")
+        self.assertFalse(rec.validated_for_profitability)
+
+    def test_timing_contract_rejects_same_day_ordering_violation(self) -> None:
+        rec = validate_decision_time(
+            sport="NCAAB",
+            game_id="401799999",
+            model_version="naive_same_day",
+            price_regime="CONSENSUS_DLAB_T60M",
+            quote_source="dlab_v2",
+            scheduled_start_utc="2025-11-20T23:00:00Z",
+            quote_timestamp_utc="2025-11-20T21:50:00Z",
+            train_label_cutoff_utc="2025-11-19T06:00:00Z",
+            max_feature_availability_utc="2025-11-20T20:00:00Z",
+            same_day_feature_unverified=True,
+        )
+        self.assertEqual(rec.timing_classification, "SAME_DAY_ORDERING_VIOLATION")
+        self.assertFalse(rec.validated_for_profitability)
+
+    def test_timing_contract_rejects_closing_input_contamination(self) -> None:
+        rec = validate_decision_time(
+            sport="NBA",
+            game_id="401700003",
+            model_version="leaky_close_residual",
+            price_regime="CONSENSUS_DLAB_T24H",
+            quote_source="dlab_v2",
+            scheduled_start_utc="2025-11-20T00:00:00Z",
+            quote_timestamp_utc="2025-11-18T23:00:00Z",
+            train_label_cutoff_utc="2025-11-17T06:00:00Z",
+            max_feature_availability_utc="2025-11-18T06:00:00Z",
+            uses_closing_odds_input=True,
+        )
+        self.assertEqual(rec.timing_classification, "CLOSING_INPUT_CONTAMINATION_REJECTED")
+        self.assertFalse(rec.validated_for_profitability)
 
 
 if __name__ == "__main__":

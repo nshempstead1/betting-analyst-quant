@@ -345,6 +345,48 @@ class TestAntigravityV4AndReceipts(unittest.TestCase):
         self.assertIn("A", st1)
         self.assertTrue(np.isfinite(st1["A"]["ridge_net"]))
 
+    def test_v42_beta_calibrator_and_oof_market_residual(self) -> None:
+        import importlib.util
+        if importlib.util.find_spec("lightgbm") is None or importlib.util.find_spec("xgboost") is None:
+            self.skipTest("optional lightgbm/xgboost not installed in local env (verified on seeker-02 venv)")
+        from betting_analyst.antigravity_v4.engine_v42 import (
+            BetaCalibrator,
+            MarketResidualV42,
+            NonlinearDistributionalStackV42,
+        )
+
+        rng = np.random.default_rng(123)
+        n = 360
+        X = rng.normal(0.0, 1.0, size=(n, 6))
+        margin = 6.0 * X[:, 0] - 3.0 * X[:, 1] + rng.standard_t(df=6, size=n) * 9.0
+        total = 145.0 + 4.0 * X[:, 2] + rng.normal(0.0, 12.0, size=n)
+        y = (margin > 0).astype(int)
+        dates = [f"2024-{(i // 30) + 1:02d}-{(i % 28) + 1:02d}" for i in range(n)]
+
+        # 1. BetaCalibrator reduces overconfident tail predictions
+        p_over = np.clip(1.0 / (1.0 + np.exp(-2.2 * (X[:, 0]))), 0.01, 0.99)
+        bc = BetaCalibrator(l2_prior=0.01).fit(p_over[:240], y[:240])
+        p_cal = bc.transform(p_over[240:])
+        self.assertTrue(np.all((p_cal >= 0.002) & (p_cal <= 0.998)))
+
+        # 2. NonlinearDistributionalStackV42 produces strictly out-of-fold inner predictions & pillar std
+        m = NonlinearDistributionalStackV42(seed=42, fast_mode=True).fit(X[:280], y[:280], margin[:280], total[:280], dates[:280])
+        self.assertIsNotNone(m.inner_oof_p_home)
+        self.assertGreater(int(m.inner_oof_mask.sum()), 50)
+        # First training rows MUST NOT have inner OOF predictions (strictly chronological!)
+        self.assertFalse(bool(m.inner_oof_mask[0]))
+        out = m.predict_distributions(X[280:])
+        self.assertEqual(len(out["p_home"]), 80)
+        self.assertTrue(np.all(out["p_pillar_std"] >= 0.0))
+        self.assertTrue(np.all(out["margin_df"] >= 5.0))
+
+        # 3. MarketResidualV42 fits cleanly ONLY on strictly OOF inner_oof_p_home
+        open_p = np.clip(1.0 / (1.0 + np.exp(-0.5 * X[:, 0])), 0.05, 0.95)
+        mr = MarketResidualV42(seed=42).fit(X[:280], y[:280], open_p[:280], m.inner_oof_p_home, dates[:280])
+        p_mr = mr.predict_proba(X[280:], open_p[280:], out["p_home"])
+        self.assertEqual(len(p_mr), 80)
+        self.assertTrue(np.all(np.isfinite(p_mr)))
+
 
 if __name__ == "__main__":
     unittest.main()

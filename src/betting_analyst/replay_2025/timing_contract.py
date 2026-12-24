@@ -6,12 +6,14 @@ same-day ordering, data revisions, and closing-input contamination are explicitl
 recorded and enforced.
 
 Timing Classifications:
-- `VERIFIED_DECISION_TIME`: Exact quote timestamp <= decision_timestamp_utc <= scheduled_start_utc,
+- `VERIFIED_DECISION_TIME`: quote publication <= observation <= decision < scheduled start,
   quote age within horizon staleness limit, train_label_cutoff_utc < decision_timestamp_utc,
   max_feature_availability_utc <= decision_timestamp_utc, no post-decision revision,
   no closing-input contamination, no same-day ordering violation. Eligible for validated metrics.
-- `VERIFIED_PREGAME_CLOSE_SIM`: Closing sportsbook benchmark where decision_timestamp_utc == scheduled_start_utc
-  (or quote_ts <= scheduled_start_utc) and all features/weights strictly pre-date tipoff/kickoff.
+- `VERIFIED_PREGAME_CLOSE_SIM`: A dated closing benchmark with the same timing tests.
+  Neither verified classification establishes that a fill was available.
+- `UNVERIFIED_CLOSE_TIMING`, `UNVERIFIED_QUOTE_TIMING`, `UNVERIFIED_SCHEDULE_TIMING`:
+  missing evidence. These rows cannot count toward validated profitability.
 - `UNVERIFIED_OPEN_TIMING`: Historical sportsbook opening quote lacks an observed publication timestamp
   (`quote_timestamp_utc is None`). Retained ONLY for descriptive simulation; strictly EXCLUDED
   from validated profitability claims.
@@ -30,6 +32,8 @@ Timing Classifications:
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass, asdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
@@ -58,28 +62,34 @@ HORIZON_LEAD_MINUTES: Dict[str, float] = {
 }
 
 
+# Never silently assume a zone for a date or a wall-clock time. Reject sub-microsecond
+# text unless its extra digits are zero, since datetime.fromisoformat truncates them.
+_DATED_TIME = re.compile(
+    r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6}0*)?)?"
+    r"(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)"
+)
+
+
 def parse_utc(ts: Any) -> Optional[datetime]:
-    """Parse ISO-8601 string or datetime to UTC-aware datetime; return None if missing/invalid."""
-    if ts is None:
-        return None
-    if isinstance(ts, datetime):
-        return ts.astimezone(timezone.utc) if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
-    s = str(ts).strip()
-    if not s or s.lower() in ("none", "nan", "nat", "null"):
-        return None
-    if s.endswith("Z"):
-        s = s[:-1] + "+00:00"
+    """Accept timezone-aware instants only, normalizing explicit offsets to UTC."""
     try:
-        dt = datetime.fromisoformat(s)
-        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    except ValueError:
+        if isinstance(ts, datetime):
+            dt = ts
+        elif isinstance(ts, str) and _DATED_TIME.fullmatch(ts.strip()):
+            dt = datetime.fromisoformat(ts.strip().replace("Z", "+00:00"))
+        else:
+            return None
+        if dt.tzinfo is None or dt.utcoffset() is None:
+            return None
+        return dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
 
 
 def iso_utc(dt: Optional[datetime]) -> Optional[str]:
     if dt is None:
         return None
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 @dataclass
@@ -103,6 +113,7 @@ class DecisionTimeRecord:
     timing_classification: str
     validated_for_profitability: bool
     rejection_reason: Optional[str] = None
+    opening_input_timestamp_utc: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -114,18 +125,73 @@ def compute_decision_timestamp(
     scheduled_start_utc: Optional[datetime],
     quote_timestamp_utc: Optional[datetime],
 ) -> Optional[datetime]:
-    """Derive canonical UTC decision timestamp for a horizon."""
-    if scheduled_start_utc is None:
+    """Use actual snapshot times. Only a named fixed horizon derives from kickoff."""
+    if price_regime in ("SPORTSBOOK_OPEN_SIM", "SPORTSBOOK_CLOSE_SIM", "CONSENSUS_DLAB_PREGAME"):
         return quote_timestamp_utc
-    if price_regime in HORIZON_LEAD_MINUTES:
-        lead = HORIZON_LEAD_MINUTES[price_regime]
-        if lead > 0:
-            return scheduled_start_utc - timedelta(minutes=lead)
-        return scheduled_start_utc
-    # Opening horizon: decision happens at exact opening quote timestamp if observed, else unknown (None)
-    if price_regime == "SPORTSBOOK_OPEN_SIM":
-        return quote_timestamp_utc
-    return quote_timestamp_utc or scheduled_start_utc
+    if scheduled_start_utc is None or price_regime not in HORIZON_LEAD_MINUTES:
+        return None
+    try:
+        return scheduled_start_utc - timedelta(minutes=HORIZON_LEAD_MINUTES[price_regime])
+    except OverflowError:
+        return None
+
+
+def classify_quote_timing(
+    *,
+    price_regime: str,
+    scheduled_start_utc: Any,
+    quote_timestamp_utc: Any,
+    observation_timestamp_utc: Any,
+    max_quote_age_minutes: Optional[float] = None,
+    decision_timestamp_override_utc: Any = None,
+) -> str:
+    """Check a quote independently of model evidence. QUOTE_TIMING_OK is not a model validation."""
+    sched = parse_utc(scheduled_start_utc)
+    quote = parse_utc(quote_timestamp_utc)
+    observed = parse_utc(observation_timestamp_utc)
+    if price_regime not in HORIZON_MAX_STALENESS_MINUTES:
+        return "UNKNOWN_HORIZON_REJECTED"
+    if sched is None:
+        return "UNVERIFIED_SCHEDULE_TIMING"
+    if quote is not None and quote >= sched:
+        return "POST_START_QUOTE_REJECTED"
+    if observed is not None and observed >= sched:
+        return "LATE_OBSERVATION_REJECTED"
+    missing = {
+        "SPORTSBOOK_OPEN_SIM": "UNVERIFIED_OPEN_TIMING",
+        "SPORTSBOOK_CLOSE_SIM": "UNVERIFIED_CLOSE_TIMING",
+    }.get(price_regime, "UNVERIFIED_QUOTE_TIMING")
+    if quote is None:
+        return missing
+    decision = compute_decision_timestamp(
+        price_regime=price_regime, scheduled_start_utc=sched, quote_timestamp_utc=quote,
+    )
+    if decision is None or decision >= sched:
+        return "INVALID_DECISION_REJECTED"
+    if decision_timestamp_override_utc is not None and parse_utc(decision_timestamp_override_utc) != decision:
+        return "INVALID_DECISION_REJECTED"
+    if quote > decision:
+        return "POST_DECISION_QUOTE_REJECTED"
+    if observed is not None:
+        if observed < quote:
+            return "INVALID_OBSERVATION_REJECTED"
+        if observed > decision:
+            return "LATE_OBSERVATION_REJECTED"
+    # Snapshot decisions occur at the quote, but pregame/close benchmark quotes
+    # still have to be fresh relative to game start. Never round before comparing.
+    reference = sched if price_regime in ("SPORTSBOOK_CLOSE_SIM", "CONSENSUS_DLAB_PREGAME") else decision
+    limit = HORIZON_MAX_STALENESS_MINUTES[price_regime]
+    if max_quote_age_minutes is not None:
+        try:
+            custom_limit = float(max_quote_age_minutes)
+        except (ValueError, TypeError, OverflowError):
+            return "INVALID_STALENESS_LIMIT_REJECTED"
+        if not math.isfinite(custom_limit) or custom_limit < 0:
+            return "INVALID_STALENESS_LIMIT_REJECTED"
+        limit = min(custom_limit, limit)
+    if reference - quote > timedelta(minutes=limit):
+        return "STALE_QUOTE_EXCLUDED"
+    return "QUOTE_TIMING_OK" if observed is not None else missing
 
 
 def validate_decision_time(
@@ -138,34 +204,38 @@ def validate_decision_time(
     scheduled_start_utc: Any,
     quote_timestamp_utc: Any,
     observation_timestamp_utc: Any = None,
-    revision_tag: str = "immutable_as_of",
+    revision_tag: str = "",
     train_label_cutoff_utc: Any = None,
     max_feature_availability_utc: Any = None,
     calibration_cutoff_utc: Any = None,
-    data_release_id: str = "raw_v2_20261223T123039Z_814111",
+    data_release_id: str = "",
     uses_closing_odds_input: bool = False,
     uses_opening_odds_input: bool = False,
+    opening_input_timestamp_utc: Any = None,
     same_day_feature_unverified: bool = False,
     feature_timing_unverified_reason: Optional[str] = None,
     data_revised_after_decision: bool = False,
     max_quote_age_minutes: Optional[float] = None,
     decision_timestamp_override_utc: Any = None,
 ) -> DecisionTimeRecord:
-    """Validate and classify a single (game, model, horizon) evaluation point.
-
-    Enforces all 7 REPLAY-2025-02 integrity checks in strict priority order.
-    """
+    """Check independent quote and model timestamps. A missing field cannot certify another."""
     sched_dt = parse_utc(scheduled_start_utc)
     quote_dt = parse_utc(quote_timestamp_utc)
-    obs_dt = parse_utc(observation_timestamp_utc) or quote_dt
+    obs_dt = parse_utc(observation_timestamp_utc)
     train_dt = parse_utc(train_label_cutoff_utc)
     feat_dt = parse_utc(max_feature_availability_utc)
-    cal_dt = parse_utc(calibration_cutoff_utc) or train_dt
+    cal_dt = parse_utc(calibration_cutoff_utc)
+    opening_dt = parse_utc(opening_input_timestamp_utc)
 
-    dec_dt = parse_utc(decision_timestamp_override_utc) or compute_decision_timestamp(
+    dec_dt = compute_decision_timestamp(
         price_regime=price_regime,
         scheduled_start_utc=sched_dt,
         quote_timestamp_utc=quote_dt,
+    )
+    quote_status = classify_quote_timing(
+        price_regime=price_regime, scheduled_start_utc=sched_dt, quote_timestamp_utc=quote_dt,
+        observation_timestamp_utc=obs_dt, max_quote_age_minutes=max_quote_age_minutes,
+        decision_timestamp_override_utc=decision_timestamp_override_utc,
     )
 
     mbs: Optional[float] = None
@@ -175,12 +245,6 @@ def validate_decision_time(
     q_age: Optional[float] = None
     if dec_dt is not None and quote_dt is not None:
         q_age = round((dec_dt - quote_dt).total_seconds() / 60.0, 2)
-
-    staleness_limit = (
-        float(max_quote_age_minutes)
-        if max_quote_age_minutes is not None
-        else HORIZON_MAX_STALENESS_MINUTES.get(price_regime, 60.0)
-    )
 
     def _rec(cls: str, valid: bool, reason: Optional[str] = None) -> DecisionTimeRecord:
         return DecisionTimeRecord(
@@ -203,66 +267,37 @@ def validate_decision_time(
             timing_classification=cls,
             validated_for_profitability=valid,
             rejection_reason=reason,
+            opening_input_timestamp_utc=iso_utc(opening_dt),
         )
 
-    # 1. Closing-input contamination: model using closing odds CANNOT be evaluated on any earlier horizon.
-    is_close_regime = price_regime in ("SPORTSBOOK_CLOSE_SIM", "CONSENSUS_DLAB_PREGAME")
-    if uses_closing_odds_input and not is_close_regime:
+    # An earlier consensus snapshot cannot establish that the closing line was known.
+    if uses_closing_odds_input and price_regime != "SPORTSBOOK_CLOSE_SIM":
         return _rec(
             "CLOSING_INPUT_CONTAMINATION_REJECTED",
             False,
             f"Model {model_version} consumes closing market input; forbidden at earlier horizon {price_regime}",
         )
 
-    # 2. Post-start quote check (quote must strictly precede scheduled start for pregame horizons).
-    if sched_dt is not None and quote_dt is not None and price_regime != "SPORTSBOOK_CLOSE_SIM":
-        if quote_dt >= sched_dt:
-            return _rec(
-                "POST_START_QUOTE_REJECTED",
-                False,
-                f"quote_timestamp_utc ({iso_utc(quote_dt)}) >= scheduled_start_utc ({iso_utc(sched_dt)})",
-            )
+    if quote_status != "QUOTE_TIMING_OK" and not quote_status.startswith("UNVERIFIED_"):
+        return _rec(quote_status, False, f"{quote_status} for {price_regime}")
 
-    # 3. Missing opening quote timestamp -> UNVERIFIED_OPEN_TIMING (descriptive only, NEVER validated profitability).
-    if price_regime == "SPORTSBOOK_OPEN_SIM" and quote_dt is None:
-        # Still check fatal weight/closing leakage before classifying as descriptive UNVERIFIED_OPEN_TIMING
-        ref_dt = sched_dt
-        if train_dt is not None and ref_dt is not None and train_dt >= ref_dt:
-            return _rec(
-                "LATER_TRAINED_WEIGHTS_REJECTED",
-                False,
-                f"train_label_cutoff_utc ({iso_utc(train_dt)}) >= scheduled_start_utc ({iso_utc(ref_dt)})",
-            )
-        return _rec(
-            "UNVERIFIED_OPEN_TIMING",
-            False,
-            "Historical sportsbook open quote lacks observed publication timestamp; descriptive simulation only (excluded from validated profitability)",
-        )
+    # Always reject known future information, even in a descriptive benchmark.
+    # Kickoff is only an upper bound when a snapshot timestamp is unavailable.
+    upper = dec_dt or sched_dt
+    if upper is not None:
+        for name, cutoff in (("training", train_dt), ("calibration", cal_dt)):
+            if cutoff is not None and cutoff >= upper:
+                return _rec(
+                    "LATER_TRAINED_WEIGHTS_REJECTED", False,
+                    f"{name} cutoff ({iso_utc(cutoff)}) must precede {iso_utc(upper)}",
+                )
+        for name, available in (("feature", feat_dt), ("opening input", opening_dt)):
+            if available is not None and (available > upper or available == sched_dt):
+                return _rec(
+                    "FEATURE_AFTER_DECISION_REJECTED", False,
+                    f"{name} ({iso_utc(available)}) outside pregame limit {iso_utc(upper)}",
+                )
 
-    # 4. Later-trained weights or post-decision calibration cutoff -> REJECTED.
-    if dec_dt is not None:
-        if train_dt is not None and train_dt >= dec_dt:
-            return _rec(
-                "LATER_TRAINED_WEIGHTS_REJECTED",
-                False,
-                f"train_label_cutoff_utc ({iso_utc(train_dt)}) >= decision_timestamp_utc ({iso_utc(dec_dt)})",
-            )
-        if cal_dt is not None and cal_dt >= dec_dt:
-            return _rec(
-                "LATER_TRAINED_WEIGHTS_REJECTED",
-                False,
-                f"calibration_cutoff_utc ({iso_utc(cal_dt)}) >= decision_timestamp_utc ({iso_utc(dec_dt)})",
-            )
-
-    # 5. Later features -> REJECTED.
-    if dec_dt is not None and feat_dt is not None and feat_dt > dec_dt:
-        return _rec(
-            "FEATURE_AFTER_DECISION_REJECTED",
-            False,
-            f"max_feature_availability_utc ({iso_utc(feat_dt)}) > decision_timestamp_utc ({iso_utc(dec_dt)})",
-        )
-
-    # 6. Same-day ordering violation -> REJECTED.
     if same_day_feature_unverified:
         return _rec(
             "SAME_DAY_ORDERING_VIOLATION",
@@ -270,7 +305,6 @@ def validate_decision_time(
             "Feature relies on same-day games without verified completion timestamp < decision_timestamp_utc",
         )
 
-    # 7. Data revised after decision time -> UNVERIFIED.
     if data_revised_after_decision:
         return _rec(
             "REVISED_DATA_UNVERIFIED",
@@ -278,7 +312,9 @@ def validate_decision_time(
             f"Input dataset ({revision_tag}) was revised after decision_timestamp_utc without immutable as-of snapshot",
         )
 
-    # 8. Unverified feature publication timestamp (e.g., 2025 nflverse_injuries date_modified=NULL, or opening-odds input at earlier horizon).
+    if quote_status != "QUOTE_TIMING_OK":
+        return _rec(quote_status, False, "Missing or invalid quote, observation or schedule timestamp")
+
     if feature_timing_unverified_reason:
         return _rec(
             "UNVERIFIED_FEATURE_TIMING",
@@ -286,28 +322,20 @@ def validate_decision_time(
             feature_timing_unverified_reason,
         )
 
-    # If model consumes opening-odds input whose publication timestamp isn't verified before decision_ts at an early horizon
-    if uses_opening_odds_input and price_regime in ("CONSENSUS_DLAB_T24H", "CONSENSUS_DLAB_T6H"):
+    if uses_opening_odds_input and opening_dt is None:
         return _rec(
             "UNVERIFIED_FEATURE_TIMING",
             False,
             f"Model {model_version} consumes undated opening odds; cannot prove opening odds existed by {price_regime}",
         )
 
-    # 9. Stale quote check on fixed timestamped horizons (quote must be <= dec_dt and within staleness_limit).
-    if price_regime != "SPORTSBOOK_CLOSE_SIM" and q_age is not None:
-        if q_age < -1e-6:
-            return _rec(
-                "POST_DECISION_QUOTE_REJECTED",
-                False,
-                f"quote_timestamp_utc ({iso_utc(quote_dt)}) is after decision_timestamp_utc ({iso_utc(dec_dt)})",
-            )
-        if q_age > staleness_limit:
-            return _rec(
-                "STALE_QUOTE_EXCLUDED",
-                False,
-                f"Quote age {q_age:.1f}m exceeds horizon limit {staleness_limit:.1f}m (last-known tick != executable quote)",
-            )
+    missing = [name for name, dt in (
+        ("train_label_cutoff_utc", train_dt),
+        ("max_feature_availability_utc", feat_dt),
+        ("calibration_cutoff_utc", cal_dt),
+    ) if dt is None]
+    if missing:
+        return _rec("UNVERIFIED_FEATURE_TIMING", False, "Missing or invalid " + ", ".join(missing))
 
     if price_regime == "SPORTSBOOK_CLOSE_SIM":
         return _rec("VERIFIED_PREGAME_CLOSE_SIM", True, None)

@@ -1,5 +1,7 @@
 # REPLAY-2025-02 — Pricing-Time Integrity Audit (`TIMING_AUDIT`)
 
+> **Superseded.** Read the [DEC-026 correction](REPLAY_2025_CORRECTION.md) before using these tables. The pricing and feature timestamps do not support the reported verification. The original historical results follow for audit purposes.
+
 **Generated (UTC):** `2026-12-24T01:42:06Z`  
 **Parent Directive:** [`control/REPLAY_2025_TIMING_REBUILD.md`](../REPLAY_2025_TIMING_REBUILD.md) (`REPLAY-2025-02`, commit `95d0b57`/`17c11f9`)  
 **Contract Implementation:** [`src/betting_analyst/replay_2025/timing_contract.py`](../../src/betting_analyst/replay_2025/timing_contract.py) & [`universe_and_prices.py`](../../src/betting_analyst/replay_2025/universe_and_prices.py) (`13/13` unit tests PASS across all 7 failure modes)  

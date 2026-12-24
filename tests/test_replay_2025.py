@@ -89,7 +89,9 @@ class TestReplay2025Integrity(unittest.TestCase):
             quote_source="dlab_v2/pregame_odds_line_movement",
             scheduled_start_utc="2025-11-16T18:00:00Z",
             quote_timestamp_utc="2025-11-15T16:30:00Z",  # 90m before T-24h decision (fresh!)
+            observation_timestamp_utc="2025-11-15T16:31:00Z",
             train_label_cutoff_utc="2025-11-12T05:00:00Z",
+            calibration_cutoff_utc="2025-11-13T05:00:00Z",
             max_feature_availability_utc="2025-11-12T05:00:00Z",
         )
         self.assertEqual(rec.timing_classification, "VERIFIED_DECISION_TIME")
@@ -203,6 +205,89 @@ class TestReplay2025Integrity(unittest.TestCase):
         )
         self.assertEqual(rec.timing_classification, "CLOSING_INPUT_CONTAMINATION_REJECTED")
         self.assertFalse(rec.validated_for_profitability)
+
+
+class TestReplayTimingEvidence(unittest.TestCase):
+    """Cases that appeared verified in DEC-026 despite invalid or missing evidence."""
+
+    def setUp(self) -> None:
+        self.row = dict(
+            sport="NFL", game_id="synthetic", model_version="test",
+            price_regime="CONSENSUS_DLAB_T24H", quote_source="synthetic",
+            scheduled_start_utc="2025-10-12T17:00:00Z",
+            quote_timestamp_utc="2025-10-11T16:59:00Z",
+            observation_timestamp_utc="2025-10-11T16:59:05Z",
+            train_label_cutoff_utc="2025-10-09T17:00:00Z",
+            calibration_cutoff_utc="2025-10-10T18:00:00Z",
+            max_feature_availability_utc="2025-10-10T17:00:00Z",
+        )
+
+    def test_missing_or_malformed_evidence_never_verified(self) -> None:
+        for field in (
+            "scheduled_start_utc", "quote_timestamp_utc", "observation_timestamp_utc",
+            "train_label_cutoff_utc", "calibration_cutoff_utc", "max_feature_availability_utc",
+        ):
+            for value in (None, "NaT", "bad", "2025-10-10", "2025-10-11T16:59:00"):
+                with self.subTest(field=field, value=value):
+                    rec = validate_decision_time(**{**self.row, field: value})
+                    self.assertFalse(rec.validated_for_profitability)
+                    self.assertIsNone(getattr(rec, field))
+
+    def test_observation_and_quote_ordering_at_subsecond_precision(self) -> None:
+        for kwargs, expected in (
+            ({"observation_timestamp_utc": "2025-10-11T17:00:00.000001Z"}, "LATE_OBSERVATION_REJECTED"),
+            ({"observation_timestamp_utc": "2025-10-11T16:58:59Z"}, "INVALID_OBSERVATION_REJECTED"),
+            ({"quote_timestamp_utc": "2025-10-11T17:00:00.001Z"}, "POST_DECISION_QUOTE_REJECTED"),
+            ({"quote_timestamp_utc": "2025-10-10T16:59:59.999999Z"}, "STALE_QUOTE_EXCLUDED"),
+            ({"calibration_cutoff_utc": "2025-10-11T17:00:00Z"}, "LATER_TRAINED_WEIGHTS_REJECTED"),
+            ({"decision_timestamp_override_utc": "2025-10-11T17:02:00Z"}, "INVALID_DECISION_REJECTED"),
+            ({"decision_timestamp_override_utc": "not-a-timestamp"}, "INVALID_DECISION_REJECTED"),
+            ({"max_quote_age_minutes": float("nan")}, "INVALID_STALENESS_LIMIT_REJECTED"),
+            ({"price_regime": "TYPO_T24H"}, "UNKNOWN_HORIZON_REJECTED"),
+        ):
+            with self.subTest(kwargs=kwargs):
+                rec = validate_decision_time(**{**self.row, **kwargs})
+                self.assertFalse(rec.validated_for_profitability)
+                self.assertEqual(rec.timing_classification, expected)
+        rec = validate_decision_time(**{**self.row, "observation_timestamp_utc": "2025-10-11T13:00:00-04:00"})
+        self.assertTrue(rec.validated_for_profitability)
+        self.assertEqual(rec.observation_timestamp_utc, "2025-10-11T17:00:00Z")
+
+    def test_snapshot_cannot_use_later_features_or_kickoff_as_quote(self) -> None:
+        for regime in ("SPORTSBOOK_CLOSE_SIM", "CONSENSUS_DLAB_PREGAME", "SPORTSBOOK_OPEN_SIM"):
+            with self.subTest(regime=regime):
+                quote = "2025-10-12T16:55:00Z"
+                row = {**self.row, "price_regime": regime, "quote_timestamp_utc": quote,
+                       "observation_timestamp_utc": quote}
+                valid = validate_decision_time(**row)
+                self.assertTrue(valid.validated_for_profitability)
+                self.assertEqual(valid.decision_timestamp_utc, quote)
+                later = validate_decision_time(**{**row, "max_feature_availability_utc": "2025-10-12T16:56:00Z"})
+                self.assertEqual(later.timing_classification, "FEATURE_AFTER_DECISION_REJECTED")
+                for ts in ("2025-10-12T17:00:00Z", "2025-10-12T17:01:00Z"):
+                    rec = validate_decision_time(**{**row, "quote_timestamp_utc": ts, "observation_timestamp_utc": ts})
+                    self.assertEqual(rec.timing_classification, "POST_START_QUOTE_REJECTED")
+                    self.assertFalse(rec.validated_for_profitability)
+                if regime != "SPORTSBOOK_OPEN_SIM":
+                    stale = validate_decision_time(**{**self.row, "price_regime": regime,
+                                                     "observation_timestamp_utc": self.row["quote_timestamp_utc"]})
+                    self.assertEqual(stale.timing_classification, "STALE_QUOTE_EXCLUDED")
+
+    def test_undated_close_is_descriptive_only(self) -> None:
+        rec = validate_decision_time(**{**self.row, "price_regime": "SPORTSBOOK_CLOSE_SIM",
+                                      "quote_timestamp_utc": None, "observation_timestamp_utc": None})
+        self.assertEqual(rec.timing_classification, "UNVERIFIED_CLOSE_TIMING")
+        self.assertFalse(rec.validated_for_profitability)
+        self.assertIsNone(rec.decision_timestamp_utc)
+
+    def test_market_input_needs_its_own_timestamp_even_near_start(self) -> None:
+        row = {**self.row, "price_regime": "CONSENSUS_DLAB_T5M", "quote_timestamp_utc": "2025-10-12T16:54:00Z",
+               "observation_timestamp_utc": "2025-10-12T16:54:10Z", "uses_opening_odds_input": True}
+        self.assertEqual(validate_decision_time(**row).timing_classification, "UNVERIFIED_FEATURE_TIMING")
+        late = validate_decision_time(**row, opening_input_timestamp_utc="2025-10-12T16:56:00Z")
+        self.assertEqual(late.timing_classification, "FEATURE_AFTER_DECISION_REJECTED")
+        early = validate_decision_time(**row, opening_input_timestamp_utc="2025-10-11T16:00:00Z")
+        self.assertTrue(early.validated_for_profitability)
 
 
 if __name__ == "__main__":

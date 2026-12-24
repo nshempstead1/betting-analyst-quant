@@ -1,17 +1,8 @@
-"""OS-Isolated (`antigravity-research`) Antigravity V4.2 Chronological Training & CY 2025 Replay Runner.
+"""Chronological V4.2 historical reconstruction, isolated from the original run.
 
-Strict Integrity & Isolation Guarantees (`REPLAY-2025-02`):
-1. Runs strictly as OS user `antigravity-research` (zero read access to protected holdout or peer outputs).
-2. Strict chronological expanding-window walk-forward (`train_date < block_start_date`, zero same-day overlap).
-3. Nested pre-2025 development/selection (`2024` season) selects epistemic-uncertainty shrinkage `z`
-   BEFORE evaluating Calendar Year 2025 (`2025-01-01..2025-12-31`, labeled `HISTORICAL_DEVELOPMENT_EVIDENCE`).
-4. Records auditable Decision-Time timestamps on EVERY forecast row:
-   - `train_label_cutoff_utc` (`train_max_date + 07:00Z`, after all prior-day games finished)
-   - `max_feature_availability_utc` (`game_date - 1d + 07:00Z` for strictly prior-day causal features;
-     flagged `UNVERIFIED_INJURY_TS` for 2025 NFL `enhanced` where `nflverse_injuries.date_modified` is null)
-   - `calibration_cutoff_utc` (`train_label_cutoff_utc`)
-   - `input_release_id` (`raw_v2_*`)
-5. Exports machine-verified `TrainingReceipt` JSONs and V4.2 CY 2025 forecast Parquets + dev-window diagnostics.
+Training dates are auditable at day resolution only. These exports cannot
+establish availability at an intraday price. Keep timestamp fields missing
+until the underlying source revisions have actual publication evidence.
 """
 
 from __future__ import annotations
@@ -21,7 +12,7 @@ import os
 import pathlib
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -40,27 +31,27 @@ from betting_analyst.antigravity_v4.engine_v42 import (
 from betting_analyst.antigravity_v4.feature_builders_v42 import build_v42_dataset
 from betting_analyst.utilization_receipts import DatasetAccessTracker
 
-OUT_ROOT = pathlib.Path("/opt/quant-lab-v2/workspaces/antigravity/independent-v4/v42_replay_2025")
+OUT_ROOT = pathlib.Path("/opt/quant-lab-v2/workspaces/antigravity/independent-v4/v42_replay_2025_v3")
 SPORTS_ALL = ["NFL", "NBA", "NHL", "NCAAB", "NCAAF"]
 
 
-def _prior_day_avail_utc(gdate_str: str) -> str:
-    """Strictly conservative availability timestamp for prior-day (`< game_date`) box/PBP features:
-    all games on `game_date - 1` complete by `game_date 07:00:00Z` (02:00 AM ET next morning).
-    """
-    return f"{str(gdate_str)[:10]}T07:00:00Z"
+# Schedule files contain game conditions and starter identities. Either could
+# have been added after the simulated decision. Drop derived terms as well.
+UNVERIFIED_NFL_FIELDS = frozenset({
+    "wind_val", "temp_val", "is_dome", "wind_x_pass_rate", "h_qb_change", "a_qb_change",
+    "v42_nfl_is_dome", "v42_nfl_temp_f", "v42_nfl_wind_mph", "v42_nfl_is_windy", "v42_nfl_is_cold",
+})
 
 
-def _train_cutoff_utc(max_train_date: str) -> str:
-    dt = datetime.strptime(str(max_train_date)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc) + timedelta(days=1)
-    return dt.strftime("%Y-%m-%dT07:00:00Z")
+def replay_features(sport, features):
+    return [c for c in features if sport != "NFL" or c not in UNVERIFIED_NFL_FIELDS]
 
 
 def run_sport_v42(sport: str, *, fast_mode: bool = False, variant: str = "v4.2") -> Dict[str, Any]:
     t0 = time.time()
     sp = sport.upper()
     is_v42d = variant == "v4.2d"
-    tag = "v4.2d" if is_v42d else "v4.2"
+    tag = "v4.2d_r1" if is_v42d else "v4.2_r1"
     prefix_fn = "v42d" if is_v42d else "v42"
     tracker = DatasetAccessTracker(
         allowed_data_classes=("RAW_EVENT", "RAW_BOX_STATS", "ROSTER_AVAILABILITY", "SCHEDULE_VENUE", "EXTERNAL_RATING_PIT")
@@ -68,9 +59,9 @@ def run_sport_v42(sport: str, *, fast_mode: bool = False, variant: str = "v4.2")
     bundle = build_v42_dataset(sp, tracker, include_sharp_ridge=not is_v42d)
     df = bundle["df"].sort_values(["game_date", "game_id"]).reset_index(drop=True)
     acc_sum = tracker.summary()
-    rw_rel_used = acc_sum.get("release_ids", {}).get("raw_warehouse", "raw_v2_20261223T123039Z_814111")
-    fund_feats: List[str] = list(bundle["fundamental_features"])
-    enh_feats: List[str] = list(bundle["enhanced_features"])
+    rw_rel_used = acc_sum.get("release_ids", {}).get("raw_warehouse")
+    fund_feats: List[str] = replay_features(sp, bundle["fundamental_features"])
+    enh_feats: List[str] = replay_features(sp, bundle["enhanced_features"])
     has_enh = set(enh_feats) != set(fund_feats)
     has_open = "open_p_home" in df.columns and df["open_p_home"].notna().sum() >= 200
 
@@ -109,7 +100,6 @@ def run_sport_v42(sport: str, *, fast_mode: bool = False, variant: str = "v4.2")
         m_tr = tr_df["actual_margin"].values.astype(float)
         t_tr = tr_df["actual_total"].values.astype(float)
         d_tr = tr_df["game_date"].astype(str).tolist()
-        tr_cut_utc = _train_cutoff_utc(max_tr_d)
 
         base = pd.DataFrame({
             "agent": "antigravity",
@@ -122,9 +112,10 @@ def run_sport_v42(sport: str, *, fast_mode: bool = False, variant: str = "v4.2")
             "actual_margin": te_df["actual_margin"].astype(float).values,
             "actual_total": te_df["actual_total"].astype(float).values,
             "train_cutoff_date": max_tr_d,
-            "train_label_cutoff_utc": tr_cut_utc,
-            "calibration_cutoff_utc": tr_cut_utc,
-            "max_feature_availability_utc": [_prior_day_avail_utc(d) for d in te_df["game_date"].astype(str)],
+            "train_label_cutoff_utc": None,
+            "calibration_cutoff_utc": None,
+            "max_feature_availability_utc": None,
+            "timing_provenance": "DATE_ONLY_RECONSTRUCTION",
             "input_release": rw_rel_used,
         })
 
@@ -138,7 +129,7 @@ def run_sport_v42(sport: str, *, fast_mode: bool = False, variant: str = "v4.2")
         fa["model_family"] = "FUNDAMENTAL"
         fa["uses_opening_odds_input"] = False
         fa["uses_closing_odds_input"] = False
-        fa["feature_timing_note"] = "STRICTLY_PRIOR_DAY_CAUSAL"
+        fa["feature_timing_note"] = "DATE_ONLY_RECONSTRUCTION"
         for k in ("p_home", "p_uncal", "p_pillar_std", "pred_margin", "pred_margin_sigma", "margin_df", "pred_total", "pred_total_sigma", "total_df"):
             fa[k] = o_fund[k]
         out_frames[mv_fund].append(fa)
@@ -235,9 +226,9 @@ def run_sport_v42(sport: str, *, fast_mode: bool = False, variant: str = "v4.2")
     receipt = {
         "schema_version": f"{tag}_training_receipt",
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "agent": "antigravity", "execution_os_user": os.environ.get("USER", "antigravity-research"),
+        "agent": "antigravity", "execution_os_user": os.environ.get("USER"),
         "sport": sp, "model_version": tag,
-        "n_training_games_total": int(len(df)),
+        "n_dataset_games": int(len(df)),
         "n_cy2025_games": int(len(all_cy25_parts[0])) if all_cy25_parts else 0,
         "fundamental_features": fund_feats, "enhanced_features": enh_feats,
         "dataset_access": acc_sum, "metrics": summary["models"],

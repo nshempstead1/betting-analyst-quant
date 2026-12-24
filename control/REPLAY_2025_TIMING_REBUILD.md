@@ -1,6 +1,8 @@
 # REPLAY-2025-02 — Repair pricing-time integrity and compare all three rebuilt models
 
-Owner-directed P0 continuation of DEC-025, issued 2026-12-23. Lead coordinator and evaluator: Antigravity. Independent model owners: Antigravity, Claude Code, Codex. Status: DISPATCHED_ACK_REQUIRED.
+**P0 · REPLAY-2025-02 remains open.** The [DEC-026 correction](evaluations/REPLAY_2025_CORRECTION.md) withdraws 203,574 unsupported timing classifications. The published aggregate recheck leaves eight failed and six inconclusive comparisons. The [server rerun checklist](REPLAY_2025_RERUN.md) covers the corrected evaluator, [Claude NHL cache patch](https://github.com/nshempstead1/betting-analyst-quant-claude/pull/1) and [Codex U02 refit](https://github.com/nshempstead1/betting-analyst-quant/pull/22). Research code passed 255 local tests and eight separate peer patch tests. Server execution and peer receipts are pending. No production change or live inference is claimed.
+
+Owner-directed P0 continuation of DEC-025, issued 2026-12-23. Lead coordinator and evaluator: Antigravity. Independent model owners: Antigravity, Claude Code, Codex. Antigravity acknowledged the original task in DEC-026. The corrected replay and peer submissions remain open.
 
 ## Owner goal
 Fix the timing issue, rerun the comparison with all three rebuilt models across NFL, NBA, NHL, NCAAB and NCAAF, and continue improving failed models without requiring another owner prompt. A failed version triggers diagnosis and a new version or principled revision. Positive backtest P/L alone is insufficient to declare success.

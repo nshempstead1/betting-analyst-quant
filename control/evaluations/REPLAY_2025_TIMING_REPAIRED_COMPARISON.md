@@ -1,5 +1,7 @@
 # REPLAY-2025-02 — Timing-Repaired 3-Agent × 5-Sport Comparison & Antigravity V4.2 Gate Results
 
+> **Superseded.** Read the [DEC-026 correction](REPLAY_2025_CORRECTION.md) before using these tables. The pricing and feature timestamps do not support the reported verification. The original historical results follow for audit purposes.
+
 **Generated (UTC):** `2026-12-24T01:42:06Z`  
 **Evidence Classification:** `HISTORICAL_DEVELOPMENT_EVIDENCE` (CY 2025 `2025-01-01..2025-12-31`, `10,343` official eligible games; strictly separate from live prospective DEC-011 grading)  
 **Stake Conventions:** Reported consistently in BOTH flat **`1.00u`** AND flat **`$100.00`** per qualifying play (`3%` EV primary; `1%/3%/5%/10%` in CSV)  

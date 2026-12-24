@@ -9,8 +9,8 @@ Strict Integrity Rules:
 5. Strictly isolates pricing regimes:
    - `SPORTSBOOK_OPEN_SIM` (DraftKings/ESPN historical opening quotes: NBA, NHL, NCAAB, NCAAF)
    - `SPORTSBOOK_CLOSE_SIM` (DraftKings/ESPN closing quotes + nflverse NFL closing quotes)
-   - `CONSENSUS_DLAB_T24H` / `T60M` / `T5M` (Discovery Lab v2 verified pregame line movement: NFL 2025)
-   - `CONSENSUS_DLAB_PREGAME` (Discovery Lab v2 verified pregame Consensus snapshot: all 5 sports)
+   - Discovery Lab Consensus at fixed horizons or last pregame update. An update
+     timestamp alone does not establish when a quote was observed.
    - `POLYMARKET_US_2025`: explicitly marked `UNAVAILABLE` (zero 2025 CLOB order-book data exists).
 6. Excludes `sportsdataio_trial/` completely (scrambled trial data forbidden).
 """
@@ -18,19 +18,19 @@ Strict Integrity Rules:
 from __future__ import annotations
 
 import json
-import math
 import pathlib
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
-import polars as pl
 
 from betting_analyst.replay_2025.timing_contract import (
     HORIZON_LEAD_MINUTES,
     HORIZON_MAX_STALENESS_MINUTES,
+    classify_quote_timing,
     compute_decision_timestamp,
     iso_utc,
     parse_utc,
@@ -44,18 +44,31 @@ CLAUDE_NHL_BOX = pathlib.Path("/opt/quant-lab-v2/workspaces/claude/independent-v
 
 CY_START = "2025-01-01"
 CY_END = "2025-12-31"
+PRICE_TIMING_VERSION = "source_timestamps_v2"
 
 
-def _et_date_time_to_utc(gdate: str, hhmm: str) -> str:
-    """Convert Eastern local date+HH:MM (e.g. nflverse gametime) to exact UTC ISO-8601."""
-    clean_t = str(hhmm or "13:00").strip()[:5]
-    if len(clean_t) != 5 or ":" not in clean_t:
-        clean_t = "13:00"
+def _et_date_time_to_utc(gdate: str, hhmm: Any) -> Optional[str]:
+    """Use the documented Eastern timezone only for unzoned local schedule fields."""
+    raw = f"{gdate}T{str(hhmm).strip()}"
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?", raw):
+        return None
     try:
-        dt_local = datetime.strptime(f"{gdate} {clean_t}", "%Y-%m-%d %H:%M").replace(tzinfo=ET_TZ)
-        return dt_local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
-        return f"{gdate}T18:00:00Z"
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ET_TZ)
+        # Neither an ambiguous nor a nonexistent local time identifies one instant.
+        if dt.utcoffset() != dt.replace(fold=1).utcoffset():
+            return None
+    return iso_utc(dt.astimezone(timezone.utc))
+
+
+def _espn_start(value: Any) -> Optional[str]:
+    raw = str(value).strip()
+    if len(raw) < 16 or raw[10] not in ("T", " "):
+        return None
+    return _et_date_time_to_utc(raw[:10], raw[11:])
 
 
 def american_to_decimal(odds: Any) -> Optional[float]:
@@ -135,9 +148,7 @@ def build_canonical_2025_universe() -> Tuple[pd.DataFrame, pd.DataFrame, Dict[st
             nfl_tot += 1
             gid = str(r["game_id"])
             gdate = str(r["gameday"])[:10]
-            gt = str(r.get("gametime") or "13:00")
-            # REPLAY-2025-02 FIX: nflverse gametime is America/New_York local time, NOT UTC!
-            sched_utc = _et_date_time_to_utc(gdate, gt)
+            sched_utc = _et_date_time_to_utc(gdate, r.get("gametime"))
             hs, aws = r.get("home_score"), r.get("away_score")
             if pd.isna(hs) or pd.isna(aws):
                 excl.append({"sport": "NFL", "game_id": gid, "game_date": gdate, "reason": "UNCOMPLETED_OR_MISSING_SCORE"})
@@ -146,7 +157,7 @@ def build_canonical_2025_universe() -> Tuple[pd.DataFrame, pd.DataFrame, Dict[st
             sea = int(r["season"])
             nfl_elig += 1
             rows.append({
-                "sport": "NFL", "game_id": gid, "alt_id": str(r.get("old_game_id") or gid),
+                "sport": "NFL", "game_id": gid, "alt_id": str(r["old_game_id"]) if pd.notna(r.get("old_game_id")) else gid,
                 "game_date": gdate, "scheduled_start_utc": sched_utc,
                 "calendar_month": gdate[:7], "season": sea, "season_label": _season_label("NFL", sea, gdate),
                 "home_team": str(r["home_team"]).strip().upper(),
@@ -189,9 +200,7 @@ def build_canonical_2025_universe() -> Tuple[pd.DataFrame, pd.DataFrame, Dict[st
                 continue
             gdate = str(h0["_gd"])
             sea = int(h0["season"])
-            st_raw = str(h0.get("game_date_time") or "")
-            # REPLAY-2025-02 FIX: sdv_espn_team_box game_date_time is America/New_York local time, NOT UTC!
-            sched_utc = _et_date_time_to_utc(st_raw[:10], st_raw[11:16]) if len(st_raw) >= 16 else f"{gdate}T23:00:00Z"
+            sched_utc = _espn_start(h0.get("game_date_time"))
             hs_f, as_f = float(hs), float(aws)
             nba_elig += 1
             rows.append({
@@ -246,7 +255,7 @@ def build_canonical_2025_universe() -> Tuple[pd.DataFrame, pd.DataFrame, Dict[st
             nhl_elig += 1
             rows.append({
                 "sport": "NHL", "game_id": gid_s, "alt_id": mp_alt,
-                "game_date": gdate, "scheduled_start_utc": str(g.get("start_utc") or f"{gdate}T23:00:00Z"),
+                "game_date": gdate, "scheduled_start_utc": iso_utc(parse_utc(g.get("start_utc"))),
                 "calendar_month": gdate[:7], "season": sea_end, "season_label": _season_label("NHL", sea_end, gdate),
                 "home_team": str(ht_obj.get("abbr") or g.get("home") or "").strip().upper(),
                 "away_team": str(at_obj.get("abbr") or g.get("away") or "").strip().upper(),
@@ -287,9 +296,7 @@ def build_canonical_2025_universe() -> Tuple[pd.DataFrame, pd.DataFrame, Dict[st
                 continue
             gdate = str(h0["_gd"])
             sea = int(h0["season"])
-            st_raw = str(h0.get("game_date_time") or "")
-            # REPLAY-2025-02 FIX: sdv_espn_team_box game_date_time is America/New_York local time, NOT UTC!
-            sched_utc = _et_date_time_to_utc(st_raw[:10], st_raw[11:16]) if len(st_raw) >= 16 else f"{gdate}T23:00:00Z"
+            sched_utc = _espn_start(h0.get("game_date_time"))
             hs_f, as_f = float(hs), float(aws)
             cbb_elig += 1
             rows.append({
@@ -337,8 +344,7 @@ def build_canonical_2025_universe() -> Tuple[pd.DataFrame, pd.DataFrame, Dict[st
                 continue
             hs_f, as_f = float(hs), float(aws)
             sea = int(r["season"])
-            st_raw = str(r.get(dt_col) or f"{gdate}T19:00:00Z")
-            sched_utc = st_raw[:19].replace(" ", "T") + "Z" if len(st_raw) >= 19 else f"{gdate}T19:00:00Z"
+            sched_utc = iso_utc(parse_utc(r.get(dt_col)))
             cfb_elig += 1
             rows.append({
                 "sport": "NCAAF", "game_id": gid_s, "alt_id": gid_s,
@@ -399,6 +405,32 @@ def _extract_book_quote(odds_list: Any, which: str) -> Dict[str, Optional[float]
     return out
 
 
+def _price_time_fields(
+    regime: str, start: Any, quote: Any = None, observation: Any = None,
+) -> Dict[str, Any]:
+    """Never infer a publication or observation from the game start or one another."""
+    scheduled = parse_utc(start)
+    published = parse_utc(quote)
+    observed = parse_utc(observation)
+    decision = compute_decision_timestamp(
+        price_regime=regime, scheduled_start_utc=scheduled, quote_timestamp_utc=published,
+    )
+    status = classify_quote_timing(
+        price_regime=regime, scheduled_start_utc=scheduled,
+        quote_timestamp_utc=published, observation_timestamp_utc=observed,
+    )
+    return {
+        "price_timing_version": PRICE_TIMING_VERSION,
+        "scheduled_start_utc": iso_utc(scheduled),
+        "quote_timestamp_utc": iso_utc(published),
+        "observation_timestamp_utc": iso_utc(observed),
+        "decision_timestamp_utc": iso_utc(decision),
+        "minutes_before_start": (scheduled - published).total_seconds() / 60 if scheduled and published else None,
+        "quote_age_minutes": (decision - published).total_seconds() / 60 if decision and published else None,
+        "quote_timing_status": status,
+    }
+
+
 def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """Attach strictly isolated, timing-audited historical pricing regimes to the canonical 2025 universe.
 
@@ -406,17 +438,9 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
     - `scheduled_start_utc`, `quote_timestamp_utc`, `observation_timestamp_utc`, `decision_timestamp_utc`
     - `minutes_before_start`, `quote_age_minutes`, `revision_tag`, `quote_timing_status`
 
-    Strict REPLAY-2025-02 classifications:
-    - `SPORTSBOOK_OPEN_SIM`: DraftKings/ESPN historical opening quotes lack observed publication timestamps
-      (`quote_timestamp_utc = None`) -> explicitly classified `UNVERIFIED_OPEN_TIMING` (descriptive only,
-      EXCLUDED from validated profitability claims).
-    - `SPORTSBOOK_CLOSE_SIM`: Closing snapshot at scheduled start -> `VERIFIED_PREGAME_CLOSE_SIM`.
-    - `CONSENSUS_DLAB_T24H` / `T6H` / `T60M` / `T15M` / `T5M`: Discovery Lab v2 verified-timestamp Consensus
-      line movements (`updated_utc <= decision_timestamp_utc < scheduled_start_utc`). Quotes older than
-      `HORIZON_MAX_STALENESS_MINUTES[regime]` are explicitly tagged `STALE_QUOTE_EXCLUDED` rather than treated
-      as fresh execution quotes.
-    - `CONSENSUS_DLAB_PREGAME`: Discovery Lab v2 verified pregame Consensus snapshot (`minutes_before_start > 0`).
-    - `POLYMARKET_US_2025`: explicitly `UNAVAILABLE` (zero 2025 CLOB order-book snapshots exist).
+    Cached book lines without quote times are descriptive, including closing lines.
+    Discovery Lab updated_utc is a provider timestamp. A separate observation is
+    required for quote timing to pass. The evaluator must also validate the model.
     """
     price_rows: List[Dict[str, Any]] = []
     dlab_manifest_path = DLAB_ROOT / "manifests" / "active_manifest.json"
@@ -429,6 +453,7 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
         "discovery_lab_release_id": dlab_release_id,
         "staleness_limits_minutes": dict(HORIZON_MAX_STALENESS_MINUTES),
         "by_sport_regime": {},
+        "source_exclusions": {},
         "timing_status_counts": {},
     }
 
@@ -454,34 +479,19 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
             odds_list = by_key.get(gid) or by_key.get(alt)
             if not odds_list:
                 continue
-            sched_s = str(g["scheduled_start_utc"])
             for which, reg in (("open", "SPORTSBOOK_OPEN_SIM"), ("close", "SPORTSBOOK_CLOSE_SIM")):
                 q = _extract_book_quote(odds_list, which)
                 if any(q[k] is not None for k in ("ml_home", "spread_home", "total_line")):
-                    if reg == "SPORTSBOOK_OPEN_SIM":
-                        q_ts = None
-                        dec_ts = None
-                        mbs = None
-                        q_age = None
-                        q_status = "UNVERIFIED_OPEN_TIMING"
-                    else:
-                        q_ts = sched_s
-                        dec_ts = sched_s
-                        mbs = 0.0
-                        q_age = 0.0
-                        q_status = "VERIFIED_PREGAME_CLOSE_SIM"
+                    source = odds_list[0][which]
                     price_rows.append({
                         "sport": sp, "game_id": gid, "game_date": g["game_date"],
-                        "scheduled_start_utc": sched_s,
                         "price_regime": reg,
                         "quote_source": f"past_close_odds_{sp.lower()}.jsonl ({which})",
-                        "quote_timestamp_utc": q_ts,
-                        "observation_timestamp_utc": q_ts,
-                        "decision_timestamp_utc": dec_ts,
-                        "minutes_before_start": mbs,
-                        "quote_age_minutes": q_age,
-                        "revision_tag": "historical_book_snapshot_no_open_ts" if which == "open" else "historical_book_close",
-                        "quote_timing_status": q_status,
+                        "revision_tag": f"historical_book_{which}",
+                        **_price_time_fields(
+                            reg, g["scheduled_start_utc"], source.get("quote_timestamp_utc"),
+                            source.get("observation_timestamp_utc"),
+                        ),
                         **q,
                     })
 
@@ -503,28 +513,23 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
             tot_l = float(nr["market_total"]) if pd.notna(nr.get("market_total")) else None
             ov_o = float(nr["over_odds"]) if pd.notna(nr.get("over_odds")) else None
             un_o = float(nr["under_odds"]) if pd.notna(nr.get("under_odds")) else None
-            sched_s = str(g["scheduled_start_utc"])
             if any(v is not None for v in (ml_h, sp_h, tot_l)):
                 price_rows.append({
                     "sport": "NFL", "game_id": gid, "game_date": g["game_date"],
-                    "scheduled_start_utc": sched_s,
                     "price_regime": "SPORTSBOOK_CLOSE_SIM",
                     "quote_source": "nflverse_schedules_close",
-                    "quote_timestamp_utc": sched_s,
-                    "observation_timestamp_utc": sched_s,
-                    "decision_timestamp_utc": sched_s,
-                    "minutes_before_start": 0.0,
-                    "quote_age_minutes": 0.0,
                     "revision_tag": "nflverse_closing_line",
-                    "quote_timing_status": "VERIFIED_PREGAME_CLOSE_SIM",
+                    **_price_time_fields(
+                        "SPORTSBOOK_CLOSE_SIM", g["scheduled_start_utc"],
+                        nr.get("close_quote_timestamp_utc"), nr.get("close_observation_timestamp_utc"),
+                    ),
                     "ml_home": ml_h, "ml_away": ml_a,
                     "p_home_novig": american_pair_to_novig(ml_h, ml_a),
                     "spread_home": sp_h, "spread_home_odds": sp_ho, "spread_away_odds": sp_ao,
                     "total_line": tot_l, "over_odds": ov_o, "under_odds": un_o,
                 })
 
-    # ---- C. Discovery Lab v2 Verified Pregame Consensus Horizons (All Available Sports) ----
-    import re
+    # ---- C. Discovery Lab consensus horizons ----
 
     def _clean_college(s: str) -> str:
         t = re.sub(r"[^A-Z0-9 ]+", " ", str(s or "").upper()).strip()
@@ -532,7 +537,7 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
         t = re.sub(r"\s+", " ", t)
         return t
 
-    u_lookup: Dict[Tuple[str, str, str, str], Tuple[str, str]] = {}
+    u_lookup: Dict[Tuple[str, str, str, str], Optional[Tuple[str, str]]] = {}
     u_by_sport_date: Dict[Tuple[str, str], List[Tuple[str, str, str, str]]] = {}
     for _, g in univ.iterrows():
         sp_g = str(g["sport"])
@@ -540,7 +545,8 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
         ht_g = str(g["home_team"])
         at_g = str(g["away_team"])
         val = (str(g["game_id"]), str(g["scheduled_start_utc"]))
-        u_lookup[(sp_g, gd_g, ht_g, at_g)] = val
+        key = (sp_g, gd_g, ht_g, at_g)
+        u_lookup[key] = val if key not in u_lookup else None
         u_by_sport_date.setdefault((sp_g, gd_g), []).append((_clean_college(ht_g), _clean_college(at_g), val[0], val[1]))
 
     TEAM_ALIAS_DLAB = {
@@ -555,17 +561,19 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
 
     def _match_dlab_game(sp: str, day_et: str, raw_h: str, raw_a: str) -> Optional[Tuple[str, str]]:
         nh, na = _norm_tm(sp, raw_h), _norm_tm(sp, raw_a)
-        hit = u_lookup.get((sp, day_et, nh, na))
-        if hit is not None:
-            return hit
+        key = (sp, day_et, nh, na)
+        if key in u_lookup:
+            return u_lookup[key]
         if sp not in ("NCAAB", "NCAAF"):
             return None
         # Strict 1-to-1 school+mascot prefix matcher on exact game_date (never matches ambiguous pairs)
         ch, ca = _clean_college(raw_h), _clean_college(raw_a)
+        if not ch or not ca:
+            return None
         cands = []
         for uh, ua, gid, sched in u_by_sport_date.get((sp, day_et), []):
-            h_ok = (ch == uh) or ch.startswith(uh + " ") or (len(uh) >= 5 and uh.startswith(ch.split()[0] + " ") and ch.startswith(uh[:5]))
-            a_ok = (ca == ua) or ca.startswith(ua + " ") or (len(ua) >= 5 and ua.startswith(ca.split()[0] + " ") and ca.startswith(ua[:5]))
+            h_ok = (ch == uh) or ch.startswith(uh + " ")
+            a_ok = (ca == ua) or ca.startswith(ua + " ")
             if h_ok and a_ok:
                 cands.append((gid, sched))
         if len(cands) == 1:
@@ -576,26 +584,13 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
         sp: str,
         ugid: str,
         day_et: str,
-        sched_utc_s: str,
         reg: str,
         q_src: str,
         r: pd.Series,
     ) -> Dict[str, Any]:
-        q_dt = parse_utc(r.get("updated_utc"))
-        s_dt = parse_utc(r.get("date_time_utc")) or parse_utc(sched_utc_s)
-        dec_dt = compute_decision_timestamp(price_regime=reg, scheduled_start_utc=s_dt, quote_timestamp_utc=q_dt)
-        mbs_val = round((s_dt - q_dt).total_seconds() / 60.0, 2) if (s_dt and q_dt) else None
-        q_age_val = round((dec_dt - q_dt).total_seconds() / 60.0, 2) if (dec_dt and q_dt) else None
-        limit_m = HORIZON_MAX_STALENESS_MINUTES.get(reg, 60.0)
-        if mbs_val is None or mbs_val <= 0:
-            q_status = "POST_START_QUOTE_REJECTED"
-        elif q_age_val is not None and q_age_val < -1e-6:
-            q_status = "POST_DECISION_QUOTE_REJECTED"
-        elif q_age_val is not None and q_age_val > limit_m:
-            q_status = "STALE_QUOTE_EXCLUDED"
-        else:
-            q_status = "VERIFIED_DECISION_TIME"
-
+        timing = _price_time_fields(
+            reg, r.get("date_time_utc"), r.get("updated_utc"), r.get("observation_timestamp_utc"),
+        )
         ml_h = float(r["home_moneyline"]) if pd.notna(r.get("home_moneyline")) else None
         ml_a = float(r["away_moneyline"]) if pd.notna(r.get("away_moneyline")) else None
         sp_h = float(r["home_point_spread"]) if pd.notna(r.get("home_point_spread")) else None
@@ -606,86 +601,75 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
         un_o = float(r["under_payout"]) if pd.notna(r.get("under_payout")) else None
         return {
             "sport": sp, "game_id": ugid, "game_date": day_et,
-            "scheduled_start_utc": iso_utc(s_dt),
             "price_regime": reg,
             "quote_source": q_src,
-            "quote_timestamp_utc": iso_utc(q_dt),
-            "observation_timestamp_utc": iso_utc(q_dt),
-            "decision_timestamp_utc": iso_utc(dec_dt),
-            "minutes_before_start": mbs_val,
-            "quote_age_minutes": q_age_val,
             "revision_tag": dlab_release_id,
-            "quote_timing_status": q_status,
+            "source_created_utc": iso_utc(parse_utc(r.get("created_utc"))),
+            **timing,
             "ml_home": ml_h, "ml_away": ml_a,
             "p_home_novig": american_pair_to_novig(ml_h, ml_a),
             "spread_home": sp_h, "spread_home_odds": sp_ho, "spread_away_odds": sp_ao,
             "total_line": tot_l, "over_odds": ov_o, "under_odds": un_o,
         }
 
-    # C1. Multi-sport Discovery Lab v2 line movements -> exact T-24h, T-6h, T-60m, T-15m, T-5m ticks!
-    for sp, sea in (("NFL", 2025), ("NBA", 2026), ("NHL", 2026), ("NCAAF", 2025), ("NCAAB", 2026)):
-        lm_path = DLAB_ROOT / f"normalized/odds_pregame/sport={sp}/season={sea}/pregame_odds_line_movement.parquet"
-        if not lm_path.exists():
-            continue
-        lm = pd.read_parquet(lm_path)
-        lm = lm[(lm["sportsbook"].astype(str) == "Consensus") & (pd.to_numeric(lm["minutes_before_start"], errors="coerce") > 0)].copy()
-        if len(lm) == 0:
-            continue
-        t_utc = pd.to_datetime(lm["date_time_utc"], utc=True, errors="coerce")
-        lm["_day_et"] = t_utc.dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
-        lm = lm[(lm["_day_et"] >= CY_START) & (lm["_day_et"] <= CY_END)].copy()
-        if len(lm) == 0:
-            continue
-        matched = [_match_dlab_game(sp, d, h, a) for d, h, a in zip(lm["_day_et"], lm["home_team"], lm["away_team"])]
-        lm["_ugid"] = [m[0] if m else None for m in matched]
-        lm["_usched"] = [m[1] if m else None for m in matched]
-        lm = lm[lm["_ugid"].notna()].sort_values("updated_utc")
+    def _prepare_ticks(paths: List[pathlib.Path], sp: str) -> pd.DataFrame:
+        """Compare actual UTC instants, never provider-rounded minutes or string sort order."""
+        ticks = pd.concat([pd.read_parquet(path) for path in paths], ignore_index=True)
+        ticks = ticks.loc[ticks["sportsbook"] == "Consensus"].copy()
+        exclusions = coverage["source_exclusions"][f"{sp}|{paths[0].stem}"] = {}
+        for source, dest in (("date_time_utc", "_start"), ("updated_utc", "_quote")):
+            if source not in ticks:
+                ticks[source] = None
+            ticks[dest] = pd.to_datetime(ticks[source].map(parse_utc), utc=True, errors="coerce")
+        missing = ticks["_start"].isna() | ticks["_quote"].isna()
+        late = ticks["_quote"] >= ticks["_start"]
+        exclusions["missing_or_invalid_time"] = int(missing.sum())
+        exclusions["post_start"] = int(late.sum())
+        ticks = ticks.loc[~missing & ~late].copy()
+        ticks["_day_et"] = ticks["_start"].dt.tz_convert(ET_TZ).dt.strftime("%Y-%m-%d")
+        ticks = ticks.loc[ticks["_day_et"].between(CY_START, CY_END)].copy()
+        matched = [_match_dlab_game(sp, d, h, a) for d, h, a in
+                   zip(ticks["_day_et"], ticks["home_team"], ticks["away_team"])]
+        ticks["_ugid"] = [m[0] if m else None for m in matched]
+        # Do not silently move a decision horizon if the two schedules disagree.
+        canonical = pd.to_datetime([m[1] if m else None for m in matched], errors="coerce", utc=True, format="mixed")
+        conflict = canonical.notna() & (ticks["_start"] != canonical)
+        exclusions["unmatched_or_ambiguous"] = int(ticks["_ugid"].isna().sum())
+        exclusions["conflicting_schedules"] = int(conflict.sum())
+        return ticks.loc[ticks["_ugid"].notna() & ~conflict].sort_values("_quote", kind="stable")
 
-        for reg in ("CONSENSUS_DLAB_T24H", "CONSENSUS_DLAB_T6H", "CONSENSUS_DLAB_T60M", "CONSENSUS_DLAB_T15M", "CONSENSUS_DLAB_T5M"):
-            min_lead = HORIZON_LEAD_MINUTES[reg]
-            elig = lm[pd.to_numeric(lm["minutes_before_start"], errors="coerce") >= min_lead]
-            if len(elig) == 0:
+    # Discovery Lab update time is useful for descriptive comparisons even when
+    # independent observation data are missing. The timing check records that gap.
+    fixed = [reg for reg, lead in HORIZON_LEAD_MINUTES.items() if lead > 0]
+    for sp, sea in (("NFL", 2025), ("NBA", 2026), ("NHL", 2026), ("NCAAF", 2025), ("NCAAB", 2026)):
+        root = DLAB_ROOT / f"normalized/odds_pregame/sport={sp}"
+        for dataset, regimes in (("pregame_odds_line_movement", fixed), ("pregame_odds", ["CONSENSUS_DLAB_PREGAME"])):
+            # A calendar year crosses two sports seasons. Combine first so a
+            # duplicate tick in the second release cannot create a second play.
+            paths = [root / f"season={year}/{dataset}.parquet" for year in (sea - 1, sea)]
+            paths = [path for path in paths if path.is_file()]
+            if not paths:
                 continue
-            latest = elig.drop_duplicates("_ugid", keep="last")
-            for _, r in latest.iterrows():
-                price_rows.append(
-                    _dlab_quote_row(
-                        sp=sp,
-                        ugid=str(r["_ugid"]),
-                        day_et=str(r["_day_et"]),
-                        sched_utc_s=str(r["_usched"]),
-                        reg=reg,
-                        q_src=f"dlab_v2/pregame_odds_line_movement (Consensus, lead>={int(min_lead)}m)",
-                        r=r,
-                    )
-                )
-
-    # C2. All 5 sports Discovery Lab v2 pregame Consensus snapshot (strictly minutes_before_start > 0)
-    for sp, sea in (("NFL", 2025), ("NBA", 2026), ("NHL", 2026), ("NCAAF", 2025), ("NCAAB", 2026)):
-        pp = DLAB_ROOT / f"normalized/odds_pregame/sport={sp}/season={sea}/pregame_odds.parquet"
-        if not pp.exists():
-            continue
-        dfp = pd.read_parquet(pp)
-        dfp = dfp[(dfp["sportsbook"].astype(str) == "Consensus") & (pd.to_numeric(dfp["minutes_before_start"], errors="coerce") > 0)].copy()
-        t_utc = pd.to_datetime(dfp["date_time_utc"], utc=True, errors="coerce")
-        dfp["_day_et"] = t_utc.dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
-        dfp = dfp[(dfp["_day_et"] >= CY_START) & (dfp["_day_et"] <= CY_END)]
-        matched = [_match_dlab_game(sp, d, h, a) for d, h, a in zip(dfp["_day_et"], dfp["home_team"], dfp["away_team"])]
-        dfp["_ugid"] = [m[0] if m else None for m in matched]
-        dfp["_usched"] = [m[1] if m else None for m in matched]
-        dfp = dfp[dfp["_ugid"].notna()].sort_values("updated_utc").drop_duplicates("_ugid", keep="last")
-        for _, r in dfp.iterrows():
-            price_rows.append(
-                _dlab_quote_row(
-                    sp=sp,
-                    ugid=str(r["_ugid"]),
-                    day_et=str(r["_day_et"]),
-                    sched_utc_s=str(r["_usched"]),
-                    reg="CONSENSUS_DLAB_PREGAME",
-                    q_src="dlab_v2/pregame_odds (Consensus, verified pregame)",
-                    r=r,
-                )
-            )
+            ticks = _prepare_ticks(paths, sp)
+            for reg in regimes:
+                lead = pd.Timedelta(minutes=HORIZON_LEAD_MINUTES[reg])
+                elig = ticks.loc[ticks["_quote"] <= ticks["_start"] - lead]
+                if elig.empty:
+                    continue
+                # Resolve duplicate latest timestamps only where the quotes agree.
+                latest = elig.loc[elig["_quote"] == elig.groupby("_ugid")["_quote"].transform("max")]
+                fields = ["_ugid", "_start", "_quote", "observation_timestamp_utc",
+                          "home_moneyline", "away_moneyline", "home_point_spread",
+                          "home_point_spread_payout", "away_point_spread_payout",
+                          "over_under", "over_payout", "under_payout"]
+                latest = latest.drop_duplicates([c for c in fields if c in latest])
+                ambiguous = latest["_ugid"].duplicated(keep=False)
+                coverage["source_exclusions"][f"{sp}|{dataset}"][f"{reg}_conflicting_latest"] = int(ambiguous.sum())
+                for _, r in latest.loc[~ambiguous].iterrows():
+                    price_rows.append(_dlab_quote_row(
+                        sp=sp, ugid=str(r["_ugid"]), day_et=str(r["_day_et"]), reg=reg,
+                        q_src=f"dlab_v2/{dataset} (Consensus)", r=r,
+                    ))
 
     pdf = pd.DataFrame(price_rows)
     if len(pdf):
@@ -693,8 +677,9 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
             st_counts = {str(k): int(v) for k, v in grp["quote_timing_status"].value_counts().items()}
             coverage["by_sport_regime"][f"{sp}|{reg}"] = {
                 "n_games": int(grp["game_id"].nunique()),
-                "n_verified_fresh": int((grp["quote_timing_status"].isin(["VERIFIED_DECISION_TIME", "VERIFIED_PREGAME_CLOSE_SIM"])).sum()),
+                "n_verified_fresh": int((grp["quote_timing_status"] == "QUOTE_TIMING_OK").sum()),
                 "n_stale": int((grp["quote_timing_status"] == "STALE_QUOTE_EXCLUDED").sum()),
+                "n_unverified_close": int((grp["quote_timing_status"] == "UNVERIFIED_CLOSE_TIMING").sum()),
                 "n_unverified_open": int((grp["quote_timing_status"] == "UNVERIFIED_OPEN_TIMING").sum()),
                 "n_ml": int(grp["p_home_novig"].notna().sum()),
                 "n_spread": int((grp["spread_home"].notna() & grp["spread_home_odds"].notna()).sum()),
@@ -706,8 +691,8 @@ def build_timestamped_2025_prices(univ: pd.DataFrame) -> Tuple[pd.DataFrame, Dic
 
 
 if __name__ == "__main__":
-    out_dir = pathlib.Path("/opt/quant-lab-v2/evaluations/replay_2025")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = pathlib.Path("/opt/quant-lab-v2/evaluations/replay_2025_v3")
+    out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     univ, excl, recon = build_canonical_2025_universe()
     prices, cov = build_timestamped_2025_prices(univ)
     univ.to_parquet(out_dir / "universe_2025.parquet", index=False)

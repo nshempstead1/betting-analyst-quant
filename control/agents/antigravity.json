@@ -68,6 +68,52 @@
       "BLK-PEER-CODEX-PICKUP: WAITING_FOR_OWNER — Codex app-server session on seeker-02 idle (Issue #24 has 0 peer comments); REBUILD-2526-01-CX mirrored to /opt/quant-lab-v2/control/."
     ]
   },
+  "odds_2526_01": {
+    "assignment_id": "ODDS-2526-01-AG",
+    "status": "KEY_REQUIRED_PREFLIGHT_COMPLETE",
+    "acknowledged_utc": "2026-12-24T19:18:30Z",
+    "control_sha_read": "35c2202779bdfdc8fd0217289961a785f0b31728",
+    "quota_check": {
+      "utc": "2026-12-24T19:13:42.803895+00:00",
+      "status": "KEY_REQUIRED",
+      "source": "existing",
+      "http": 200,
+      "used": 499,
+      "remaining": 1,
+      "last": 0,
+      "helper_sha256": "cfea90a5f4b4222517f1d901bdc05019c7030240336b06b45f1b054f438b5722",
+      "owner_phone_install_command": "install-odds-key (wraps /usr/bin/python3 -I -S /root/odds_research_key.py --install -> /etc/quant-v2-odds-research.env 0600 root:root)"
+    },
+    "preflight_safeguards_completed": {
+      "authorized_sportsbooks": ["draftkings", "fanduel", "pinnacle", "betmgm", "williamhill_us"],
+      "authorized_exchanges": ["kalshi", "polymarket_us"],
+      "pilot_credit_cap": 6000,
+      "combined_hard_ceiling": 900000,
+      "strict_clock_guard": "bookmaker_update_time_utc <= snapshot_time_utc <= requested_time_utc < scheduled_start_utc",
+      "nhl_crosswalk_and_fall_2026": "Deterministic 1:1 moneypuck_to_nhl_game_id + 577 official Oct-Dec 2026 NHL games (<=2026-12-21) audited via free api-web.nhle.com",
+      "complete_schedule_rows": 20223,
+      "deduplicated_pulls": 26563,
+      "shared_pulls_saved": 54329,
+      "exact_total_historical_credits": 796890,
+      "headroom_below_900k_ceiling": 103110,
+      "tests_passed": "15/15 (test_odds_api_warehouse.py + test_odds_research_key.py)"
+    },
+    "reconciled_peer_rebuild_receipts": {
+      "claude_code": "betting-analyst-quant-claude commit aa04c6c7362eac1e5d24c9a06835b767bc8a9d04 (supersedes older WAITING_FOR_OWNER label)",
+      "codex": "Issue #24 comments through EVALUATED (#issuecomment-8042857164) & PR #25 (20,229 games, 8,070 paired pregame MLs; supersedes older WAITING_FOR_OWNER label)"
+    },
+    "stage_status": {
+      "PICKUP": "2026-12-24T19:18:30Z",
+      "EXECUTION_PILOT": "BLOCKED_KEY_REQUIRED (awaiting owner hidden entry of 5M key into /etc/quant-v2-odds-research.env)",
+      "EXECUTION_BACKFILL": "NOT_STARTED",
+      "TRAINING": "NOT_STARTED",
+      "EVALUATION": "NOT_STARTED",
+      "LIVE_INFERENCE": "NOT_STARTED (no production changes, POLYMARKET_LIVE_TRADING=0)"
+    },
+    "blockers": [
+      "BLK-ODDS-5M-KEY-REQUIRED: Existing /etc/polymarket-quant-odds.env remains on Starter (used=499, remaining=1, last=0). Awaiting owner hidden terminal entry via `install-odds-key` into /etc/quant-v2-odds-research.env (0600 root:root)."
+    ]
+  },
   "dashboard_integrity_01": {
     "id": "DEC-029",
     "status": "COMPLETE_DEPLOYED_VERIFIED",
@@ -89,8 +135,8 @@
   },
   "agent": "antigravity",
   "role": "Lead Data Engineer, Independent Model Developer (V4/V5/V6), Evaluator & Coordinator",
-  "updated_utc": "2026-12-24T19:09:09Z",
-  "status": "ACTIVE_DEC_029_DASHBOARD_INTEGRITY_COMPLETE_DEC_028_EVALUATED",
+  "updated_utc": "2026-12-24T19:18:30Z",
+  "status": "ACTIVE_ODDS_2526_01_KEY_REQUIRED_PREFLIGHT_READY",
   "active_branches": [
     "audit/independent-verification-2026-12-22",
     "research/project-control",

@@ -261,6 +261,135 @@ class TestOddsApiWarehouse(unittest.TestCase):
             self.assertTrue(hit["cache_hit"])
             self.assertEqual(hit["credits_charged"], 0)
 
+    def test_odds_2526_01_safeguards_books_clock_exchanges_and_spend_caps(self) -> None:
+        from betting_analyst.odds_api_warehouse import (
+            AUTHORIZED_BOOKMAKERS,
+            AUTHORIZED_EXCHANGES,
+            AUTHORIZED_SPORTSBOOKS,
+            COMBINED_HARD_CEILING,
+            PILOT_CREDIT_CAP,
+            SpendGuardHaltedError,
+            moneypuck_to_nhl_game_id,
+        )
+
+        # 1. Exact contract named books (williamhill_us & polymarket_us, NOT caesars/polymarket)
+        self.assertEqual(
+            set(AUTHORIZED_BOOKMAKERS),
+            {"draftkings", "fanduel", "pinnacle", "betmgm", "williamhill_us", "kalshi", "polymarket_us"},
+        )
+        self.assertEqual(len(AUTHORIZED_SPORTSBOOKS), 5)
+        self.assertEqual(len(AUTHORIZED_EXCHANGES), 2)
+        self.assertEqual(PILOT_CREDIT_CAP, 6_000)
+        self.assertEqual(COMBINED_HARD_CEILING, 900_000)
+        self.assertEqual(estimate_request_credits(endpoint_kind="historical_odds", bookmakers=AUTHORIZED_BOOKMAKERS), 30)
+
+        # 2. Deterministic NHL MoneyPuck -> 10-digit NHL game ID crosswalk
+        self.assertEqual(moneypuck_to_nhl_game_id(2025, 20001), "2025020001")
+        self.assertEqual(moneypuck_to_nhl_game_id(2026, 20600), "2026020600")
+        self.assertEqual(moneypuck_to_nhl_game_id(2026, "2026020600"), "2026020600")
+
+        # 3. Strict clock ordering: snap_dt > req_dt must be quarantined
+        p_clock_bad = _sample_historical_payload(
+            snap_utc="2026-01-18T19:05:00Z",  # AFTER requested_time_utc 19:00:00Z!
+            bm_update_utc="2026-01-18T19:00:00Z",
+        )
+        rows_cb, rej_cb = parse_odds_snapshot(p_clock_bad, sport="NFL", requested_time_utc="2026-01-18T19:00:00Z")
+        self.assertGreater(rej_cb["clock_ordering_violation"], 0)
+        self.assertTrue(all(not r["is_pregame_valid"] for r in rows_cb))
+
+        # 4. Sportsbook consensus strictly separated from prediction exchanges (kalshi / polymarket_us)
+        payload = _sample_historical_payload(
+            snap_utc="2026-01-18T19:00:00Z",
+            bm_update_utc="2026-01-18T18:55:00Z",
+        )
+        payload["data"][0]["bookmakers"].append(
+            {
+                "key": "polymarket_us",
+                "title": "Polymarket US",
+                "last_update": "2026-01-18T18:58:00Z",
+                "markets": [
+                    {
+                        "key": "h2h",
+                        "last_update": "2026-01-18T18:58:00Z",
+                        "outcomes": [
+                            {"name": "Kansas City Chiefs", "price": -300},
+                            {"name": "Buffalo Bills", "price": 250},
+                        ],
+                    }
+                ],
+            }
+        )
+        rows_ex, _ = parse_odds_snapshot(payload, sport="NFL", requested_time_utc="2026-01-18T19:00:00Z")
+        cons = compute_novig_consensus(rows_ex)
+        h2h = [c for c in cons if c["market"] == "h2h"][0]
+        self.assertEqual(h2h["sportsbook_books"], ["draftkings", "pinnacle"])
+        self.assertEqual(h2h["exchange_books"], ["polymarket_us"])
+        self.assertNotIn("polymarket_us", h2h["bookmakers"])
+        self.assertIsNotNone(h2h["sportsbook_consensus_side_a_novig_prob"])
+        self.assertIsNotNone(h2h["exchange_consensus_side_a_novig_prob"])
+        # Exchange extreme -300/+250 must NOT contaminate sportsbook consensus
+        self.assertLess(h2h["sportsbook_consensus_side_a_novig_prob"], 0.65)
+        self.assertGreater(h2h["exchange_consensus_side_a_novig_prob"], 0.70)
+
+        # 5. Fixed official host enforced
+        with self.assertRaises(ValueError):
+            OddsApiWarehouseClient(base_url="https://evil.example.com")
+
+        # 6. Persistent pilot cap (6,000), drift halt, and 0-credit cache replay
+        with tempfile.TemporaryDirectory() as td:
+            c = OddsApiWarehouseClient(
+                warehouse_root=Path(td),
+                api_key="testkey_1234567890abcdef",
+                allow_paid=True,
+                dry_run=False,
+                pilot_mode=True,
+                pilot_ceiling=60,
+                hard_ceiling=90,
+            )
+            calls = {"n": 0}
+
+            def fake_http(req_path: str):
+                calls["n"] += 1
+                rem = 5_000_000 - calls["n"] * 30
+                return _sample_historical_payload(), {
+                    "x-requests-used": str(calls["n"] * 30),
+                    "x-requests-remaining": str(rem),
+                    "x-requests-last": "30",
+                }
+
+            c._http_get_json_path = fake_http  # type: ignore[method-assign]
+            r1 = c.fetch_or_load_historical_odds(sport="NFL", requested_time_utc="2026-01-18T18:00:00Z", bookmakers=AUTHORIZED_BOOKMAKERS)
+            self.assertEqual(r1["credits_charged"], 30)
+            # Replay same key -> 0 credits, no HTTP call
+            r1_hit = c.fetch_or_load_historical_odds(sport="NFL", requested_time_utc="2026-01-18T18:00:00Z", bookmakers=AUTHORIZED_BOOKMAKERS)
+            self.assertTrue(r1_hit["cache_hit"])
+            self.assertEqual(r1_hit["credits_charged"], 0)
+            self.assertEqual(calls["n"], 1)
+            # Second distinct call -> 60 total (at pilot cap)
+            r2 = c.fetch_or_load_historical_odds(sport="NFL", requested_time_utc="2026-01-18T19:00:00Z", bookmakers=AUTHORIZED_BOOKMAKERS)
+            self.assertEqual(r2["credits_charged"], 30)
+            # Third call exceeds pilot_ceiling=60 -> MUST halt!
+            with self.assertRaises(SpendGuardHaltedError):
+                c.fetch_or_load_historical_odds(sport="NFL", requested_time_utc="2026-01-18T19:55:00Z", bookmakers=AUTHORIZED_BOOKMAKERS)
+
+        # 7. Credit drift halt when actual_last > reserved
+        with tempfile.TemporaryDirectory() as td:
+            c2 = OddsApiWarehouseClient(
+                warehouse_root=Path(td),
+                api_key="testkey_1234567890abcdef",
+                allow_paid=True,
+                dry_run=False,
+            )
+            c2._http_get_json_path = lambda _p: (  # type: ignore[method-assign]
+                _sample_historical_payload(),
+                {"x-requests-used": "60", "x-requests-remaining": "4999940", "x-requests-last": "60"},
+            )
+            with self.assertRaises(SpendGuardHaltedError):
+                c2.fetch_or_load_historical_odds(sport="NFL", requested_time_utc="2026-01-18T18:00:00Z", bookmakers=AUTHORIZED_BOOKMAKERS)
+            # Subsequent request stays halted until manually cleared
+            with self.assertRaises(SpendGuardHaltedError):
+                c2.fetch_or_load_historical_odds(sport="NFL", requested_time_utc="2026-01-18T19:00:00Z", bookmakers=AUTHORIZED_BOOKMAKERS)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,21 +27,47 @@ Capabilities:
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
+import http.client
 import json
 import math
 import os
+import re
 import statistics
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+DEFAULT_API_HOST = "api.the-odds-api.com"
 DEFAULT_API_BASE = "https://api.the-odds-api.com"
 DEFAULT_WAREHOUSE_ROOT = Path("/opt/quant-lab-v2/data/odds_api_warehouse")
+
+# ODDS-2526-01 exact authorized named bookmakers (7 books = 1 billable region = 30 credits/pull)
+AUTHORIZED_SPORTSBOOKS: tuple[str, ...] = (
+    "draftkings",
+    "fanduel",
+    "pinnacle",
+    "betmgm",
+    "williamhill_us",
+)
+AUTHORIZED_EXCHANGES: tuple[str, ...] = (
+    "kalshi",
+    "polymarket_us",
+)
+AUTHORIZED_BOOKMAKERS: tuple[str, ...] = AUTHORIZED_SPORTSBOOKS + AUTHORIZED_EXCHANGES
+EXCHANGE_BOOKMAKER_SET: frozenset[str] = frozenset(AUTHORIZED_EXCHANGES)
+
+# ODDS-2526-01 hard credit ceilings
+PILOT_CREDIT_CAP: int = 6_000
+COMBINED_HARD_CEILING: int = 900_000
+
+
+class SpendGuardHaltedError(RuntimeError):
+    """Raised immediately when credit reservation, drift, header, or ceiling guard triggers."""
+
 
 SPORT_KEY_MAP: dict[str, str] = {
     "NFL": "americanfootball_nfl",
@@ -66,6 +92,22 @@ SPORT_LINE_BOUNDS: dict[str, dict[str, tuple[float, float]]] = {
     "NCAAB": {"spreads": (-50.0, 50.0), "totals": (95.0, 210.0)},
     "NCAAF": {"spreads": (-65.0, 65.0), "totals": (28.0, 95.0)},
 }
+
+
+def bookmaker_venue_type(bookmaker_key: str) -> str:
+    """Classify named venue as `EXCHANGE` vs `SPORTSBOOK` (never mix in consensus)."""
+    return "EXCHANGE" if (bookmaker_key or "").strip().lower() in EXCHANGE_BOOKMAKER_SET else "SPORTSBOOK"
+
+
+def moneypuck_to_nhl_game_id(season: int | str, mp_game_id: int | str) -> str:
+    """Deterministic 1:1 crosswalk from MoneyPuck `(season, 5-digit game_id)` to official 10-digit NHL game ID."""
+    s = int(str(season).strip())
+    g = int(str(mp_game_id).strip())
+    if g >= 1_000_000_000:
+        return str(g)
+    if g < 10_000 or g > 99_999:
+        raise ValueError(f"Unexpected MoneyPuck game_id: {mp_game_id!r}")
+    return f"{s}0{g:05d}"
 
 
 def utc_now() -> datetime:
@@ -256,6 +298,7 @@ def parse_odds_snapshot(
     rejected: dict[str, int] = {
         "missing_commence_time": 0,
         "poststart_snapshot": 0,
+        "clock_ordering_violation": 0,
         "incomplete_two_way": 0,
         "line_out_of_bounds": 0,
         "vig_out_of_bounds": 0,
@@ -358,8 +401,18 @@ def parse_odds_snapshot(
                     if mkt_upd_dt is not None
                     else None
                 )
+                # ODDS-2526-01 §5 strict clock ordering:
+                # provider update <= source snapshot <= requested decision < game start
                 upd_pregame = (mkt_upd_dt < start_dt) if mkt_upd_dt is not None else False
-                is_pregame_valid = bool(is_pregame_snap and upd_pregame)
+                clock_ordered = bool(
+                    mkt_upd_dt is not None
+                    and mkt_upd_dt <= snap_dt
+                    and snap_dt <= req_dt
+                    and req_dt < start_dt
+                )
+                if not clock_ordered:
+                    rejected["clock_ordering_violation"] += 1
+                is_pregame_valid = bool(is_pregame_snap and upd_pregame and clock_ordered)
                 if not is_pregame_valid:
                     rejected["poststart_snapshot"] += 1
                 is_stale = bool(quote_age_min is None or quote_age_min < -1.0 or quote_age_min > max_quote_age_minutes)
@@ -383,10 +436,12 @@ def parse_odds_snapshot(
                         "snapshot_label": snapshot_label,
                         "horizon_minutes": round(horizon_min, 2),
                         "quote_age_minutes": round(quote_age_min, 2) if quote_age_min is not None else None,
+                        "clock_ordered": clock_ordered,
                         "is_pregame_valid": is_pregame_valid,
                         "is_stale_quote": is_stale,
                         "bookmaker_key": bm_key,
                         "bookmaker_title": bm_title,
+                        "venue_type": bookmaker_venue_type(bm_key),
                         "market": mkey,
                         "line": canon_line,
                         "side_a_label": "HOME" if mkey != "totals" else "OVER",
@@ -411,13 +466,14 @@ def compute_novig_consensus(
     exclude_stale: bool = True,
     sharp_books: Sequence[str] = ("pinnacle", "circa", "lowvig", "betonlineag"),
 ) -> list[dict[str, Any]]:
-    """Aggregate bookmaker rows into consensus no-vig probabilities and best executable payouts.
+    """Aggregate bookmaker rows into consensus no-vig probabilities, separating sportsbooks from exchanges.
 
-    Groups by `(sport, event_id, snapshot_time_utc, market, line)`. Never mixes different lines
-    or post-start quotes into consensus probabilities.
+    Groups by `(sport, event_id, snapshot_time_utc, market, line)` using UNIQUE bookmakers at identical
+    terms. Sportsbook consensus (`draftkings`, `fanduel`, `pinnacle`, `betmgm`, `williamhill_us`, etc.)
+    is strictly separated from prediction exchanges (`kalshi`, `polymarket_us`).
     """
     sharp_set = {b.lower() for b in sharp_books}
-    buckets: dict[tuple[Any, ...], list[Mapping[str, Any]]] = {}
+    buckets: dict[tuple[Any, ...], dict[str, Mapping[str, Any]]] = {}
     for r in rows:
         if require_pregame_valid and not r.get("is_pregame_valid"):
             continue
@@ -430,18 +486,29 @@ def compute_novig_consensus(
             r["market"],
             r["line"],
         )
-        buckets.setdefault(key, []).append(r)
+        bm = str(r.get("bookmaker_key", "")).lower()
+        # Deduplicate unique bookmaker per (event, snapshot, market, exact line)
+        buckets.setdefault(key, {})[bm] = r
 
     out: list[dict[str, Any]] = []
-    for (sport, event_id, snap_utc, market, line), grp in sorted(buckets.items()):
-        p_as = [float(r["side_a_novig_prob"]) for r in grp]
-        vigs = [float(r["overround_vig"]) for r in grp]
-        best_a = max(grp, key=lambda r: float(r["side_a_decimal"]))
-        best_b = max(grp, key=lambda r: float(r["side_b_decimal"]))
-        sharp_grp = [r for r in grp if str(r.get("bookmaker_key", "")).lower() in sharp_set]
+    for (sport, event_id, snap_utc, market, line), bm_map in sorted(buckets.items()):
+        grp = list(bm_map.values())
+        sb_grp = [r for r in grp if bookmaker_venue_type(str(r.get("bookmaker_key", ""))) == "SPORTSBOOK"]
+        ex_grp = [r for r in grp if bookmaker_venue_type(str(r.get("bookmaker_key", ""))) == "EXCHANGE"]
+
+        # Primary consensus strictly uses sportsbooks when available (never mixes exchanges into sportsbook consensus)
+        primary_grp = sb_grp if sb_grp else grp
+        p_as = [float(r["side_a_novig_prob"]) for r in primary_grp]
+        vigs = [float(r["overround_vig"]) for r in primary_grp]
+        best_a = max(primary_grp, key=lambda r: float(r["side_a_decimal"]))
+        best_b = max(primary_grp, key=lambda r: float(r["side_b_decimal"]))
+        sharp_grp = [r for r in sb_grp if str(r.get("bookmaker_key", "")).lower() in sharp_set]
+
         med_p_a = statistics.median(p_as)
+        sb_med_p_a = statistics.median([float(r["side_a_novig_prob"]) for r in sb_grp]) if sb_grp else None
+        ex_med_p_a = statistics.median([float(r["side_a_novig_prob"]) for r in ex_grp]) if ex_grp else None
         sharp_p_a = statistics.median([float(r["side_a_novig_prob"]) for r in sharp_grp]) if sharp_grp else None
-        sample = grp[0]
+        sample = primary_grp[0]
         out.append(
             {
                 "sport": sport,
@@ -454,8 +521,14 @@ def compute_novig_consensus(
                 "horizon_minutes": sample["horizon_minutes"],
                 "market": market,
                 "line": line,
-                "n_books": len(grp),
-                "bookmakers": sorted({str(r["bookmaker_key"]) for r in grp}),
+                "n_books": len(primary_grp),
+                "bookmakers": sorted({str(r["bookmaker_key"]) for r in primary_grp}),
+                "sportsbook_n_books": len(sb_grp),
+                "sportsbook_books": sorted({str(r["bookmaker_key"]) for r in sb_grp}),
+                "sportsbook_consensus_side_a_novig_prob": round(sb_med_p_a, 6) if sb_med_p_a is not None else None,
+                "exchange_n_books": len(ex_grp),
+                "exchange_books": sorted({str(r["bookmaker_key"]) for r in ex_grp}),
+                "exchange_consensus_side_a_novig_prob": round(ex_med_p_a, 6) if ex_med_p_a is not None else None,
                 "consensus_side_a_novig_prob": round(med_p_a, 6),
                 "consensus_side_b_novig_prob": round(1.0 - med_p_a, 6),
                 "sharp_side_a_novig_prob": round(sharp_p_a, 6) if sharp_p_a is not None else None,
@@ -474,7 +547,7 @@ def compute_line_movement(
     *,
     require_pregame_valid: bool = True,
 ) -> list[dict[str, Any]]:
-    """Compute opening-to-latest line and no-vig probability movement per `(event_id, market, bookmaker)`."""
+    """Compute earliest-sampled-to-latest line and no-vig probability movement per `(event_id, market, bookmaker)`."""
     buckets: dict[tuple[str, str, str, str], list[Mapping[str, Any]]] = {}
     for r in rows:
         if require_pregame_valid and not r.get("is_pregame_valid"):
@@ -495,6 +568,7 @@ def compute_line_movement(
                 "event_id": event_id,
                 "market": market,
                 "bookmaker_key": bm,
+                "venue_type": bookmaker_venue_type(bm),
                 "n_snapshots": len(ordered),
                 "first_snapshot_utc": first["snapshot_time_utc"],
                 "last_snapshot_utc": last["snapshot_time_utc"],
@@ -519,7 +593,7 @@ class QuotaState:
 
 
 class OddsApiWarehouseClient:
-    """Shared deduplicating Odds API v4 client with hard paid-credit guardrails."""
+    """Shared deduplicating Odds API v4 client with persistent locked spend ledger & drift halts."""
 
     def __init__(
         self,
@@ -529,18 +603,59 @@ class OddsApiWarehouseClient:
         base_url: str = DEFAULT_API_BASE,
         allow_paid: bool = False,
         dry_run: bool = True,
+        pilot_mode: bool = False,
+        pilot_ceiling: int = PILOT_CREDIT_CAP,
+        hard_ceiling: int = COMBINED_HARD_CEILING,
         timeout: int = 20,
     ) -> None:
         self.warehouse_root = Path(warehouse_root)
         self._api_key = (api_key if api_key is not None else os.environ.get("THE_ODDS_API_KEY", "")).strip()
-        self.base_url = base_url.rstrip("/")
+        parsed = urllib.parse.urlparse(base_url.rstrip("/"))
+        if parsed.scheme != "https" or parsed.netloc != DEFAULT_API_HOST:
+            raise ValueError(f"Only fixed official HTTPS host {DEFAULT_API_HOST} is permitted")
+        self.api_host = DEFAULT_API_HOST
+        self.base_url = DEFAULT_API_BASE
         self.allow_paid = bool(allow_paid)
         self.dry_run = bool(dry_run)
+        self.pilot_mode = bool(pilot_mode)
+        self.pilot_ceiling = int(pilot_ceiling)
+        self.hard_ceiling = int(hard_ceiling)
         self.timeout = int(timeout)
         self.quota = QuotaState()
 
     def _cache_path(self, cache_key: str, *, sport_key: str, endpoint_kind: str) -> Path:
         return self.warehouse_root / "raw_cache" / endpoint_kind / sport_key / f"{cache_key}.json"
+
+    def _ledger_path(self) -> Path:
+        return self.warehouse_root / "spend_ledger.json"
+
+    def _lock_path(self) -> Path:
+        return self.warehouse_root / ".collector.lock"
+
+    def _load_ledger_unlocked(self) -> dict[str, Any]:
+        lp = self._ledger_path()
+        if lp.exists():
+            return json.loads(lp.read_text(encoding="utf-8"))
+        return {
+            "schema_version": "1.0",
+            "cumulative_credits_spent": 0,
+            "cumulative_pilot_credits_spent": 0,
+            "pending_reserved_credits": 0,
+            "pending_request_key": None,
+            "last_x_requests_used": None,
+            "last_x_requests_remaining": None,
+            "total_paid_requests": 0,
+            "total_cache_hits": 0,
+            "halted": False,
+            "halt_reason": None,
+        }
+
+    def _save_ledger_unlocked(self, ledger: Mapping[str, Any]) -> None:
+        lp = self._ledger_path()
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        tmp = lp.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True), encoding="utf-8")
+        tmp.replace(lp)
 
     def fetch_or_load_historical_odds(
         self,
@@ -553,11 +668,7 @@ class OddsApiWarehouseClient:
         odds_format: str = "american",
         requester_agent: str = "shared",
     ) -> dict[str, Any]:
-        """Deduplicated historical odds pull across all 3 agents.
-
-        Returns cached payload with `cache_hit=True` and `credits_charged=0` whenever already present.
-        Refuses live paid API calls unless `allow_paid=True` and `dry_run=False`.
-        """
+        """Deduplicated historical odds pull across all 3 agents with locked spend reservation & drift halt."""
         sport_code, sport_key = resolve_sport_key(sport)
         req_dt = parse_utc(requested_time_utc)
         if req_dt is None:
@@ -606,54 +717,156 @@ class OddsApiWarehouseClient:
         if not self._api_key:
             raise RuntimeError("THE_ODDS_API_KEY is not configured")
 
-        params: dict[str, str] = {
-            "apiKey": self._api_key,
-            "markets": ",".join(sorted({m.strip().lower() for m in markets})),
-            "oddsFormat": odds_format,
-            "date": req_iso,
-        }
-        if bookmakers:
-            params["bookmakers"] = ",".join(sorted({b.strip().lower() for b in bookmakers}))
-        else:
-            params["regions"] = ",".join(sorted({r.strip().lower() for r in (regions or ("us",))}))
+        # Single locked collector & persistent spend reservation before sending any paid request
+        lock_p = self._lock_path()
+        lock_p.parent.mkdir(parents=True, exist_ok=True)
+        with lock_p.open("a+") as lock_fh:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+            try:
+                # Re-check cache inside lock in case another caller completed it
+                if cpath.exists():
+                    envelope = json.loads(cpath.read_text(encoding="utf-8"))
+                    return {
+                        "cache_hit": True,
+                        "cache_key": ckey,
+                        "credits_charged": 0,
+                        "requester_agent": requester_agent,
+                        "envelope": envelope,
+                    }
 
-        url = f"{self.base_url}/v4/historical/sports/{sport_key}/odds?{urllib.parse.urlencode(params)}"
-        payload, hdrs = self._http_get_json(url)
-        obs_iso = fmt_utc(utc_now())
-        envelope = {
-            "cache_key": ckey,
-            "endpoint_kind": "historical_odds",
-            "sport": sport_code,
-            "sport_key": sport_key,
-            "requested_time_utc": req_iso,
-            "observation_time_utc": obs_iso,
-            "requester_agent": requester_agent,
-            "quota_after": {
-                "requests_remaining": hdrs.get("x-requests-remaining"),
-                "requests_used": hdrs.get("x-requests-used"),
-                "requests_last": hdrs.get("x-requests-last"),
-            },
-            "payload": payload,
-        }
-        cpath.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cpath.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
-        tmp.replace(cpath)
-        return {
-            "cache_hit": False,
-            "blocked": False,
-            "cache_key": ckey,
-            "credits_charged": int(hdrs.get("x-requests-last") or est_cost),
-            "requester_agent": requester_agent,
-            "envelope": envelope,
-        }
+                ledger = self._load_ledger_unlocked()
+                if ledger.get("halted"):
+                    raise SpendGuardHaltedError(f"Collector halted: {ledger.get('halt_reason')}")
+                if ledger.get("pending_reserved_credits", 0) > 0:
+                    ledger["halted"] = True
+                    ledger["halt_reason"] = f"Unresolved prior reserved request {ledger.get('pending_request_key')}"
+                    self._save_ledger_unlocked(ledger)
+                    raise SpendGuardHaltedError(ledger["halt_reason"])
+
+                spent = int(ledger.get("cumulative_credits_spent", 0))
+                pilot_spent = int(ledger.get("cumulative_pilot_credits_spent", 0))
+                if spent + est_cost > self.hard_ceiling:
+                    raise SpendGuardHaltedError(
+                        f"Combined hard ceiling exceeded: spent={spent} + est={est_cost} > ceiling={self.hard_ceiling}"
+                    )
+                if self.pilot_mode and (pilot_spent + est_cost > self.pilot_ceiling):
+                    raise SpendGuardHaltedError(
+                        f"Pilot cap exceeded: pilot_spent={pilot_spent} + est={est_cost} > pilot_cap={self.pilot_ceiling}"
+                    )
+                last_rem = ledger.get("last_x_requests_remaining")
+                if last_rem is not None and est_cost > int(last_rem):
+                    raise SpendGuardHaltedError(
+                        f"Insufficient remaining credits: est={est_cost} > remaining={last_rem}"
+                    )
+
+                # Reserve worst-case debit BEFORE sending network request
+                prev_rem = int(last_rem) if last_rem is not None else None
+                ledger["pending_reserved_credits"] = est_cost
+                ledger["pending_request_key"] = ckey
+                self._save_ledger_unlocked(ledger)
+
+                params: dict[str, str] = {
+                    "apiKey": self._api_key,
+                    "markets": ",".join(sorted({m.strip().lower() for m in markets})),
+                    "oddsFormat": odds_format,
+                    "date": req_iso,
+                }
+                if bookmakers:
+                    params["bookmakers"] = ",".join(sorted({b.strip().lower() for b in bookmakers}))
+                else:
+                    params["regions"] = ",".join(sorted({r.strip().lower() for r in (regions or ("us",))}))
+
+                req_path = f"/v4/historical/sports/{sport_key}/odds?{urllib.parse.urlencode(params)}"
+                try:
+                    payload, hdrs = self._http_get_json_path(req_path)
+                except Exception as exc:
+                    ledger["halted"] = True
+                    ledger["halt_reason"] = f"Request failed with unresolved debit: {type(exc).__name__}"
+                    self._save_ledger_unlocked(ledger)
+                    raise SpendGuardHaltedError(ledger["halt_reason"]) from None
+
+                # Strict header verification & credit drift check
+                parsed_q = self._parse_required_quota_headers(hdrs)
+                if parsed_q is None:
+                    ledger["halted"] = True
+                    ledger["halt_reason"] = "Missing or non-numeric x-requests-* quota headers"
+                    self._save_ledger_unlocked(ledger)
+                    raise SpendGuardHaltedError(ledger["halt_reason"])
+
+                actual_last = parsed_q["last"]
+                actual_used = parsed_q["used"]
+                actual_rem = parsed_q["remaining"]
+
+                if actual_last > est_cost:
+                    ledger["halted"] = True
+                    ledger["halt_reason"] = f"Credit drift: actual_last={actual_last} > reserved={est_cost}"
+                    ledger["pending_reserved_credits"] = 0
+                    ledger["pending_request_key"] = None
+                    ledger["cumulative_credits_spent"] = spent + actual_last
+                    self._save_ledger_unlocked(ledger)
+                    raise SpendGuardHaltedError(ledger["halt_reason"])
+
+                if prev_rem is not None and (prev_rem - actual_rem) > est_cost:
+                    ledger["halted"] = True
+                    ledger["halt_reason"] = (
+                        f"Remaining credit drop drift: prev_rem={prev_rem}, actual_rem={actual_rem}, reserved={est_cost}"
+                    )
+                    ledger["pending_reserved_credits"] = 0
+                    ledger["pending_request_key"] = None
+                    ledger["cumulative_credits_spent"] = spent + max(actual_last, prev_rem - actual_rem)
+                    self._save_ledger_unlocked(ledger)
+                    raise SpendGuardHaltedError(ledger["halt_reason"])
+
+                # Persist cache atomically BEFORE releasing reservation
+                obs_iso = fmt_utc(utc_now())
+                envelope = {
+                    "cache_key": ckey,
+                    "endpoint_kind": "historical_odds",
+                    "sport": sport_code,
+                    "sport_key": sport_key,
+                    "requested_time_utc": req_iso,
+                    "observation_time_utc": obs_iso,
+                    "requester_agent": requester_agent,
+                    "quota_after": {
+                        "requests_remaining": actual_rem,
+                        "requests_used": actual_used,
+                        "requests_last": actual_last,
+                    },
+                    "payload": payload,
+                }
+                cpath.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cpath.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+                tmp.replace(cpath)
+
+                ledger["pending_reserved_credits"] = 0
+                ledger["pending_request_key"] = None
+                ledger["cumulative_credits_spent"] = spent + actual_last
+                if self.pilot_mode:
+                    ledger["cumulative_pilot_credits_spent"] = pilot_spent + actual_last
+                ledger["last_x_requests_used"] = actual_used
+                ledger["last_x_requests_remaining"] = actual_rem
+                ledger["total_paid_requests"] = int(ledger.get("total_paid_requests", 0)) + 1
+                ledger["updated_utc"] = obs_iso
+                self._save_ledger_unlocked(ledger)
+
+                return {
+                    "cache_hit": False,
+                    "blocked": False,
+                    "cache_key": ckey,
+                    "credits_charged": actual_last,
+                    "requester_agent": requester_agent,
+                    "envelope": envelope,
+                }
+            finally:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
     def check_free_quota(self) -> dict[str, Any]:
         """Call `/v4/sports` (0 credits) to verify authentication and inspect quota headers."""
         if not self._api_key:
             return {"ok": False, "reason": "THE_ODDS_API_KEY not configured"}
-        url = f"{self.base_url}/v4/sports?{urllib.parse.urlencode({'apiKey': self._api_key})}"
-        payload, hdrs = self._http_get_json(url)
+        req_path = f"/v4/sports?{urllib.parse.urlencode({'apiKey': self._api_key})}"
+        payload, hdrs = self._http_get_json_path(req_path)
         active_keys = [s.get("key") for s in payload if isinstance(s, Mapping) and s.get("key") in REV_SPORT_KEY_MAP]
         return {
             "ok": True,
@@ -664,21 +877,37 @@ class OddsApiWarehouseClient:
             "active_tracked_sports": sorted(active_keys),
         }
 
-    def _http_get_json(self, url: str) -> tuple[Any, dict[str, str]]:
-        req = urllib.request.Request(
-            url,
-            headers={"Accept": "application/json", "User-Agent": "BettingAnalystQuant-OddsWarehouse/1.0"},
-        )
+    def _parse_required_quota_headers(self, hdrs: Mapping[str, str]) -> dict[str, int] | None:
+        out: dict[str, int] = {}
+        for short, hkey in (("used", "x-requests-used"), ("remaining", "x-requests-remaining"), ("last", "x-requests-last")):
+            v = str(hdrs.get(hkey, "")).strip()
+            if not re.fullmatch(r"[0-9]{1,9}", v):
+                return None
+            out[short] = int(v)
+        return out
+
+    def _http_get_json_path(self, req_path: str) -> tuple[Any, dict[str, str]]:
+        """Fixed-host HTTPS GET without redirects, proxy URL leakage, or credential logging."""
+        conn = http.client.HTTPSConnection(self.api_host, timeout=self.timeout)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                hdrs = {k.lower(): v for k, v in resp.headers.items()}
-                self._update_quota(hdrs)
-                return json.loads(resp.read().decode("utf-8")), hdrs
-        except urllib.error.HTTPError as exc:
-            # Never expose apiKey in URL in error messages!
-            raise RuntimeError(f"The Odds API HTTP {exc.code}") from None
+            conn.request(
+                "GET",
+                req_path,
+                headers={"Accept": "application/json", "User-Agent": "BettingAnalystQuant-OddsWarehouse/2.0"},
+            )
+            resp = conn.getresponse()
+            body = resp.read()
+            if resp.status != 200:
+                raise RuntimeError(f"The Odds API HTTP {resp.status}") from None
+            hdrs = {k.lower(): v for k, v in resp.getheaders()}
+            self._update_quota(hdrs)
+            return json.loads(body.decode("utf-8")), hdrs
+        except RuntimeError:
+            raise
         except Exception as exc:
             raise RuntimeError(f"The Odds API request failed: {type(exc).__name__}") from None
+        finally:
+            conn.close()
 
     def _update_quota(self, hdrs: Mapping[str, str]) -> None:
         for attr, hkey in (

@@ -2214,7 +2214,7 @@ DASHBOARD_HTML = """<!doctype html>
     #tab-picks .mp-controls select {width:100%;font-size:14px;padding:6px}
     #mp-list .mp-row,#mp-roster .mp-row,.mp-detail {grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);padding:12px;gap:9px}
     #mp-list .mp-model {grid-column:1/-1;grid-row:2;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
-    #mp-list .mp-model b {font-size:13px}
+    #mp-list .mp-model b {font-size:13px;margin-right:4px}
     .mp-state {grid-column:2;grid-row:1}
     #mp-list .mp-value + .mp-value {text-align:right}
     .mp-switch button {padding:0 10px;font-size:13px}
@@ -2414,6 +2414,56 @@ DASHBOARD_HTML = """<!doctype html>
     #mob-nav .mn-btn {font-size:10px}
   }
 
+  /* Keep the model list and the original manual slip on one desk. */
+  #mp-desk .mp-controls {flex-wrap:wrap}
+  #mp-filters {display:none}
+  #mp-desk #model-slip:focus:not(:focus-visible) {outline:none}
+  #mp-desk .mp-actions {display:flex;gap:6px;align-items:center}
+  #mp-tabs {display:flex;gap:4px;flex-wrap:wrap}
+  #mp-tabs button {flex:1 1 auto;min-width:0;padding:0 10px}
+  #mp-tabs button:first-child {flex:0 1 68px}
+  #mp-desk [onclick^="quickPickTop"],#mp-desk #lad-m-prop,#mp-slip-open,#mp-slip-close {display:none}
+  #mp-desk #mp-feedback {position:sticky;top:70px;z-index:4;color:#ffe2aa;background:#31281d;border:1px solid #735b37;border-radius:10px;padding:12px}
+  #mp-list .mp-bet {background:var(--mint);color:#06281f;min-width:78px;border:0;padding:6px 10px}
+  #mp-list .mp-bet:disabled {opacity:.55}
+  #mp-list .mp-state {display:grid;justify-items:end;gap:3px}
+  #mp-desk .slip-panel {scrollbar-gutter:stable;overscroll-behavior:contain}
+  #mp-desk .slip-panel .bar-row {flex-wrap:wrap}
+  #mp-desk .slip-item {overflow-wrap:anywhere}
+  #mp-desk .slip-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mp-desk .slip-tab {min-height:36px}
+  @media(min-width:821px){
+    #mp-list .mp-row {grid-template-columns:minmax(0,1.6fr) minmax(0,1.6fr) minmax(76px,1fr) minmax(72px,.8fr) minmax(84px,.8fr);gap:10px}
+  }
+  @media(min-width:1081px) and (max-width:1320px){
+    #mp-desk {grid-template-columns:minmax(0,1fr) 356px;gap:12px}
+    #mp-desk .mp-stats {grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @media(max-width:1080px){
+    #mp-desk {padding-bottom:76px}
+    #mp-desk #model-slip {display:none}
+    #mp-desk #model-slip.mp-open {display:grid;position:fixed;z-index:58;bottom:0;top:auto;left:0;right:0;
+      margin:auto;max-width:580px;max-height:88vh;max-height:88dvh;box-shadow:0 -12px 46px #0009;
+      border-radius:18px 18px 0 0;padding:0 14px calc(16px + env(safe-area-inset-bottom))}
+    #mp-desk #model-slip>.bar-row:first-child {position:sticky;top:0;z-index:2;padding:12px 0;background:var(--surface)}
+    #mp-desk #mp-slip-close {display:block;min-height:40px}
+    #mp-slip-open {display:block;color:#06281f;background:var(--mint);border:0;font-size:14px;padding:0 14px}
+    #mp-filters {display:block}
+    #mp-desk .mp-controls:not(.mp-expanded) {display:none}
+    #mp-desk .mp-actions {margin-left:auto}
+    .top-right {min-width:0;flex:1;justify-content:flex-end}
+    #trade-mode-pill {white-space:normal!important;min-width:0;line-height:1.15;font-size:10px;text-align:center}
+  }
+  @media(max-width:520px){
+    #btn-refresh-scan {display:none!important}
+    #mp-tabs {display:grid;grid-template-columns:48px repeat(2,minmax(0,1fr))}
+    #mp-tabs button:first-child {grid-row:span 2}
+    #mp-desk .mp-actions {display:grid;grid-template-columns:1fr .9fr 1.25fr;width:100%}
+    #mp-desk .mp-actions button {padding:0 4px;font-size:13px}
+    #mp-desk #mp-content {gap:10px;margin-top:10px}
+    #mp-desk .mp-stats {padding:10px 0;gap:8px 0}
+    #mp-desk input,#mp-desk .slip-panel select {font-size:16px!important}
+  }
 </style>
 </head>
 <body>
@@ -2500,23 +2550,36 @@ DASHBOARD_HTML = """<!doctype html>
   </div>
 </section>
 <nav id="desk-links" class="hidden" aria-label="Trading desks">
-  <button id="dl-combined" onclick="showTab('combined')">Combined (3 Models)</button>
+  <button id="dl-combined" onclick="showTab('combined')">Combined</button>
   <button id="dl-picks" onclick="showTab('picks')">Model plays</button>
-  <button id="dl-claude" onclick="showTab('claude')">Claude</button>
-  <button id="dl-codex" onclick="showTab('codex')">Codex</button>
+  <button id="dl-claude" onclick="showTab('claude')">Claude desk</button>
+  <button id="dl-codex" onclick="showTab('codex')">Codex desk</button>
   <button id="dl-mm" onclick="showTab('mm')">Market Maker</button>
 </nav>
 
+  <div id="mp-desk" class="desk-grid">
   <section id="tab-picks">
     <header class="mp-top">
       <div>
         <h1 id="mp-title">Model plays</h1>
         <div class="mp-muted" id="mp-time" aria-live="polite">Loading the play ledger…</div>
       </div>
-      <button type="button" id="mp-refresh" class="qbtn" onclick="loadPaperTracking(true)">↻ Refresh</button>
+      <div class="mp-actions">
+        <button type="button" id="mp-refresh" class="qbtn" onclick="loadPaperTracking(true)">↻ Refresh</button>
+        <button type="button" id="mp-filters" class="qbtn" aria-controls="mp-controls" aria-expanded="false">Filters</button>
+        <button type="button" id="mp-slip-open" aria-controls="model-slip" aria-expanded="false">Bet slip · <span id="mp-slip-count">0</span></button>
+      </div>
     </header>
     <div id="mp-notice" role="status" hidden></div>
     <div id="mp-content" hidden>
+      <div id="mp-tabs" class="mp-switch" role="group" aria-label="Model">
+        <button type="button" data-agent="" aria-pressed="true">All</button>
+        <button type="button" data-agent="antigravity" aria-pressed="false">Antigravity</button>
+        <button type="button" data-agent="claude" aria-pressed="false">Claude</button>
+        <button type="button" data-agent="codex" aria-pressed="false">Codex</button>
+        <button type="button" data-agent="combined" aria-pressed="false">Combined</button>
+      </div>
+      <div class="mp-muted" id="mp-method" hidden></div>
       <div id="mp-controls" class="mp-controls">
         <select aria-label="Model group" id="mp-group">
           <option value="current">Current models</option><option value="history">Earlier versions</option>
@@ -2529,6 +2592,7 @@ DASHBOARD_HTML = """<!doctype html>
         <select aria-label="Sport" id="mp-sport"><option value="">All sports</option></select>
         <select aria-label="Market" id="mp-market"><option value="">All markets</option></select>
         <select aria-label="Model version" id="mp-version"><option value="">All versions</option></select>
+        <select aria-label="Sort plays" id="mp-sort"><option value="edge">Highest edge</option><option value="start">Game time</option></select>
       </div>
       <div class="mp-stats" id="mp-stats" aria-label="Record for selected filters"></div>
       <details id="mp-models">
@@ -2543,6 +2607,7 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
         <span id="mp-count" class="mp-muted" aria-live="polite"></span>
       </div>
+      <div id="mp-feedback" role="alert" hidden></div>
       <div id="mp-list"></div>
       <button id="mp-more" class="qbtn" hidden>Show more</button>
       <div class="mp-muted">Every issued play counts, even if you never bet. Records include withdrawals and flags.
@@ -2550,6 +2615,7 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
+  </div>
   <!-- Specialist desks and manual tickets -->
   <section id="tab-desk" class="hidden">
     <section id="cx-paper" hidden>
@@ -2580,7 +2646,7 @@ DASHBOARD_HTML = """<!doctype html>
       <p class="sub">Original prices and estimated edge after fees · $10 paper stake per play · All times UTC. All records includes flagged plays. Choose Verified pregame for the strict scorecard. Withdrawals remain tracked through settlement. No real orders.</p>
     </section>
 
-    <div class="desk-grid">
+    <div class="desk-grid" id="other-desk">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
         <section id="cx-focus" hidden style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px">
@@ -2696,13 +2762,14 @@ DASHBOARD_HTML = """<!doctype html>
       </div>
 
       <!-- RIGHT: STICKY INTERACTIVE BET SLIP -->
-      <aside class="slip-panel">
+      <aside class="slip-panel" id="model-slip" tabindex="-1" aria-label="Bet slip">
         <div class="bar-row">
           <div>
             <div style="font-size:15px;font-weight:800;">Bet Slip</div>
             <div id="slip-bp-note" class="sub" style="font-size:11.5px;">Click + Bet on plays to build tickets</div>
           </div>
           <div class="qbtns">
+            <button type="button" class="qbtn" id="mp-slip-close">Back to plays</button>
             <button class="qbtn" onclick="quickPickTop(4)">Top 4</button>
             <button class="qbtn" onclick="clearSlip()">Clear (<span id="slip-cnt">0</span>)</button>
           </div>
@@ -2751,7 +2818,7 @@ DASHBOARD_HTML = """<!doctype html>
             <select id="slate-style" style="width:100%;" onchange="setPriceMode(this.value==='ioc'?'now':'bid', true)">
               <option value="split">Split 50/50 (50% IOC + 50% $0 Maker)</option>
               <option value="maker" selected>At my bid — Maker Limit (GTC &bull; $0 Fee)</option>
-              <option value="ioc">Fill now — Instant Fill (IOC &bull; 70% API Rebate)</option>
+              <option value="ioc">Fill now — IOC</option>
             </select>
           </div>
           <div id="straight-items" style="display:grid;gap:7px;"></div>
@@ -3796,6 +3863,8 @@ const sigPill = p => {
 };
 
 function showTab(t) {
+  const openCombined = t === 'combined';
+  if (openCombined) t = 'picks';
   if (t === 'paper') t = 'picks';  // Old links open the same ledger.
   if (t === 'positions') t = 'account';
   const em = document.getElementById('edge-menu');
@@ -3825,6 +3894,7 @@ function showTab(t) {
   document.getElementById('tab-trade')?.classList.toggle('hidden', t !== 'trade');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
   document.getElementById('tab-picks').classList.toggle('hidden', t !== 'picks');
+  mountModelSlip(t);
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
   const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena'].includes(t) ? 'record' : t);
@@ -3840,6 +3910,7 @@ function showTab(t) {
   if (t === 'arena') renderArena();
   document.getElementById('cx-paper').hidden = t !== 'codex';
   if (t === 'picks') modelBoard.home();
+  if (openCombined) modelBoard.choose('combined');
   if (t === 'codex' || t === 'picks') loadPaperTracking(true);
   window.scrollTo(0, 0);
   if (t === 'trade') initTradeTab();
@@ -3888,7 +3959,7 @@ const modelBoard = (() => {
     timeZone:'America/New_York', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'
   });
   const when = t => Number.isFinite(Date.parse(t)) ? clock.format(Date.parse(t)) + ' ET' : '—';
-  const agent = v => ({antigravity:'Antigravity',claude:'Claude',codex:'Codex'})[v] || v;
+  const agent = v => ({antigravity:'Antigravity',claude:'Claude',codex:'Codex',combined:'Combined'})[v] || v;
   const identity = p => JSON.stringify([p.provider || p.agent, p.sport, p.model_version]);
   const graded = p => ['WON','LOST','PUSH','VOID'].includes(p.current_status);
   const upcoming = (p,now) => !p.was_withdrawn && ['OPEN','ISSUED','REVISED'].includes(p.current_status)
@@ -3901,6 +3972,166 @@ const modelBoard = (() => {
   const field = (label,value) => '<div><small>'+label+'</small>'+esc(value)+'</div>';
   const pageSize = 50;
   let view = 'upcoming', limit = pageSize, data, failed = false;
+
+  const providers = ['antigravity','claude','codex'];
+  const validSlug = s => typeof s==='string' && /^[a-z0-9][a-z0-9_.-]{3,199}$/i.test(s)
+    && !Object.prototype.hasOwnProperty.call(Object.prototype,s);
+  const validPrice = x => Number.isFinite(x) && x>0 && x<1;
+  const age = (t,now) => now-Date.parse(t);
+  const recent = (t,now,maxMs) => age(t,now)>=0 && age(t,now)<=maxMs;
+  // Gross taker cost in dollars per contract, rounded up to a cent as in the play engine.
+  const takerFee = price => Math.ceil(6.95*price*(1-price)-1e-10)/100;
+  const net = (prob,price) => prob-price-takerFee(price);
+  const clean = (p,now) => upcoming(p,now) && p.pregame_valid===true && !(p.flags || []).length
+    && (!p.source || p.source==='polymarket_us_public')
+    && validSlug(p.market_slug) && ['YES','NO'].includes(p.side)
+    && /^[A-Z0-9_]+$/.test(p.sport) && Number.isFinite(p.probability)
+    && p.probability>=0 && p.probability<=1 && Date.parse(p.issue_utc)<=now
+    && Date.parse(p.quote_utc)<=Date.parse(p.issue_utc)
+    && (p.market==='ML' || (['SPREAD','TOTAL'].includes(p.market) && Number.isFinite(p.line)));
+  function priceRow(p,now) {
+    const latest = upcoming(p,now) && validPrice(p.current_price)
+      && Number.isFinite(p.probability) && recent(p.current_quote_utc,now,300000)
+      && Date.parse(p.current_quote_utc)>=Date.parse(p.quote_utc);
+    return {...p,latest,price:latest?p.current_price:p.displayed_price,
+      priceTime:latest?p.current_quote_utc:p.quote_utc,
+      rankEdge:latest?net(p.probability,p.current_price):p.edge};
+  }
+  const highestEdge = (a,b) => (Number.isFinite(b.rankEdge)?b.rankEdge:-Infinity)
+    -(Number.isFinite(a.rankEdge)?a.rankEdge:-Infinity)
+    || Date.parse(a.scheduled_start_utc)-Date.parse(b.scheduled_start_utc)
+    || String(a.issuance_id).localeCompare(String(b.issuance_id));
+
+  // Only issued, active selections contribute. Never infer a missing agent from the market.
+  function combine(rows,now) {
+    const groups = new Map();
+    for (const p of rows) {
+      if (!providers.includes(p.provider) || !clean(p,now)) continue;
+      const key = JSON.stringify([p.sport,p.market_slug,p.market,p.line??null,
+        Date.parse(p.scheduled_start_utc),p.horizon??null]);
+      if (!groups.has(key)) groups.set(key,new Map());
+      const versions = groups.get(key);
+      const previous = versions.get(identity(p));
+      if (!previous || Date.parse(previous.issue_utc)<Date.parse(p.issue_utc)) versions.set(identity(p),p);
+    }
+    const result = [];
+    for (const versions of groups.values()) {
+      const inputs = [...versions.values()];
+      const members = providers.map(name=>inputs.filter(p=>p.provider===name));
+      if (members.some(m=>!m.length)) continue;
+      // A NO probability is already on the selected side. Align to YES exactly once.
+      const yes = members.map(m=>m.reduce((sum,p)=>sum+(p.side==='YES'?p.probability:1-p.probability),0)/m.length);
+      const mean = (yes[0]+yes[1]+yes[2])/3;
+      const refs = inputs.map(p=>priceRow(p,now)).filter(p=>validPrice(p.price))
+        .sort((a,b)=>Date.parse(b.priceTime)-Date.parse(a.priceTime));
+      if (!refs.length) continue;
+      // Compare only sides actually quoted at the same latest snapshot. Never synthesize an ask.
+      const sameTime = refs.filter(p=>Date.parse(p.priceTime)===Date.parse(refs[0].priceTime));
+      const candidates = sameTime.map(p=>{
+        const probability = p.side==='YES'?mean:1-mean;
+        return {...p,provider:'combined',model_version:'Equal thirds',probability,
+          rankEdge:net(probability,p.price),inputs,components:yes.map(v=>p.side==='YES'?v:1-v),
+          issuance_id:'blend-'+p.market_slug+'-'+p.side+'-'+inputs.map(i=>i.issuance_id).sort().join('.')};
+      });
+      result.push(candidates.sort(highestEdge)[0]);
+    }
+    return result;
+  }
+
+  let visible = new Map(), slipGeneration = 0;
+  const pending = new Set();
+  const ready = now => data && !window.__STATIC_OVERVIEW__ && !failed && recent(data.generated_utc,now,900000);
+  const canAdd = (p,now) => ready(now) && p.qualification_tier==='PROSPECTIVE_EXPERIMENTAL'
+    && (p.inputs || [p]).every(i=>clean(i,now));
+  function sync() {
+    el('slip-count').textContent=SELECTED_SLUGS.size;
+    for (const button of el('list').querySelectorAll('[data-bet]')) {
+      const p=visible.get(button.dataset.bet);
+      if (!p) continue;
+      const busy=pending.has(p.market_slug);
+      const inSlip=SELECTED_SLUGS.has(p.market_slug) && CUSTOM_PLAYS[p.market_slug]?.side===p.side;
+      button.disabled=busy || !canAdd(p,Date.now());
+      button.textContent=busy?'Checking…':inSlip?'In slip':'+ Bet';
+    }
+  }
+
+  function makeTicket(p,book,now) {
+    const slug=p.market_slug, side=p.side.toLowerCase();
+    if (!book?.ok || !book.book_ok || book.market_slug!==slug || book.status!=='MARKET_STATUS_OPEN'
+        || !recent(book.checked_utc,now,30000)) throw Error('Fresh open market unavailable. Please retry.');
+    // The endpoint already converts bestBid to the NO ask.
+    const ask=book[side+'_ask'], bid=book[side+'_bid'], tick=book.tick;
+    const top=book[side+'_asks']?.[0];
+    if (!validPrice(ask) || !validPrice(bid) || !validPrice(tick) || bid>=ask
+        || !top || !(top.contracts>0) || !Number.isFinite(top.price) || Math.abs(top.price-ask)>1e-7
+        || Math.abs(ask/tick-Math.round(ask/tick))>1e-6 || Math.abs(bid/tick-Math.round(bid/tick))>1e-6)
+      throw Error('No matching two-sided quote. Refresh and try again.');
+    const maker=bid+tick<ask-1e-7 ? Number((bid+tick).toFixed(6)) : bid;
+    const description=String(p.selection||p.market).replace(/ *[(](YES|NO)[)] *$/i,'');
+    return {source:'model_board',market_slug:slug,side:p.side,sport:p.sport,matchup:p.matchup,
+      selection:description+' · '+p.side,event_slug:validSlug(book.event_slug)?book.event_slug:slug,
+      scheduled_start_utc:p.scheduled_start_utc,market:p.market,line:p.line,model_version:p.model_version,
+      playId:p.issuance_id,agentName:agent(p.provider),checked_utc:book.checked_utc,
+      price_paid:ask,maker_bid_price:maker,effective_cost:ask+takerFee(ask),tick,
+      raw_model_prob:p.probability,combined_prob:p.probability,edge:net(p.probability,ask),
+      signal_rank:1,rec_units:1};
+  }
+
+  function validSlip() {
+    const items=[...SELECTED_SLUGS].map(k=>CUSTOM_PLAYS[k]).filter(p=>p?.source==='model_board');
+    if (!items.length) return true;
+    const now=Date.now();
+    if (!ready(now)) return false;
+    const rows=ledger(data,false);
+    const active=new Map([...rows,...combine(rows,now)].map(p=>[p.issuance_id,p]));
+    return items.every(item=>{
+      const p=active.get(item.playId);
+      return p && canAdd(p,now) && p.market_slug===item.market_slug && p.side===item.side
+        && p.probability===item.raw_model_prob && p.scheduled_start_utc===item.scheduled_start_utc;
+    });
+  }
+
+  async function add(event) {
+    const button=event.target.closest('[data-bet]');
+    if (!button) return;
+    event.preventDefault();
+    const id=button.dataset.bet, p=visible.get(id);
+    const tell=msg=>{
+      el('feedback').textContent=msg;
+      el('feedback').hidden=!msg;
+      if (msg) el('feedback').scrollIntoView?.({block:'nearest'});
+    };
+    if (!p || !canAdd(p,Date.now())) return tell('Play unavailable. Refresh the board.');
+    const slug=p.market_slug;
+    if (pending.has(slug)) return;
+    tell('');
+    if (SELECTED_SLUGS.has(slug)) {
+      if (CUSTOM_PLAYS[slug]?.side!==p.side) return tell('Remove the other selection for this market first.');
+      showModelSlip(true);
+      return;
+    }
+    if (!DATA) return tell('The slip is still loading. Try again shortly.');
+    const started=slipGeneration;
+    pending.add(slug);
+    sync();
+    try {
+      const book=await readModelBook(slug);
+      if (started!==slipGeneration || CUR_TAB!=='picks') return;
+      if (SELECTED_SLUGS.has(slug) || p!==visible.get(id) || !canAdd(p,Date.now()))
+        return tell('Board changed. Review the play and try again.');
+      const ticket=makeTicket(p,book,Date.now());
+      CUSTOM_PLAYS[slug]=ticket;
+      SELECTED_SLUGS.add(slug);
+      CUSTOM_STAKES[slug]=_defaultStakeForNewPick();
+      switchSlipTab('straight');
+      showModelSlip(true);
+    } catch (error) {
+      tell(error.message || 'Unable to check this market. Try again.');
+    } finally {
+      pending.delete(slug);
+      sync();
+    }
+  }
 
   function summary(rows) {
     const count = status => rows.filter(p => p.current_status === status).length;
@@ -3940,14 +4171,22 @@ const modelBoard = (() => {
     if (keys.includes(value)) select.value = value;
   }
 
+  function componentFields(p) {
+    return p.components.map((value,i)=>field(agent(providers[i])+' · '+p.side,pct(value))).join('')
+      + field('Reference ask',when(p.priceTime)) + field('Market · side',p.market+' · '+p.side)
+      + field('Inputs',p.inputs.map(i=>i.model_version).join(' · '));
+  }
   function renderPlay(p,expanded) {
     const status = p.current_status || 'Unknown';
     const color = status === 'WON' ? 'mp-good' : status === 'LOST' ? 'mp-bad' : '';
     const flags = [...(p.flags || [])];
     if (p.was_withdrawn) flags.push('Withdrawn');
     if (p.pregame_valid === false && !flags.length) flags.push('Check timing');
+    if (!p.inputs && p.qualification_tier==='PROSPECTIVE_EXPERIMENTAL'
+        && upcoming(p,Date.now()) && !flags.length && !clean(p,Date.now())) flags.push('Check market details');
     const who = agent(p.provider) + ' · ' + p.sport;
-    const side = [p.market,p.side,p.line == null ? '' : 'Line '+p.line].filter(Boolean).join(' · ');
+    const selectedLine = p.market==='SPREAD' && p.side==='NO' ? -p.line : p.line;
+    const side = [p.market,p.side,p.line == null ? '' : 'Line '+selectedLine].filter(Boolean).join(' · ');
     const evaluator = p.provider==='claude' && p.qualification_tier==='PROSPECTIVE_EXPERIMENTAL' && p.model_version.endsWith('_v3.2');
     const source = evaluator ? 'Evaluator selection using a Claude forecast' : 'Issued selection';
     return `<details data-play-id="${esc(p.issuance_id)}" ${expanded ? 'open' : ''}>
@@ -3956,17 +4195,22 @@ const modelBoard = (() => {
           <small>${when(p.scheduled_start_utc)}</small></div>
         <div class="mp-model"><b>${esc(who)}${evaluator ? ' · Evaluator pick' : ''}</b><small>${esc(p.model_version)}</small>
           ${flags.length ? '<span class="mp-alert">'+esc(flags.join(' · '))+'</span>' : ''}</div>
-        <div class="mp-value"><small>Issued · model</small>${cents(p.displayed_price)} · ${pct(p.probability)}</div>
-        <div class="mp-value"><small>Net edge at issue</small>${cents(p.edge)}</div>
-        <div class="mp-state ${color}">${esc(status)} ⌄<small>${graded(p) ? units(p.units_pnl) : esc(p.market)}</small></div>
+        <div class="mp-value"><small>${p.latest?'Ask':p.inputs?'Reference':'Issued'} · model</small>${cents(p.price)} · ${pct(p.probability)}</div>
+        <div class="mp-value"><small>${p.latest?'Net edge':p.inputs?'Reference edge':'Net edge at issue'}</small>
+          <b class="${p.rankEdge>0?'mp-good':p.rankEdge<0?'mp-bad':''}">${cents(p.rankEdge)}</b></div>
+        <div class="mp-state ${color}">
+          ${canAdd(p,Date.now()) ? '<button type="button" class="mp-bet" data-bet="'+esc(p.issuance_id)+'" aria-label="Bet on '+esc(p.selection)+' '+esc(p.side)+'">+ Bet</button>' : esc(p.inputs?'Reference':status)}
+          <small>${graded(p) ? units(p.units_pnl) : esc([p.market,p.side].join(' · '))} ⌄</small>
+        </div>
       </summary>
       <div class="mp-detail">
-        ${field(source,when(p.issue_utc))}${field('Quote at issue',when(p.quote_utc))}
-        ${field('Market · side',side)}
+        ${p.inputs ? componentFields(p) : `${field(source,when(p.issue_utc))}${field('Quote at issue',when(p.quote_utc))}
+        ${field('Market · side',side)}${field('Issued ask',cents(p.displayed_price))}
+        ${field('Net edge at issue',cents(p.edge))}
         ${field('Fee at issue',cents(p.fee))}${field('Closing value',fmt(p.clv_cents,1,'¢',2))}
         ${field('Last price',cents(p.current_price))}${field('Last price time',when(p.current_quote_utc))}
         ${field('Closing price',cents(p.closing_price))}${field('Settled',when(p.settled_utc))}
-        ${field('Model hash',p.model_sha256 || '—')}
+        ${field('Model hash',p.model_sha256 || '—')}`}
       </div>
     </details>`;
   }
@@ -3998,47 +4242,86 @@ const modelBoard = (() => {
     if (!data) return;
     const history = el('group').value === 'history';
     const now = Date.now(), days = Number(el('window').value);
-    const group = ledger(data,history);
+    const issued = ledger(data,history);
+    const combined = !history && el('agent').value==='combined';
+    const group = combined ? combine(issued,now) : issued.map(p=>priceRow(p,now));
+    el('tabs').hidden=history;
+    el('agent').hidden=!history;
+    el('sort').hidden=view==='graded';
+    for (const key of ['stats','models','switch','version','window']) el(key).hidden=combined;
+    for (const b of el('tabs').querySelectorAll('[data-agent]'))
+      b.setAttribute('aria-pressed',String(b.dataset.agent===el('agent').value));
     const models = history ? [] : data.prospective_challengers;
-    const choices = [...group,...models];
-    options('agent','All agents',choices.map(p=>p.provider || p.agent),agent);
+    const choices = [...issued,...models];
+    const absent=providers.filter(k=>!models.some(m=>m.agent===k && m.status==='ACTIVE_PROSPECTIVE' && m.qualification_tier==='PROSPECTIVE_EXPERIMENTAL' && m.sport!=='ALL'
+      && (!el('sport').value || m.sport===el('sport').value)));
+    const missing=absent.map(k=>k==='codex'?'Codex U03':agent(k));
+    el('method').hidden=history || (!combined && !absent.includes(el('agent').value));
+    el('method').textContent=combined
+      ? '⅓ Antigravity + ⅓ Claude + ⅓ Codex. Each agent’s versions share its third. Only matching current plays for the same line are included. This calculation has no separate grade.'
+        +(missing.length?' Waiting for '+missing.join(', ')+'.':'')
+      : 'Waiting for '+(el('agent').value==='codex'?'Codex U03':agent(el('agent').value))+' registration for this scope.';
+    options('agent','All agents',history?choices.map(p=>p.provider):[...providers,'combined'],agent);
     options('sport','All sports',choices.map(p=>p.sport).filter(s=>s!=='ALL'));
-    options('market','All markets',group.map(p=>p.market));
+    options('market','All markets',issued.map(p=>p.market));
     const match = p => (!el('agent').value || (p.provider || p.agent) === el('agent').value)
       && (!el('sport').value || p.sport === el('sport').value);
     options('version','All versions',choices.filter(match).map(p=>p.model_version));
     const selected = p => match(p) && (!el('version').value || p.model_version === el('version').value);
     const rows = group.filter(p => selected(p) && (!el('market').value || el('market').value === p.market)
-      && (!days || Date.parse(p.issue_utc) >= now - days*86400000));
+      && (combined || !days || Date.parse(p.issue_utc) >= now - days*86400000));
     const stats = summary(rows);
     const metrics = [['Issued',rows.length],['Exposures',stats.unique],['W–L–P–V',stats.record],
       ['Units',stats.pnl],['ROI',stats.roi],['Avg. CLV',stats.clv]];
     el('stats').innerHTML = metrics.map(([k,v]) => `<div><span class="mp-muted">${k}</span><strong>${v}</strong></div>`).join('');
     renderRoster(models.filter(selected),rows,history);
     const display = rows.filter(p => view === 'all' || (view === 'graded' ? graded(p) : upcoming(p,now)));
-    if (view === 'upcoming') display.sort((a,b)=>Date.parse(a.scheduled_start_utc)-Date.parse(b.scheduled_start_utc));
+    if (view !== 'graded') display.sort(el('sort').value==='start'
+      ? (a,b)=>Date.parse(a.scheduled_start_utc)-Date.parse(b.scheduled_start_utc) : highestEdge);
     if (view === 'graded') display.sort((a,b)=>Date.parse(b.settled_utc)-Date.parse(a.settled_utc));
     const opened = new Set([...el('list').querySelectorAll('details[open]')].map(d=>d.dataset.playId));
     const shown = display.slice(0,limit);
+    visible = new Map(shown.map(p=>[p.issuance_id,p]));
     el('list').innerHTML = shown.map(p=>renderPlay(p,opened.has(p.issuance_id))).join('')
-      || '<div class="mp-empty">No '+(view==='all'?'':view+' ')+'plays match these filters.</div>';
+      || (combined ? '<div class="mp-empty">No matching three-agent markets yet.</div>'
+        : '<div class="mp-empty">No '+(view==='all'?'':view+' ')+'plays match these filters.</div>');
+    sync();
     el('more').hidden = shown.length >= display.length;
-    el('count').textContent = shown.length + ' of ' + display.length + ' plays';
+    el('count').textContent = shown.length + ' of ' + display.length + (combined?' matches':' plays');
     for (const b of el('switch').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.view===view));
     const warnings = [];
-    if (failed) warnings.push('Refresh failed. Showing the last available snapshot.');
-    else if (!Number.isFinite(Date.parse(data.generated_utc)) || now-Date.parse(data.generated_utc)>900000)
-      warnings.push('The ledger may be out of date. Check the update time.');
+    if (failed) warnings.push('Refresh failed. Showing the last available snapshot. Bet slip additions are paused.');
+    else if (!recent(data.generated_utc,now,900000))
+      warnings.push('The ledger may be out of date. Refresh before adding a play.');
     if (data.reconciliation_audit?.plays_payload_truncated || data.counts?.total_dec011_plays > data.plays.length)
-      warnings.push('Partial history. Counts and returns cover only the loaded records.');
+      warnings.push('Partial history. Counts, returns and Combined use only the loaded records.');
     el('notice').hidden = !warnings.length;
     el('notice').textContent = warnings.join(' ');
     el('time').textContent = 'Updated '+when(data.generated_utc)+' · '+(history?'Earlier versions':'Current models');
+    const activeFilters=['sport','market','version','agent'].filter(k=>el(k).value && (history || k!=='agent')).length
+      + Number(!combined && days>0) + Number(history);
+    el('filters').textContent = activeFilters ? 'Filters ('+activeFilters+')' : 'Filters';
     el('content').hidden = false;
     el('nav-count').textContent = String(ledger(data,false).filter(p=>upcoming(p,now)).length);
   }
 
+  function choose(name) {
+    if (![...providers,'combined',''].includes(name)) return;
+    el('group').value='current';
+    options('agent','All agents',[...providers,'combined'],agent);
+    el('agent').value=name;
+    el('version').value='';
+    el('feedback').hidden=true;
+    view='upcoming';
+    limit=pageSize;
+    render();
+  }
+  el('tabs').addEventListener('click',e=>{
+    if (e.target.dataset.agent!==undefined) choose(e.target.dataset.agent);
+  });
+  el('list').addEventListener('click',add);
   el('controls').addEventListener('change',e=>{
+    el('feedback').hidden=true;
     if (e.target.id==='mp-group') {
       view = e.target.value==='history' ? 'all' : 'upcoming';
       for (const key of ['agent','sport','version','market']) el(key).value='';
@@ -4055,6 +4338,7 @@ const modelBoard = (() => {
   });
   el('more').onclick = () => { limit+=pageSize; render(); };
   return {
+    sync, choose, validSlip, cancelPending(){slipGeneration++;},
     show(d) {
       data=d;
       failed=false;
@@ -4078,6 +4362,57 @@ const modelBoard = (() => {
 })();
 
 let playRequest = 0;
+// The same ticket, stake inputs and confirmation flow are shared by the two desks.
+async function readModelBook(slug) {
+  const response=await fetch('/api/market/book?slug='+encodeURIComponent(slug),
+    {cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if (!response.ok) throw Error('Quote unavailable. Refresh and try again.');
+  return response.json();
+}
+function showModelSlip(open) {
+  const slip=document.getElementById('model-slip');
+  const toggle=document.getElementById('mp-slip-open');
+  slip.classList.toggle('mp-open',open);
+  toggle.setAttribute('aria-expanded',String(open));
+  if (open) {
+    slip.scrollTop=0;
+    slip.focus({preventScroll:true});
+  } else if (CUR_TAB==='picks') toggle.focus({preventScroll:true});
+}
+function mountModelSlip(tab) {
+  modelBoard.cancelPending();
+  const home=tab==='picks', slip=document.getElementById('model-slip');
+  document.getElementById('mp-desk').classList.toggle('hidden',!home);
+  document.getElementById(home?'mp-desk':'other-desk').appendChild(slip);
+  slip.classList.remove('mp-open');
+  document.getElementById('mp-slip-open').setAttribute('aria-expanded','false');
+  if (home && LADDER_MODE==='prop') setLadderMode('price');
+  if (home && DATA) renderBetSlip();
+}
+function modelSelectionConflict(slug,side) {
+  const existing=CUSTOM_PLAYS[slug];
+  if (existing?.source!=='model_board' || existing.side===side) return false;
+  alert('Remove the model selection from your slip before switching this market.');
+  return true;
+}
+function checkModelSlip() {
+  if (modelBoard.validSlip()) return true;
+  alert('A model selection changed, started or is unavailable. Refresh Plays and remove the affected selection before previewing.');
+  return false;
+}
+document.getElementById('mp-filters').onclick=event=>{
+  const expanded=document.getElementById('mp-controls').classList.toggle('mp-expanded');
+  event.currentTarget.setAttribute('aria-expanded',String(expanded));
+};
+document.getElementById('mp-slip-open').onclick=()=>showModelSlip(true);
+document.getElementById('mp-slip-close').onclick=()=>showModelSlip(false);
+document.addEventListener('keydown',e=>{
+  if (e.key==='Escape' && CUR_TAB==='picks' && document.getElementById('model-slip').classList.contains('mp-open'))
+    showModelSlip(false);
+});
+mountModelSlip(CUR_TAB);
+_syncBoardControlsFromPrefs();
+
 async function loadPaperTracking(force = false) {
   const request = ++playRequest;
   try {
@@ -4240,6 +4575,7 @@ function cvFind(slug, side) {
 
 function claudeToSlip(slug, side, ev) {
   if (ev) ev.stopPropagation();
+  if (side && modelSelectionConflict(slug,side)) return;
   const p = cvDeskPlays(CV_OWN).find(x => x.market_slug === slug && x.side === side);
   if (!p) return;
   if (_slipHasSide(slug, side)) { SELECTED_SLUGS.delete(slug); delete CUSTOM_PLAYS[slug]; }
@@ -4825,6 +5161,7 @@ function _sportCheckBadge(p, compact) {
 
 function slateToSlip(slug, side, mode, ev) {
   if (ev) ev.stopPropagation();
+  if (side && modelSelectionConflict(slug,side)) return;
   const p = slateDeskPlays(mode).find(x => x.market_slug === slug && x.side === side);
   if (!p) return;
   if (_slipHasSide(slug, side)) {
@@ -6593,7 +6930,7 @@ async function searchLiveMarkets() {
 
 function addCustomMarketToSlip(idx, side) {
   const m = LAST_SEARCH_RESULTS[idx];
-  if (!m) return;
+  if (!m || modelSelectionConflict(m.market_slug)) return;
   const isYes = side === 'YES';
   const ask = isYes ? Number(m.yes_ask || m.yes_bid || 0.5) : Number(m.no_ask || m.no_bid || 0.5);
   const bid = isYes ? Number(m.yes_bid || Math.max(0.01, ask - 0.02)) : Number(m.no_bid || Math.max(0.01, ask - 0.02));
@@ -6807,6 +7144,7 @@ function setAllStakes(amt) {
 const _slipHasSide = (slug, side) => SELECTED_SLUGS.has(slug) && (!CUSTOM_PLAYS[slug] || CUSTOM_PLAYS[slug].side === side);
 function toggleSlip(slug, ev, side) {
   if (ev) ev.stopPropagation();
+  if (side && modelSelectionConflict(slug,side)) return;
   if (side && SELECTED_SLUGS.has(slug) && !_slipHasSide(slug, side)) delete CUSTOM_PLAYS[slug]; // swap to the board's side
   else if (SELECTED_SLUGS.has(slug)) { SELECTED_SLUGS.delete(slug); delete CUSTOM_PLAYS[slug]; }
   else {
@@ -6823,6 +7161,7 @@ function _priceIsOld(p) { const a = _pinAgeMin(p); return p.source === 'book_edg
 function _execTag(p) { return !p.exec_tag ? '' : _priceIsOld(p) ? 'OLD PRICE' : p.exec_tag; }
 function _execWhy(p) { const a = _pinAgeMin(p); return _priceIsOld(p) ? 'The Pinnacle price behind this edge is ' + (a >= 90 ? (a / 60).toFixed(1) + ' hours' : Math.round(a) + ' minutes') + ' old. Click Scan Pinnacle before acting.' : (p.exec_reason || ''); }
 function quickPickTop(n) {
+  if (CUR_TAB==='picks') return;
   if (CUR_DESK_MODE === 'codex') return;
   const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p));
   SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {};
@@ -6831,7 +7170,7 @@ function quickPickTop(n) {
   renderBestValue();
 }
 
-function clearSlip() { SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {}; renderBestValue(); }
+function clearSlip() { modelBoard.cancelPending(); SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {}; renderBestValue(); }
 function setCustomStake(slug, val) { CUSTOM_STAKES[slug] = Math.max(0, parseFloat(val) || 0); renderStraightSummaryOnly(); }
 
 function autoSplitCustomStakes(mode = 'ev', rerender = true) {
@@ -6907,12 +7246,18 @@ function renderStraightSummaryOnly() {
   });
   const sumEl = document.getElementById('straight-summary');
   const btn = document.getElementById('btn-preview-straight');
+  if (!selected.length && CUR_TAB==='picks') {
+    sumEl.textContent='Use + Bet to check the price and add a play. Review your stake before confirming.';
+    btn.disabled=true;
+    btn.textContent='Select a play';
+    return;
+  }
   if (selected.length) {
     const totalProfit = Math.max(0, totalPayout - totalActual);
     const overBp = acctOk && (totalActual > bp + 0.01 || totalTarget > bp + 0.01);
     const overBudget = !acctOk && (totalActual > avail + 0.01 || totalTarget > avail + 0.01);
     const over = overBp || overBudget;
-    sumEl.innerHTML = `<div class="bar-row"><span>Exact Cost (${selected.length} bet${selected.length>1?'s':''}, ${totalQty} qty)</span><b class="${over?'neg':'pos'}">$${totalActual.toFixed(2)}</b></div>
+    sumEl.innerHTML = `<div class="bar-row"><span>Estimated cost (${selected.length} bet${selected.length>1?'s':''}, ${totalQty} qty)</span><b class="${over?'neg':'pos'}">$${totalActual.toFixed(2)}</b></div>
       <div class="bar-row" style="color:var(--muted);margin-top:3px;"><span>Potential Return</span><b>Pays $${totalPayout.toFixed(2)} (+$${totalProfit.toFixed(2)} profit)</b></div>
       ${overBp ? `<div class="neg" style="font-size:11px;margin-top:4px;font-weight:700;">Exceeds $${bp.toFixed(2)} buying power — lower stake or click EV Split / Equal.</div>` : (overBudget ? `<div class="neg" style="font-size:11px;margin-top:4px;">Over $${avail.toFixed(2)} budget — hit EV Split or Equal.</div>` : '')}`;
     btn.disabled = !acctOk || totalQty < 1 || totalActual < 0.01 || overBp;
@@ -6920,7 +7265,7 @@ function renderStraightSummaryOnly() {
       ? 'Connect Account to Place Bets'
       : (overBp
           ? `Exceeds $${bp.toFixed(2)} Buying Power`
-          : `Preview & Place ${selected.length} Bet${selected.length>1?'s':''} ($${totalActual.toFixed(2)}) →`);
+          : `Preview ${selected.length} Bet${selected.length>1?'s':''} ($${totalActual.toFixed(2)}) →`);
   } else {
     const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p));
     const autoAmt = Math.min(avail, maxAllowed);
@@ -6932,6 +7277,7 @@ function renderStraightSummaryOnly() {
 
 function renderBetSlip() {
   if (!DATA) return;
+  modelBoard.sync();
   const selected = _getSelectedPlays();
   const acctOk = Boolean(DATA.account && DATA.account.connected);
   const bp = acctOk ? Number(DATA.account.buying_power || 0) : 0;
@@ -6957,6 +7303,8 @@ function renderBetSlip() {
         <div style="min-width:0;">
           <div style="font-weight:700;font-size:13px;">${escHtml(cleanSelection(p.selection))}</div>
           <div style="font-size:11px;color:var(--muted);">${p.sport} &bull; ${escHtml(p.matchup)}</div>
+          ${p.source==='model_board' ? `<div class="sub">${escHtml(p.agentName)} · Ask ${(p.price_paid*100).toFixed(1)}¢ · Net edge ${(p.edge*100).toFixed(1)}¢
+            <br>Checked ${escHtml(new Date(p.checked_utc).toISOString().slice(11,19))} UTC · Preview to reprice</div>` : ''}
         </div>
         <button class="slip-rm" onclick="toggleSlip('${p.market_slug}', event)">&times;</button>
       </div>
@@ -6979,7 +7327,7 @@ function renderBetSlip() {
     : Number(l.raw_model_prob || l.model_prob || l.combined_prob || 0.5);
   document.getElementById('parlay-legs-list').innerHTML = pLegs.length
     ? pLegs.map((l, i) => `<div class="slip-item" style="padding:7px 9px;"><div class="slip-item-top"><div style="font-size:12px;"><b>${i+1}. ${escHtml(cleanSelection(l.selection))}</b><div style="font-size:10.5px;color:var(--muted);">${l.sport} &bull; ${l.source==='book_edge'?'Pin':'Model'} ${(_legFair(l)*100).toFixed(1)}%</div></div><button class="slip-rm" onclick="toggleSlip('${l.market_slug}', event)">&times;</button></div></div>`).join('')
-    : `<div class="m-box" style="color:var(--muted);">Click <b>+ Bet</b> on 2&ndash;6 picks (or <b>Top 2 / 3 / 4</b> above) to quote a live Polymarket US Parlay.</div>`;
+    : `<div class="m-box" style="color:var(--muted);">Click <b>+ Bet</b> on 2&ndash;6 picks to quote a live Polymarket US Parlay.</div>`;
 
   const pMet = document.getElementById('parlay-metrics');
   const pWarn = document.getElementById('parlay-corr-warn');
@@ -7091,7 +7439,7 @@ function renderLadderTool() {
   if (!DATA) return;
   const acctOk = Boolean(DATA.account && DATA.account.connected);
   const selected = _getSelectedPlays();
-  const pool = [...selected, ...LAST_VISIBLE.filter(p => p.signal_rank > 0 && !SELECTED_SLUGS.has(p.market_slug))];
+  const pool = CUR_TAB==='picks' ? selected : [...selected, ...LAST_VISIBLE.filter(p => p.signal_rank > 0 && !SELECTED_SLUGS.has(p.market_slug))];
   const selEl = document.getElementById('lad-play');
   if (selEl) {
     const prev = selEl.value;
@@ -7128,7 +7476,7 @@ function renderLadderTool() {
     btnP.disabled = true;
   }
 
-  PROP_LADDER_GROUPS = _buildPropLadderGroups();
+  PROP_LADDER_GROUPS = CUR_TAB==='picks' ? [] : _buildPropLadderGroups();
   const pgSel = document.getElementById('lad-prop-group');
   if (pgSel) {
     const prevG = pgSel.value;
@@ -7166,6 +7514,7 @@ function renderPropLadderPane() {
 
 function renderBestValue() {
   if (!DATA) return;
+  if (CUR_TAB==='picks') { renderBetSlip(); return; }
   const trackedList = DATA.best_value_bets || DATA.model_plays || [];
   const pureList = DATA.model_plays || trackedList.filter(p => Boolean(p.is_pure_model_ev));
   const goldCount = trackedList.filter(p => p.signal_rank === 3).length;
@@ -7816,6 +8165,7 @@ async function _postCustomOrdersPreview(items, orderStyle, heading, btnEl, sweep
 }
 
 async function previewStraightSlip() {
+  if (!checkModelSlip()) return;
   const selected = _getSelectedPlays();
   const style = document.getElementById('slate-style')?.value || 'maker';
   const btn = document.getElementById('btn-preview-straight');
@@ -7825,6 +8175,7 @@ async function previewStraightSlip() {
     await _postCustomOrdersPreview(items, style, `Bet Slip Preview (${items.length} Bets${style==='split'?' • Split 50/50':''})`, btn);
     return;
   }
+  if (CUR_TAB==='picks') return;
   const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p)).slice(0, BOARD_LIMIT);
   if (!cleanVis.length) return;
   if (style === 'split' || CUR_DESK_MODE === 'claude') {
@@ -7852,6 +8203,7 @@ async function previewStraightSlip() {
 }
 
 async function previewParlayAsStraight() {
+  if (!checkModelSlip()) return;
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 2) return;
   const stake = Math.max(2, parseFloat(document.getElementById('parlay-stake')?.value) || 50);
   const each = Math.round((stake / legs.length) * 100) / 100;
@@ -7859,6 +8211,7 @@ async function previewParlayAsStraight() {
 }
 
 async function previewRRAsStraight() {
+  if (!checkModelSlip()) return;
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 3) return;
   const tot = _getRRCombos(legs).length * Math.max(1, parseFloat(document.getElementById('rr-stake')?.value) || 25);
   const each = Math.round((tot / legs.length) * 100) / 100;
@@ -7866,7 +8219,9 @@ async function previewRRAsStraight() {
 }
 
 async function previewPriceLadder() {
+  if (!checkModelSlip()) return;
   const ladSlug = document.getElementById('lad-play')?.value || '';
+  if (CUR_TAB==='picks' && !SELECTED_SLUGS.has(ladSlug)) return;
   const p = (SELECTED_SLUGS.has(ladSlug) && CUSTOM_PLAYS[ladSlug]) || (CUR_DESK_MODE === 'claude' ? LAST_VISIBLE.find(x => x.market_slug === ladSlug && x.signal_rank > 0) : null) || _getPlayBySlug(ladSlug); if (!p) return;
   const btn = document.getElementById('btn-lad-price');
   const rungs = parseInt(document.getElementById('lad-rungs')?.value || '4', 10);
@@ -7909,12 +8264,14 @@ async function _requestComboQuotes(tickets, heading, btnEl) {
 }
 
 async function requestParlayQuote() {
+  if (!checkModelSlip()) return;
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 2) return;
   const stake = Math.max(1, parseFloat(document.getElementById('parlay-stake')?.value) || 50);
   await _requestComboQuotes([{ label:`${legs.length}-Leg Parlay: ` + legs.map(l=>cleanSelection(l.selection)).join(' + '), legs:legs.map(l=>({ market_slug:l.market_slug, side:l.side, selection:cleanSelection(l.selection) })), stake_usd:stake }], `Live ${legs.length}-Leg Parlay Quote`, document.getElementById('btn-parlay-rfq'));
 }
 
 async function requestRoundRobinQuotes() {
+  if (!checkModelSlip()) return;
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 3) return;
   const combos = _getRRCombos(legs); if (!combos.length || combos.length > 20) return;
   const stk = Math.max(1, parseFloat(document.getElementById('rr-stake')?.value) || 25);

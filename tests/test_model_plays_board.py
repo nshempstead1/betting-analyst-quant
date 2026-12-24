@@ -37,15 +37,15 @@ class TestModelPlaysBoard(unittest.TestCase):
     def test_javascript(self):
         subprocess.run(["node", "--check"], input=self.js, text=True, check=True)
 
-    @unittest.skipUnless(shutil.which("node"), "Node.js required for dashboard runtime checks")
-    def test_current_issued_only_and_aligned_records(self):
-        # Run the actual renderer against a small DOM double, with no external dependencies.
+    def board_context(self):
         script = self.js[self.js.index("function _ptEsc"):self.js.index("let playRequest")]
         self.assertNotIn("fetch(", script)
         ids = re.findall(r'id="(mp-[a-z-]+)"', self.html)
         setup = r"""
 const assert = require('node:assert/strict');
 const ids = IDS;
+let SELECTED_SLUGS=new Set(), CUSTOM_PLAYS={}, CUSTOM_STAKES={}, DATA={}, CUR_TAB='picks';
+const window={};
 const nodes = new Map(ids.map(id => [id, {
     id, value:'', hidden:false, querySelectorAll(){return [];},
     replaceChildren(...opts){this.value=opts[0].value;this.options=opts;},
@@ -65,6 +65,10 @@ const stamp = ms => new Date(Date.now()+ms).toISOString();
 dom('group').value='current';
 dom('window').value='0';
 """.replace("IDS", repr(ids))
+        return setup + script
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for dashboard runtime checks")
+    def test_current_issued_only_and_aligned_records(self):
         assertions = r"""
 const tier='PROSPECTIVE_EXPERIMENTAL';
 const active={agent:'antigravity',sport:'NFL',model_version:'example_v6',qualification_tier:tier,status:'ACTIVE_PROSPECTIVE'};
@@ -126,4 +130,190 @@ assert.equal(dom('count').textContent,'51 of 51 plays');
 modelBoard.error();
 assert.match(dom('notice').textContent,/Refresh failed/);
 """
-        subprocess.run(["node"], input=setup + script + assertions, text=True, check=True)
+        subprocess.run(["node"], input=self.board_context() + assertions, text=True, check=True)
+
+    def test_manual_slip_mount_and_empty_guards(self):
+        self.assertEqual(self.html.count('id="model-slip"'), 1)
+        self.assertIn("mountModelSlip(t)", self.js)
+        for agent in ("antigravity", "claude", "codex", "combined"):
+            self.assertIn(f'data-agent="{agent}"', self.html)
+        self.assertIn("if (!selected.length && CUR_TAB==='picks')", self.js)
+        for name in ("previewStraightSlip", "previewParlayAsStraight", "previewRRAsStraight",
+                     "previewPriceLadder", "requestParlayQuote", "requestRoundRobinQuotes"):
+            self.assertIn("async function " + name + "() {\n  if (!checkModelSlip()) return;", self.js)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for dashboard runtime checks")
+    def test_equal_thirds_ranking_and_manual_ticket(self):
+        book = self.js[self.js.index("async function readModelBook"):self.js.index("function showModelSlip")]
+        preview = self.js[self.js.index("async function previewStraightSlip"):self.js.index("async function previewParlayAsStraight")]
+        guard = self.js[self.js.index("function modelSelectionConflict"):self.js.index("document.getElementById('mp-filters').onclick")]
+        assertions = r"""
+const now=Date.parse('2026-12-24T21:30:00Z');
+Date.now=()=>now;
+const tier='PROSPECTIVE_EXPERIMENTAL';
+const agents=['antigravity','claude','codex'];
+const models=agents.map(agent=>({agent,sport:'NBA',model_version:agent+'_current',
+  qualification_tier:tier,status:'ACTIVE_PROSPECTIVE'}));
+const plays=agents.map((provider,i)=>({
+  provider,sport:'NBA',model_version:provider+'_current',qualification_tier:tier,
+  issuance_id:'id'+i,market:'SPREAD',line:4.5,market_slug:'nba-test-4pt5',side:i===1?'NO':'YES',
+  selection:i===1?'Away +4.5 (NO)':'Home -4.5 (YES)',current_status:'OPEN',pregame_valid:true,
+  flags:[],probability:[.9,.6,.5][i],displayed_price:.53,edge:[.35,.05,-.05][i],
+  current_price:i===1?.55:.47,current_quote_utc:stamp(-15000),issue_utc:stamp(-50000),
+  quote_utc:stamp(-52000),scheduled_start_utc:stamp(300000)
+}));
+const [ag,cc,cx]=plays;
+const show=(rows=plays,roster=models,extra={})=>modelBoard.show({
+  plays:rows,prospective_challengers:roster,generated_utc:stamp(-1000),...extra});
+const choose=agent=>dom('tabs').click({target:{dataset:{agent}}});
+const click=id=>dom('list').click({target:{closest:()=>({dataset:{bet:id}})},preventDefault(){}});
+const currentBook={ok:true,book_ok:true,status:'MARKET_STATUS_OPEN',market_slug:cc.market_slug,
+  checked_utc:stamp(-1000),tick:.01,yes_bid:.46,yes_ask:.48,no_bid:.52,no_ask:.54,
+  yes_asks:[{price:.48,contracts:25}],no_asks:[{price:.54,contracts:25}]};
+let book=currentBook, requests=[],opened=0;
+async function fetch(url,opts) {
+    assert.equal(opts.cache,'no-store');
+    assert.equal(opts.method,undefined);
+    requests.push(url);
+    return {ok:true,json:async()=>book};
+}
+function _defaultStakeForNewPick(){return 25;}
+function switchSlipTab(name){assert.equal(name,'straight');}
+function showModelSlip(open){if(open)opened++;}
+const reset=()=>{ SELECTED_SLUGS.clear(); CUSTOM_PLAYS={}; };
+const previews=[], alerts=[];
+const alert=msg=>alerts.push(msg);
+function _getSelectedPlays(){return [...SELECTED_SLUGS].map(k=>CUSTOM_PLAYS[k]);}
+async function _postCustomOrdersPreview(items,style){previews.push({items,style});}
+nodes.set('slate-style',{value:'ioc'});
+(async()=>{
+    show();
+    choose('combined');
+    assert.match(list(),/60.0%/); // (.90 + (1 - .60) + .50)/3
+    assert.match(list(),/11.0¢/); // .60 - .47 - .02
+    assert.match(list(),/Claude · YES/);
+    assert.equal(dom('stats').hidden,true);
+    assert.equal(dom('count').textContent,'1 of 1 matches');
+    const variant={...ag,probability:.6,model_version:'v2',issuance_id:'extra'};
+    const roster=[...models,{...models[0],model_version:'v2'}];
+    show([...plays,variant,{...ag,issuance_id:'earlier',probability:.01,issue_utc:stamp(-51000)}],roster);
+    assert.match(list(),/55.0%/);
+    assert.match(list(),/75.0%/);
+    assert.equal(dom('nav-count').textContent,'5');
+    for(const change of [{line:-4.5},{scheduled_start_utc:stamp(200000)},{market:'TOTAL'},
+      {side:'HOME'},{horizon:'other'},{market_slug:'different'},{probability:null},
+      {was_withdrawn:true},{flags:['STALE_QUOTE']},{current_status:'LOST'},{pregame_valid:false},
+      {qualification_tier:'QUALIFIED_OFFICIAL'},{model_version:'codex_old'}]){
+      show([ag,cc,{...cx,...change}]);
+      assert.match(list(),/No matching three-agent/);
+    }
+    show(plays,[models[0],models[1],{...models[2],status:'PENDING_CODEX_SUBMISSION'}]);
+    assert.match(dom('method').textContent,/Waiting for Codex U03/);
+    assert.doesNotMatch(list(),/data-bet/);
+    choose('codex');
+    assert.match(dom('method').textContent,/Codex U03/);
+    assert.doesNotMatch(list(),/data-bet/);
+    choose('combined');
+    show();
+    const key=list().match(/data-bet="([^"]+)"/)[1];
+    await click(key);
+    assert.equal(CUSTOM_PLAYS[ag.market_slug].agentName,'Combined');
+    assert.ok(Math.abs(CUSTOM_PLAYS[ag.market_slug].raw_model_prob-.6)<1e-9);
+    assert.equal(modelBoard.validSlip(),true);
+    show([ag,cc]);
+    assert.equal(modelBoard.validSlip(),false);
+    reset();
+    choose('');
+    const many=Array.from({length:51},(_,i)=>({...ag,issuance_id:'m'+i,selection:'rank_'+i+'!',
+      scheduled_start_utc:stamp(120000+i*1000),probability:.48+i*.005,edge:1-i*.01}));
+    show(many);
+    assert.match(list(),/rank_50!/);
+    assert.doesNotMatch(list(),/rank_0!/);
+    change('sort','start');
+    assert.match(list(),/rank_0!/);
+    assert.doesNotMatch(list(),/rank_50!/);
+    change('sort','edge');
+    show([{...ag,current_quote_utc:stamp(-350000)}]);
+    assert.match(list(),/Net edge at issue/);
+    assert.match(list(),/35.0¢/);
+    choose('claude');
+    show();
+    assert.match(list(),/data-bet="id1"/);
+    requests=[];
+    await Promise.all([click(cc.issuance_id),click(cc.issuance_id)]);
+    assert.deepEqual(requests,['/api/market/book?slug=nba-test-4pt5']);
+    assert.equal(SELECTED_SLUGS.size,1);
+    const ticket=CUSTOM_PLAYS[cc.market_slug];
+    assert.equal(ticket.side,'NO');
+    assert.equal(ticket.price_paid,.54);
+    assert.equal(ticket.effective_cost,.56);
+    assert.equal(ticket.maker_bid_price,.53);
+    assert.match(ticket.selection,/NO/);
+    assert.equal(ticket.checked_utc,'2026-12-24T21:29:59.000Z');
+    assert.ok(Math.abs(ticket.edge-.04)<1e-9);
+    assert.equal(CUSTOM_STAKES[cc.market_slug],25);
+    assert.equal(previews.length,0);
+    assert.equal(modelSelectionConflict(cc.market_slug,'YES'),true);
+    assert.equal(modelSelectionConflict(cc.market_slug,'NO'),false);
+    assert.match(list(),/Line -4.5/);
+    assert.match(list(),/Issued ask/);
+    await previewStraightSlip();
+    assert.equal(previews.length,1);
+    assert.equal(previews[0].items[0].side,'NO');
+    assert.equal(previews[0].items[0].stake_usd,25);
+    assert.equal(previews[0].items[0].market_slug,cc.market_slug);
+    assert.equal(previews[0].style,'ioc');
+    choose('antigravity');
+    await click(ag.issuance_id);
+    assert.equal(requests.length,1);
+    assert.equal(CUSTOM_PLAYS[cc.market_slug],ticket);
+    assert.match(dom('feedback').textContent,/other selection/);
+    show([ag,{...cc,was_withdrawn:true},cx]);
+    assert.equal(modelBoard.validSlip(),false);
+    await previewStraightSlip();
+    assert.equal(previews.length,1);
+    assert.match(alerts.at(-1),/unavailable/);
+    reset();
+    await previewStraightSlip();
+    assert.equal(previews.length,1);
+    choose('claude');
+    show();
+    for (const patch of [{status:'CLOSED'},{book_ok:false},{checked_utc:stamp(-31000)},
+        {market_slug:'another'},{no_asks:[]},{no_asks:[{price:.55,contracts:2}]},
+        {no_bid:.55},{no_ask:null},{tick:0},{checked_utc:stamp(40000)}]){
+        book={...currentBook,...patch};
+        await click(cc.issuance_id);
+        assert.equal(SELECTED_SLUGS.size,0);
+        assert.equal(dom('feedback').hidden,false);
+    }
+    book=currentBook;
+    const add=click(cc.issuance_id);
+    modelBoard.cancelPending();
+    await add;
+    assert.equal(SELECTED_SLUGS.size,0);
+    const race=click(cc.issuance_id);
+    show([ag,{...cc,current_status:'WITHDRAWN'},cx]);
+    await race;
+    assert.equal(SELECTED_SLUGS.size,0);
+    for (const patch of [{flags:['LATE']},{quote_utc:stamp(1000)},{scheduled_start_utc:stamp(-1)},
+        {market_slug:"slug');bad"},{probability:NaN},{market_slug:'abc:ML:YES'}]) {
+      show([{...cc,...patch}]);
+      assert.doesNotMatch(list(),/data-bet/);
+    }
+    show(plays,models,{generated_utc:stamp(-1000000)});
+    assert.doesNotMatch(list(),/data-bet/);
+    show(plays,models,{reconciliation_audit:{plays_payload_truncated:true}});
+    assert.match(list(),/data-bet/);
+    assert.match(dom('notice').textContent,/Partial history/);
+    window.__STATIC_OVERVIEW__={};
+    show();
+    assert.doesNotMatch(list(),/data-bet/);
+    delete window.__STATIC_OVERVIEW__;
+    show();
+    modelBoard.error();
+    assert.doesNotMatch(list(),/data-bet/);
+    assert.ok(requests.every(r=>r==='/api/market/book?slug=nba-test-4pt5'));
+})().catch(e=>{console.error(e);process.exitCode=1;});
+
+"""
+        subprocess.run(["node"], input=self.board_context() + book + guard + preview + assertions, text=True, check=True)

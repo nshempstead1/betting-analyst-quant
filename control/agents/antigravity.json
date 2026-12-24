@@ -1,10 +1,34 @@
 {
   "rebuild_2025_2026": {
     "assignment_id": "REBUILD-2526-01-AG",
-    "dispatch_status": "ACK_REQUIRED",
+    "dispatch_status": "ACKNOWLEDGED_RUNNING",
+    "acknowledged_utc": "2026-12-24T17:35:00Z",
+    "control_sha_read": "abcf06dc7fc665a20abc3c2a149cf94ef5b55678",
+    "research_branch": "research/project-control",
+    "code_sha": "abcf06dc7fc665a20abc3c2a149cf94ef5b55678",
     "contract": "control/REBUILD_2025_2026.md",
+    "server_checklist": "control/REBUILD_2526_SERVER.md",
+    "odds_budget_doc": "control/ODDS_API_2025_2026.md",
     "issue": "https://github.com/nshempstead1/betting-analyst-quant/issues/23",
-    "first_checkpoint": "Publish your own UTC, control and code SHAs, source releases, first action and blockers before training."
+    "verified_releases": {
+      "raw_warehouse": "raw_v2_20261224T123054Z_622015",
+      "discovery_lab": "dlab_v2_20261224T001533Z_899705",
+      "kenpom_pit_archive": "381 files in /opt/quant-lab-v2/data/kenpom_official/archive_pit/ (filename split kenpom_YYYY-MM-DD.csv vs kenpom_pit_YYYY-MM-DD.csv + Jan-Apr 2025 gap under immediate remediation)",
+      "odds_api_quota_checked_utc": "2026-12-24T17:34:00Z (Starter 500: 1 credit remaining, 499 used; 0 paid calls)"
+    },
+    "stage_status": {
+      "ACKNOWLEDGED": "2026-12-24T17:35:00Z",
+      "RUNNING": "2026-12-24T17:35:00Z",
+      "TRAINED": "PENDING",
+      "EVALUATED": "PENDING",
+      "LIVE_INFERENCE": "NOT_STARTED"
+    },
+    "first_action": "Fetched research/project-control @ abcf06dc, audited live server releases & Odds API quota (0 credits spent via /v4/sports), mirroring control snapshot to peer handoff paths, deploying & testing dlab_bridge patch in isolated server checkout, reconciling Discovery Lab 836,190-row release, auditing/backfilling KenPom PIT archives, building raw Odds API warehouse + actual 2025-2026 schedule budget, and launching Antigravity V6 independent 2025+2026 rebuild.",
+    "blockers": [
+      "BLK-ODDS-QUOTA-STARTER: The Odds API Starter key has only 1 remaining credit (499/500 used); historical prices require a paid plan ($119/mo 5M recommended only after schedule-budget verification & explicit owner purchase approval).",
+      "BLK-PEER-CLAUDE-PICKUP: WAITING_FOR_OWNER — Claude Code remote UI session on seeker-02 idle; REBUILD-2526-01-CC mirrored to /opt/quant-lab-v2/workspaces/claude/PROJECT_CONTROL_CONTRACT/.",
+      "BLK-PEER-CODEX-PICKUP: WAITING_FOR_OWNER — Codex app-server session on seeker-02 idle; REBUILD-2526-01-CX mirrored to /opt/quant-lab-v2/control/."
+    ]
   },
   "agent": "antigravity",
   "role": "Lead Data Engineer, Independent Model Developer (V4), Evaluator & Coordinator",

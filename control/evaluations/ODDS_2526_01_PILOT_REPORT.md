@@ -17,8 +17,8 @@
 | `ledger_not_halted` | **PASS** | `spend_ledger.json` `halted: false`, `pending_reserved_credits: 0` |
 | `credit_delta_reconciled` | **PASS** | Quota before: `used=0, remaining=5,000,000` -> Quota after: `used=4,800, remaining=4,995,200` (`delta = 4,800`, **0 drift**) |
 | `all_5_sports_returned_quotes` | **PASS** | All 5 sports × 2 calendar years (`10/10` sport-year cells) returned live quotes (`0` empty payloads) |
-| `clock_ordering_checked` | **PASS** | Strict `bookmaker_update_time_utc <= snapshot_time_utc <= requested_time_utc < scheduled_start_utc` enforced (`66,127` pregame-valid rows; `9,174` other in-play games on same sport-wide snapshot cleanly excluded) |
-| `sportsbook_vs_exchange_separated` | **PASS** | `23,068` sportsbook-only consensus rows strictly separated from `6,726` exchange consensus rows |
+| `clock_ordering_checked` | **PASS (Data-Driven)** | Verified directly across all `75,301` parsed rows, `66,127` pregame-valid rows, and `24,109` consensus rows (`missing_clock_flag_count=0`, `pregame_clock_violations=0`, `consensus_clock_violations=0`; `9,174` other in-play games on same sport-wide snapshot cleanly excluded). Re-validated offline in `CACHE_ONLY_ZERO_CREDITS` mode (`0` additional credits). |
+| `sportsbook_vs_exchange_separated` | **PASS (Data-Driven)** | Verified directly across all `24,109` consensus rows (`sportsbook_consensus_rows=23,068`, `exchange_present_consensus_rows=6,726`, `exchange_leaked_into_sportsbooks=0`, `sportsbook_leaked_into_exchanges=0`, `prob_contamination_violations=0`). Re-validated offline in `CACHE_ONLY_ZERO_CREDITS` mode (`0` additional credits). |
 
 ---
 

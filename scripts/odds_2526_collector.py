@@ -167,12 +167,110 @@ def build_backfill_pulls(
     return sorted(seen, key=lambda x: (x[1], x[0]))
 
 
+def evaluate_pilot_data_gates(
+    all_rows: list[dict[str, Any]],
+    consensus_rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Independently verify clock-ordering integrity and sportsbook-vs-exchange separation on actual data.
+
+    Never returns hardcoded True: every boolean is computed directly from row-level assertions.
+    """
+    exchange_set = set(AUTHORIZED_EXCHANGES)
+    sportsbook_set = set(AUTHORIZED_SPORTSBOOKS)
+
+    # 1. Data-driven clock ordering verification across ALL parsed & pregame-valid rows and consensus rows
+    missing_clock_flag = 0
+    pregame_valid_rows = 0
+    pregame_clock_violations = 0
+    consensus_clock_violations = 0
+
+    for r in all_rows:
+        if not isinstance(r.get("clock_ordered"), bool):
+            missing_clock_flag += 1
+        if r.get("is_pregame_valid"):
+            pregame_valid_rows += 1
+            upd = parse_utc(r.get("bookmaker_update_time_utc"))
+            snap = parse_utc(r.get("snapshot_time_utc"))
+            req = parse_utc(r.get("requested_time_utc"))
+            start = parse_utc(r.get("scheduled_start_utc"))
+            if not (upd is not None and snap is not None and req is not None and start is not None and upd <= snap <= req < start):
+                pregame_clock_violations += 1
+
+    for c in consensus_rows:
+        snap = parse_utc(c.get("snapshot_time_utc"))
+        req = parse_utc(c.get("requested_time_utc"))
+        start = parse_utc(c.get("scheduled_start_utc"))
+        if not (snap is not None and req is not None and start is not None and snap <= req < start):
+            consensus_clock_violations += 1
+
+    clock_ordering_checked = bool(
+        len(all_rows) > 0
+        and pregame_valid_rows > 0
+        and len(consensus_rows) > 0
+        and missing_clock_flag == 0
+        and pregame_clock_violations == 0
+        and consensus_clock_violations == 0
+    )
+
+    # 2. Data-driven sportsbook-vs-exchange separation verification across ALL consensus rows
+    sportsbook_only_cons = 0
+    exchange_present_cons = 0
+    exchange_leaked_into_sportsbooks = 0
+    sportsbook_leaked_into_exchanges = 0
+    prob_contamination_violations = 0
+
+    for c in consensus_rows:
+        sb_books = [str(b).lower() for b in (c.get("sportsbook_books") or [])]
+        ex_books = [str(b).lower() for b in (c.get("exchange_books") or [])]
+        primary_books = [str(b).lower() for b in (c.get("bookmakers") or [])]
+        sb_n = int(c.get("sportsbook_n_books") or 0)
+        ex_n = int(c.get("exchange_n_books") or 0)
+
+        if sb_n > 0:
+            sportsbook_only_cons += 1
+            if any(b in exchange_set for b in sb_books) or any(b in exchange_set for b in primary_books):
+                exchange_leaked_into_sportsbooks += 1
+            if c.get("consensus_side_a_novig_prob") != c.get("sportsbook_consensus_side_a_novig_prob"):
+                prob_contamination_violations += 1
+        if ex_n > 0:
+            exchange_present_cons += 1
+            if any(b in sportsbook_set for b in ex_books):
+                sportsbook_leaked_into_exchanges += 1
+
+    sportsbook_vs_exchange_separated = bool(
+        sportsbook_only_cons > 0
+        and exchange_present_cons > 0
+        and exchange_leaked_into_sportsbooks == 0
+        and sportsbook_leaked_into_exchanges == 0
+        and prob_contamination_violations == 0
+    )
+
+    return {
+        "clock_ordering_checked": clock_ordering_checked,
+        "sportsbook_vs_exchange_separated": sportsbook_vs_exchange_separated,
+        "diagnostics": {
+            "total_rows_checked": len(all_rows),
+            "pregame_valid_rows_checked": pregame_valid_rows,
+            "consensus_rows_checked": len(consensus_rows),
+            "missing_clock_flag_count": missing_clock_flag,
+            "pregame_clock_violations": pregame_clock_violations,
+            "consensus_clock_violations": consensus_clock_violations,
+            "sportsbook_consensus_rows": sportsbook_only_cons,
+            "exchange_present_consensus_rows": exchange_present_cons,
+            "exchange_leaked_into_sportsbooks": exchange_leaked_into_sportsbooks,
+            "sportsbook_leaked_into_exchanges": sportsbook_leaked_into_exchanges,
+            "prob_contamination_violations": prob_contamination_violations,
+        },
+    }
+
+
 def run_pilot(
     client: OddsApiWarehouseClient,
     schedule_rows: list[dict[str, str]],
     warehouse_root: Path,
     fixtures_per_sport_year: int = 4,
     sleep_sec: float = 0.25,
+    cache_only: bool = False,
 ) -> dict[str, Any]:
     pulls = select_pilot_pulls(schedule_rows, fixtures_per_sport_year=fixtures_per_sport_year)
     est_credits = len(pulls) * 30
@@ -180,12 +278,16 @@ def run_pilot(
         raise SpendGuardHaltedError(f"Pilot plan {est_credits} exceeds PILOT_CREDIT_CAP={PILOT_CREDIT_CAP}")
 
     started_utc = _utc_iso()
-    q_before = client.check_free_quota()
-    if not q_before.get("ok"):
-        raise RuntimeError(f"Free quota check failed before pilot: {q_before}")
+    if cache_only:
+        q_before = None
+    else:
+        q_before = client.check_free_quota()
+        if not q_before.get("ok"):
+            raise RuntimeError(f"Free quota check failed before pilot: {q_before}")
 
     live_credits = 0
     cache_hits_first_pass = 0
+    missing_cache_pulls = 0
     envelopes: list[tuple[str, str, int, dict[str, Any]]] = []
 
     for idx, (sp, dec_iso, h_min) in enumerate(pulls, 1):
@@ -195,18 +297,23 @@ def run_pilot(
             markets=SUPPORTED_MARKETS,
             bookmakers=AUTHORIZED_BOOKMAKERS,
             odds_format="american",
-            requester_agent="odds_2526_pilot",
+            requester_agent="odds_2526_pilot_cache_validate" if cache_only else "odds_2526_pilot",
         )
         live_credits += int(res.get("credits_charged") or 0)
         if res.get("cache_hit"):
             cache_hits_first_pass += 1
-        envelopes.append((sp, dec_iso, h_min, res["envelope"]))
-        if not res.get("cache_hit") and sleep_sec > 0:
-            time.sleep(sleep_sec)
-        if idx % 20 == 0 or idx == len(pulls):
+            envelopes.append((sp, dec_iso, h_min, res["envelope"]))
+        elif res.get("blocked"):
+            missing_cache_pulls += 1
+        else:
+            envelopes.append((sp, dec_iso, h_min, res["envelope"]))
+            if sleep_sec > 0:
+                time.sleep(sleep_sec)
+        if idx % 40 == 0 or idx == len(pulls):
+            tag = "PILOT-CACHE" if cache_only else "PILOT"
             print(
-                f"[PILOT] {idx}/{len(pulls)} pulls done | live_credits={live_credits} "
-                f"| rem={client.quota.requests_remaining}",
+                f"[{tag}] {idx}/{len(pulls)} pulls checked | live_credits={live_credits} "
+                f"| cache_hits={cache_hits_first_pass} | missing={missing_cache_pulls}",
                 flush=True,
             )
 
@@ -265,8 +372,23 @@ def run_pilot(
                 vigs.append(float(r["overround_vig"]))
 
     consensus_rows = compute_novig_consensus(all_rows, require_pregame_valid=True, exclude_stale=True)
-    q_after = client.check_free_quota()
-    ledger = json.loads((warehouse_root / "spend_ledger.json").read_text(encoding="utf-8"))
+    data_gates = evaluate_pilot_data_gates(all_rows, consensus_rows)
+
+    ledger_p = warehouse_root / "spend_ledger.json"
+    ledger = json.loads(ledger_p.read_text(encoding="utf-8")) if ledger_p.exists() else {}
+
+    if cache_only:
+        q_after = None
+        prior_pilot_path = warehouse_root / "pilot_report.json"
+        prior_pilot = json.loads(prior_pilot_path.read_text(encoding="utf-8")) if prior_pilot_path.exists() else {}
+        pilot_spent_recorded = int(ledger.get("cumulative_pilot_credits_spent", prior_pilot.get("actual_credits_charged", 0)))
+        credit_delta_ok = (live_credits == 0) and (missing_cache_pulls == 0) and (pilot_spent_recorded <= PILOT_CREDIT_CAP)
+        within_cap_ok = (live_credits == 0) and (pilot_spent_recorded <= PILOT_CREDIT_CAP)
+    else:
+        q_after = client.check_free_quota()
+        pilot_spent_recorded = int(ledger.get("cumulative_pilot_credits_spent", live_credits))
+        credit_delta_ok = int(q_before["requests_remaining"]) - int(q_after["requests_remaining"]) == live_credits
+        within_cap_ok = live_credits <= PILOT_CREDIT_CAP and pilot_spent_recorded <= PILOT_CREDIT_CAP
 
     quote_ages_sorted = sorted(quote_ages)
     def _qtile(arr: list[float], p: float) -> float | None:
@@ -274,48 +396,52 @@ def run_pilot(
             return None
         return round(arr[min(len(arr) - 1, int(p * (len(arr) - 1)))], 2)
 
-    valid_pregame_rows = sum(1 for r in all_rows if r.get("is_pregame_valid"))
+    valid_pregame_rows = data_gates["diagnostics"]["pregame_valid_rows_checked"]
     clock_ordered_rows = sum(1 for r in all_rows if r.get("clock_ordered"))
-    sportsbook_only_cons = sum(1 for c in consensus_rows if c.get("sportsbook_n_books", 0) > 0)
-    exchange_present_cons = sum(1 for c in consensus_rows if c.get("exchange_n_books", 0) > 0)
+    sportsbook_only_cons = data_gates["diagnostics"]["sportsbook_consensus_rows"]
+    exchange_present_cons = data_gates["diagnostics"]["exchange_present_consensus_rows"]
 
     gates = {
-        "pilot_within_6000_cap": live_credits <= PILOT_CREDIT_CAP and ledger["cumulative_credits_spent"] <= PILOT_CREDIT_CAP,
-        "zero_credit_cache_replay_100pct": replay_hits == len(pulls) and replay_credits == 0,
+        "pilot_within_6000_cap": within_cap_ok,
+        "zero_credit_cache_replay_100pct": replay_hits == len(pulls) and replay_credits == 0 and missing_cache_pulls == 0,
         "ledger_not_halted": not bool(ledger.get("halted")),
-        "credit_delta_reconciled": (
-            int(q_before["requests_remaining"]) - int(q_after["requests_remaining"]) == live_credits
-        ),
+        "credit_delta_reconciled": credit_delta_ok,
         "all_5_sports_returned_quotes": len(by_sport_rows) == 5,
-        "clock_ordering_checked": True,
-        "sportsbook_vs_exchange_separated": True,
+        "clock_ordering_checked": data_gates["clock_ordering_checked"],
+        "sportsbook_vs_exchange_separated": data_gates["sportsbook_vs_exchange_separated"],
     }
     pilot_passed = all(gates.values())
 
     report = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "assignment_id": "ODDS-2526-01-AG",
+        "validation_mode": "CACHE_ONLY_ZERO_CREDITS" if cache_only else "LIVE_PILOT",
         "started_utc": started_utc,
         "completed_utc": _utc_iso(),
         "pilot_passed": pilot_passed,
         "gates": gates,
+        "data_gate_diagnostics": data_gates["diagnostics"],
         "authorized_sportsbooks": list(AUTHORIZED_SPORTSBOOKS),
         "authorized_exchanges": list(AUTHORIZED_EXCHANGES),
         "planned_pulls": len(pulls),
         "planned_worst_case_credits": est_credits,
-        "actual_credits_charged": live_credits,
+        "actual_credits_charged_this_run": live_credits,
+        "actual_credits_charged": pilot_spent_recorded,
         "cache_hits_first_pass": cache_hits_first_pass,
+        "missing_cache_pulls": missing_cache_pulls,
         "zero_credit_replay_hits": replay_hits,
         "zero_credit_replay_credits": replay_credits,
         "empty_payload_pulls": empty_payloads,
-        "quota_before": {
-            "used": int(q_before["requests_used"]),
-            "remaining": int(q_before["requests_remaining"]),
-        },
-        "quota_after": {
-            "used": int(q_after["requests_used"]),
-            "remaining": int(q_after["requests_remaining"]),
-        },
+        "quota_before": (
+            {"used": int(q_before["requests_used"]), "remaining": int(q_before["requests_remaining"])}
+            if q_before
+            else None
+        ),
+        "quota_after": (
+            {"used": int(q_after["requests_used"]), "remaining": int(q_after["requests_remaining"])}
+            if q_after
+            else None
+        ),
         "ledger_snapshot": ledger,
         "parsed_quote_rows": len(all_rows),
         "pregame_valid_rows": valid_pregame_rows,
@@ -343,7 +469,7 @@ def run_pilot(
         },
         "overround_vig_median": round(sorted(vigs)[len(vigs) // 2], 5) if vigs else None,
     }
-    out_p = warehouse_root / "pilot_report.json"
+    out_p = warehouse_root / ("pilot_cache_validation.json" if cache_only else "pilot_report.json")
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
     return report
@@ -445,7 +571,7 @@ def run_backfill(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="ODDS-2526-01 locked pilot & backfill collector")
-    parser.add_argument("--mode", choices=["pilot", "backfill"], required=True)
+    parser.add_argument("--mode", choices=["pilot", "pilot-validate-cache", "backfill"], required=True)
     parser.add_argument("--schedule", type=Path, default=DEFAULT_SCHEDULE_CSV)
     parser.add_argument("--warehouse-root", type=Path, default=DEFAULT_WAREHOUSE_ROOT)
     parser.add_argument("--fixtures-per-sport-year", type=int, default=4)
@@ -453,12 +579,49 @@ def main() -> int:
     parser.add_argument("--max-pulls", type=int, default=None)
     args = parser.parse_args()
 
+    schedule_rows = _load_schedule_rows(args.schedule)
+
+    if args.mode == "pilot-validate-cache":
+        # Strictly offline cache-only validation: zero credentials loaded, zero network calls, zero credits!
+        client = OddsApiWarehouseClient(
+            warehouse_root=args.warehouse_root,
+            api_key="",
+            allow_paid=False,
+            dry_run=True,
+            pilot_mode=True,
+            pilot_ceiling=PILOT_CREDIT_CAP,
+            hard_ceiling=COMBINED_HARD_CEILING,
+        )
+        rep = run_pilot(
+            client,
+            schedule_rows,
+            args.warehouse_root,
+            fixtures_per_sport_year=args.fixtures_per_sport_year,
+            sleep_sec=0.0,
+            cache_only=True,
+        )
+        summary_keys = (
+            "validation_mode",
+            "pilot_passed",
+            "gates",
+            "data_gate_diagnostics",
+            "planned_pulls",
+            "actual_credits_charged_this_run",
+            "cache_hits_first_pass",
+            "missing_cache_pulls",
+            "zero_credit_replay_hits",
+            "zero_credit_replay_credits",
+            "parsed_quote_rows",
+            "pregame_valid_rows",
+        )
+        print(json.dumps({k: rep[k] for k in summary_keys}, indent=2))
+        return 0 if rep["pilot_passed"] else 1
+
     if os.geteuid() != 0:
         print("ERROR: Must run as root custodian to read /etc/quant-v2-odds-research.env", file=sys.stderr)
         return 2
 
     api_key = _read_research_key(RESEARCH_KEY_FILE)
-    schedule_rows = _load_schedule_rows(args.schedule)
     client = OddsApiWarehouseClient(
         warehouse_root=args.warehouse_root,
         api_key=api_key,
@@ -476,8 +639,9 @@ def main() -> int:
             args.warehouse_root,
             fixtures_per_sport_year=args.fixtures_per_sport_year,
             sleep_sec=max(0.15, args.sleep),
+            cache_only=False,
         )
-        print(json.dumps({k: rep[k] for k in ("pilot_passed", "gates", "planned_pulls", "actual_credits_charged", "zero_credit_replay_hits", "zero_credit_replay_credits", "parsed_quote_rows", "pregame_valid_rows", "rows_by_bookmaker", "rows_by_sport", "rejections")}, indent=2))
+        print(json.dumps({k: rep[k] for k in ("pilot_passed", "gates", "data_gate_diagnostics", "planned_pulls", "actual_credits_charged", "zero_credit_replay_hits", "zero_credit_replay_credits", "parsed_quote_rows", "pregame_valid_rows", "rows_by_bookmaker", "rows_by_sport", "rejections")}, indent=2))
         return 0 if rep["pilot_passed"] else 1
     else:
         run_backfill(

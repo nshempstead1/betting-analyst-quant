@@ -390,6 +390,59 @@ class TestOddsApiWarehouse(unittest.TestCase):
             with self.assertRaises(SpendGuardHaltedError):
                 c2.fetch_or_load_historical_odds(sport="NFL", requested_time_utc="2026-01-18T19:00:00Z", bookmakers=AUTHORIZED_BOOKMAKERS)
 
+    def test_pilot_data_gates_are_truly_data_driven(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "odds_2526_collector",
+            Path(__file__).resolve().parents[1] / "scripts" / "odds_2526_collector.py",
+        )
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        # Clean valid payload with both sportsbooks and exchange -> BOTH gates PASS
+        payload = _sample_historical_payload(
+            snap_utc="2026-01-18T19:00:00Z",
+            bm_update_utc="2026-01-18T18:55:00Z",
+        )
+        payload["data"][0]["bookmakers"].append(
+            {
+                "key": "polymarket_us",
+                "title": "Polymarket US",
+                "last_update": "2026-01-18T18:58:00Z",
+                "markets": [
+                    {
+                        "key": "h2h",
+                        "last_update": "2026-01-18T18:58:00Z",
+                        "outcomes": [
+                            {"name": "Kansas City Chiefs", "price": -250},
+                            {"name": "Buffalo Bills", "price": 210},
+                        ],
+                    }
+                ],
+            }
+        )
+        rows, _ = parse_odds_snapshot(payload, sport="NFL", requested_time_utc="2026-01-18T19:00:00Z")
+        cons = compute_novig_consensus(rows)
+        ok_res = mod.evaluate_pilot_data_gates(rows, cons)
+        self.assertTrue(ok_res["clock_ordering_checked"])
+        self.assertTrue(ok_res["sportsbook_vs_exchange_separated"])
+
+        # Corrupted clock ordering on a pregame-valid row -> clock_ordering_checked MUST FAIL
+        bad_rows = [dict(r) for r in rows]
+        bad_rows[0]["snapshot_time_utc"] = "2026-01-18T19:05:00Z"  # > requested 19:00:00Z
+        bad_clk = mod.evaluate_pilot_data_gates(bad_rows, cons)
+        self.assertFalse(bad_clk["clock_ordering_checked"])
+        self.assertEqual(bad_clk["diagnostics"]["pregame_clock_violations"], 1)
+
+        # Exchange leaked into sportsbook consensus -> sportsbook_vs_exchange_separated MUST FAIL
+        bad_cons = [dict(c) for c in cons]
+        bad_cons[0]["bookmakers"] = list(bad_cons[0]["bookmakers"]) + ["polymarket_us"]
+        bad_sep = mod.evaluate_pilot_data_gates(rows, bad_cons)
+        self.assertFalse(bad_sep["sportsbook_vs_exchange_separated"])
+        self.assertEqual(bad_sep["diagnostics"]["exchange_leaked_into_sportsbooks"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

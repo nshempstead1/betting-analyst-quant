@@ -34,7 +34,8 @@
   "experiments_running": [],
   "prospective_blind_registered": [
     "blind_claude_nhl_v3_0 (nhl_fundamental_v3.0, SHA-256 74843dea...)",
-    "DEC-022 onboarded v3.1 challengers from CHALLENGER_REGISTRATION.md: nba_players_v3.1, ncaab_fundamental_v3.1, nfl_fundamental_v3.1, ncaaf_fundamental_v3.1 (LIVE in blind runner + DEC-011); nhl_players_v3.1 BLOCKED by KeyError: '_warehouse_games' at v3/nhl/players_prospective.py:55"
+    "DEC-022 onboarded v3.1 challengers from CHALLENGER_REGISTRATION.md: nba_players_v3.1, ncaab_fundamental_v3.1, nfl_fundamental_v3.1, ncaaf_fundamental_v3.1 (LIVE in blind runner + DEC-011); nhl_players_v3.1 BLOCKED by KeyError: '_warehouse_games' at v3/nhl/players_prospective.py:55",
+    "DEC-030 onboarded 3 validated v3.2 runners from REGISTRATION_REQUEST_v3.2.json as PROSPECTIVE_EXPERIMENTAL (separate from QUALIFIED_OFFICIAL): ncaab_roster_v3.2 (ef06f30d..., 16 pregame forecasts), ncaab_kenpom_v3.2 (2a9d9563..., 16 pregame forecasts), nhl_players_v3.2 (932ae5d3..., 25 pregame forecasts)"
   ],
   "raw_warehouse_rd_acknowledgment": {
     "tasks": [

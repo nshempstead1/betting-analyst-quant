@@ -1383,6 +1383,12 @@ def collect_codex_paper_records(
     if codex_u02_dir is not None and (codex_u02_dir / "out" / "live").exists():
         _ingest_codex_root(codex_u02_dir / "out" / "live", source_tag="codex_u02_raw_warehouse", is_u02=True)
 
+    # Track 3 (Prospective Experimental Auto-Hook): Codex U03 when submitted under openai-utilization/u03/out/live
+    if codex_u02_dir is not None:
+        codex_u03_live = codex_u02_dir.parent / "u03" / "out" / "live"
+        if codex_u03_live.exists():
+            _ingest_codex_root(codex_u03_live, source_tag="codex_u03_prospective", is_u02=False)
+
     if feed_dir.exists():
         for ff in sorted(feed_dir.glob("*.json")):
             try:
@@ -1755,12 +1761,59 @@ def collect_claude_live_records(
     return plays, forecasts, meta
 
 
+_QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
+
+
+def classify_qualification_tier(provider: Optional[str], model_version: Optional[str]) -> str:
+    """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
+
+    Ensures newly rebuilt experimental challengers (Claude v3.2, Antigravity V6, Codex U03)
+    are ALWAYS tracked and reported separately from qualified official plays and preserved legacy records.
+    """
+    global _QUAL_TIER_ROLE_CACHE
+    mv = str(model_version or "").strip()
+    mvl = mv.lower()
+    if (
+        mvl.endswith("_v3.2")
+        or mvl.startswith("ag_v6_")
+        or "_u03" in mvl
+        or mvl.startswith("codex_u03")
+    ):
+        return "PROSPECTIVE_EXPERIMENTAL"
+    if _QUAL_TIER_ROLE_CACHE is None:
+        role_map: Dict[Tuple[str, str], str] = {}
+        try:
+            from betting_analyst.model_registry_v2 import load_raw_registry
+            reg = load_raw_registry()
+            for m in reg.get("models") or []:
+                role_map[(str(m.get("agent") or "").lower(), str(m.get("model_version") or ""))] = str(
+                    m.get("model_role") or ""
+                ).upper()
+        except Exception:
+            pass
+        _QUAL_TIER_ROLE_CACHE = role_map
+    role = _QUAL_TIER_ROLE_CACHE.get((str(provider or "").lower(), mv))
+    if role == "PROSPECTIVE_EXPERIMENTAL":
+        return "PROSPECTIVE_EXPERIMENTAL"
+    if role == "LEGACY_ARCHIVE":
+        return "LEGACY_PRESERVED"
+    if role:
+        return "QUALIFIED_OFFICIAL"
+    if mvl.startswith("legacy_") or mvl.endswith("_v3.0") or mvl.startswith("claude_live_"):
+        return "LEGACY_PRESERVED"
+    return "QUALIFIED_OFFICIAL"
+
+
 CLAUDE_V31_PROSPECTIVE_SPECS: List[Tuple[str, str]] = [
     ("NCAAB", "ncaab_fundamental_v3.1"),
     ("NHL", "nhl_players_v3.1"),
     ("NBA", "nba_players_v3.1"),
     ("NFL", "nfl_fundamental_v3.1"),
     ("NCAAF", "ncaaf_fundamental_v3.1"),
+    # Claude v3.2 Prospective Experimental Challengers (REGISTRATION_REQUEST_v3.2.json)
+    ("NCAAB", "ncaab_roster_v3.2"),
+    ("NCAAB", "ncaab_kenpom_v3.2"),
+    ("NHL", "nhl_players_v3.2"),
 ]
 
 
@@ -1874,6 +1927,7 @@ def _collect_claude_v31_challengers(
             models_seen.add(mv)
             c_meta["v31_forecasts"] += 1
 
+            q_tier = classify_qualification_tier("claude", mv)
             c_forecasts.append(
                 {
                     "provider": "claude",
@@ -1881,6 +1935,7 @@ def _collect_claude_v31_challengers(
                     "model_sha256": r.get("model_sha256"),
                     "dataset_release_id": r.get("warehouse_release"),
                     "model_family": r.get("model_family") or "fundamental",
+                    "qualification_tier": q_tier,
                     "sport": sp,
                     "game_id": r.get("game_id"),
                     "game_date": r.get("game_date"),
@@ -1894,7 +1949,7 @@ def _collect_claude_v31_challengers(
                     "scheduled_start_utc": start_utc,
                     "forecast_utc": pred_utc,
                     "data_cutoff_utc": cutoff_utc,
-                    "source": "claude_v31_raw_warehouse",
+                    "source": "claude_v32_prospective" if mv.endswith("_v3.2") else "claude_v31_raw_warehouse",
                 }
             )
 
@@ -1980,6 +2035,7 @@ def _collect_claude_v31_challengers(
                             "model_sha256": r.get("model_sha256"),
                             "dataset_release_id": r.get("warehouse_release"),
                             "model_family": r.get("model_family") or "fundamental",
+                            "qualification_tier": q_tier,
                             "sport": sp,
                             "event_id": m["event_slug"] or str(r.get("game_id") or ""),
                             "event_slug": m["event_slug"] or m["market_slug"],
@@ -2326,15 +2382,19 @@ def _collect_antigravity_v4_challengers(
     live Polymarket US `bestAsk`/`bestBid` immediately before issuance (`min_edge >= 0.02`)
     and enforces strict pregame ordering (`prediction_utc < scheduled_start_utc`).
     """
-    prosp_dir = antigravity_v4_dir / "predictions" / "prospective"
+    prosp_dirs = [
+        ("v4", antigravity_v4_dir / "predictions" / "prospective"),
+        ("v6", antigravity_v4_dir / "predictions" / "prospective_v6"),
+    ]
     v4_meta: Dict[str, Any] = {
         "v4_forecasts": 0,
+        "v6_forecasts": 0,
         "v4_matched_markets": 0,
         "v4_issued_candidates": 0,
         "v4_sports": [],
         "v4_models": [],
     }
-    if not prosp_dir.exists():
+    if not any(d.exists() for _, d in prosp_dirs):
         return [], [], v4_meta
 
     # Build deduplicated market catalog from consensus_board by sport (unique market_slug)
@@ -2378,166 +2438,177 @@ def _collect_antigravity_v4_challengers(
     raw_cands: List[Dict[str, Any]] = []
     models_seen: set[str] = set()
 
-    for sp in ("NCAAB", "NHL", "NBA", "NFL", "NCAAF"):
-        csvs = sorted(prosp_dir.glob(f"{sp.lower()}_*.csv"))
-        if not csvs:
+    for track_tag, prosp_dir in prosp_dirs:
+        if not prosp_dir.exists():
             continue
-        latest_csv = csvs[-1]
-        try:
-            with latest_csv.open("r", encoding="utf-8", newline="") as fh:
-                rows = list(csv.DictReader(fh))
-        except OSError:
-            continue
-        if not rows:
-            continue
-        if sp not in v4_meta["v4_sports"]:
-            v4_meta["v4_sports"].append(sp)
-
-        sp_markets = markets_by_sport.get(sp, [])
-        for r in rows:
-            p_home = _float_or_none(r.get("p_home"))
-            mv = str(r.get("model_version") or "").strip()
-            if p_home is None or not mv:
+        for sp in ("NCAAB", "NHL", "NBA", "NFL", "NCAAF"):
+            csvs = sorted(prosp_dir.glob(f"{sp.lower()}_*.csv"))
+            if not csvs:
                 continue
-            start_utc = r.get("scheduled_start_utc")
-            start_dt = parse_utc(start_utc)
-            pred_utc = r.get("prediction_utc") or now_str
-            feat_utc = r.get("feature_availability_utc") or pred_utc
-            cutoff_utc = r.get("data_cutoff_utc") or pred_utc
-            pred_m = _float_or_none(r.get("pred_margin"))
-            sig_m = _float_or_none(r.get("pred_margin_sigma"))
-            pred_t = _float_or_none(r.get("pred_total"))
-            sig_t = _float_or_none(r.get("pred_total_sigma"))
-            models_seen.add(mv)
-            v4_meta["v4_forecasts"] += 1
-
-            v4_forecasts.append(
-                {
-                    "provider": "antigravity",
-                    "model_version": mv,
-                    "model_sha256": r.get("model_sha256"),
-                    "dataset_release_id": r.get("dataset_release_id"),
-                    "model_family": r.get("model_family"),
-                    "sport": sp,
-                    "game_id": r.get("game_id"),
-                    "game_date": r.get("game_date"),
-                    "home_team": r.get("home_team"),
-                    "away_team": r.get("away_team"),
-                    "market": "ML",
-                    "side": "HOME",
-                    "p_home": p_home,
-                    "pred_margin": pred_m,
-                    "pred_total": pred_t,
-                    "scheduled_start_utc": start_utc,
-                    "forecast_utc": pred_utc,
-                    "data_cutoff_utc": cutoff_utc,
-                    "source": "antigravity_v4_raw_warehouse",
-                }
-            )
-
-            if start_dt is None or now_dt is None or start_dt <= now_dt:
+            latest_csv = csvs[-1]
+            try:
+                with latest_csv.open("r", encoding="utf-8", newline="") as fh:
+                    rows = list(csv.DictReader(fh))
+            except OSError:
                 continue
+            if not rows:
+                continue
+            if sp not in v4_meta["v4_sports"]:
+                v4_meta["v4_sports"].append(sp)
 
-            # Match against live Polymarket US markets for this game
-            for m in sp_markets:
-                if m["start_dt"] is None:
+            sp_markets = markets_by_sport.get(sp, [])
+            for r in rows:
+                p_home = _float_or_none(r.get("p_home"))
+                mv = str(r.get("model_version") or "").strip()
+                if p_home is None or not mv:
                     continue
-                if abs((start_dt - m["start_dt"]).total_seconds()) > 6 * 3600:
+                start_utc = r.get("scheduled_start_utc")
+                start_dt = parse_utc(start_utc)
+                pred_utc = r.get("prediction_utc") or now_str
+                feat_utc = r.get("feature_availability_utc") or pred_utc
+                cutoff_utc = r.get("data_cutoff_utc") or pred_utc
+                pred_m = _float_or_none(r.get("pred_margin"))
+                sig_m = _float_or_none(r.get("pred_margin_sigma") or r.get("pred_margin_sd"))
+                pred_t = _float_or_none(r.get("pred_total"))
+                sig_t = _float_or_none(r.get("pred_total_sigma") or r.get("pred_total_sd"))
+                ds_rel = r.get("dataset_release_id") or r.get("warehouse_release")
+                mfam = r.get("model_family") or r.get("family")
+                q_tier = r.get("qualification_tier") or classify_qualification_tier("antigravity", mv)
+                models_seen.add(mv)
+                if track_tag == "v6":
+                    v4_meta["v6_forecasts"] += 1
+                else:
+                    v4_meta["v4_forecasts"] += 1
+
+                v4_forecasts.append(
+                    {
+                        "provider": "antigravity",
+                        "model_version": mv,
+                        "model_sha256": r.get("model_sha256"),
+                        "dataset_release_id": ds_rel,
+                        "model_family": mfam,
+                        "qualification_tier": q_tier,
+                        "sport": sp,
+                        "game_id": r.get("game_id"),
+                        "game_date": r.get("game_date"),
+                        "home_team": r.get("home_team"),
+                        "away_team": r.get("away_team"),
+                        "market": "ML",
+                        "side": "HOME",
+                        "p_home": p_home,
+                        "pred_margin": pred_m,
+                        "pred_total": pred_t,
+                        "scheduled_start_utc": start_utc,
+                        "forecast_utc": pred_utc,
+                        "data_cutoff_utc": cutoff_utc,
+                        "source": f"antigravity_{track_tag}_raw_warehouse",
+                    }
+                )
+
+                if start_dt is None or now_dt is None or start_dt <= now_dt:
                     continue
-                if not (
-                    _v4_side_matches(m["home_a"], r.get("home_team", ""), r.get("home_abbrev", ""), r.get("home_display", ""))
-                    and _v4_side_matches(m["away_a"], r.get("away_team", ""), r.get("away_abbrev", ""), r.get("away_display", ""))
-                ):
-                    continue
 
-                v4_meta["v4_matched_markets"] += 1
-                mtype = m["market_type"]
-                line = m["line"]
-
-                # Compute exact contract probabilities for YES and NO on Polymarket US:
-                # ML: YES=Away ML, NO=Home ML
-                # SPREAD: line is Away spread -> YES=Away+line (home_margin < line), NO=Home-line (home_margin > line)
-                # TOTAL: YES=Over line, NO=Under line
-                p_yes: Optional[float] = None
-                p_no: Optional[float] = None
-                if mtype == "ML":
-                    p_yes = 1.0 - p_home
-                    p_no = p_home
-                elif mtype == "SPREAD" and line is not None and pred_m is not None and sig_m is not None and sig_m > 0.25:
-                    p_no = _norm_cdf((pred_m - line) / sig_m)
-                    p_yes = 1.0 - p_no
-                elif mtype == "TOTAL" and line is not None and pred_t is not None and sig_t is not None and sig_t > 0.25:
-                    p_yes = _norm_cdf((pred_t - line) / sig_t)
-                    p_no = 1.0 - p_yes
-
-                if p_yes is None or p_no is None:
-                    continue
-
-                for side, prob in (("YES", p_yes), ("NO", p_no)):
-                    # Approximate pre-screen ask before hitting live Polymarket book
-                    if side == m["board_side"]:
-                        est_ask = m["board_ask"]
-                        est_bid = m["board_bid"]
-                    else:
-                        est_ask = (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
-                        est_bid = (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
-                    if est_ask is None or not (0.02 <= est_ask <= 0.98):
+                # Match against live Polymarket US markets for this game
+                for m in sp_markets:
+                    if m["start_dt"] is None:
                         continue
-                    est_fee = pm_taker_fee(est_ask)
-                    est_edge = prob - est_ask - est_fee
-                    if est_edge < 0.01:  # Allow 1c buffer for live book refresh (strict >=2c enforced on live book!)
+                    if abs((start_dt - m["start_dt"]).total_seconds()) > 6 * 3600:
+                        continue
+                    if not (
+                        _v4_side_matches(m["home_a"], r.get("home_team", ""), r.get("home_abbrev", ""), r.get("home_display", ""))
+                        and _v4_side_matches(m["away_a"], r.get("away_team", ""), r.get("away_abbrev", ""), r.get("away_display", ""))
+                    ):
                         continue
 
+                    v4_meta["v4_matched_markets"] += 1
+                    mtype = m["market_type"]
+                    line = m["line"]
+
+                    # Compute exact contract probabilities for YES and NO on Polymarket US:
+                    # ML: YES=Away ML, NO=Home ML
+                    # SPREAD: line is Away spread -> YES=Away+line (home_margin < line), NO=Home-line (home_margin > line)
+                    # TOTAL: YES=Over line, NO=Under line
+                    p_yes: Optional[float] = None
+                    p_no: Optional[float] = None
                     if mtype == "ML":
-                        sel = f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)"
-                    elif mtype == "SPREAD":
-                        sel = (
-                            f"{m['away_a']} {line:+.1f} (YES)"
-                            if side == "YES"
-                            else f"{m['home_a']} {-line:+.1f} (NO)"
-                        )
-                    else:
-                        sel = f"Over {line:.1f} (YES)" if side == "YES" else f"Under {line:.1f} (NO)"
+                        p_yes = 1.0 - p_home
+                        p_no = p_home
+                    elif mtype == "SPREAD" and line is not None and pred_m is not None and sig_m is not None and sig_m > 0.25:
+                        p_no = _norm_cdf((pred_m - line) / sig_m)
+                        p_yes = 1.0 - p_no
+                    elif mtype == "TOTAL" and line is not None and pred_t is not None and sig_t is not None and sig_t > 0.25:
+                        p_yes = _norm_cdf((pred_t - line) / sig_t)
+                        p_no = 1.0 - p_yes
 
-                    raw_cands.append(
-                        {
-                            "provider": "antigravity",
-                            "model_version": mv,
-                            "model_sha256": r.get("model_sha256"),
-                            "dataset_release_id": r.get("dataset_release_id"),
-                            "model_family": r.get("model_family"),
-                            "sport": sp,
-                            "event_id": m["event_slug"] or str(r.get("game_id") or ""),
-                            "event_slug": m["event_slug"] or m["market_slug"],
-                            "game_id": str(r.get("game_id") or ""),
-                            "game_date": m["event_date"] or r.get("game_date"),
-                            "home_team": m["home_a"],
-                            "away_team": m["away_a"],
-                            "matchup": m["matchup"],
-                            "market": mtype,
-                            "market_slug": m["market_slug"],
-                            "side": side,
-                            "selection": sel,
-                            "line": line,
-                            "source": "polymarket_us_public",
-                            "quote_source": "model_arena_discovery",
-                            "displayed_price": est_ask,
-                            "price_type": "bestAsk",
-                            "best_ask": est_ask,
-                            "best_bid": est_bid,
-                            "fee": est_fee,
-                            "probability": round(prob, 6),
-                            "edge": round(est_edge, 6),
-                            "quote_utc": m["quote_utc"],
-                            "feature_availability_utc": feat_utc,
-                            "prediction_utc": pred_utc,
-                            "data_cutoff_utc": cutoff_utc,
-                            "issue_utc": now_str,
-                            "scheduled_start_utc": m["start_time"] or start_utc,
-                            "input_sources": ["antigravity_v4_raw_warehouse", str(r.get("dataset_release_id") or "raw_warehouse"), "polymarket_us_public"],
-                            "fallbacks": [],
-                        }
-                    )
+                    if p_yes is None or p_no is None:
+                        continue
+
+                    for side, prob in (("YES", p_yes), ("NO", p_no)):
+                        # Approximate pre-screen ask before hitting live Polymarket book
+                        if side == m["board_side"]:
+                            est_ask = m["board_ask"]
+                            est_bid = m["board_bid"]
+                        else:
+                            est_ask = (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
+                            est_bid = (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
+                        if est_ask is None or not (0.02 <= est_ask <= 0.98):
+                            continue
+                        est_fee = pm_taker_fee(est_ask)
+                        est_edge = prob - est_ask - est_fee
+                        if est_edge < 0.01:  # Allow 1c buffer for live book refresh (strict >=2c enforced on live book!)
+                            continue
+
+                        if mtype == "ML":
+                            sel = f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)"
+                        elif mtype == "SPREAD":
+                            sel = (
+                                f"{m['away_a']} {line:+.1f} (YES)"
+                                if side == "YES"
+                                else f"{m['home_a']} {-line:+.1f} (NO)"
+                            )
+                        else:
+                            sel = f"Over {line:.1f} (YES)" if side == "YES" else f"Under {line:.1f} (NO)"
+
+                        raw_cands.append(
+                            {
+                                "provider": "antigravity",
+                                "model_version": mv,
+                                "model_sha256": r.get("model_sha256"),
+                                "dataset_release_id": ds_rel,
+                                "model_family": mfam,
+                                "qualification_tier": q_tier,
+                                "sport": sp,
+                                "event_id": m["event_slug"] or str(r.get("game_id") or ""),
+                                "event_slug": m["event_slug"] or m["market_slug"],
+                                "game_id": str(r.get("game_id") or ""),
+                                "game_date": m["event_date"] or r.get("game_date"),
+                                "home_team": m["home_a"],
+                                "away_team": m["away_a"],
+                                "matchup": m["matchup"],
+                                "market": mtype,
+                                "market_slug": m["market_slug"],
+                                "side": side,
+                                "selection": sel,
+                                "line": line,
+                                "source": "polymarket_us_public",
+                                "quote_source": "model_arena_discovery",
+                                "displayed_price": est_ask,
+                                "price_type": "bestAsk",
+                                "best_ask": est_ask,
+                                "best_bid": est_bid,
+                                "fee": est_fee,
+                                "probability": round(prob, 6),
+                                "edge": round(est_edge, 6),
+                                "quote_utc": m["quote_utc"],
+                                "feature_availability_utc": feat_utc,
+                                "prediction_utc": pred_utc,
+                                "data_cutoff_utc": cutoff_utc,
+                                "issue_utc": now_str,
+                                "scheduled_start_utc": m["start_time"] or start_utc,
+                                "input_sources": [f"antigravity_{track_tag}_raw_warehouse", str(ds_rel or "raw_warehouse"), "polymarket_us_public"],
+                                "fallbacks": [],
+                            }
+                        )
 
     # Deduplicate same (sport, model_version, market_slug) keeping highest edge side only
     best_v4: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
@@ -2892,6 +2963,9 @@ def compute_paper_scoreboard(
             (r.get("game_date") == today_date)
             or (sched_dt is not None and (sched_dt - timedelta(hours=5)).strftime("%Y-%m-%d") == today_date)
         )
+        r["qualification_tier"] = str(
+            r.get("qualification_tier") or classify_qualification_tier(r.get("provider"), r.get("model_version"))
+        )
         enriched.append(r)
 
     dec011_plays = [
@@ -2900,9 +2974,16 @@ def compute_paper_scoreboard(
     ]
 
     def build_window(window_rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+        qual_rows = [r for r in window_rows if r.get("qualification_tier") != "PROSPECTIVE_EXPERIMENTAL"]
+        exp_rows = [r for r in window_rows if r.get("qualification_tier") == "PROSPECTIVE_EXPERIMENTAL"]
         return {
             "totals": _summarize_bucket(window_rows),
+            "qualified_official_totals": _summarize_bucket(qual_rows),
+            "prospective_experimental_totals": _summarize_bucket(exp_rows),
             "pregame_valid_totals": _summarize_bucket([r for r in window_rows if r.get("pregame_valid")]),
+            "by_qualification_tier": _group_summary(
+                window_rows, lambda r: r.get("qualification_tier") or "QUALIFIED_OFFICIAL"
+            ),
             "by_agent": _group_summary(window_rows, lambda r: r.get("provider") or "unknown"),
             "by_sport": _group_summary(window_rows, lambda r: r.get("sport") or "unknown"),
             "by_market": _group_summary(window_rows, lambda r: r.get("market") or "unknown"),
@@ -2923,22 +3004,170 @@ def compute_paper_scoreboard(
     fc_counts: Dict[Tuple[str, str], int] = defaultdict(int)
     fc_versions: Dict[Tuple[str, str], set] = defaultdict(set)
     fc_latest: Dict[Tuple[str, str], str] = {}
+    fc_by_model: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = defaultdict(list)
     for fc in forecasts:
-        k = (str(fc.get("provider") or "").lower(), str(fc.get("sport") or "").upper())
+        prov_l = str(fc.get("provider") or "").lower()
+        sp_u = str(fc.get("sport") or "").upper()
+        mv_s = str(fc.get("model_version") or "").strip()
+        k = (prov_l, sp_u)
         fc_counts[k] += 1
-        if fc.get("model_version"):
-            fc_versions[k].add(str(fc["model_version"]))
+        if mv_s:
+            fc_versions[k].add(mv_s)
+            fc_by_model[(prov_l, sp_u, mv_s)].append(fc)
         ts = str(fc.get("durable_write_utc") or fc.get("forecast_utc") or "")
         if ts > fc_latest.get(k, ""):
             fc_latest[k] = ts
 
     play_counts: Dict[Tuple[str, str], int] = defaultdict(int)
     play_versions: Dict[Tuple[str, str], set] = defaultdict(set)
+    plays_by_model: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = defaultdict(list)
     for r in dec011_plays:
-        k = (str(r.get("provider") or "").lower(), str(r.get("sport") or "").upper())
+        prov_l = str(r.get("provider") or "").lower()
+        sp_u = str(r.get("sport") or "").upper()
+        mv_s = str(r.get("model_version") or "").strip()
+        k = (prov_l, sp_u)
         play_counts[k] += 1
-        if r.get("model_version"):
-            play_versions[k].add(str(r["model_version"]))
+        if mv_s:
+            play_versions[k].add(mv_s)
+            plays_by_model[(prov_l, sp_u, mv_s)].append(r)
+
+    # Build per-model Prospective Experimental Challengers tracker (Claude v3.2, Antigravity V6, Codex U03)
+    prospective_challengers: List[Dict[str, Any]] = []
+    seen_pc_keys: set[Tuple[str, str, str]] = set()
+    reg_exp_specs: List[Dict[str, Any]] = []
+    try:
+        from betting_analyst.model_registry_v2 import load_raw_registry
+        reg_obj = load_raw_registry()
+        for m in reg_obj.get("models") or []:
+            if str(m.get("model_role") or "").upper() == "PROSPECTIVE_EXPERIMENTAL":
+                reg_exp_specs.append(m)
+            elif str(m.get("model_version") or "").startswith("codex_U03"):
+                reg_exp_specs.append(m)
+    except Exception:
+        reg_exp_specs = []
+
+    for m in reg_exp_specs:
+        prov_l = str(m.get("agent") or "").lower()
+        sp_u = str(m.get("sport") or "").upper()
+        mv_s = str(m.get("model_version") or "").strip()
+        pk = (prov_l, sp_u, mv_s)
+        seen_pc_keys.add(pk)
+        fcs = fc_by_model.get(pk, [])
+        pls = plays_by_model.get(pk, [])
+        ps = _summarize_bucket(pls)
+
+        # Deduplicate latest forecast per game_id for clean upcoming count & samples
+        by_game: Dict[str, Dict[str, Any]] = {}
+        pregame_fc_n = 0
+        last_inf = ""
+        for fc in fcs:
+            f_ts = str(fc.get("forecast_utc") or fc.get("prediction_utc") or fc.get("durable_write_utc") or "")
+            if f_ts > last_inf:
+                last_inf = f_ts
+            s_dt = parse_utc(fc.get("scheduled_start_utc"))
+            p_dt = parse_utc(fc.get("forecast_utc") or fc.get("prediction_utc"))
+            if s_dt is not None and p_dt is not None and p_dt < s_dt:
+                pregame_fc_n += 1
+            gid = str(fc.get("game_id") or f"{fc.get('away_team')}@{fc.get('home_team')}_{fc.get('scheduled_start_utc')}")
+            prev_g = by_game.get(gid)
+            if prev_g is None or f_ts >= str(prev_g.get("forecast_utc") or ""):
+                by_game[gid] = fc
+
+        upcoming_fcs = []
+        for fc in by_game.values():
+            s_dt = parse_utc(fc.get("scheduled_start_utc"))
+            if s_dt is not None and s_dt > now_dt:
+                upcoming_fcs.append(fc)
+        upcoming_fcs.sort(key=lambda x: str(x.get("scheduled_start_utc") or ""))
+
+        sample_fcs = [
+            {
+                "game_id": str(fc.get("game_id") or ""),
+                "matchup": f"{fc.get('away_team', '')} @ {fc.get('home_team', '')}",
+                "scheduled_start_utc": fc.get("scheduled_start_utc"),
+                "prediction_utc": fc.get("forecast_utc") or fc.get("prediction_utc"),
+                "p_home": _float_or_none(fc.get("p_home")),
+                "pred_margin": _float_or_none(fc.get("pred_margin")),
+                "pred_total": _float_or_none(fc.get("pred_total")),
+            }
+            for fc in upcoming_fcs[:5]
+        ]
+
+        st_label = "ACTIVE_PROSPECTIVE" if len(fcs) > 0 else (
+            "PENDING_CODEX_SUBMISSION" if mv_s.startswith("codex_U03") else "PENDING_FIRST_RUN"
+        )
+        prospective_challengers.append(
+            {
+                "agent": prov_l,
+                "sport": sp_u,
+                "model_version": mv_s,
+                "model_family": m.get("model_family") or "fundamental",
+                "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
+                "status": st_label,
+                "forecasts_recorded": len(fcs),
+                "unique_games_forecast": len(by_game),
+                "upcoming_forecasts": len(upcoming_fcs),
+                "pregame_valid_forecasts": pregame_fc_n,
+                "last_inference_utc": last_inf or None,
+                "latest_sample_forecasts": sample_fcs,
+                "issued_plays": ps["issued_plays"],
+                "open_plays": ps["open_plays"],
+                "wins": ps["wins"],
+                "losses": ps["losses"],
+                "pushes": ps["pushes"],
+                "voids": ps["voids"],
+                "win_rate_pct": ps["win_rate_pct"],
+                "units_pnl": ps["units_pnl"],
+                "paper_roi_pct": ps["paper_roi_pct"],
+                "avg_clv_cents": ps["avg_clv_cents"],
+                "clv_n": ps["clv_n"],
+                "kenpom_used": bool(m.get("kenpom_used")),
+                "discovery_lab_used": bool(m.get("discovery_lab_used")),
+                "notes": m.get("notes") or m.get("unavailable_reason") or "",
+            }
+        )
+
+    # Also include any unregistered PROSPECTIVE_EXPERIMENTAL model seen in forecasts/plays (e.g. future Codex U03)
+    for pk in sorted((set(fc_by_model.keys()) | set(plays_by_model.keys())) - seen_pc_keys):
+        prov_l, sp_u, mv_s = pk
+        if classify_qualification_tier(prov_l, mv_s) != "PROSPECTIVE_EXPERIMENTAL":
+            continue
+        fcs = fc_by_model.get(pk, [])
+        pls = plays_by_model.get(pk, [])
+        ps = _summarize_bucket(pls)
+        last_inf = max((str(fc.get("forecast_utc") or fc.get("durable_write_utc") or "") for fc in fcs), default="")
+        prospective_challengers.append(
+            {
+                "agent": prov_l,
+                "sport": sp_u,
+                "model_version": mv_s,
+                "model_family": "prospective_experimental",
+                "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
+                "status": "ACTIVE_PROSPECTIVE",
+                "forecasts_recorded": len(fcs),
+                "unique_games_forecast": len({str(fc.get("game_id") or "") for fc in fcs}),
+                "upcoming_forecasts": sum(
+                    1 for fc in fcs if (parse_utc(fc.get("scheduled_start_utc")) or cutover_dt) > now_dt
+                ),
+                "pregame_valid_forecasts": len(fcs),
+                "last_inference_utc": last_inf or None,
+                "latest_sample_forecasts": [],
+                "issued_plays": ps["issued_plays"],
+                "open_plays": ps["open_plays"],
+                "wins": ps["wins"],
+                "losses": ps["losses"],
+                "pushes": ps["pushes"],
+                "voids": ps["voids"],
+                "win_rate_pct": ps["win_rate_pct"],
+                "units_pnl": ps["units_pnl"],
+                "paper_roi_pct": ps["paper_roi_pct"],
+                "avg_clv_cents": ps["avg_clv_cents"],
+                "clv_n": ps["clv_n"],
+                "kenpom_used": False,
+                "discovery_lab_used": False,
+                "notes": "Auto-detected prospective experimental runner",
+            }
+        )
 
     availability: List[Dict[str, Any]] = []
     for prov, sports_list in EXPECTED_PROVIDER_SPORTS.items():
@@ -2947,16 +3176,22 @@ def compute_paper_scoreboard(
             vers = sorted(fc_versions[k] | play_versions[k])
             active = (fc_counts[k] > 0) or (play_counts[k] > 0)
             note = "ACTIVE" if active else "UNAVAILABLE (no live writer configured yet)"
-            if prov == "claude" and any(v.endswith("_v3.1") for v in vers):
+            if prov == "claude" and any(v.endswith("_v3.2") for v in vers):
+                note = "ACTIVE (Claude v3.2 Prospective Experimental + v3.1 Raw-Warehouse + Preserved Legacy)"
+            elif prov == "claude" and any(v.endswith("_v3.1") for v in vers):
                 note = "ACTIVE (Claude v3.1 Raw-Warehouse Challenger + Preserved Legacy)"
             elif prov == "claude" and sp in ("NBA", "NCAAB", "NFL", "NCAAF") and active:
                 note = "ACTIVE (Claude Live Desk; Independent V3 in development)"
             elif prov == "claude" and sp == "NHL" and active:
                 note = "ACTIVE (Frozen Independent V3 nhl_fundamental_v3.0 + Claude Live Desk)"
+            elif prov == "antigravity" and any(v.startswith("ag_v6_") for v in vers):
+                note = "ACTIVE (Antigravity V6 Prospective Experimental + V4 Raw-Warehouse + Frozen Incumbent)"
             elif prov == "antigravity" and any(v.startswith("ag_v4_") for v in vers):
                 note = "ACTIVE (Antigravity V4 Raw-Warehouse Challengers + Frozen Legacy Incumbent)"
+            elif prov == "codex" and any("_U03" in v for v in vers):
+                note = "ACTIVE (Codex U03 Prospective Experimental + U02 Raw-Warehouse + Preserved Legacy)"
             elif prov == "codex" and any("_U02_" in v for v in vers):
-                note = "ACTIVE (Codex U02 Raw-Warehouse Challengers + Preserved Legacy)"
+                note = "ACTIVE (Codex U02 Raw-Warehouse Challengers + Preserved Legacy; U03 runner pending)"
             availability.append(
                 {
                     "provider": prov,
@@ -3011,6 +3246,8 @@ def compute_paper_scoreboard(
             },
             "all_time": {
                 "issued": w_all["totals"]["issued_plays"],
+                "qualified_official_issued": w_all["qualified_official_totals"]["issued_plays"],
+                "prospective_experimental_issued": w_all["prospective_experimental_totals"]["issued_plays"],
                 "settled": w_all["totals"]["settled_plays"],
                 "open": w_all["totals"]["open_plays"],
                 "unique_exposures": w_all["totals"]["unique_exposures"],
@@ -3023,13 +3260,13 @@ def compute_paper_scoreboard(
         "pre_cutover_legacy_preserved_rows": pre_cut.get("total_legacy_rows", 0),
         "note": (
             "All historical official plays since Dec 22, 2026 are preserved immutably; losses and withdrawn "
-            "selections are never deleted. Rolling 24h daily views exclude earlier sports slates (e.g., NHL "
-            "games from Dec 22-23 appear in Weekly/Monthly/All-Time even on days with 0 scheduled NHL games)."
+            "selections are never deleted. Newly rebuilt prospective experimental challengers (Claude v3.2, "
+            "Antigravity V6, Codex U03) are tracked separately from qualified official plays."
         ),
     }
 
     return {
-        "schema_version": "2.1",
+        "schema_version": "2.2",
         "title": "Model Plays & Records",
         "tracking_start_utc": DEC_011_CUTOVER_UTC,
         "tracking_start_label": "Dec 22, 2026",
@@ -3039,13 +3276,16 @@ def compute_paper_scoreboard(
         "automated_trading_authorized": False,
         "disclaimer": (
             "Official graded model plays tracked since Dec 22, 2026. Calculated hypothetical model units & ROI "
-            "are strictly separate from actual personal financial returns. The owner handles all real-money "
-            "wagers manually; automated order placement is disabled."
+            "are strictly separate from actual personal financial returns. Experimental prospective challengers "
+            "are tracked separately from qualified official plays. Automated order placement is disabled."
         ),
         "counts": {
             "total_forecasts_recorded": len(forecasts),
             "total_dec011_plays": len(dec011_plays),
             "total_official_plays": len(dec011_plays),
+            "qualified_official_plays": w_all["qualified_official_totals"]["issued_plays"],
+            "prospective_experimental_plays": w_all["prospective_experimental_totals"]["issued_plays"],
+            "prospective_challengers_active": sum(1 for x in prospective_challengers if x["status"] == "ACTIVE_PROSPECTIVE"),
             "unique_dec011_exposures": len({(r.get("sport"), r.get("market_slug"), r.get("side")) for r in dec011_plays}),
             "today_plays": sum(1 for r in dec011_plays if r.get("is_today")),
             "upcoming_plays": sum(1 for r in dec011_plays if r.get("is_upcoming")),
@@ -3059,6 +3299,7 @@ def compute_paper_scoreboard(
             "monthly": w_monthly,
             "all_time": w_all,
         },
+        "prospective_challengers": prospective_challengers,
         "availability": availability,
         "latest_receipt": receipts[-1] if receipts else None,
         "plays": recent_plays,

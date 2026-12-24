@@ -3471,13 +3471,32 @@ DASHBOARD_HTML = """<!doctype html>
           <option value="TOTAL">Total</option>
           <option value="PROP">Prop</option>
         </select>
+        <select id="pt-tier" onchange="renderPaperTracking()">
+          <option value="ALL">All Tiers</option>
+          <option value="QUALIFIED_OFFICIAL">Qualified Official Only</option>
+          <option value="PROSPECTIVE_EXPERIMENTAL">Experimental Challengers Only</option>
+          <option value="LEGACY_PRESERVED">Preserved Legacy</option>
+        </select>
         <button class="qbtn" onclick="loadPaperTracking(true)">&#8635; Refresh</button>
       </div>
     </div>
 
     <div id="pt-kpi-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;"></div>
 
+    <div class="card" style="padding:12px 14px;border-color:rgba(88,166,255,0.45);">
+      <div class="bar-row" style="margin-bottom:6px;">
+        <h3 style="margin:0;">Prospective Experimental Challengers (Claude v3.2 &bull; Antigravity V6 &bull; Codex U03)</h3>
+        <span id="pt-chall-summary" class="sub" style="font-size:11.5px;">Strictly pregame forecasts &bull; Tracked separately from Qualified Official plays &bull; Automated trading disabled</span>
+      </div>
+      <div class="scroll"><table id="pt-tbl-challengers"></table></div>
+    </div>
+
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;">
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">Performance by Qualification Tier</h3>
+        <div class="sub" style="font-size:11px;margin-bottom:6px;">Separates Qualified Official model plays from Prospective Experimental challenger selections and Preserved Legacy records.</div>
+        <div class="scroll"><table id="pt-tbl-tier"></table></div>
+      </div>
       <div class="card" style="padding:12px 14px;">
         <h3 style="margin:0 0 8px 0;">Performance by Agent</h3>
         <div class="scroll"><table id="pt-tbl-agent"></table></div>
@@ -3492,7 +3511,7 @@ DASHBOARD_HTML = """<!doctype html>
       </div>
       <div class="card" style="padding:12px 14px;">
         <h3 style="margin:0 0 8px 0;">1-Agent-1-Vote Unique Consensus Record (Primary Models Only)</h3>
-        <div class="sub" style="font-size:11px;margin-bottom:6px;">One vote per agent per (event, market, line). Graded separately from individual models; secondary variants excluded. Consensus profitability is never assumed.</div>
+        <div class="sub" style="font-size:11px;margin-bottom:6px;">One vote per agent per (event, market, line). Graded separately from individual models; secondary &amp; experimental variants excluded. Consensus profitability is never assumed.</div>
         <div class="scroll"><table id="pt-tbl-unique-consensus"></table></div>
         <details style="margin-top:8px;">
           <summary class="sub" style="cursor:pointer;font-size:11px;">Legacy Multi-Variant Bucket Breakdown (All Issued Variants)</summary>
@@ -4062,6 +4081,7 @@ function renderPaperTracking() {
       card('Avg CLV & Flags', clv, `Stale: ${tot.stale_quote_flags || 0} • Late: ${tot.late_exceptions || 0}`);
   }
 
+  _ptRenderBreakdownTable('pt-tbl-tier', 'Qualification Tier', win.by_qualification_tier || {});
   _ptRenderBreakdownTable('pt-tbl-agent', 'Agent', win.by_agent);
   _ptRenderBreakdownTable('pt-tbl-sport', 'Sport', win.by_sport);
   _ptRenderBreakdownTable('pt-tbl-market', 'Market', win.by_market);
@@ -4069,6 +4089,47 @@ function renderPaperTracking() {
   _ptRenderBreakdownTable('pt-tbl-consensus', 'Agreement Bucket', win.consensus_disagreement);
   _ptRenderBreakdownTable('pt-tbl-model', 'Model Version', win.by_model_version);
   renderRegistryAndIndependence();
+
+  const challEl = document.getElementById('pt-tbl-challengers');
+  const challSum = document.getElementById('pt-chall-summary');
+  if (challEl) {
+    const chList = d.prospective_challengers || [];
+    const activeN = chList.filter(c => c.status === 'ACTIVE_PROSPECTIVE').length;
+    const totalFc = chList.reduce((acc, c) => acc + (c.forecasts_recorded || 0), 0);
+    const totalExpPl = chList.reduce((acc, c) => acc + (c.issued_plays || 0), 0);
+    if (challSum) {
+      challSum.textContent = `${activeN}/${chList.length} active • ${totalFc} pregame forecasts recorded • ${totalExpPl} experimental plays (separate from Qualified Official)`;
+    }
+    const crows = chList.map(c => {
+      const isAct = c.status === 'ACTIVE_PROSPECTIVE';
+      const stPill = isAct
+        ? '<span class="pill live" style="font-size:10px;padding:1px 5px;">ACTIVE</span>'
+        : '<span class="pill" style="border-color:#d29922;color:#d29922;font-size:10px;padding:1px 5px;">' + _ptEsc(c.status || 'PENDING') + '</span>';
+      const roi = c.paper_roi_pct == null ? '—' : ((c.paper_roi_pct >= 0 ? '+' : '') + Number(c.paper_roi_pct).toFixed(1) + '%');
+      const uVal = Number(c.units_pnl || 0);
+      const uTxt = (c.wins || c.losses || c.pushes) ? ((uVal >= 0 ? '+' : '-') + Math.abs(uVal).toFixed(2) + 'u') : '0.00u';
+      const clv = c.avg_clv_cents == null ? '—' : ((c.avg_clv_cents >= 0 ? '+' : '') + Number(c.avg_clv_cents).toFixed(2) + 'c (' + (c.clv_n || 0) + ')');
+      const samp = (c.latest_sample_forecasts || []).slice(0, 2).map(s => {
+        const pH = s.p_home == null ? '—' : (Number(s.p_home) * 100).toFixed(1) + '%';
+        const mTxt = s.pred_margin == null ? '' : (' m=' + (Number(s.pred_margin) >= 0 ? '+' : '') + Number(s.pred_margin).toFixed(1));
+        return `${_ptEsc(s.matchup)} (H ${pH}${mTxt}, ${_ptEsc((s.scheduled_start_utc || '').slice(5, 16))}Z)`;
+      }).join('<br>');
+      return `<tr>
+        <td><b>${_ptEsc(c.agent)}</b></td>
+        <td>${_ptEsc(c.sport)}</td>
+        <td><b>${_ptEsc(c.model_version)}</b><div class="sub" style="font-size:10px;">${_ptEsc(c.model_family || '')}${c.kenpom_used ? ' &bull; KenPom PIT' : ''}</div></td>
+        <td>${stPill}</td>
+        <td class="num"><b>${c.forecasts_recorded || 0}</b><div class="sub" style="font-size:10px;">${c.upcoming_forecasts || 0} upc</div></td>
+        <td class="sub" style="font-size:10.5px;">${_ptEsc((c.last_inference_utc || '—').slice(0, 19))}</td>
+        <td class="num">${c.issued_plays || 0}<div class="sub" style="font-size:10px;">${c.open_plays || 0} open</div></td>
+        <td class="num">${c.wins || 0}-${c.losses || 0}-${c.pushes || 0}P</td>
+        <td class="num">${uTxt}<div class="sub" style="font-size:10px;">${roi}</div></td>
+        <td class="num">${clv}</td>
+        <td class="sub" style="font-size:10px;">${samp || _ptEsc((c.notes || '—').slice(0, 90))}</td>
+      </tr>`;
+    }).join('');
+    challEl.innerHTML = `<thead><tr><th>Agent</th><th>Sport</th><th>Model Version</th><th>Status</th><th class="num">Forecasts</th><th>Last Inference (UTC)</th><th class="num">Exp Plays</th><th class="num">W-L-P</th><th class="num">Units / ROI</th><th class="num">CLV</th><th>Sample Saved Pregame Forecasts / Notes</th></tr></thead><tbody>${crows || '<tr><td colspan="11" class="sub">No prospective experimental challengers registered.</td></tr>'}</tbody>`;
+  }
 
   const avEl = document.getElementById('pt-tbl-avail');
   if (avEl) {
@@ -4083,6 +4144,7 @@ function renderPaperTracking() {
   const fAg = document.getElementById('pt-agent')?.value || 'ALL';
   const fSp = document.getElementById('pt-sport')?.value || 'ALL';
   const fMk = document.getElementById('pt-market')?.value || 'ALL';
+  const fTier = document.getElementById('pt-tier')?.value || 'ALL';
   const srcList = (fView === 'GRADED' && d.recently_graded) ? d.recently_graded : (d.plays || []);
   const nowMs = Date.parse(d.generated_utc || '') || Date.now();
   const winCutoffMs = PAPER_WIN === 'daily' ? (nowMs - 86400e3) : (PAPER_WIN === 'weekly' ? (nowMs - 7 * 86400e3) : (PAPER_WIN === 'monthly' ? (nowMs - 30 * 86400e3) : 0));
@@ -4094,6 +4156,8 @@ function renderPaperTracking() {
     if (fAg !== 'ALL' && p.provider !== fAg) return false;
     if (fSp !== 'ALL' && p.sport !== fSp) return false;
     if (fMk !== 'ALL' && p.market !== fMk) return false;
+    const pTier = String(p.qualification_tier || 'QUALIFIED_OFFICIAL');
+    if (fTier !== 'ALL' && pTier !== fTier) return false;
     const st = String(p.current_status || 'OPEN').toUpperCase();
     if (fView === 'TODAY' && !p.is_today) return false;
     if (fView === 'UPCOMING' && !p.is_upcoming) return false;
@@ -4117,7 +4181,11 @@ function renderPaperTracking() {
         ? ((p.units_pnl >= 0 ? '+' : '-') + Math.abs(p.units_pnl || 0).toFixed(2) + 'u')
         : '—';
       const flg = (p.flags && p.flags.length) ? ' [' + p.flags.join(',') + ']' : '';
-      return `<tr><td><b>${_ptEsc(p.provider)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.model_version)}</div></td><td>${_ptEsc(p.sport)}</td><td>${_ptEsc(p.market)}</td><td><b>${_ptEsc(p.selection)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.matchup)}</div></td><td class="num">${origPx}</td><td class="num">${curPx}</td><td class="num">${clsPx}</td><td class="num">${clv}</td><td class="num">${prob}</td><td class="num">${uTxt}</td><td>${_ptEsc(p.current_status || 'OPEN')}<div class="sub" style="font-size:10px;">${_ptEsc(flg)}</div></td><td class="sub" style="font-size:10.5px;">${_ptEsc((p.issue_utc || '').slice(5, 16))}<br>${_ptEsc((p.scheduled_start_utc || '').slice(5, 16))}</td></tr>`;
+      const pTier = String(p.qualification_tier || 'QUALIFIED_OFFICIAL');
+      const tBadge = pTier === 'PROSPECTIVE_EXPERIMENTAL'
+        ? ' <span class="pill" style="border-color:#58a6ff;color:#58a6ff;font-size:9px;padding:0 4px;">EXP</span>'
+        : (pTier === 'LEGACY_PRESERVED' ? ' <span class="pill" style="font-size:9px;padding:0 4px;">LEG</span>' : '');
+      return `<tr><td><b>${_ptEsc(p.provider)}</b>${tBadge}<div class="sub" style="font-size:10.5px;">${_ptEsc(p.model_version)}</div></td><td>${_ptEsc(p.sport)}</td><td>${_ptEsc(p.market)}</td><td><b>${_ptEsc(p.selection)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.matchup)}</div></td><td class="num">${origPx}</td><td class="num">${curPx}</td><td class="num">${clsPx}</td><td class="num">${clv}</td><td class="num">${prob}</td><td class="num">${uTxt}</td><td>${_ptEsc(p.current_status || 'OPEN')}<div class="sub" style="font-size:10px;">${_ptEsc(flg)}</div></td><td class="sub" style="font-size:10.5px;">${_ptEsc((p.issue_utc || '').slice(5, 16))}<br>${_ptEsc((p.scheduled_start_utc || '').slice(5, 16))}</td></tr>`;
     }).join('');
     plEl.innerHTML = `<thead><tr><th>Agent / Model</th><th>Sport</th><th>Mkt</th><th>Selection / Matchup</th><th class="num">Orig</th><th class="num">Curr</th><th class="num">Close</th><th class="num">CLV</th><th class="num">Prob</th><th class="num">Units</th><th>Status / Flags</th><th>Issued / Start (UTC)</th></tr></thead><tbody>${prows || '<tr><td colspan="12" class="sub">No matching plays.</td></tr>'}</tbody>`;
   }
@@ -4146,7 +4214,7 @@ async function loadModelRegistry(force = false) {
     const mvSel = document.getElementById('op-model');
     if (mvSel && MODEL_REGISTRY_DATA && Array.isArray(MODEL_REGISTRY_DATA.models)) {
       const prev = mvSel.value || 'ALL';
-      const primModels = MODEL_REGISTRY_DATA.models.filter(m => m.model_role === 'PRIMARY_ACTIVE' || m.model_role === 'UNAVAILABLE');
+      const primModels = MODEL_REGISTRY_DATA.models.filter(m => ['PRIMARY_ACTIVE', 'PROSPECTIVE_EXPERIMENTAL', 'UNAVAILABLE'].includes(m.model_role));
       const opts = ['<option value="ALL">All Registered Versions</option>'].concat(
         primModels.map(m => `<option value="${_ptEsc(m.model_version)}">${_ptEsc(m.agent)} &bull; ${_ptEsc(m.sport)} &bull; ${_ptEsc(m.model_version)} (${_ptEsc(m.model_role)})</option>`)
       );

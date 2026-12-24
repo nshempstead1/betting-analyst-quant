@@ -232,6 +232,11 @@ def load_enriched_model_registry(
             unavail_reason = m.get("unavailable_reason")
             if total_fc == 0:
                 unavail_reason = unavail_reason or "No forecasts written yet by registered runner"
+        elif role == "PROSPECTIVE_EXPERIMENTAL":
+            eligibility = "ELIGIBLE_PROSPECTIVE_EXPERIMENTAL"
+            unavail_reason = m.get("unavailable_reason")
+            if total_fc == 0:
+                unavail_reason = unavail_reason or "Registered prospective challenger — awaiting first scheduled forecast tick"
         elif role == "SECONDARY_VARIANT":
             eligibility = "ELIGIBLE_VARIANT_NO_VOTE"
             unavail_reason = m.get("unavailable_reason")
@@ -314,6 +319,7 @@ def load_enriched_model_registry(
         "live_provenance": prov,
         "summary": {
             "primary_active_count": sum(1 for m in enriched_models if m["model_role"] == "PRIMARY_ACTIVE"),
+            "prospective_experimental_count": sum(1 for m in enriched_models if m["model_role"] == "PROSPECTIVE_EXPERIMENTAL"),
             "secondary_variant_count": sum(1 for m in enriched_models if m["model_role"] == "SECONDARY_VARIANT"),
             "unavailable_count": sum(1 for m in enriched_models if m["model_role"] == "UNAVAILABLE"),
             "research_offline_count": sum(1 for m in enriched_models if m["model_role"] == "RESEARCH_OFFLINE"),

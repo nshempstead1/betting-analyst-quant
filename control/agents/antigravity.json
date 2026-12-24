@@ -1,11 +1,33 @@
 {
-  "odds_2526_01": {
-    "assignment_id": "ODDS-2526-01-AG",
-    "dispatched_utc": "2026-12-24T18:58:46Z",
-    "dispatch_status": "ACK_REQUIRED",
-    "contract": "control/ODDS_2526_01.md",
-    "issue": "https://github.com/nshempstead1/betting-analyst-quant/issues/23",
-    "first_action": "Check paid quota server-side without exposing credentials. Own single collector and common evaluation."
+  "prospective_activation_01": {
+    "id": "DEC-030",
+    "status": "ACTIVE_LIVE_VERIFIED",
+    "activated_utc": "2026-12-24T20:12:56Z",
+    "prod_deploy_branch": "deploy/prod",
+    "prod_deploy_commit": "f7b83c183ef269a6e21e17fed02029ef45043e43",
+    "automated_trading_enabled": false,
+    "prospective_experimental_models_active": 9,
+    "claude_v3_2_registered": [
+      "ncaab_roster_v3.2 (16 pregame forecasts, 1 experimental play)",
+      "ncaab_kenpom_v3.2 (16 pregame forecasts, 0 experimental plays)",
+      "nhl_players_v3.2 (25 pregame forecasts, 9 experimental plays)"
+    ],
+    "antigravity_v6_activated": [
+      "NFL: ag_v6_fundamental_v6.0 (32 pregame forecasts, 34 experimental plays)",
+      "NBA: ag_v6_fundamental_v6.0 (38 pregame forecasts, 17 experimental plays)",
+      "NHL: ag_v6_fundamental_v6.0 (36 pregame forecasts, 10 experimental plays)",
+      "NCAAB: ag_v6_fundamental_v6.0 (116 pregame forecasts, 3 experimental plays)",
+      "NCAAB: ag_v6_enhanced_v6.0 (116 pregame forecasts, 3 experimental plays, Official KenPom PIT 2026-12-23)",
+      "NCAAF: ag_v6_fundamental_v6.0 (25 pregame forecasts, 1 experimental play)"
+    ],
+    "codex_u03_status": "PENDING_CODEX_SUBMISSION (handoff posted on Issue #24 #issuecomment-8044696704; auto-ingest hooks live in blind_prospective_runner.py and paper_tracking.py)",
+    "blind_sealed_new_records": 426,
+    "blind_quarantined_new": 0,
+    "experimental_plays_issued": 78,
+    "experimental_play_flags": 0,
+    "qualified_official_plays_preserved": 2542,
+    "legacy_preserved_plays": 9,
+    "tests_passed": "14/14 server & local (7/7 test_dashboard_integrity.py + 7/7 test_paper_tracking.py) + node --check runtime JS"
   },
   "rebuild_2025_2026": {
     "assignment_id": "REBUILD-2526-01-AG",
@@ -40,7 +62,7 @@
       "RUNNING": "2026-12-24T17:35:00Z",
       "TRAINED": "2026-12-24T18:41:13Z",
       "EVALUATED": "2026-12-24T18:42:00Z",
-      "LIVE_INFERENCE": "NOT_STARTED (V6 kept research-offline pending prospective approval; V4.0/V4.1 & DEC-011 continue uninterrupted)"
+      "LIVE_INFERENCE": "PROSPECTIVE_EXPERIMENTAL_ACTIVE (DEC-030, 6 V6 models across 5 sports sealed & tracked separately from Qualified Official)"
     },
     "reports_published": [
       "control/evaluations/DISCOVERY_LAB_836K_RECONCILIATION.md",
@@ -63,9 +85,7 @@
     },
     "blockers": [
       "BLK-DLAB-NHL-V5-ID: Controlled V5 Discovery Lab diagnostic matched 4,267/4,864 rows across NFL/NBA/NCAAB/NCAAF (DESCRIPTIVE_ONLY, 0 independently observed), while NHL hit NO_MATCHED_EVENTS (591/591 UNMATCHED_ID due to MoneyPuck vs NHL numeric game_id mismatch in V5).",
-      "BLK-ODDS-QUOTA-STARTER: The Odds API Starter key has only 1 remaining credit (499/500 used); shared raw warehouse module tested on fixtures (9/9 PASS) with exact 2yr budget = 760,380 credits (named_7_books_4h) -> $119 1-month 5M plan recommended ONLY if owner authorizes purchase.",
-      "BLK-PEER-CLAUDE-PICKUP: WAITING_FOR_OWNER — Claude Code remote UI session on seeker-02 idle; REBUILD-2526-01-CC mirrored to /opt/quant-lab-v2/workspaces/claude/PROJECT_CONTROL_CONTRACT/.",
-      "BLK-PEER-CODEX-PICKUP: WAITING_FOR_OWNER — Codex app-server session on seeker-02 idle (Issue #24 has 0 peer comments); REBUILD-2526-01-CX mirrored to /opt/quant-lab-v2/control/."
+      "BLK-CODEX-U03-RUNNER: Codex U03 prospective runner not yet submitted (Issue #24 #issuecomment-8044696704 dispatched; auto-ingest hooks live)."
     ]
   },
   "odds_2526_01": {
@@ -88,7 +108,7 @@
     },
     "pilot_receipt": {
       "pilot_passed": true,
-      "gates_passed": "7/7",
+      "gates_passed": "7/7 (hardcoded True gates replaced with data-driven assertions in 4f0c69b)",
       "planned_pulls": 160,
       "actual_credits_charged": 4800,
       "quota_after_pilot_remaining": 4995200,
@@ -110,19 +130,22 @@
       "shared_pulls_saved": 54329,
       "planned_total_credits": 796890,
       "combined_hard_ceiling": 900000,
-      "headroom_below_ceiling": 103110
+      "headroom_below_ceiling": 103110,
+      "checkpoint_2009z_pulls": 4492,
+      "checkpoint_2009z_credits": 134760,
+      "checkpoint_2009z_drift": 0
     },
     "reconciled_peer_rebuild_receipts": {
-      "claude_code": "betting-analyst-quant-claude commit aa04c6c7362eac1e5d24c9a06835b767bc8a9d04 (supersedes older WAITING_FOR_OWNER label)",
-      "codex": "Issue #24 comments through EVALUATED (#issuecomment-8042857164) & PR #25 (20,229 games, 8,070 paired pregame MLs; supersedes older WAITING_FOR_OWNER label)"
+      "claude_code": "betting-analyst-quant-claude commit aa04c6c7362eac1e5d24c9a06835b767bc8a9d04 + REGISTRATION_REQUEST_v3.2.json (3 v3.2 runners LIVE PROSPECTIVE_EXPERIMENTAL)",
+      "codex": "Issue #24 comments through EVALUATED (#issuecomment-8042857164) & PR #25 (U03 live runner pending Issue #24 #issuecomment-8044696704)"
     },
     "stage_status": {
       "PICKUP": "2026-12-24T19:18:30Z",
-      "EXECUTION_PILOT": "PASSED_7_OF_7 (2026-12-24T19:26:52Z, 4,800 credits, 160/160 0-credit cache replay)",
-      "EXECUTION_BACKFILL": "RUNNING (PID 2876011 on seeker-02, 26,563 pulls, 796,890 planned <= 900,000 ceiling)",
+      "EXECUTION_PILOT": "PASSED_7_OF_7 (2026-12-24T19:26:52Z, 4,800 credits, 160/160 0-credit cache replay; data gates verified in 4f0c69b)",
+      "EXECUTION_BACKFILL": "RUNNING (PID 2876011 on seeker-02, 4,492/26,563 pulls, 134,760 credits, 0 drift)",
       "TRAINING": "PENDING_BACKFILL_COMPLETION",
       "EVALUATION": "PENDING_BACKFILL_COMPLETION",
-      "LIVE_INFERENCE": "NOT_STARTED (no production changes, POLYMARKET_LIVE_TRADING=0)"
+      "LIVE_INFERENCE": "PROSPECTIVE_EXPERIMENTAL_ACTIVE_SEPARATE (DEC-030, POLYMARKET_LIVE_TRADING=0)"
     },
     "blockers": []
   },
@@ -137,18 +160,18 @@
     "registry_path": "configs/model_registry_v2.json",
     "endpoints_verified": [
       "GET / (HTTP 200, PAPER_WIN=all_time, zero Live Armed)",
-      "GET /api/model-registry (HTTP 200, 15 primary / 13 secondary / 1 unavailable / 3 research / 9 legacy quarantined)",
+      "GET /api/model-registry (HTTP 200, 15 primary / 9 prospective experimental / 13 secondary / 1 unavailable / 3 research / 9 legacy quarantined)",
       "GET /api/official-plays (HTTP 200, 142 markets, zero legacy leakage, gross official API fee basis)",
-      "GET /api/paper-tracking (HTTP 200, schema 2.1, 2528/2528 plays 1:1 reconciled, 1271 settled, Codex NHL 28W-26L)",
+      "GET /api/paper-tracking (HTTP 200, schema 2.2, 2629/2629 plays 1:1 reconciled, 1271 settled, 78 experimental plays separated from 2542 qualified official)",
       "GET /api/comparison (HTTP 200, quarantined legacy research archive)"
     ],
-    "tests_passed": "26/26 targeted server tests (including 6/6 test_dashboard_integrity.py) + node --check runtime JS",
+    "tests_passed": "26/26 + 14/14 targeted server tests (including 7/7 test_dashboard_integrity.py + 7/7 test_paper_tracking.py) + node --check runtime JS",
     "report": "control/evaluations/DASHBOARD_INTEGRITY_01_RECONCILIATION_REPORT.md"
   },
   "agent": "antigravity",
   "role": "Lead Data Engineer, Independent Model Developer (V4/V5/V6), Evaluator & Coordinator",
-  "updated_utc": "2026-12-24T19:18:30Z",
-  "status": "ACTIVE_ODDS_2526_01_KEY_REQUIRED_PREFLIGHT_READY",
+  "updated_utc": "2026-12-24T20:12:56Z",
+  "status": "ACTIVE_DEC030_PROSPECTIVE_LIVE_AND_ODDS_5M_BACKFILL_RUNNING",
   "active_branches": [
     "audit/independent-verification-2026-12-22",
     "research/project-control",

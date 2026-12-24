@@ -33,6 +33,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 DEFAULT_HOLDOUT_ROOT = pathlib.Path("/opt/quant-lab-v2/prospective_holdout")
 DEFAULT_CODEX_FORECAST_DIR = pathlib.Path("/opt/quant-lab-v2/data/artifacts/openai-independent-v4/forecast")
 DEFAULT_CODEX_U02_DIR = pathlib.Path("/opt/quant-lab-v2/data/artifacts/openai-utilization/u02")
+DEFAULT_CODEX_U03_DIR = pathlib.Path("/opt/quant-lab-v2/data/artifacts/openai-utilization/u03")
 DEFAULT_CLAUDE_WORKSPACE = pathlib.Path("/opt/quant-lab-v2/workspaces/claude/independent-v3")
 DEFAULT_ANTIGRAVITY_V4_WORKSPACE = pathlib.Path("/opt/quant-lab-v2/workspaces/antigravity/independent-v4")
 DEFAULT_ARENA_REPORT = pathlib.Path("/opt/betting-analyst-quant/data/reports/model_arena_latest.json")
@@ -59,6 +60,24 @@ CLAUDE_V31_RUNNERS: Dict[str, Dict[str, str]] = {
         "cmd": "./run.sh -m v3.football.prospective models/ncaaf_fundamental_v3.1.json predictions/prospective/ncaaf_fundamental_v3.1 8",
     },
 }
+
+CLAUDE_V32_RUNNERS: List[Dict[str, str]] = [
+    {
+        "sport": "NCAAB",
+        "model_version": "ncaab_roster_v3.2",
+        "cmd": "./run.sh -m v3.ncaab.roster_prospective models/ncaab_roster_v3.2.json predictions/prospective/ncaab_roster_v3.2 120",
+    },
+    {
+        "sport": "NCAAB",
+        "model_version": "ncaab_kenpom_v3.2",
+        "cmd": "./run.sh -m v3.ncaab.kenpom_prospective models/ncaab_kenpom_v3.2.json predictions/prospective/ncaab_kenpom_v3.2 120",
+    },
+    {
+        "sport": "NHL",
+        "model_version": "nhl_players_v3.2",
+        "cmd": "./run.sh -m v3.nhl.players_prospective_v32 models/nhl_players_v3.2.json data_private/nhl_box.jsonl predictions/prospective/nhl_players_v3.2 120",
+    },
+]
 
 
 def _parse_utc(ts: Optional[str]) -> Optional[datetime]:
@@ -391,7 +410,7 @@ def seal_blind_forecasts(
 
 
 def parse_antigravity_v4_prospective_csv(csv_path: pathlib.Path, sport: str) -> List[Dict[str, Any]]:
-    """Parse Antigravity V4 raw-warehouse prospective CSV into normalized blind prediction records."""
+    """Parse Antigravity V4/V6 raw-warehouse prospective CSV into normalized blind prediction records."""
     if not csv_path.exists():
         return []
     rows: List[Dict[str, Any]] = []
@@ -405,14 +424,17 @@ def parse_antigravity_v4_prospective_csv(csv_path: pathlib.Path, sport: str) -> 
             pred_dt = _parse_utc(r.get("prediction_utc"))
             feat_dt = _parse_utc(r.get("feature_availability_utc"))
             cut_dt = _parse_utc(r.get("data_cutoff_utc"))
+            mv = str(r.get("model_version") or "").strip()
+            prov = "antigravity_v6" if mv.startswith("ag_v6_") else "antigravity_v4"
             rows.append(
                 {
-                    "provider": "antigravity_v4",
+                    "provider": prov,
                     "developer": "antigravity",
-                    "model_version": str(r.get("model_version") or "").strip(),
-                    "model_family": str(r.get("model_family") or "").strip() or None,
+                    "model_version": mv,
+                    "model_family": str(r.get("model_family") or r.get("family") or "").strip() or None,
                     "model_sha256": str(r.get("model_sha256") or "").strip() or None,
-                    "dataset_release_id": str(r.get("dataset_release_id") or "").strip() or None,
+                    "dataset_release_id": str(r.get("dataset_release_id") or r.get("warehouse_release") or "").strip() or None,
+                    "qualification_tier": str(r.get("qualification_tier") or ("PROSPECTIVE_EXPERIMENTAL" if mv.startswith("ag_v6_") else "QUALIFIED_OFFICIAL")).strip(),
                     "sport": sport.upper(),
                     "game_id": str(r.get("game_id") or "").strip(),
                     "game_date": str(r.get("game_date") or "").strip(),
@@ -519,6 +541,7 @@ def run_evaluator_blind_inference(
     holdout_root: pathlib.Path = DEFAULT_HOLDOUT_ROOT,
     codex_forecast_dir: pathlib.Path = DEFAULT_CODEX_FORECAST_DIR,
     codex_u02_dir: pathlib.Path = DEFAULT_CODEX_U02_DIR,
+    codex_u03_dir: pathlib.Path = DEFAULT_CODEX_U03_DIR,
     claude_workspace: pathlib.Path = DEFAULT_CLAUDE_WORKSPACE,
     antigravity_v4_workspace: pathlib.Path = DEFAULT_ANTIGRAVITY_V4_WORKSPACE,
     arena_report: pathlib.Path = DEFAULT_ARENA_REPORT,
@@ -570,6 +593,34 @@ def run_evaluator_blind_inference(
                 all_records.extend(recs)
         runner_logs["codex_u02_forecasts"] = {"parsed_rows": u02_parsed}
 
+    # 1c. Codex U03 Prospective Experimental hook (auto-activates when Codex submits u03/code/cycle.sh or u03/out/live)
+    codex_u03_cycle = codex_u03_dir / "code" / "cycle.sh"
+    codex_u03_live = codex_u03_dir / "out" / "live"
+    if invoke_runners and codex_u03_cycle.exists():
+        runner_logs["codex_u03_cycle"] = _run_as_quant_lab(
+            f"env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/opt/quant-lab-v2/home/openai "
+            f"POLYMARKET_LIVE_TRADING=0 bash {codex_u03_cycle}",
+            timeout=360,
+        )
+    if codex_u03_live.exists():
+        u03_parsed = 0
+        for sub in sorted(codex_u03_live.iterdir()):
+            if not sub.is_dir() or "-" not in sub.name:
+                continue
+            sp_u, dt_part = sub.name.split("-", 1)
+            sp_u = sp_u.upper()
+            if sp_u not in req_sports or dt_part < date_tag:
+                continue
+            for jf in sorted(sub.glob("*.json")):
+                recs = parse_codex_u02_forecast_json(jf, sp_u)
+                for rr in recs:
+                    rr["qualification_tier"] = "PROSPECTIVE_EXPERIMENTAL"
+                u03_parsed += len(recs)
+                all_records.extend(recs)
+        runner_logs["codex_u03_forecasts"] = {"parsed_rows": u03_parsed}
+    else:
+        runner_logs["codex_u03_forecasts"] = {"status": "pending_codex_runner_submission", "expected_dir": str(codex_u03_live)}
+
     # 2a. Claude frozen NHL v3.0 runner (invoked cleanly as quant-lab once per UTC date; refreshes nhl_box.jsonl)
     claude_out_dir = claude_workspace / "predictions" / "prospective" / "nhl_fundamental_v3.0"
     date_compact = date_tag.replace("-", "")
@@ -607,12 +658,34 @@ def run_evaluator_blind_inference(
             for cp in existing_v31:
                 all_records.extend(parse_claude_prospective_csv(cp, sport=sp))
 
+        # 2c. Claude v3.2 Prospective Experimental Challengers (REGISTRATION_REQUEST_v3.2.json, as quant-lab)
+        for spec in CLAUDE_V32_RUNNERS:
+            sp = spec["sport"]
+            if sp not in req_sports:
+                continue
+            mv = spec["model_version"]
+            out_dir = claude_workspace / "predictions" / "prospective" / mv
+            existing_v32 = sorted(out_dir.glob(f"{sp.lower()}_{date_compact}T*.csv")) if out_dir.exists() else []
+            if invoke_runners and not existing_v32:
+                runner_logs[f"claude_{mv}"] = _run_as_quant_lab(
+                    f"cd {claude_workspace} && POLYMARKET_LIVE_TRADING=0 {spec['cmd']}",
+                    timeout=360,
+                )
+                existing_v32 = sorted(out_dir.glob(f"{sp.lower()}_{date_compact}T*.csv")) if out_dir.exists() else []
+            elif existing_v32:
+                runner_logs[f"claude_{mv}"] = {"status": "reused_existing_daily_csv", "path": str(existing_v32[-1])}
+            for cp in existing_v32:
+                recs = parse_claude_prospective_csv(cp, sport=sp)
+                for rr in recs:
+                    rr["qualification_tier"] = "PROSPECTIVE_EXPERIMENTAL"
+                all_records.extend(recs)
+
     # 3. Frozen Antigravity incumbent baseline (read-only snapshot)
     ag_rows = parse_antigravity_arena_snapshot(arena_report, sports=req_sports)
     runner_logs["prod_antigravity"] = {"extracted_ml_rows": len(ag_rows), "source": str(arena_report)}
     all_records.extend(ag_rows)
 
-    # 4. Antigravity V4 Raw-Warehouse Challengers (OS-isolated `antigravity-research`, all 5 sports)
+    # 4a. Antigravity V4 Raw-Warehouse Challengers (OS-isolated `antigravity-research`, all 5 sports)
     ag_v4_out_dir = antigravity_v4_workspace / "predictions" / "prospective"
     missing_v4 = [sp for sp in req_sports if not (ag_v4_out_dir / f"{sp.lower()}_{date_tag}.csv").exists()]
     if invoke_runners and antigravity_v4_workspace.exists() and missing_v4:
@@ -629,6 +702,25 @@ def run_evaluator_blind_inference(
     for sp in req_sports:
         v4_csv = ag_v4_out_dir / f"{sp.lower()}_{date_tag}.csv"
         all_records.extend(parse_antigravity_v4_prospective_csv(v4_csv, sport=sp))
+
+    # 4b. Antigravity V6 Prospective Experimental Challengers (OS-isolated `antigravity-research`, all 5 sports)
+    ag_v6_out_dir = antigravity_v4_workspace / "predictions" / "prospective_v6"
+    missing_v6 = [sp for sp in req_sports if not (ag_v6_out_dir / f"{sp.lower()}_{date_tag}.csv").exists()]
+    if invoke_runners and antigravity_v4_workspace.exists() and missing_v6:
+        sp_arg_csv = ",".join(missing_v6)
+        runner_logs["antigravity_v6"] = _run_as_antigravity_research(
+            f"env -i PATH=/usr/local/bin:/usr/bin:/bin HOME={antigravity_v4_workspace} "
+            f"POLYMARKET_LIVE_TRADING=0 PYTHONPATH={antigravity_v4_workspace}/src "
+            f"/opt/quant-lab-v2/venv/bin/python -m betting_analyst.antigravity_v6.daily_inference_v6 "
+            f"--sports {sp_arg_csv} --workspace {antigravity_v4_workspace}",
+            timeout=480,
+        )
+    elif antigravity_v4_workspace.exists():
+        runner_logs["antigravity_v6"] = {"status": "reused_existing_daily_csvs", "sports": req_sports}
+
+    for sp in req_sports:
+        v6_csv = ag_v6_out_dir / f"{sp.lower()}_{date_tag}.csv"
+        all_records.extend(parse_antigravity_v4_prospective_csv(v6_csv, sport=sp))
 
     seal_summary = seal_blind_forecasts(
         all_records,

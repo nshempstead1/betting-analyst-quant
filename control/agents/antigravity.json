@@ -135,5 +135,14 @@
     "status": "ACK_REQUIRED",
     "brief": "control/REPLAY_2025_ASSIGNMENT.md",
     "ack_evidence": null
+  },
+  "replay_2025_timing_rebuild": {
+    "id": "REPLAY-2025-02",
+    "priority": "P0",
+    "status": "DISPATCHED_ACK_REQUIRED",
+    "brief": "control/REPLAY_2025_TIMING_REBUILD.md",
+    "dispatch_commit": "95d0b573457bcc2063449d5f2d864dc64bb7e243",
+    "scope": "Repair quote-time/feature-time alignment, coordinate all three independent chronological rebuilds, rerun matched comparison, iterate failed candidates with unused evaluation",
+    "ack_evidence": null
   }
 }

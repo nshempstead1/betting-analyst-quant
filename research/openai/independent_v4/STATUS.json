@@ -107,5 +107,20 @@
     "central_scheduling": "requested",
     "utc": "2026-12-22T23:29:44.122728+00:00",
     "followup": "utilization/u02_evidence/followup.json"
+  },
+  "REBUILD-2526-01-CX": {
+    "stage": "EVALUATED",
+    "version": "U03.1",
+    "branch": "research/openai/rebuild-2526-cx",
+    "control": "f64fd03ec8ba700967121a94e24b0b6af9d96b2e",
+    "report": "utilization/cx2526/README.md",
+    "training": 5,
+    "calendar_games": {
+      "2025": 10286,
+      "2026": 9943
+    },
+    "live_inference": false,
+    "tests": 21,
+    "verified_executable_roi": null
   }
 }

@@ -56,6 +56,8 @@ def render_v5_reports(in_root: pathlib.Path, out_eval_dir: pathlib.Path, out_cfg
         "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
         "note": "Calendar Year 2025 is historical development evidence (already examined extensively). Genuine untouched validation requires prospective DEC-011 unseen-game grading.",
         "sports_completed": sorted(sport_data.keys()),
+        "dlab_audit": {sp: data.get("dlab_audit", {"status": "NO_AUDIT"})
+                       for sp, data in sport_data.items()},
         "totals": {
             "total_cells_evaluated": len(all_cells),
             "abstain_2024_no_edge": sum(1 for c in all_cells if c["status"] == "ABSTAIN_2024_NO_EDGE"),
@@ -101,7 +103,7 @@ def render_v5_reports(in_root: pathlib.Path, out_eval_dir: pathlib.Path, out_cfg
     lines.append("")
     lines.append("> **Epistemic & Timing Disclosure (DEC-027 / REPLAY-2025-02):**")
     lines.append("> - All Calendar Year 2025 results below are **Historical Development Evidence** (2025 has been examined extensively; genuine untouched validation occurs only on prospective unseen DEC-011 games).")
-    lines.append("> - `SPORTSBOOK_OPEN_SIM` and `SPORTSBOOK_CLOSE_SIM` are **date-only historical reconstructions** (`DATE_ONLY_OPEN_SIM` / `DATE_ONLY_CLOSE_SIM`) without source quote timestamps; Discovery Lab 2025 snapshots carry `PROVIDER_UPDATED_TS_ONLY`. No historical Polymarket US order-book execution is claimed.")
+    lines.append("> - The simulated open and close have no quote timestamps. Discovery Lab quote provenance is reported separately. These results cannot establish executable profitability.")
     lines.append("> - **Zero-Play Abstention Discipline:** Any `(sport, window, market)` failing the pre-registered 2024 Dev Gate (after Wave-1 V5.0 + Wave-2 V5.1 rebuild on `<=2024` data only) OR failing 2025 survival is explicitly set to **`ABSTAIN (0 plays)`**.")
     lines.append("> - **Paper-Only:** `POLYMARKET_LIVE_TRADING=0`. Zero live orders, zero purchases, zero 2026 holdout data read (`MAX_HISTORICAL_DATE = 2025-12-31`).")
     lines.append("")
@@ -114,12 +116,7 @@ def render_v5_reports(in_root: pathlib.Path, out_eval_dir: pathlib.Path, out_cfg
     lines.append(f"- **Passed 2024 Dev but Failed 2025 Replay (`ABSTAIN`):** `{tot['failed_2025_replay']}`")
     lines.append(f"- **Surviving Prospective Candidates (`STRONG` / `STANDARD` / `PROVISIONAL`):** `{tot['strong_prospective_candidates']}` / `{tot['prospective_candidates']}` / `{tot['provisional_candidates']}`")
     lines.append("")
-    lines.append("### Forensic Data-Integrity Bugs Caught & Repaired Before Final Run")
-    lines.append("1. **Bet365 NHL 3-Way Regulation ML Contamination (`1,280` Open / `1,303` Close rows with `vig < 0`):** `past_close_odds_nhl.jsonl` stored Bet365 60-minute 3-way odds (`+120/+175`, `-18%` apparent vig) as `odds[0]`, fabricating `+60%` ROI in initial smoke tests. Fixed in `historical_odds_2020_2025.py` by enforcing `0.0 <= vig <= 0.25`, bypassing Bet365 for valid 2-way US books (`Draft Kings` / `ESPN BET`), and rejecting severe spread-vs-ML sign inversions.")
-    lines.append("2. **NHL Corrupted MoneyPuck Dates & Shootout Ties:** Filtered `48` mis-dated `2023-24` MoneyPuck rows (`game_year > season + 1`) and reconciled shootout `0`-margin ties against authorized `raw_warehouse/sdv_nhl_pbp` final scores.")
-    lines.append("3. **`_fund_gap` Train/Test Covariate Shift & Undated-Open Removal from Close:** Aligned `_fund_gap` to use identical strictly causal Ridge formulas on both train and test, and removed undated open-to-close line movement from `SPORTSBOOK_CLOSE_SIM` (which eliminated a spurious `+20.8%` NBA Close Spread artifact, turning it to an honest `-10.3%` failure).")
-    lines.append("4. **Corrupted `ESPN BET` American-Odds-in-Line Fields (`3,602` Spread / `3,600` Total rows across NHL, NBA, NCAAF):** Scraper entries in `past_close_odds_*.jsonl` placed American odds (`+135`, `-125`, `-110`) into the `spread` and `total` line fields (which produced fake `58-1` NHL 2024 spreads in an intermediate run). Fixed via strict sport-specific physical bounds (`SPORT_LINE_BOUNDS`) with automatic fallback to clean 2-way books.")
-    lines.append("5. **Verified Zero Feature Leakage:** Automated future-perturbation invariance tests verified `0 / 72` leaking features in NBA (`2025-06-01` vs `2026-01-01` cutoff) and bitwise invariance on all causal V5 inefficiency features (`5/5` unit tests PASS locally and on `seeker-02`).")
+    lines.append("See the archived DEC-027 report for prior checks. Section 6 reports this run's source and timing diagnostics.")
     lines.append("")
 
     lines.append("## 2. Frozen 2024-Selected Strategy Replay on Calendar Year 2025 (Flat $100 Stakes)")
@@ -205,9 +202,30 @@ def render_v5_reports(in_root: pathlib.Path, out_eval_dir: pathlib.Path, out_cfg
     lines.append("")
     lines.append("## 5. 2025 Diagnostic Threshold Sweep Summary (Separate from Frozen Selection)")
     lines.append("")
-    lines.append("Full 1%/2%/3%/5%/10% EV diagnostic grid saved to `control/evaluations/antigravity_v5/antigravity_v5_2025_diagnostic_grid.csv`.")
+    lines.append("The 1%, 2%, 3%, 5% and 10% EV grid is in `antigravity_v5_2025_diagnostic_grid.csv` in the results directory.")
     lines.append("")
 
+    lines += ["## 6. Discovery Lab coverage and repricing", "",
+              "Daily features limit these comparisons to historical diagnostics. A missing result is never a zero return. Counts below use unique games within a sport and quote rows across horizons.", "",
+              "| Sport | Status | Source rows | Accepted | Matched rows | Unique games | Matched rows with observation |",
+              "|---|---|---:|---:|---:|---:|---:|"]
+    for sport, audit in summary["dlab_audit"].items():
+        status = audit.get("evaluation_status") or audit.get("blocker") or audit["status"]
+        values = [str(audit.get(k, "—")) for k in ("candidate_rows", "rows", "matched_rows",
+                                                  "matched_games", "matched_observed_rows")]
+        lines.append(f"| {sport} | {status} | " + " | ".join(values) + " |")
+    lines += ["", "| Sport | Rule source | Market | Target quote | Status | Scored games | Plays | ROI |",
+              "|---|---|---|---|---|---:|---:|---:|"]
+    for cell in all_cells:
+        label = f"| {cell['sport']} | {cell['window']} | {cell['market']} |"
+        windows = cell.get("dlab_2025_windows") or {}
+        if not windows:
+            lines.append(f"{label} — | {cell.get('dlab_evaluation_status', 'NO_AUDIT')} | — | — | — |")
+        for horizon, info in sorted(windows.items()):
+            lines.append(f"{label} {horizon} | {info.get('status', 'LEGACY_UNVERIFIED')} | "
+                         f"{info.get('n_matched_games', '—')} | {info.get('n_plays', '—')} | "
+                         f"{_fmt_pct(info.get('roi_base'))} |")
+    lines.append("")
     md_path = out_eval_dir.parent / "ANTIGRAVITY_V5_STRATEGY_LAB_REPORT.md"
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return summary

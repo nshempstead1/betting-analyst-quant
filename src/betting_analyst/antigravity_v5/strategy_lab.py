@@ -42,6 +42,7 @@ try:
 except Exception:
     HAS_LGB = False
 
+from .dlab_bridge import is_dlab
 from betting_analyst.antigravity_v5.historical_odds_2020_2025 import (
     american_to_decimal,
     apply_slippage_decimal,
@@ -334,6 +335,10 @@ def _prepare_market_table(
         return pd.DataFrame()
     g = games_df.copy()
     g["game_id_s"] = g["game_id"].astype(str).str.replace(r"\.0$", "", regex=True)
+    if is_dlab(window):
+        # Never let incidental price fields on the game history shadow the target quote.
+        g = g.drop(columns=list((set(g.columns) & set(ow.columns)) - {"game_id"}))
+        g = g[g["game_date"].astype(str).str.startswith("2025-")]
     m = g.merge(ow, left_on="game_id_s", right_on="game_id", how="inner", suffixes=("", "_odds"))
     if len(m) == 0:
         return pd.DataFrame()
@@ -426,6 +431,7 @@ def _generate_model_predictions_for_period(
     eval_year: int,
     *,
     wave: int = 1,
+    evaluation_frame: Optional[pd.DataFrame] = None,
 ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """Chronologically generate predictions for `eval_year` (`2024` or `2025`) with ZERO leakage.
 
@@ -439,7 +445,16 @@ def _generate_model_predictions_for_period(
       - Chronological monthly expanding walk-forward (`train_date < eval_month`, starting with
         `<= 2024-12-31` for Jan 2025!) so every 2025 forecast uses ONLY strictly prior games.
     """
-    eval_df = mkt_df[mkt_df["year"] == eval_year].copy().reset_index(drop=True)
+    # Keep the original strategy's prior training sample. Recompute all predictions
+    # on the target line, price and no-vig probabilities, never another window's scores.
+    target = mkt_df
+    if evaluation_frame is not None:
+        if eval_year != 2025 or not evaluation_frame["price_regime"].map(is_dlab).all():
+            raise ValueError("Discovery Lab is for 2025 evaluation only")
+        if evaluation_frame.price_regime.nunique() != 1 or evaluation_frame.game_id_s.duplicated().any():
+            raise ValueError("expected a single, unambiguous evaluation window")
+        target = evaluation_frame
+    eval_df = target[target["year"] == eval_year].copy().reset_index(drop=True)
     if len(eval_df) == 0:
         return pd.DataFrame(), {"status": "NO_EVAL_GAMES"}
 
@@ -910,7 +925,41 @@ def _classify_2025_survival(sport: str, s25: Dict[str, Any]) -> Tuple[str, str]:
     return "PROVISIONAL_CANDIDATE", "POSITIVE_2025_BASE_BORDERLINE_SLIP (MONITOR_PROSPECTIVELY)"
 
 
-def run_sport_v5_strategy_lab(sport: str) -> Dict[str, Any]:
+def _reprice_dlab(df, odds_df, mkt_df, features, market, window, dw, selected):
+    """Descriptive transfer of one fixed rule. Never used for strategy selection."""
+    dmkt = _prepare_market_table(df, odds_df, dw, market)
+    result = dict(status="NO_MARKET_QUOTES", n_market_quotes=len(dmkt), n_matched_games=0,
+                  training_window=window, evaluation_window=dw,
+                  validated_for_profitability=False, evidence="DATE_ONLY_FEATURES")
+    if dmkt.empty:
+        return result
+    # Daily features can contain the previous day's final scores. A decision on
+    # that earlier date (e.g. T-24h) needs a separately rebuilt as-of snapshot.
+    decision_day = pd.to_datetime(dmkt.decision_timestamp_utc, utc=True).dt.tz_convert(
+        "America/New_York").dt.strftime("%Y-%m-%d")
+    safe = decision_day.eq(dmkt.game_date.astype(str).str[:10])
+    result["earlier_day_exclusions"] = int((~safe).sum())
+    if not safe.any():
+        return dict(result, status="NEEDS_EARLIER_FEATURE_SNAPSHOT")
+    d_eval, meta = _generate_model_predictions_for_period(
+        df, mkt_df, *features, market, window, eval_year=2025, evaluation_frame=dmkt.loc[safe]
+    )
+    if d_eval.empty:
+        return dict(result, status=meta["status"])
+    stats = simulate_strategy(
+        d_eval, p_col=selected["p_col"], market=market, min_ev=selected["min_ev"],
+        side_filter=selected["side_filter"], odds_band=selected["odds_band"],
+        max_ev_cap=selected["max_ev_cap"], compute_ci=True,
+    )
+    result.update(status="DESCRIPTIVE_ONLY", n_matched_games=len(d_eval),
+                  quote_provenance_counts=d_eval.quote_timing_provenance.value_counts().to_dict(),
+                  training=meta)
+    result.update({key: stats.get(key) for key in (
+        "n_plays", "pnl_usd_base", "roi_base", "roi_slip1pct", "roi_ci95_low", "roi_ci95_high")})
+    return result
+
+
+def run_sport_v5_strategy_lab(sport: str, *, out_root=None) -> Dict[str, Any]:
     t0 = time.time()
     sp = sport.upper()
     print(f"\n[{sp}] Building V5 strictly causal dataset (<= 2025-12-31)...", flush=True)
@@ -929,7 +978,9 @@ def run_sport_v5_strategy_lab(sport: str) -> Dict[str, Any]:
     print(f"[{sp}] Games<=2025: {len(df)} | Odds rows: {len(odds_df)} | Windows: {avail_windows}", flush=True)
 
     primary_windows = [w for w in ("SPORTSBOOK_OPEN_SIM", "SPORTSBOOK_CLOSE_SIM") if w in avail_windows]
-    dlab_windows = [w for w in avail_windows if w.startswith("DISCOVERY_LAB_")]
+    dlab_windows = [w for w in avail_windows if is_dlab(w)]
+    audit = odds_df.attrs["dlab_audit"]
+    print(f"[{sp}] Discovery Lab audit {json.dumps(audit, sort_keys=True)}", flush=True)
 
     strategy_cells: List[Dict[str, Any]] = []
     diagnostic_grid_2025: List[Dict[str, Any]] = []
@@ -1003,6 +1054,7 @@ def run_sport_v5_strategy_lab(sport: str) -> Dict[str, Any]:
                         "dev_2024_roi_slip1pct": best_failed_24["dev_2024_stats"]["roi_slip1pct"],
                     } if best_failed_24 else None,
                     "dlab_2025_windows": {},
+                    "dlab_evaluation_status": "ABSTAIN_NO_FROZEN_RULE",
                 }
             else:
                 p_col = selected["p_col"]
@@ -1031,39 +1083,11 @@ def run_sport_v5_strategy_lab(sport: str) -> Dict[str, Any]:
                 }
                 spec_hash = hashlib.sha256(json.dumps(rule_spec, sort_keys=True).encode()).hexdigest()[:16]
 
-                # Also test the SAME frozen rule across 2025 Discovery Lab intraday/pregame windows!
-                dlab_evals = {}
-                for dw in dlab_windows:
-                    dmkt = _prepare_market_table(df, odds_df, dw, market)
-                    if len(dmkt) < 30:
-                        continue
-                    # Attach predictions from rep_df by game_id (pure fundamental/residual mapped to DLab quote)
-                    d_eval = dmkt[dmkt["year"] == 2025].merge(
-                        rep_df[["game_id_s", p_col, "p_fund"]].drop_duplicates("game_id_s"),
-                        on="game_id_s", how="inner",
-                    )
-                    if len(d_eval) < 20:
-                        continue
-                    # Re-center residual shift relative to DLab quote rather than old quote!
-                    if p_col.startswith("p_fund_shrink_"):
-                        w_val = float(p_col.split("_w")[-1]) / 100.0
-                        d_eval[p_col] = _clip_p(expit((1.0 - w_val) * d_eval["mkt_logit"].values + w_val * logit(_clip_p(d_eval["p_fund"].values))))
-                    ds25 = simulate_strategy(
-                        d_eval, p_col=p_col, market=market,
-                        min_ev=selected["min_ev"], side_filter=selected["side_filter"],
-                        odds_band=selected["odds_band"], max_ev_cap=selected["max_ev_cap"],
-                        compute_ci=True,
-                    )
-                    dlab_evals[dw] = {
-                        "quote_timing_provenance": "PROVIDER_UPDATED_TS_ONLY",
-                        "n_matched_games": int(len(d_eval)),
-                        "n_plays": ds25["n_plays"],
-                        "pnl_usd_base": ds25.get("pnl_usd_base"),
-                        "roi_base": ds25.get("roi_base"),
-                        "roi_slip1pct": ds25.get("roi_slip1pct"),
-                        "roi_ci95_low": ds25.get("roi_ci95_low"),
-                        "roi_ci95_high": ds25.get("roi_ci95_high"),
-                    }
+                dlab_evals = {
+                    dw: _reprice_dlab(df, odds_df, mkt_df, (fund_feats, ineff_feats, compact_feats),
+                                      market, window, dw, selected)
+                    for dw in dlab_windows
+                }
 
                 cell = {
                     "sport": sp,
@@ -1087,6 +1111,7 @@ def run_sport_v5_strategy_lab(sport: str) -> Dict[str, Any]:
                     "replay_2025_all_brier_mkt": round(mkt25_brier, 5) if np.isfinite(mkt25_brier) else None,
                     "replay_2025_stats": s25,
                     "dlab_2025_windows": dlab_evals,
+                    "dlab_evaluation_status": audit["blocker"] or "SEE_WINDOW_RESULTS",
                 }
                 if surv_status in ("STRONG_PROSPECTIVE_CANDIDATE", "PROSPECTIVE_CANDIDATE", "PROVISIONAL_CANDIDATE"):
                     frozen_candidates.append({
@@ -1147,6 +1172,15 @@ def run_sport_v5_strategy_lab(sport: str) -> Dict[str, Any]:
                         "delta_ll_selected": dg.get("delta_ll_selected"),
                     })
 
+    diagnostics = [item for cell in strategy_cells for item in cell["dlab_2025_windows"].values()]
+    audit["scored_rule_windows"] = sum(d["status"] == "DESCRIPTIVE_ONLY" for d in diagnostics)
+    audit["evaluation_status"] = (
+        audit["blocker"] or
+        ("NO_PRIMARY_TRAINING_WINDOWS" if not primary_windows else
+         "NO_EVALUABLE_CELLS" if not strategy_cells else
+         "ABSTAIN_NO_FROZEN_RULE" if not diagnostics else
+         "NO_SCORABLE_WINDOWS" if not audit["scored_rule_windows"] else "DESCRIPTIVE_ONLY")
+    )
     elapsed = round(time.time() - t0, 1)
     result = {
         "schema_version": "antigravity_v5_strategy_lab_v1",
@@ -1163,24 +1197,34 @@ def run_sport_v5_strategy_lab(sport: str) -> Dict[str, Any]:
         "n_compact_features": len(compact_feats),
         "dataset_access": acc_sum,
         "available_windows": avail_windows,
+        "dlab_audit": audit,
         "strategy_cells": strategy_cells,
         "frozen_candidates": frozen_candidates,
         "diagnostic_grid_2025": diagnostic_grid_2025,
     }
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
-    out_p = OUT_ROOT / f"v5_strategy_lab_{sp.lower()}.json"
-    out_p.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    if out_root is None:
+        out_root = OUT_ROOT / "dlab_replay"
+    out_root = pathlib.Path(out_root)
+    out_root.mkdir(parents=True, exist_ok=True)
+    out_p = out_root / f"v5_strategy_lab_{sp.lower()}.json"
+    with out_p.open("x", encoding="utf-8") as stream:
+        json.dump(result, stream, indent=2)
     print(f"[{sp}] DONE in {elapsed}s -> {out_p} | frozen_candidates={len(frozen_candidates)}", flush=True)
     return result
 
 
 def main() -> None:
     sports = [s.upper() for s in sys.argv[1:]] if len(sys.argv) > 1 else SPORTS_ALL
+    if not set(sports).issubset(SPORTS_ALL) or len(set(sports)) != len(sports):
+        raise ValueError("specify unique supported sports")
+    out_root = pathlib.Path(os.environ.get("QUANT_V5_REPLAY_OUT", OUT_ROOT / "dlab_replay"))
+    out_root.mkdir(mode=0o700, parents=True, exist_ok=False)
     all_res = {}
     all_frozen = []
     for sp in sports:
-        r = run_sport_v5_strategy_lab(sp)
+        r = run_sport_v5_strategy_lab(sp, out_root=out_root)
         all_res[sp] = {
+            "dlab_audit": r["dlab_audit"],
             "n_games_through_2025": r["n_games_through_2025"],
             "n_cells": len(r["strategy_cells"]),
             "n_frozen_candidates": len(r["frozen_candidates"]),
@@ -1197,10 +1241,14 @@ def main() -> None:
         "by_sport": all_res,
         "frozen_candidates": all_frozen,
     }
-    (OUT_ROOT / "v5_strategy_lab_summary.json").write_text(json.dumps(combined, indent=2), encoding="utf-8")
+    with (out_root / "v5_strategy_lab_summary.json").open("x", encoding="utf-8") as stream:
+        json.dump(combined, stream, indent=2)
     print("\n=== V5 STRATEGY LAB SUMMARY ===")
     print(json.dumps(combined["by_sport"], indent=2))
     print(f"Total frozen prospective candidates: {len(all_frozen)}")
+    if any(row["dlab_audit"]["evaluation_status"] not in ("DESCRIPTIVE_ONLY", "ABSTAIN_NO_FROZEN_RULE")
+           for row in all_res.values()):
+        raise SystemExit("Discovery Lab incomplete. See per-sport dlab_audit in the new summary.")
 
 
 if __name__ == "__main__":

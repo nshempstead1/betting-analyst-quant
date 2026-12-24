@@ -16,6 +16,8 @@ Strict Integrity Rules:
 from __future__ import annotations
 
 import json
+import os
+from collections import Counter, defaultdict
 import pathlib
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -23,8 +25,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from .dlab_bridge import DEFAULT_SOURCE, DLAB_WINDOWS, read_dlab_prices
+
 CACHE_ROOT = pathlib.Path("/opt/betting-analyst-quant/data/cache")
-DLAB_ROOT = pathlib.Path("/opt/quant-lab-v2/data/sportsdataio_discovery")
 MAX_HISTORICAL_DATE = "2025-12-31"
 
 
@@ -232,7 +235,65 @@ def _extract_past_close_book(odds_list: Any, which: str, sport: str = "") -> Dic
     return out
 
 
-def load_multiyear_odds(sport: str, games_df: pd.DataFrame) -> pd.DataFrame:
+def _dlab_rows(sport, games, source):
+    """Resolve only unique event IDs on the same local game date."""
+    dp, info = read_dlab_prices(source, sport)
+    index = defaultdict(list)
+    for gid, date in zip(games.game_id_s, games.game_date):
+        if sport == "NHL" and re.fullmatch(r"[0-9]{4}_[0-9]{5}", gid):
+            gid_key = gid.replace("_", "0")
+        else:
+            gid_key = gid
+        index[gid_key].append((gid, str(date)[:10]))
+    pending, keys = [], Counter()
+    unmatched = Counter()
+    for r in dp.to_dict("records"):
+        key = r["game_id"]
+        if sport == "NHL" and re.fullmatch(r"[0-9]{4}_[0-9]{5}", key):
+            key = key.replace("_", "0")
+        matches = index.get(key, [])
+        if len(matches) != 1:
+            unmatched["AMBIGUOUS_ID" if matches else "UNMATCHED_ID"] += 1
+            continue
+        gid, date = matches[0]
+        if r["game_date"] != date:
+            unmatched["DATE_MISMATCH"] += 1
+            continue
+        r["game_id"] = gid
+        keys[gid, r["price_regime"]] += 1
+        pending.append(r)
+    attached = []
+    for r in pending:
+        if keys[r["game_id"], r["price_regime"]] != 1:
+            unmatched["AMBIGUOUS_ALIAS"] += 1
+            continue
+        q = {k:r[k] for k in ("game_id", "price_regime", "quote_timestamp_utc",
+                              "decision_timestamp_utc", "observation_timestamp_utc",
+                              "scheduled_start_utc", "quote_timing_status", "revision_tag",
+                              "ml_home", "ml_away", "spread_home", "spread_home_odds",
+                              "spread_away_odds", "total_line", "over_odds", "under_odds")}
+        q["book"] = "DiscoveryLab_Consensus"
+        q["quote_timing_provenance"] = ("INDEPENDENT_OBSERVATION" if r["quote_timing_status"] == "QUOTE_TIMING_OK"
+                                        else "PROVIDER_UPDATED_TS_ONLY")
+        # Normalize missing parquet values before computing probabilities.
+        for a, b, prob, vig in (
+            ("ml_home", "ml_away", "p_ml_home_novig", "vig_ml"),
+            ("spread_home_odds", "spread_away_odds", "p_spread_home_novig", "vig_spread"),
+            ("over_odds", "under_odds", "p_over_novig", "vig_total"),
+        ):
+            q[prob], q[vig] = pair_novig_and_vig(_f(q[a]), _f(q[b]))
+        attached.append(q)
+    info.update(join_exclusions=dict(unmatched), matched_rows=len(attached),
+                matched_observed_rows=sum(r["quote_timing_status"] == "QUOTE_TIMING_OK" for r in attached),
+                matched_by_regime=dict(Counter(r["price_regime"] for r in attached)),
+                matched_games=len({r["game_id"] for r in attached}))
+    info["missing_windows"] = sorted(set(DLAB_WINDOWS) - set(info["matched_by_regime"]))
+    if not attached and not info["blocker"]:
+        info.update(status="BLOCKED", blocker="NO_MATCHED_EVENTS")
+    return attached, info
+
+
+def load_multiyear_odds(sport: str, games_df: pd.DataFrame, *, dlab_path=None) -> pd.DataFrame:
     """Attach historical sportsbook odds for 2020-2025 games across all available windows.
 
     Returns a tidy DataFrame keyed by (`game_id`, `price_regime`) with exact American odds,
@@ -316,57 +377,19 @@ def load_multiyear_odds(sport: str, games_df: pd.DataFrame) -> pd.DataFrame:
                         **q,
                     })
 
-    # Also attach 2025 Discovery Lab consensus horizons from sealed replay_2025 prices if available
-    # (for 2025 window testing ONLY — never exists in 2024 so zero leakage into 2024 selection!)
-    dlab_prices_p = pathlib.Path("/opt/quant-lab-v2/evaluations/replay_2025/prices_2025.parquet")
-    if dlab_prices_p.exists():
-        try:
-            dp = pd.read_parquet(dlab_prices_p)
-            dp = dp[(dp["sport"] == sp) & (dp["price_regime"].astype(str).str.startswith("DISCOVERY_LAB_"))].copy()
-            if len(dp) > 0:
-                valid_gids = set(g["game_id_s"].unique())
-                # For NHL, also allow alt_id mapping (2024020600 -> 2024_20600)
-                nhl_alt_to_gid = {}
-                if sp == "NHL":
-                    for gid in valid_gids:
-                        if "_" in gid:
-                            parts = gid.split("_")
-                            if len(parts) == 2 and len(parts[0]) == 4:
-                                nhl_alt_to_gid[f"{parts[0]}0{parts[1]}"] = gid
-                for _, r in dp.iterrows():
-                    raw_gid = str(r["game_id"])
-                    gid = raw_gid if raw_gid in valid_gids else nhl_alt_to_gid.get(raw_gid)
-                    if gid is None:
-                        continue
-                    ml_h, ml_a = _f(r.get("ml_home")), _f(r.get("ml_away"))
-                    p_ml, v_ml = pair_novig_and_vig(ml_h, ml_a)
-                    sp_h = _f(r.get("spread_home"))
-                    sp_ho, sp_ao = _f(r.get("spread_home_odds")), _f(r.get("spread_away_odds"))
-                    p_sp, v_sp = pair_novig_and_vig(sp_ho, sp_ao)
-                    tot = _f(r.get("total_line"))
-                    ov_o, un_o = _f(r.get("over_odds")), _f(r.get("under_odds"))
-                    p_tot, v_tot = pair_novig_and_vig(ov_o, un_o)
-                    rows.append({
-                        "game_id": gid,
-                        "price_regime": str(r["price_regime"]),
-                        "quote_timing_provenance": "PROVIDER_UPDATED_TS_ONLY",
-                        "book": "DiscoveryLab_Consensus",
-                        "ml_home": ml_h, "ml_away": ml_a, "p_ml_home_novig": p_ml, "vig_ml": v_ml,
-                        "spread_home": sp_h, "spread_home_odds": sp_ho, "spread_away_odds": sp_ao,
-                        "p_spread_home_novig": p_sp, "vig_spread": v_sp,
-                        "total_line": tot, "over_odds": ov_o, "under_odds": un_o,
-                        "p_over_novig": p_tot, "vig_total": v_tot,
-                    })
-        except PermissionError:
-            # OS-isolated antigravity-research cannot read root-owned replay_2025 dir; that's expected!
-            pass
+    # Isolated researchers should receive only the evaluator's price projection.
+    source = dlab_path if dlab_path is not None else os.environ.get("QUANT_V5_DLAB_PRICES", DEFAULT_SOURCE)
+    attached, audit = _dlab_rows(sp, g, source)
+    rows.extend(attached)
 
     if not rows:
-        return pd.DataFrame(columns=[
+        out_df = pd.DataFrame(columns=[
             "game_id", "price_regime", "quote_timing_provenance", "book",
             "ml_home", "ml_away", "p_ml_home_novig", "vig_ml",
             "spread_home", "spread_home_odds", "spread_away_odds", "p_spread_home_novig", "vig_spread",
             "total_line", "over_odds", "under_odds", "p_over_novig", "vig_total",
         ])
-    out_df = pd.DataFrame(rows).drop_duplicates(subset=["game_id", "price_regime"], keep="first").reset_index(drop=True)
+    else:
+        out_df = pd.DataFrame(rows).drop_duplicates(subset=["game_id", "price_regime"], keep="first").reset_index(drop=True)
+    out_df.attrs["dlab_audit"] = audit
     return out_df

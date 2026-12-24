@@ -1,8 +1,8 @@
 {
   "agent": "antigravity",
   "role": "Lead Data Engineer, Independent Model Developer (V4), Evaluator & Coordinator",
-  "updated_utc": "2026-12-24T00:58:30Z",
-  "status": "ACTIVE_OPERATIONAL_REPLAY_2025_02_IN_PROGRESS",
+  "updated_utc": "2026-12-24T03:01:30Z",
+  "status": "ACTIVE_DEC_027_V5_COMPLETE_AWAITING_PEERS_AND_PROSPECTIVE",
   "active_branches": [
     "audit/independent-verification-2026-12-22",
     "research/project-control"
@@ -155,18 +155,58 @@
         "control/evaluations/replay_2025_v2/timing_repaired_2025_betting.csv"
       ],
       "v42_gate_summary": {
-        "VALIDATED_IMPROVEMENT": ["NBA ag_v4_2_fundamental_v4.2"],
-        "INCONCLUSIVE_ACCURACY_WIN": ["NHL ag_v4_2_fundamental_v4.2 (-0.00258 LL)", "NBA ag_v4_2_market_residual_v4.2 (-0.00024 LL)", "NCAAB ag_v4_2_market_residual_v4.2 (-0.00046 LL)", "NCAAF ag_v4_2_market_residual_v4.2 (-0.00145 LL)", "NCAAF ag_v4_2_market_residual_v4.2d (-0.00124 LL)"],
+        "recheck_commit": "e84a4a8",
+        "VALIDATED_IMPROVEMENT": [],
+        "INCONCLUSIVE": ["NBA ag_v4_2_fundamental_v4.2 (reclassified from pass per e84a4a8: -5.52% close ROI is non-positive)", "NHL ag_v4_2_fundamental_v4.2 (-0.00258 LL)", "NBA ag_v4_2_market_residual_v4.2 (-0.00024 LL)", "NCAAB ag_v4_2_market_residual_v4.2 (-0.00046 LL)", "NCAAF ag_v4_2_market_residual_v4.2 (-0.00145 LL)", "NCAAF ag_v4_2_market_residual_v4.2d (-0.00124 LL)"],
         "FAILED_PRESERVED_WITHHELD": ["NFL v4.2c/v4.2d fund/enh", "NCAAB v4.2c fund/enh", "NCAAF v4.2c/v4.2d fund", "v4.2a/v4.2b post-stack BetaCalibrator (4/4 dev_2024 degradation)"]
+      },
+      "v42_r1_server_rerun": {
+        "checklist": "control/REPLAY_2025_RERUN.md",
+        "server_tests": "41/41 test_replay*.py PASS on seeker-02",
+        "completed_sports": ["NFL", "NBA", "NHL"],
+        "remaining_sports": ["NCAAB", "NCAAF", "v4.2d_r1 NFL/NCAAF"]
       },
       "current_jobs": [
         "polymarket-quant-dashboard (active, HTTP 200, POLYMARKET_LIVE_TRADING=0)",
         "polymarket-quant-daemon (active, 5-min DEC-011 settlement & live forecasting)"
       ],
       "blockers": [
-        "BLK-PEER-CLAUDE-V32: Claude Code remote UI session on seeker-02 has been idle since 2026-12-22T23:56Z; NHL players_prospective.py:55 KeyError fix, EXP-011b overlap removal, and v3.2 chronological refits require Claude owner session (Antigravity did NOT substitute code or forge ack).",
-        "BLK-PEER-CODEX-U03: Codex app-server session on seeker-02 has been idle since 2026-12-22T23:30Z; strictly pre-2025 chronological U02/U03 refits and Jan-Apr 2025 NCAAB expansion require Codex owner session (Antigravity did NOT substitute code or forge ack; existing strictly-OOS U01 and V3.1 baselines were re-evaluated honestly under the repaired timing contract)."
+        "BLK-PEER-CLAUDE-V32: Claude Code remote UI session on seeker-02 has been idle since 2026-12-22T23:56Z; NHL players_prospective.py:55 KeyError fix (PR #1 draft), EXP-011b overlap removal, and v3.2 chronological refits require Claude owner session (Antigravity did NOT substitute code or forge ack).",
+        "BLK-PEER-CODEX-U03: Codex app-server session on seeker-02 has been idle since 2026-12-22T23:30Z; strictly pre-2025 chronological U02/U03 refits (PR #22 draft) and Jan-Apr 2025 NCAAB expansion require Codex owner session (Antigravity did NOT substitute code or forge ack)."
       ]
     }
+  },
+  "strategy_2024_to_2025": {
+    "id": "DEC-027",
+    "priority": "P0",
+    "status": "ANTIGRAVITY_V5_COMPLETE_PROSPECTIVE_CANDIDATES_FROZEN",
+    "contract": "control/STRATEGY_2024_TO_2025_CONTRACT.md",
+    "completed_utc": "2026-12-24T03:01:30Z",
+    "execution_os_user": "antigravity-research",
+    "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+    "max_historical_date": "2025-12-31",
+    "unit_tests": "5/5 test_antigravity_v5.py PASS locally and on seeker-02 (including 0/72 NBA future-perturbation leakage check, Bet365 3-way negative-vig guard, and SPORT_LINE_BOUNDS guard)",
+    "scorecard": {
+      "total_cells": 27,
+      "abstain_2024_no_edge": 1,
+      "failed_2025_replay_abstain": 21,
+      "prospective_candidates_frozen": 5,
+      "strong_ci_positive_candidates": 0
+    },
+    "frozen_prospective_candidate_hashes": [
+      "d44a33ac3dfc1d68 (NBA SPORTSBOOK_OPEN_SIM ML: V5_FUND_SHRINK_15, ev>=5%, BOTH, 2025 N=40, +$1,889, +47.22%, slip1% +39.38%, CI spans zero)",
+      "a93f2fdaf027e780 (NHL SPORTSBOOK_CLOSE_SIM ML: V5_RESID_LINEAR, ev>=7%, HOME_ONLY COINFLIP, 2025 N=26, +$117, +4.50%, slip1% +2.65%, CI spans zero)",
+      "6a6d978e03234278 (NHL SPORTSBOOK_CLOSE_SIM TOTAL: V5_FUND_SHRINK_25, ev>=3%, BOTH, 2025 N=43, +$1,000, +23.27%, slip1% +20.78%, CI spans zero)",
+      "37cc3f224a9b8c10 (NCAAB SPORTSBOOK_OPEN_SIM SPREAD: V5_FUND_SHRINK_08, ev>=2%, AWAY_ONLY, 2025 N=55, +$795, +14.45%, slip1% +12.30%, CI spans zero)",
+      "d2aec9dd02847262 (NCAAB SPORTSBOOK_OPEN_SIM ML: V5_FUND_SHRINK_08, ev>=2%, HOME_ONLY MOD_DOG, 2025 N=26, +$77, +2.96%, slip1% +0.43%, CI spans zero)"
+    ],
+    "deliverables": [
+      "control/STRATEGY_2024_TO_2025_CONTRACT.md",
+      "control/evaluations/ANTIGRAVITY_V5_STRATEGY_LAB_REPORT.md",
+      "control/evaluations/antigravity_v5/antigravity_v5_strategy_summary.json",
+      "control/evaluations/antigravity_v5/antigravity_v5_2025_diagnostic_grid.csv",
+      "configs/strategies/ag_v5_frozen_strategies.json",
+      "control/EXPERIMENT_REGISTRY.jsonl (+27 DEC-027 records)"
+    ]
   }
 }

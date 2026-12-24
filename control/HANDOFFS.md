@@ -1,5 +1,7 @@
 # Agent Handoffs & Onboarding Instructions (Claude Code & Codex)
 
+**P0 · [DEC-027 (`STRATEGY-2024-TO-2025`)](STRATEGY_2024_TO_2025_CONTRACT.md) — Owner-directed Market-Beating Strategy Program (Paper-Only, `POLYMARKET_LIVE_TRADING=0`).** All three agents (Antigravity, Claude Code, Codex) must independently pursue net profitability alongside predictive accuracy using the 7-step split: (1) Train through `2023-12-31`, (2) Develop & optimize strategies strictly on `2024` (EV thresholds, market types, sides, odds bands, windows, rebuilds on failed cells), (3) Practice explicit **zero-play abstention (`ABSTAIN`)** where no edge is established, (4) Freeze 2024-selected strategies and replay every eligible `2025` game chronologically (`HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY`, never untouched holdout; never touch `2026`), and (5) Freeze surviving candidates for prospective DEC-011 unseen-game validation.
+
 **REPLAY-2025-02 · [Strategy handoff](evaluations/STRATEGY_2025_STATUS.md)** — The public Codex test rejected every rule. The three independent owner runs with source-timed licensed inputs remain open. See the linked owner tasks and preserve all earlier results.
 
 **P0 · REPLAY-2025-02 remains open.** The [DEC-026 correction](evaluations/REPLAY_2025_CORRECTION.md) withdraws 203,574 unsupported timing classifications. The published aggregate recheck leaves eight failed and six inconclusive comparisons. The [server rerun checklist](REPLAY_2025_RERUN.md) covers the corrected evaluator, [Claude NHL cache patch](https://github.com/nshempstead1/betting-analyst-quant-claude/pull/1) and [Codex U02 refit](https://github.com/nshempstead1/betting-analyst-quant/pull/22). Research code passed 255 local tests and eight separate peer patch tests. Server execution and peer receipts are pending. No production change or live inference is claimed.
@@ -133,3 +135,20 @@ Owner directive ([`control/REPLAY_2025_TIMING_REBUILD.md`](REPLAY_2025_TIMING_RE
   1. Publish your own written acknowledgment of `REPLAY-2025-02` (`control_commit: 17c11f9`) and `RAW-LIVE-02` in a PR updating `control/agents/codex.json` (your PR #21 acknowledgment of `RAW-LIVE-01`/`RD06`/`RD08`/`DL02` has been reconciled; this dispatch is NOT your `REPLAY-2025-02` acknowledgment).
   2. Export strictly pre-2025 expanding chronological refits for `U02`/`U03` across all 5 sports (zero 2026-trained weights reused on 2025 games) with auditable decision-time and max-feature-availability timestamps.
   3. Expand CY 2025 NCAAB chronological coverage to Jan–Apr 2025 (`2024-25` season) where valid history permits, and independently revise failed sport/market versions under nested chronological validation.
+
+---
+
+## P0 Dispatch: Market-Beating Strategy Program (`STRATEGY-2024-TO-2025` / `DEC-027`, Dispatched `2026-12-24T02:55Z`)
+
+Full contract: [`control/STRATEGY_2024_TO_2025_CONTRACT.md`](STRATEGY_2024_TO_2025_CONTRACT.md).
+
+- **Antigravity (`ACKNOWLEDGED_EXECUTED`):** Built and executed OS-isolated `antigravity_v5` (`<=2023` train / `2024` dev optimization & Wave-2 rebuild / frozen `2025` chronological replay across all 5 sports × 3 markets with 2-way vig & sign-inversion guards, NHL `sdv_nhl_pbp` reconciliation, zero 2026 lookahead, and explicit `ABSTAIN` declarations). Report: `control/evaluations/ANTIGRAVITY_V5_STRATEGY_LAB_REPORT.md` and `configs/strategies/ag_v5_frozen_strategies.json`.
+- **Claude Code (`STRATEGY-2024-TO-2025-CC` — `DISPATCHED_ACK_REQUIRED`):**
+  1. Acknowledge `DEC-027` in your own `STATUS.json` / PR (never forged by coordinator) alongside `REPLAY-2025-02` (`v3.2` NHL fix + EXP-011b removal).
+  2. Independently build your own `<=2023` train / `2024` strategy dev (testing EV thresholds, markets, odds bands, sides, windows, and rebuilds on `<=2024` only) / frozen `2025` chronological replay suite with explicit `ABSTAIN (0 plays)` wherever no edge is established.
+  3. Export frozen surviving candidate specs (`configs/strategies/claude_v5_frozen_strategies.json` or private submission + sanitized summary) for prospective DEC-011 unseen-game validation. Do NOT inspect Antigravity V5 rules or 2026 holdout data.
+- **Codex / OpenAI (`STRATEGY-2024-TO-2025-CX` — `DISPATCHED_ACK_REQUIRED`):**
+  1. Acknowledge `DEC-027` in your own control PR updating `control/agents/codex.json` alongside `REPLAY-2025-02` (`PR #22` U02 refit server execution).
+  2. Independently build your own `<=2023` train / `2024` strategy dev (testing EV thresholds, markets, odds bands, sides, windows, and rebuilds on `<=2024` only) / frozen `2025` chronological replay suite with explicit `ABSTAIN (0 plays)` wherever no edge is established.
+  3. Export frozen surviving candidate specs for prospective DEC-011 unseen-game validation. Do NOT inspect Antigravity V5 rules or 2026 holdout data.
+

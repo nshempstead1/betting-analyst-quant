@@ -1,0 +1,4672 @@
+{
+  "schema_version": "antigravity_v5_strategy_report_v1",
+  "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+  "note": "Calendar Year 2025 is historical development evidence (already examined extensively). Genuine untouched validation requires prospective DEC-011 unseen-game grading.",
+  "sports_completed": [
+    "NBA",
+    "NCAAB",
+    "NCAAF",
+    "NFL",
+    "NHL"
+  ],
+  "totals": {
+    "total_cells_evaluated": 27,
+    "abstain_2024_no_edge": 1,
+    "failed_2025_replay": 21,
+    "provisional_candidates": 0,
+    "prospective_candidates": 5,
+    "strong_prospective_candidates": 0
+  },
+  "strategy_cells": [
+    {
+      "sport": "NFL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "ML",
+      "status": "ABSTAIN_2024_NO_EDGE",
+      "status_reason": "Zero strategies passed pre-registered 2024 Dev Gate after Wave-1 & Wave-2 rebuilds -> 0 plays",
+      "rebuild_triggered": true,
+      "wave_selected": null,
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 285,
+        "min_train_priced_games": 1090,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 284,
+        "min_train_priced_games": 1375,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": null,
+      "dev_2024_stats": null,
+      "replay_2025_stats": {
+        "n_plays": 0,
+        "pnl_usd_base": 0.0,
+        "roi_base": 0.0
+      },
+      "replay_2025_mkt_ll": 0.61034,
+      "best_rejected_2024": {
+        "model_family": "V51_FUND_SHRINK_15_CAPPED",
+        "min_ev": 0.02,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "ALL",
+        "reason": "MONTHLY_CONSISTENCY<55%",
+        "dev_2024_n": 24,
+        "dev_2024_roi_base": 0.30208,
+        "dev_2024_roi_slip1pct": 0.25425
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NFL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "LOW_SAMPLE_2025(N=9<15) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "aad5f8be8fba1f1b",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 285,
+        "min_train_priced_games": 1062,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 284,
+        "min_train_priced_games": 1343,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": {
+        "sport": "NFL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_40",
+        "p_col": "p_fund_shrink_w40",
+        "min_ev": 0.07,
+        "side_filter": "FAV_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00181,
+      "dev_2024_stats": {
+        "n_plays": 21,
+        "wins": 15,
+        "losses": 6,
+        "pushes": 0,
+        "win_rate": 0.7143,
+        "risked_usd": 2100.0,
+        "pnl_usd_base": 790.34,
+        "pnl_usd_slip1pct": 735.66,
+        "pnl_usd_slip2pct": 683.02,
+        "roi_base": 0.37635,
+        "roi_slip1pct": 0.35032,
+        "roi_slip2pct": 0.32525,
+        "se_roi": 0.19487,
+        "roi_ci95_low": 0.05494,
+        "roi_ci95_high": 0.68794,
+        "max_drawdown_u": 1.2,
+        "max_drawdown_usd": 120.02,
+        "h1_roi": 0.14671,
+        "h2_roi": 0.58512,
+        "pos_months": 3,
+        "tot_months": 5,
+        "pos_months_frac": 0.6,
+        "monthly": {
+          "2024-01": {
+            "n": 8,
+            "pnl_usd": 151.48,
+            "roi": 0.1893
+          },
+          "2024-09": {
+            "n": 2,
+            "pnl_usd": -4.76,
+            "roi": -0.0238
+          },
+          "2024-10": {
+            "n": 2,
+            "pnl_usd": 183.5,
+            "roi": 0.9175
+          },
+          "2024-11": {
+            "n": 2,
+            "pnl_usd": -4.76,
+            "roi": -0.0238
+          },
+          "2024-12": {
+            "n": 7,
+            "pnl_usd": 464.89,
+            "roi": 0.6641
+          }
+        },
+        "mean_est_ev": 0.09498,
+        "ll_model_selected": 0.65397,
+        "ll_mkt_selected": 0.69929,
+        "delta_ll_selected": -0.04532,
+        "brier_model_selected": 0.23043,
+        "brier_mkt_selected": 0.25307
+      },
+      "replay_2025_all_ll_model": 0.69777,
+      "replay_2025_all_ll_mkt": 0.69265,
+      "replay_2025_all_delta_ll": 0.00513,
+      "replay_2025_all_brier_model": 0.2523,
+      "replay_2025_all_brier_mkt": 0.24975,
+      "replay_2025_stats": {
+        "n_plays": 9,
+        "wins": 4,
+        "losses": 5,
+        "pushes": 0,
+        "win_rate": 0.4444,
+        "risked_usd": 900.0,
+        "pnl_usd_base": -128.67,
+        "pnl_usd_slip1pct": -143.26,
+        "pnl_usd_slip2pct": -157.31,
+        "roi_base": -0.14296,
+        "roi_slip1pct": -0.15918,
+        "roi_slip2pct": -0.17479,
+        "se_roi": 0.33879,
+        "roi_ci95_low": -0.65289,
+        "roi_ci95_high": 0.65467,
+        "max_drawdown_u": 2.0,
+        "max_drawdown_usd": 200.0,
+        "h1_roi": null,
+        "h2_roi": -0.22434,
+        "pos_months": 1,
+        "tot_months": 3,
+        "pos_months_frac": 0.3333,
+        "monthly": {
+          "2025-01": {
+            "n": 5,
+            "pnl_usd": -116.5,
+            "roi": -0.233
+          },
+          "2025-10": {
+            "n": 1,
+            "pnl_usd": 95.24,
+            "roi": 0.9524
+          },
+          "2025-12": {
+            "n": 3,
+            "pnl_usd": -107.41,
+            "roi": -0.358
+          }
+        },
+        "mean_est_ev": 0.15271,
+        "ll_model_selected": 0.72214,
+        "ll_mkt_selected": 0.68899,
+        "delta_ll_selected": 0.03315,
+        "brier_model_selected": 0.26488,
+        "brier_mkt_selected": 0.24792
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NFL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.12562) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "5e766fd96a82839b",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 285,
+        "min_train_priced_games": 1078,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 284,
+        "min_train_priced_games": 1358,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": {
+        "sport": "NFL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.02,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.0027,
+      "dev_2024_stats": {
+        "n_plays": 32,
+        "wins": 20,
+        "losses": 11,
+        "pushes": 1,
+        "win_rate": 0.6452,
+        "risked_usd": 3200.0,
+        "pnl_usd_base": 718.06,
+        "pnl_usd_slip1pct": 646.53,
+        "pnl_usd_slip2pct": 577.64,
+        "roi_base": 0.22439,
+        "roi_slip1pct": 0.20204,
+        "roi_slip2pct": 0.18051,
+        "se_roi": 0.16165,
+        "roi_ci95_low": -0.01023,
+        "roi_ci95_high": 0.46034,
+        "max_drawdown_u": 2.11,
+        "max_drawdown_usd": 210.71,
+        "h1_roi": 0.01678,
+        "h2_roi": 0.43201,
+        "pos_months": 4,
+        "tot_months": 5,
+        "pos_months_frac": 0.8,
+        "monthly": {
+          "2024-01": {
+            "n": 8,
+            "pnl_usd": 69.71,
+            "roi": 0.0871
+          },
+          "2024-09": {
+            "n": 10,
+            "pnl_usd": 142.33,
+            "roi": 0.1423
+          },
+          "2024-10": {
+            "n": 4,
+            "pnl_usd": 172.79,
+            "roi": 0.432
+          },
+          "2024-11": {
+            "n": 6,
+            "pnl_usd": 351.36,
+            "roi": 0.5856
+          },
+          "2024-12": {
+            "n": 4,
+            "pnl_usd": -18.12,
+            "roi": -0.0453
+          }
+        },
+        "mean_est_ev": 0.0511,
+        "ll_model_selected": 0.68299,
+        "ll_mkt_selected": 0.69408,
+        "delta_ll_selected": -0.01109,
+        "brier_model_selected": 0.24485,
+        "brier_mkt_selected": 0.25047
+      },
+      "replay_2025_all_ll_model": 0.69827,
+      "replay_2025_all_ll_mkt": 0.69395,
+      "replay_2025_all_delta_ll": 0.00432,
+      "replay_2025_all_brier_model": 0.25255,
+      "replay_2025_all_brier_mkt": 0.2504,
+      "replay_2025_stats": {
+        "n_plays": 44,
+        "wins": 20,
+        "losses": 24,
+        "pushes": 0,
+        "win_rate": 0.4545,
+        "risked_usd": 4400.0,
+        "pnl_usd_base": -552.73,
+        "pnl_usd_slip1pct": -625.36,
+        "pnl_usd_slip2pct": -695.3,
+        "roi_base": -0.12562,
+        "roi_slip1pct": -0.14213,
+        "roi_slip2pct": -0.15802,
+        "se_roi": 0.14611,
+        "roi_ci95_low": -0.39096,
+        "roi_ci95_high": 0.1087,
+        "max_drawdown_u": 9.31,
+        "max_drawdown_usd": 930.85,
+        "h1_roi": 0.04873,
+        "h2_roi": -0.29998,
+        "pos_months": 2,
+        "tot_months": 5,
+        "pos_months_frac": 0.4,
+        "monthly": {
+          "2025-01": {
+            "n": 7,
+            "pnl_usd": 62.07,
+            "roi": 0.0887
+          },
+          "2025-09": {
+            "n": 5,
+            "pnl_usd": -110.71,
+            "roi": -0.2214
+          },
+          "2025-10": {
+            "n": 10,
+            "pnl_usd": 155.86,
+            "roi": 0.1559
+          },
+          "2025-11": {
+            "n": 12,
+            "pnl_usd": -424.34,
+            "roi": -0.3536
+          },
+          "2025-12": {
+            "n": 10,
+            "pnl_usd": -235.61,
+            "roi": -0.2356
+          }
+        },
+        "mean_est_ev": 0.04167,
+        "ll_model_selected": 0.70743,
+        "ll_mkt_selected": 0.69493,
+        "delta_ll_selected": 0.0125,
+        "brier_model_selected": 0.25711,
+        "brier_mkt_selected": 0.25089
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "ML",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "status_reason": "PASSED_2024_AND_2025_AFTER_1PCT_SLIP (DEV_EVIDENCE_ONLY; FREEZE_FOR_UNSEEN_PROSPECTIVE)",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "d44a33ac3dfc1d68",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 1222,
+        "min_train_priced_games": 479,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 1241,
+        "min_train_priced_games": 1701,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "frozen_rule": {
+        "sport": "NBA",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_15",
+        "p_col": "p_fund_shrink_w15",
+        "min_ev": 0.05,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00047,
+      "dev_2024_stats": {
+        "n_plays": 49,
+        "wins": 13,
+        "losses": 36,
+        "pushes": 0,
+        "win_rate": 0.2653,
+        "risked_usd": 4900.0,
+        "pnl_usd_base": 3194.0,
+        "pnl_usd_slip1pct": 2587.96,
+        "pnl_usd_slip2pct": 2079.97,
+        "roi_base": 0.65184,
+        "roi_slip1pct": 0.52816,
+        "roi_slip2pct": 0.42448,
+        "se_roi": 0.47563,
+        "roi_ci95_low": -0.12341,
+        "roi_ci95_high": 1.37864,
+        "max_drawdown_u": 8.06,
+        "max_drawdown_usd": 806.0,
+        "h1_roi": 0.52042,
+        "h2_roi": 0.778,
+        "pos_months": 5,
+        "tot_months": 7,
+        "pos_months_frac": 0.7143,
+        "monthly": {
+          "2024-01": {
+            "n": 5,
+            "pnl_usd": 600.0,
+            "roi": 1.2
+          },
+          "2024-02": {
+            "n": 6,
+            "pnl_usd": -336.0,
+            "roi": -0.56
+          },
+          "2024-03": {
+            "n": 9,
+            "pnl_usd": -15.0,
+            "roi": -0.0167
+          },
+          "2024-04": {
+            "n": 13,
+            "pnl_usd": 1100.0,
+            "roi": 0.8462
+          },
+          "2024-10": {
+            "n": 6,
+            "pnl_usd": 980.0,
+            "roi": 1.6333
+          },
+          "2024-11": {
+            "n": 5,
+            "pnl_usd": 105.0,
+            "roi": 0.21
+          },
+          "2024-12": {
+            "n": 5,
+            "pnl_usd": 760.0,
+            "roi": 1.52
+          }
+        },
+        "mean_est_ev": 0.08953,
+        "ll_model_selected": 0.59537,
+        "ll_mkt_selected": 0.60787,
+        "delta_ll_selected": -0.01251,
+        "brier_model_selected": 0.1964,
+        "brier_mkt_selected": 0.20007
+      },
+      "replay_2025_all_ll_model": 0.59714,
+      "replay_2025_all_ll_mkt": 0.5985,
+      "replay_2025_all_delta_ll": -0.00135,
+      "replay_2025_all_brier_model": 0.2057,
+      "replay_2025_all_brier_mkt": 0.20618,
+      "replay_2025_stats": {
+        "n_plays": 40,
+        "wins": 13,
+        "losses": 27,
+        "pushes": 0,
+        "win_rate": 0.325,
+        "risked_usd": 4000.0,
+        "pnl_usd_base": 1888.97,
+        "pnl_usd_slip1pct": 1575.09,
+        "pnl_usd_slip2pct": 1298.53,
+        "roi_base": 0.47224,
+        "roi_slip1pct": 0.39377,
+        "roi_slip2pct": 0.32463,
+        "se_roi": 0.39933,
+        "roi_ci95_low": -0.2516,
+        "roi_ci95_high": 1.33272,
+        "max_drawdown_u": 7.0,
+        "max_drawdown_usd": 700.0,
+        "h1_roi": 0.03948,
+        "h2_roi": 0.905,
+        "pos_months": 6,
+        "tot_months": 7,
+        "pos_months_frac": 0.8571,
+        "monthly": {
+          "2025-01": {
+            "n": 4,
+            "pnl_usd": -400.0,
+            "roi": -1.0
+          },
+          "2025-02": {
+            "n": 8,
+            "pnl_usd": 370.0,
+            "roi": 0.4625
+          },
+          "2025-03": {
+            "n": 9,
+            "pnl_usd": 583.97,
+            "roi": 0.6489
+          },
+          "2025-04": {
+            "n": 11,
+            "pnl_usd": 230.0,
+            "roi": 0.2091
+          },
+          "2025-10": {
+            "n": 5,
+            "pnl_usd": 350.0,
+            "roi": 0.7
+          },
+          "2025-11": {
+            "n": 1,
+            "pnl_usd": 190.0,
+            "roi": 1.9
+          },
+          "2025-12": {
+            "n": 2,
+            "pnl_usd": 565.0,
+            "roi": 2.825
+          }
+        },
+        "mean_est_ev": 0.0824,
+        "ll_model_selected": 0.62388,
+        "ll_mkt_selected": 0.63655,
+        "delta_ll_selected": -0.01268,
+        "brier_model_selected": 0.21483,
+        "brier_mkt_selected": 0.21886
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "LOW_SAMPLE_2025(N=3<25) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "e857ddcdb97527a2",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 1234,
+        "min_train_priced_games": 465,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 1242,
+        "min_train_priced_games": 1690,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "frozen_rule": {
+        "sport": "NBA",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_RESID_GBDT",
+        "p_col": "p_resid_gbdt",
+        "min_ev": 0.03,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00068,
+      "dev_2024_stats": {
+        "n_plays": 93,
+        "wins": 52,
+        "losses": 41,
+        "pushes": 0,
+        "win_rate": 0.5591,
+        "risked_usd": 9300.0,
+        "pnl_usd_base": 1641.31,
+        "pnl_usd_slip1pct": 1396.14,
+        "pnl_usd_slip2pct": 1163.29,
+        "roi_base": 0.17648,
+        "roi_slip1pct": 0.15012,
+        "roi_slip2pct": 0.12509,
+        "se_roi": 0.11991,
+        "roi_ci95_low": -0.06282,
+        "roi_ci95_high": 0.44051,
+        "max_drawdown_u": 8.27,
+        "max_drawdown_usd": 827.27,
+        "h1_roi": 0.03849,
+        "h2_roi": 0.31154,
+        "pos_months": 5,
+        "tot_months": 7,
+        "pos_months_frac": 0.7143,
+        "monthly": {
+          "2024-01": {
+            "n": 17,
+            "pnl_usd": 404.33,
+            "roi": 0.2378
+          },
+          "2024-02": {
+            "n": 8,
+            "pnl_usd": 345.45,
+            "roi": 0.4318
+          },
+          "2024-03": {
+            "n": 24,
+            "pnl_usd": -494.86,
+            "roi": -0.2062
+          },
+          "2024-04": {
+            "n": 6,
+            "pnl_usd": -27.27,
+            "roi": -0.0455
+          },
+          "2024-10": {
+            "n": 3,
+            "pnl_usd": 380.91,
+            "roi": 1.2697
+          },
+          "2024-11": {
+            "n": 23,
+            "pnl_usd": 482.97,
+            "roi": 0.21
+          },
+          "2024-12": {
+            "n": 12,
+            "pnl_usd": 549.78,
+            "roi": 0.4582
+          }
+        },
+        "mean_est_ev": 0.0391,
+        "ll_model_selected": 0.69912,
+        "ll_mkt_selected": 0.70878,
+        "delta_ll_selected": -0.00966,
+        "brier_model_selected": 0.25226,
+        "brier_mkt_selected": 0.25662
+      },
+      "replay_2025_all_ll_model": 0.69383,
+      "replay_2025_all_ll_mkt": 0.69335,
+      "replay_2025_all_delta_ll": 0.00048,
+      "replay_2025_all_brier_model": 0.25034,
+      "replay_2025_all_brier_mkt": 0.2501,
+      "replay_2025_stats": {
+        "n_plays": 3,
+        "wins": 1,
+        "losses": 2,
+        "pushes": 0,
+        "win_rate": 0.3333,
+        "risked_usd": 300.0,
+        "pnl_usd_base": -109.09,
+        "pnl_usd_slip1pct": -112.67,
+        "pnl_usd_slip2pct": -116.11,
+        "roi_base": -0.36364,
+        "roi_slip1pct": -0.37556,
+        "roi_slip2pct": -0.38704,
+        "se_roi": 0.63636,
+        "roi_ci95_low": null,
+        "roi_ci95_high": null,
+        "max_drawdown_u": 2.0,
+        "max_drawdown_usd": 200.0,
+        "h1_roi": null,
+        "h2_roi": null,
+        "pos_months": 0,
+        "tot_months": 1,
+        "pos_months_frac": 0.0,
+        "monthly": {
+          "2025-12": {
+            "n": 3,
+            "pnl_usd": -109.09,
+            "roi": -0.3636
+          }
+        },
+        "mean_est_ev": 0.03714,
+        "ll_model_selected": 0.72465,
+        "ll_mkt_selected": 0.69027,
+        "delta_ll_selected": 0.03438,
+        "brier_model_selected": 0.26571,
+        "brier_mkt_selected": 0.24856
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.22983) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "145860564b4be68c",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 1235,
+        "min_train_priced_games": 475,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 1243,
+        "min_train_priced_games": 1707,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "frozen_rule": {
+        "sport": "NBA",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.05,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00372,
+      "dev_2024_stats": {
+        "n_plays": 96,
+        "wins": 62,
+        "losses": 34,
+        "pushes": 0,
+        "win_rate": 0.6458,
+        "risked_usd": 9600.0,
+        "pnl_usd_base": 2468.29,
+        "pnl_usd_slip1pct": 2234.61,
+        "pnl_usd_slip2pct": 2009.99,
+        "roi_base": 0.25711,
+        "roi_slip1pct": 0.23277,
+        "roi_slip2pct": 0.20937,
+        "se_roi": 0.0975,
+        "roi_ci95_low": 0.07046,
+        "roi_ci95_high": 0.43809,
+        "max_drawdown_u": 5.0,
+        "max_drawdown_usd": 500.0,
+        "h1_roi": 0.31251,
+        "h2_roi": 0.20171,
+        "pos_months": 6,
+        "tot_months": 7,
+        "pos_months_frac": 0.8571,
+        "monthly": {
+          "2024-01": {
+            "n": 19,
+            "pnl_usd": 200.0,
+            "roi": 0.1053
+          },
+          "2024-02": {
+            "n": 13,
+            "pnl_usd": 609.09,
+            "roi": 0.4685
+          },
+          "2024-03": {
+            "n": 21,
+            "pnl_usd": 572.79,
+            "roi": 0.2728
+          },
+          "2024-04": {
+            "n": 5,
+            "pnl_usd": 72.73,
+            "roi": 0.1455
+          },
+          "2024-10": {
+            "n": 13,
+            "pnl_usd": 851.15,
+            "roi": 0.6547
+          },
+          "2024-11": {
+            "n": 8,
+            "pnl_usd": -56.77,
+            "roi": -0.071
+          },
+          "2024-12": {
+            "n": 17,
+            "pnl_usd": 219.31,
+            "roi": 0.129
+          }
+        },
+        "mean_est_ev": 0.07553,
+        "ll_model_selected": 0.66734,
+        "ll_mkt_selected": 0.69634,
+        "delta_ll_selected": -0.029,
+        "brier_model_selected": 0.23715,
+        "brier_mkt_selected": 0.25145
+      },
+      "replay_2025_all_ll_model": 0.69297,
+      "replay_2025_all_ll_mkt": 0.69293,
+      "replay_2025_all_delta_ll": 4e-05,
+      "replay_2025_all_brier_model": 0.24992,
+      "replay_2025_all_brier_mkt": 0.2499,
+      "replay_2025_stats": {
+        "n_plays": 57,
+        "wins": 23,
+        "losses": 34,
+        "pushes": 0,
+        "win_rate": 0.4035,
+        "risked_usd": 5700.0,
+        "pnl_usd_base": -1310.03,
+        "pnl_usd_slip1pct": -1392.28,
+        "pnl_usd_slip2pct": -1471.5,
+        "roi_base": -0.22983,
+        "roi_slip1pct": -0.24426,
+        "roi_slip2pct": -0.25816,
+        "se_roi": 0.12517,
+        "roi_ci95_low": -0.46741,
+        "roi_ci95_high": -0.023,
+        "max_drawdown_u": 13.1,
+        "max_drawdown_usd": 1310.03,
+        "h1_roi": -0.04606,
+        "h2_roi": -0.40726,
+        "pos_months": 1,
+        "tot_months": 7,
+        "pos_months_frac": 0.1429,
+        "monthly": {
+          "2025-01": {
+            "n": 10,
+            "pnl_usd": -622.13,
+            "roi": -0.6221
+          },
+          "2025-02": {
+            "n": 4,
+            "pnl_usd": -17.81,
+            "roi": -0.0445
+          },
+          "2025-03": {
+            "n": 13,
+            "pnl_usd": 610.97,
+            "roi": 0.47
+          },
+          "2025-04": {
+            "n": 4,
+            "pnl_usd": -204.76,
+            "roi": -0.5119
+          },
+          "2025-10": {
+            "n": 14,
+            "pnl_usd": -632.03,
+            "roi": -0.4515
+          },
+          "2025-11": {
+            "n": 5,
+            "pnl_usd": -122.13,
+            "roi": -0.2443
+          },
+          "2025-12": {
+            "n": 7,
+            "pnl_usd": -322.13,
+            "roi": -0.4602
+          }
+        },
+        "mean_est_ev": 0.07416,
+        "ll_model_selected": 0.71758,
+        "ll_mkt_selected": 0.69241,
+        "delta_ll_selected": 0.02517,
+        "brier_model_selected": 0.26227,
+        "brier_mkt_selected": 0.24963
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "UNSTABLE_2025_MONTHS(0.4286) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "dd5391d0e8ce84b1",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 1235,
+        "min_train_priced_games": 1649,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 1242,
+        "min_train_priced_games": 2884,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "frozen_rule": {
+        "sport": "NBA",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_15",
+        "p_col": "p_fund_shrink_w15",
+        "min_ev": 0.03,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00115,
+      "dev_2024_stats": {
+        "n_plays": 62,
+        "wins": 18,
+        "losses": 44,
+        "pushes": 0,
+        "win_rate": 0.2903,
+        "risked_usd": 6200.0,
+        "pnl_usd_base": 3385.0,
+        "pnl_usd_slip1pct": 2821.88,
+        "pnl_usd_slip2pct": 2328.63,
+        "roi_base": 0.54597,
+        "roi_slip1pct": 0.45514,
+        "roi_slip2pct": 0.37559,
+        "se_roi": 0.34699,
+        "roi_ci95_low": -0.06232,
+        "roi_ci95_high": 1.20537,
+        "max_drawdown_u": 12.7,
+        "max_drawdown_usd": 1270.0,
+        "h1_roi": 0.38226,
+        "h2_roi": 0.70968,
+        "pos_months": 5,
+        "tot_months": 7,
+        "pos_months_frac": 0.7143,
+        "monthly": {
+          "2024-01": {
+            "n": 9,
+            "pnl_usd": 920.0,
+            "roi": 1.0222
+          },
+          "2024-02": {
+            "n": 5,
+            "pnl_usd": 450.0,
+            "roi": 0.9
+          },
+          "2024-03": {
+            "n": 12,
+            "pnl_usd": 315.0,
+            "roi": 0.2625
+          },
+          "2024-04": {
+            "n": 14,
+            "pnl_usd": -450.0,
+            "roi": -0.3214
+          },
+          "2024-10": {
+            "n": 4,
+            "pnl_usd": 1245.0,
+            "roi": 3.1125
+          },
+          "2024-11": {
+            "n": 8,
+            "pnl_usd": -100.0,
+            "roi": -0.125
+          },
+          "2024-12": {
+            "n": 10,
+            "pnl_usd": 1005.0,
+            "roi": 1.005
+          }
+        },
+        "mean_est_ev": 0.06293,
+        "ll_model_selected": 0.63477,
+        "ll_mkt_selected": 0.64061,
+        "delta_ll_selected": -0.00583,
+        "brier_model_selected": 0.21863,
+        "brier_mkt_selected": 0.21955
+      },
+      "replay_2025_all_ll_model": 0.58886,
+      "replay_2025_all_ll_mkt": 0.58921,
+      "replay_2025_all_delta_ll": -0.00035,
+      "replay_2025_all_brier_model": 0.20265,
+      "replay_2025_all_brier_mkt": 0.20281,
+      "replay_2025_stats": {
+        "n_plays": 62,
+        "wins": 20,
+        "losses": 42,
+        "pushes": 0,
+        "win_rate": 0.3226,
+        "risked_usd": 6200.0,
+        "pnl_usd_base": 2370.0,
+        "pnl_usd_slip1pct": 1975.79,
+        "pnl_usd_slip2pct": 1620.97,
+        "roi_base": 0.38226,
+        "roi_slip1pct": 0.31868,
+        "roi_slip2pct": 0.26145,
+        "se_roi": 0.28073,
+        "roi_ci95_low": -0.10657,
+        "roi_ci95_high": 0.94371,
+        "max_drawdown_u": 13.4,
+        "max_drawdown_usd": 1340.0,
+        "h1_roi": 0.67742,
+        "h2_roi": 0.0871,
+        "pos_months": 3,
+        "tot_months": 7,
+        "pos_months_frac": 0.4286,
+        "monthly": {
+          "2025-01": {
+            "n": 7,
+            "pnl_usd": -300.0,
+            "roi": -0.4286
+          },
+          "2025-02": {
+            "n": 10,
+            "pnl_usd": 1205.0,
+            "roi": 1.205
+          },
+          "2025-03": {
+            "n": 16,
+            "pnl_usd": 1420.0,
+            "roi": 0.8875
+          },
+          "2025-04": {
+            "n": 12,
+            "pnl_usd": -200.0,
+            "roi": -0.1667
+          },
+          "2025-10": {
+            "n": 6,
+            "pnl_usd": -300.0,
+            "roi": -0.5
+          },
+          "2025-11": {
+            "n": 3,
+            "pnl_usd": -40.0,
+            "roi": -0.1333
+          },
+          "2025-12": {
+            "n": 8,
+            "pnl_usd": 585.0,
+            "roi": 0.7312
+          }
+        },
+        "mean_est_ev": 0.06625,
+        "ll_model_selected": 0.61874,
+        "ll_mkt_selected": 0.62797,
+        "delta_ll_selected": -0.00922,
+        "brier_model_selected": 0.21667,
+        "brier_mkt_selected": 0.22004
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "UNSTABLE_2025_MONTHS(0.4286) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "5372a459a83e34b0",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 1234,
+        "min_train_priced_games": 472,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 1242,
+        "min_train_priced_games": 1698,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "frozen_rule": {
+        "sport": "NBA",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.07,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00812,
+      "dev_2024_stats": {
+        "n_plays": 104,
+        "wins": 59,
+        "losses": 45,
+        "pushes": 0,
+        "win_rate": 0.5673,
+        "risked_usd": 10400.0,
+        "pnl_usd_base": 869.95,
+        "pnl_usd_slip1pct": 658.6,
+        "pnl_usd_slip2pct": 455.03,
+        "roi_base": 0.08365,
+        "roi_slip1pct": 0.06333,
+        "roi_slip2pct": 0.04375,
+        "se_roi": 0.09331,
+        "roi_ci95_low": -0.09676,
+        "roi_ci95_high": 0.28231,
+        "max_drawdown_u": 10.62,
+        "max_drawdown_usd": 1061.95,
+        "h1_roi": 0.14487,
+        "h2_roi": 0.02243,
+        "pos_months": 4,
+        "tot_months": 7,
+        "pos_months_frac": 0.5714,
+        "monthly": {
+          "2024-01": {
+            "n": 16,
+            "pnl_usd": 896.1,
+            "roi": 0.5601
+          },
+          "2024-02": {
+            "n": 16,
+            "pnl_usd": -636.57,
+            "roi": -0.3979
+          },
+          "2024-03": {
+            "n": 12,
+            "pnl_usd": 346.43,
+            "roi": 0.2887
+          },
+          "2024-04": {
+            "n": 7,
+            "pnl_usd": 60.39,
+            "roi": 0.0863
+          },
+          "2024-10": {
+            "n": 11,
+            "pnl_usd": -339.23,
+            "roi": -0.3084
+          },
+          "2024-11": {
+            "n": 25,
+            "pnl_usd": 737.76,
+            "roi": 0.2951
+          },
+          "2024-12": {
+            "n": 17,
+            "pnl_usd": -194.93,
+            "roi": -0.1147
+          }
+        },
+        "mean_est_ev": 0.1054,
+        "ll_model_selected": 0.68409,
+        "ll_mkt_selected": 0.69374,
+        "delta_ll_selected": -0.00965,
+        "brier_model_selected": 0.24549,
+        "brier_mkt_selected": 0.2503
+      },
+      "replay_2025_all_ll_model": 0.69147,
+      "replay_2025_all_ll_mkt": 0.69258,
+      "replay_2025_all_delta_ll": -0.00112,
+      "replay_2025_all_brier_model": 0.24916,
+      "replay_2025_all_brier_mkt": 0.24972,
+      "replay_2025_stats": {
+        "n_plays": 49,
+        "wins": 27,
+        "losses": 22,
+        "pushes": 0,
+        "win_rate": 0.551,
+        "risked_usd": 4900.0,
+        "pnl_usd_base": 260.35,
+        "pnl_usd_slip1pct": 163.49,
+        "pnl_usd_slip2pct": 70.21,
+        "roi_base": 0.05313,
+        "roi_slip1pct": 0.03337,
+        "roi_slip2pct": 0.01433,
+        "se_roi": 0.13734,
+        "roi_ci95_low": -0.20725,
+        "roi_ci95_high": 0.2945,
+        "max_drawdown_u": 3.47,
+        "max_drawdown_usd": 347.19,
+        "h1_roi": 0.02361,
+        "h2_roi": 0.08148,
+        "pos_months": 3,
+        "tot_months": 7,
+        "pos_months_frac": 0.4286,
+        "monthly": {
+          "2025-01": {
+            "n": 16,
+            "pnl_usd": 96.97,
+            "roi": 0.0606
+          },
+          "2025-02": {
+            "n": 1,
+            "pnl_usd": -100.0,
+            "roi": -1.0
+          },
+          "2025-03": {
+            "n": 5,
+            "pnl_usd": 259.68,
+            "roi": 0.5194
+          },
+          "2025-04": {
+            "n": 7,
+            "pnl_usd": -130.52,
+            "roi": -0.1865
+          },
+          "2025-10": {
+            "n": 3,
+            "pnl_usd": -100.0,
+            "roi": -0.3333
+          },
+          "2025-11": {
+            "n": 7,
+            "pnl_usd": -116.67,
+            "roi": -0.1667
+          },
+          "2025-12": {
+            "n": 10,
+            "pnl_usd": 350.88,
+            "roi": 0.3509
+          }
+        },
+        "mean_est_ev": 0.09861,
+        "ll_model_selected": 0.68779,
+        "ll_mkt_selected": 0.69574,
+        "delta_ll_selected": -0.00795,
+        "brier_model_selected": 0.24739,
+        "brier_mkt_selected": 0.2513
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.36275) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "c9d4246437afedc5",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 1235,
+        "min_train_priced_games": 476,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 1242,
+        "min_train_priced_games": 1702,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 20
+      },
+      "frozen_rule": {
+        "sport": "NBA",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_15",
+        "p_col": "p_fund_shrink_w15",
+        "min_ev": 0.02,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.0004,
+      "dev_2024_stats": {
+        "n_plays": 68,
+        "wins": 41,
+        "losses": 27,
+        "pushes": 0,
+        "win_rate": 0.6029,
+        "risked_usd": 6800.0,
+        "pnl_usd_base": 1098.04,
+        "pnl_usd_slip1pct": 948.74,
+        "pnl_usd_slip2pct": 804.98,
+        "roi_base": 0.16148,
+        "roi_slip1pct": 0.13952,
+        "roi_slip2pct": 0.11838,
+        "se_roi": 0.11518,
+        "roi_ci95_low": -0.06725,
+        "roi_ci95_high": 0.39102,
+        "max_drawdown_u": 5.0,
+        "max_drawdown_usd": 500.0,
+        "h1_roi": 0.30037,
+        "h2_roi": 0.02258,
+        "pos_months": 5,
+        "tot_months": 7,
+        "pos_months_frac": 0.7143,
+        "monthly": {
+          "2024-01": {
+            "n": 10,
+            "pnl_usd": 346.26,
+            "roi": 0.3463
+          },
+          "2024-02": {
+            "n": 10,
+            "pnl_usd": 151.53,
+            "roi": 0.1515
+          },
+          "2024-03": {
+            "n": 17,
+            "pnl_usd": 602.04,
+            "roi": 0.3541
+          },
+          "2024-04": {
+            "n": 2,
+            "pnl_usd": -9.09,
+            "roi": -0.0455
+          },
+          "2024-10": {
+            "n": 8,
+            "pnl_usd": 367.1,
+            "roi": 0.4589
+          },
+          "2024-11": {
+            "n": 5,
+            "pnl_usd": 81.39,
+            "roi": 0.1628
+          },
+          "2024-12": {
+            "n": 16,
+            "pnl_usd": -441.18,
+            "roi": -0.2757
+          }
+        },
+        "mean_est_ev": 0.03075,
+        "ll_model_selected": 0.68403,
+        "ll_mkt_selected": 0.69728,
+        "delta_ll_selected": -0.01325,
+        "brier_model_selected": 0.24544,
+        "brier_mkt_selected": 0.25207
+      },
+      "replay_2025_all_ll_model": 0.69563,
+      "replay_2025_all_ll_mkt": 0.69314,
+      "replay_2025_all_delta_ll": 0.00249,
+      "replay_2025_all_brier_model": 0.25124,
+      "replay_2025_all_brier_mkt": 0.25,
+      "replay_2025_stats": {
+        "n_plays": 39,
+        "wins": 13,
+        "losses": 26,
+        "pushes": 0,
+        "win_rate": 0.3333,
+        "risked_usd": 3900.0,
+        "pnl_usd_base": -1414.72,
+        "pnl_usd_slip1pct": -1461.35,
+        "pnl_usd_slip2pct": -1506.26,
+        "roi_base": -0.36275,
+        "roi_slip1pct": -0.37471,
+        "roi_slip2pct": -0.38622,
+        "se_roi": 0.14622,
+        "roi_ci95_low": -0.618,
+        "roi_ci95_high": -0.09129,
+        "max_drawdown_u": 15.04,
+        "max_drawdown_usd": 1504.01,
+        "h1_roi": -0.59789,
+        "h2_roi": -0.13937,
+        "pos_months": 2,
+        "tot_months": 7,
+        "pos_months_frac": 0.2857,
+        "monthly": {
+          "2025-01": {
+            "n": 8,
+            "pnl_usd": -609.09,
+            "roi": -0.7614
+          },
+          "2025-02": {
+            "n": 8,
+            "pnl_usd": -413.85,
+            "roi": -0.5173
+          },
+          "2025-03": {
+            "n": 8,
+            "pnl_usd": 150.97,
+            "roi": 0.1887
+          },
+          "2025-04": {
+            "n": 2,
+            "pnl_usd": 186.15,
+            "roi": 0.9307
+          },
+          "2025-10": {
+            "n": 9,
+            "pnl_usd": -518.18,
+            "roi": -0.5758
+          },
+          "2025-11": {
+            "n": 1,
+            "pnl_usd": -100.0,
+            "roi": -1.0
+          },
+          "2025-12": {
+            "n": 3,
+            "pnl_usd": -110.71,
+            "roi": -0.369
+          }
+        },
+        "mean_est_ev": 0.02931,
+        "ll_model_selected": 0.72563,
+        "ll_mkt_selected": 0.69606,
+        "delta_ll_selected": 0.02957,
+        "brier_model_selected": 0.26619,
+        "brier_mkt_selected": 0.25146
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.49717) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "f1060028d411f5d7",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 685,
+        "min_train_priced_games": 191,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 729,
+        "min_train_priced_games": 649,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.07,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "MODERATE_1.5_2.5",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00441,
+      "dev_2024_stats": {
+        "n_plays": 35,
+        "wins": 22,
+        "losses": 12,
+        "pushes": 1,
+        "win_rate": 0.6471,
+        "risked_usd": 3500.0,
+        "pnl_usd_base": 872.34,
+        "pnl_usd_slip1pct": 788.62,
+        "pnl_usd_slip2pct": 708.2,
+        "roi_base": 0.24924,
+        "roi_slip1pct": 0.22532,
+        "roi_slip2pct": 0.20234,
+        "se_roi": 0.16354,
+        "roi_ci95_low": -0.05217,
+        "roi_ci95_high": 0.5773,
+        "max_drawdown_u": 4.8,
+        "max_drawdown_usd": 479.66,
+        "h1_roi": 0.39859,
+        "h2_roi": 0.10819,
+        "pos_months": 4,
+        "tot_months": 4,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-02": {
+            "n": 6,
+            "pnl_usd": 126.42,
+            "roi": 0.2107
+          },
+          "2024-03": {
+            "n": 24,
+            "pnl_usd": 394.64,
+            "roi": 0.1644
+          },
+          "2024-04": {
+            "n": 4,
+            "pnl_usd": 216.28,
+            "roi": 0.5407
+          },
+          "2024-12": {
+            "n": 1,
+            "pnl_usd": 135.0,
+            "roi": 1.35
+          }
+        },
+        "mean_est_ev": 0.12552,
+        "ll_model_selected": 0.6524,
+        "ll_mkt_selected": 0.68226,
+        "delta_ll_selected": -0.02986,
+        "brier_model_selected": 0.23008,
+        "brier_mkt_selected": 0.24464
+      },
+      "replay_2025_all_ll_model": 0.64651,
+      "replay_2025_all_ll_mkt": 0.64283,
+      "replay_2025_all_delta_ll": 0.00368,
+      "replay_2025_all_brier_model": 0.22761,
+      "replay_2025_all_brier_mkt": 0.2257,
+      "replay_2025_stats": {
+        "n_plays": 28,
+        "wins": 7,
+        "losses": 21,
+        "pushes": 0,
+        "win_rate": 0.25,
+        "risked_usd": 2800.0,
+        "pnl_usd_base": -1392.07,
+        "pnl_usd_slip1pct": -1420.61,
+        "pnl_usd_slip2pct": -1447.99,
+        "roi_base": -0.49717,
+        "roi_slip1pct": -0.50736,
+        "roi_slip2pct": -0.51714,
+        "se_roi": 0.17084,
+        "roi_ci95_low": -0.79093,
+        "roi_ci95_high": -0.14249,
+        "max_drawdown_u": 15.11,
+        "max_drawdown_usd": 1511.03,
+        "h1_roi": -0.45431,
+        "h2_roi": -0.54002,
+        "pos_months": 0,
+        "tot_months": 2,
+        "pos_months_frac": 0.0,
+        "monthly": {
+          "2025-01": {
+            "n": 22,
+            "pnl_usd": -1201.03,
+            "roi": -0.5459
+          },
+          "2025-02": {
+            "n": 6,
+            "pnl_usd": -191.03,
+            "roi": -0.3184
+          }
+        },
+        "mean_est_ev": 0.12162,
+        "ll_model_selected": 0.77467,
+        "ll_mkt_selected": 0.67927,
+        "delta_ll_selected": 0.09541,
+        "brier_model_selected": 0.28931,
+        "brier_mkt_selected": 0.24313
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.14761) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "895d28f0e353d3a4",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 685,
+        "min_train_priced_games": 199,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 729,
+        "min_train_priced_games": 685,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.01,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00137,
+      "dev_2024_stats": {
+        "n_plays": 67,
+        "wins": 39,
+        "losses": 28,
+        "pushes": 0,
+        "win_rate": 0.5821,
+        "risked_usd": 6700.0,
+        "pnl_usd_base": 1052.96,
+        "pnl_usd_slip1pct": 893.14,
+        "pnl_usd_slip2pct": 740.11,
+        "roi_base": 0.15716,
+        "roi_slip1pct": 0.1333,
+        "roi_slip2pct": 0.11046,
+        "se_roi": 0.12906,
+        "roi_ci95_low": -0.10192,
+        "roi_ci95_high": 0.44189,
+        "max_drawdown_u": 6.57,
+        "max_drawdown_usd": 656.52,
+        "h1_roi": 0.05472,
+        "h2_roi": 0.25658,
+        "pos_months": 4,
+        "tot_months": 5,
+        "pos_months_frac": 0.8,
+        "monthly": {
+          "2024-02": {
+            "n": 7,
+            "pnl_usd": 164.36,
+            "roi": 0.2348
+          },
+          "2024-03": {
+            "n": 46,
+            "pnl_usd": 202.17,
+            "roi": 0.044
+          },
+          "2024-04": {
+            "n": 10,
+            "pnl_usd": 411.0,
+            "roi": 0.411
+          },
+          "2024-11": {
+            "n": 3,
+            "pnl_usd": 375.43,
+            "roi": 1.2514
+          },
+          "2024-12": {
+            "n": 1,
+            "pnl_usd": -100.0,
+            "roi": -1.0
+          }
+        },
+        "mean_est_ev": 0.08442,
+        "ll_model_selected": 0.65416,
+        "ll_mkt_selected": 0.66995,
+        "delta_ll_selected": -0.01579,
+        "brier_model_selected": 0.23222,
+        "brier_mkt_selected": 0.23893
+      },
+      "replay_2025_all_ll_model": 0.67171,
+      "replay_2025_all_ll_mkt": 0.66333,
+      "replay_2025_all_delta_ll": 0.00838,
+      "replay_2025_all_brier_model": 0.23924,
+      "replay_2025_all_brier_mkt": 0.23532,
+      "replay_2025_stats": {
+        "n_plays": 85,
+        "wins": 35,
+        "losses": 50,
+        "pushes": 0,
+        "win_rate": 0.4118,
+        "risked_usd": 8500.0,
+        "pnl_usd_base": -1254.72,
+        "pnl_usd_slip1pct": -1409.45,
+        "pnl_usd_slip2pct": -1557.4,
+        "roi_base": -0.14761,
+        "roi_slip1pct": -0.16582,
+        "roi_slip2pct": -0.18322,
+        "se_roi": 0.11626,
+        "roi_ci95_low": -0.38121,
+        "roi_ci95_high": 0.0851,
+        "max_drawdown_u": 13.15,
+        "max_drawdown_usd": 1314.71,
+        "h1_roi": -0.14961,
+        "h2_roi": -0.14567,
+        "pos_months": 1,
+        "tot_months": 5,
+        "pos_months_frac": 0.2,
+        "monthly": {
+          "2025-01": {
+            "n": 35,
+            "pnl_usd": -1240.73,
+            "roi": -0.3545
+          },
+          "2025-02": {
+            "n": 29,
+            "pnl_usd": 562.12,
+            "roi": 0.1938
+          },
+          "2025-03": {
+            "n": 18,
+            "pnl_usd": -276.11,
+            "roi": -0.1534
+          },
+          "2025-04": {
+            "n": 1,
+            "pnl_usd": -100.0,
+            "roi": -1.0
+          },
+          "2025-12": {
+            "n": 2,
+            "pnl_usd": -200.0,
+            "roi": -1.0
+          }
+        },
+        "mean_est_ev": 0.07649,
+        "ll_model_selected": 0.72051,
+        "ll_mkt_selected": 0.69268,
+        "delta_ll_selected": 0.02782,
+        "brier_model_selected": 0.26251,
+        "brier_mkt_selected": 0.24951
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "LOW_SAMPLE_2025(N=10<25) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "46f0421ca0e45535",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 685,
+        "min_train_priced_games": 199,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 729,
+        "min_train_priced_games": 679,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_40",
+        "p_col": "p_fund_shrink_w40",
+        "min_ev": 0.07,
+        "side_filter": "UNDER_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00378,
+      "dev_2024_stats": {
+        "n_plays": 42,
+        "wins": 29,
+        "losses": 13,
+        "pushes": 0,
+        "win_rate": 0.6905,
+        "risked_usd": 4200.0,
+        "pnl_usd_base": 1724.89,
+        "pnl_usd_slip1pct": 1605.55,
+        "pnl_usd_slip2pct": 1490.95,
+        "roi_base": 0.41069,
+        "roi_slip1pct": 0.38227,
+        "roi_slip2pct": 0.35499,
+        "se_roi": 0.149,
+        "roi_ci95_low": 0.13692,
+        "roi_ci95_high": 0.68211,
+        "max_drawdown_u": 4.39,
+        "max_drawdown_usd": 438.97,
+        "h1_roi": 0.59919,
+        "h2_roi": 0.22218,
+        "pos_months": 5,
+        "tot_months": 6,
+        "pos_months_frac": 0.8333,
+        "monthly": {
+          "2024-01": {
+            "n": 13,
+            "pnl_usd": 592.4,
+            "roi": 0.4557
+          },
+          "2024-02": {
+            "n": 15,
+            "pnl_usd": 922.89,
+            "roi": 0.6153
+          },
+          "2024-03": {
+            "n": 10,
+            "pnl_usd": -203.97,
+            "roi": -0.204
+          },
+          "2024-10": {
+            "n": 2,
+            "pnl_usd": 200.24,
+            "roi": 1.0012
+          },
+          "2024-11": {
+            "n": 1,
+            "pnl_usd": 83.33,
+            "roi": 0.8333
+          },
+          "2024-12": {
+            "n": 1,
+            "pnl_usd": 130.0,
+            "roi": 1.3
+          }
+        },
+        "mean_est_ev": 0.09059,
+        "ll_model_selected": 0.67696,
+        "ll_mkt_selected": 0.72598,
+        "delta_ll_selected": -0.04901,
+        "brier_model_selected": 0.24198,
+        "brier_mkt_selected": 0.26627
+      },
+      "replay_2025_all_ll_model": 0.69097,
+      "replay_2025_all_ll_mkt": 0.69281,
+      "replay_2025_all_delta_ll": -0.00184,
+      "replay_2025_all_brier_model": 0.2489,
+      "replay_2025_all_brier_mkt": 0.24983,
+      "replay_2025_stats": {
+        "n_plays": 10,
+        "wins": 7,
+        "losses": 3,
+        "pushes": 0,
+        "win_rate": 0.7,
+        "risked_usd": 1000.0,
+        "pnl_usd_base": 520.91,
+        "pnl_usd_slip1pct": 488.47,
+        "pnl_usd_slip2pct": 457.39,
+        "roi_base": 0.52091,
+        "roi_slip1pct": 0.48847,
+        "roi_slip2pct": 0.45739,
+        "se_roi": 0.33363,
+        "roi_ci95_low": -0.26111,
+        "roi_ci95_high": 1.11253,
+        "max_drawdown_u": 2.0,
+        "max_drawdown_usd": 200.0,
+        "h1_roi": 0.25182,
+        "h2_roi": 0.79,
+        "pos_months": 4,
+        "tot_months": 4,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2025-01": {
+            "n": 2,
+            "pnl_usd": 205.91,
+            "roi": 1.0295
+          },
+          "2025-02": {
+            "n": 2,
+            "pnl_usd": 20.0,
+            "roi": 0.1
+          },
+          "2025-03": {
+            "n": 2,
+            "pnl_usd": 30.0,
+            "roi": 0.15
+          },
+          "2025-04": {
+            "n": 4,
+            "pnl_usd": 265.0,
+            "roi": 0.6625
+          }
+        },
+        "mean_est_ev": 0.10732,
+        "ll_model_selected": 0.69208,
+        "ll_mkt_selected": 0.75285,
+        "delta_ll_selected": -0.06077,
+        "brier_model_selected": 0.24943,
+        "brier_mkt_selected": 0.27966
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "ML",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "status_reason": "PASSED_2024_AND_2025_AFTER_1PCT_SLIP (DEV_EVIDENCE_ONLY; FREEZE_FOR_UNSEEN_PROSPECTIVE)",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "a93f2fdaf027e780",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 741,
+        "min_train_priced_games": 590,
+        "max_train_cutoff": "2023-12-31",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 729,
+        "min_train_priced_games": 1292,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.07,
+        "side_filter": "HOME_ONLY",
+        "odds_band": "COINFLIP_1.75_2.2",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00797,
+      "dev_2024_stats": {
+        "n_plays": 37,
+        "wins": 18,
+        "losses": 14,
+        "pushes": 5,
+        "win_rate": 0.5625,
+        "risked_usd": 3700.0,
+        "pnl_usd_base": 389.58,
+        "pnl_usd_slip1pct": 318.91,
+        "pnl_usd_slip2pct": 250.98,
+        "roi_base": 0.10529,
+        "roi_slip1pct": 0.08619,
+        "roi_slip2pct": 0.06783,
+        "se_roi": 0.15475,
+        "roi_ci95_low": -0.16039,
+        "roi_ci95_high": 0.39606,
+        "max_drawdown_u": 4.01,
+        "max_drawdown_usd": 401.26,
+        "h1_roi": 0.12162,
+        "h2_roi": 0.08982,
+        "pos_months": 4,
+        "tot_months": 6,
+        "pos_months_frac": 0.6667,
+        "monthly": {
+          "2024-01": {
+            "n": 18,
+            "pnl_usd": 218.91,
+            "roi": 0.1216
+          },
+          "2024-02": {
+            "n": 4,
+            "pnl_usd": -32.17,
+            "roi": -0.0804
+          },
+          "2024-03": {
+            "n": 8,
+            "pnl_usd": 10.91,
+            "roi": 0.0136
+          },
+          "2024-04": {
+            "n": 5,
+            "pnl_usd": 111.92,
+            "roi": 0.2238
+          },
+          "2024-11": {
+            "n": 1,
+            "pnl_usd": 80.0,
+            "roi": 0.8
+          },
+          "2024-12": {
+            "n": 1,
+            "pnl_usd": 0.0,
+            "roi": 0.0
+          }
+        },
+        "mean_est_ev": 0.12767,
+        "ll_model_selected": 0.68311,
+        "ll_mkt_selected": 0.70175,
+        "delta_ll_selected": -0.01864,
+        "brier_model_selected": 0.24505,
+        "brier_mkt_selected": 0.25428
+      },
+      "replay_2025_all_ll_model": 0.63935,
+      "replay_2025_all_ll_mkt": 0.6397,
+      "replay_2025_all_delta_ll": -0.00036,
+      "replay_2025_all_brier_model": 0.22418,
+      "replay_2025_all_brier_mkt": 0.22428,
+      "replay_2025_stats": {
+        "n_plays": 26,
+        "wins": 13,
+        "losses": 11,
+        "pushes": 2,
+        "win_rate": 0.5417,
+        "risked_usd": 2600.0,
+        "pnl_usd_base": 117.0,
+        "pnl_usd_slip1pct": 69.01,
+        "pnl_usd_slip2pct": 22.82,
+        "roi_base": 0.045,
+        "roi_slip1pct": 0.02654,
+        "roi_slip2pct": 0.00878,
+        "se_roi": 0.1862,
+        "roi_ci95_low": -0.2973,
+        "roi_ci95_high": 0.3775,
+        "max_drawdown_u": 4.6,
+        "max_drawdown_usd": 460.21,
+        "h1_roi": 0.22991,
+        "h2_roi": -0.13991,
+        "pos_months": 3,
+        "tot_months": 5,
+        "pos_months_frac": 0.6,
+        "monthly": {
+          "2025-01": {
+            "n": 7,
+            "pnl_usd": 388.88,
+            "roi": 0.5555
+          },
+          "2025-02": {
+            "n": 4,
+            "pnl_usd": -95.0,
+            "roi": -0.2375
+          },
+          "2025-03": {
+            "n": 7,
+            "pnl_usd": 59.79,
+            "roi": 0.0854
+          },
+          "2025-04": {
+            "n": 7,
+            "pnl_usd": -320.0,
+            "roi": -0.4571
+          },
+          "2025-12": {
+            "n": 1,
+            "pnl_usd": 83.33,
+            "roi": 0.8333
+          }
+        },
+        "mean_est_ev": 0.10643,
+        "ll_model_selected": 0.69145,
+        "ll_mkt_selected": 0.69271,
+        "delta_ll_selected": -0.00127,
+        "brier_model_selected": 0.2488,
+        "brier_mkt_selected": 0.24979
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.20116) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "0dd900822bf72d32",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 685,
+        "min_train_priced_games": 199,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 729,
+        "min_train_priced_games": 685,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.05,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00164,
+      "dev_2024_stats": {
+        "n_plays": 47,
+        "wins": 27,
+        "losses": 20,
+        "pushes": 0,
+        "win_rate": 0.5745,
+        "risked_usd": 4700.0,
+        "pnl_usd_base": 1037.32,
+        "pnl_usd_slip1pct": 910.74,
+        "pnl_usd_slip2pct": 789.91,
+        "roi_base": 0.22071,
+        "roi_slip1pct": 0.19378,
+        "roi_slip2pct": 0.16807,
+        "se_roi": 0.16597,
+        "roi_ci95_low": -0.1079,
+        "roi_ci95_high": 0.54849,
+        "max_drawdown_u": 4.57,
+        "max_drawdown_usd": 456.52,
+        "h1_roi": 0.19245,
+        "h2_roi": 0.24778,
+        "pos_months": 4,
+        "tot_months": 4,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-02": {
+            "n": 2,
+            "pnl_usd": 195.56,
+            "roi": 0.9778
+          },
+          "2024-03": {
+            "n": 35,
+            "pnl_usd": 733.89,
+            "roi": 0.2097
+          },
+          "2024-04": {
+            "n": 9,
+            "pnl_usd": 23.12,
+            "roi": 0.0257
+          },
+          "2024-11": {
+            "n": 1,
+            "pnl_usd": 84.75,
+            "roi": 0.8475
+          }
+        },
+        "mean_est_ev": 0.10332,
+        "ll_model_selected": 0.67346,
+        "ll_mkt_selected": 0.70082,
+        "delta_ll_selected": -0.02735,
+        "brier_model_selected": 0.24122,
+        "brier_mkt_selected": 0.25378
+      },
+      "replay_2025_all_ll_model": 0.67913,
+      "replay_2025_all_ll_mkt": 0.66898,
+      "replay_2025_all_delta_ll": 0.01015,
+      "replay_2025_all_brier_model": 0.24269,
+      "replay_2025_all_brier_mkt": 0.23799,
+      "replay_2025_stats": {
+        "n_plays": 94,
+        "wins": 36,
+        "losses": 58,
+        "pushes": 0,
+        "win_rate": 0.383,
+        "risked_usd": 9400.0,
+        "pnl_usd_base": -1890.94,
+        "pnl_usd_slip1pct": -2056.79,
+        "pnl_usd_slip2pct": -2214.98,
+        "roi_base": -0.20116,
+        "roi_slip1pct": -0.21881,
+        "roi_slip2pct": -0.23564,
+        "se_roi": 0.11211,
+        "roi_ci95_low": -0.4326,
+        "roi_ci95_high": 0.0703,
+        "max_drawdown_u": 21.03,
+        "max_drawdown_usd": 2102.93,
+        "h1_roi": -0.34228,
+        "h2_roi": -0.06005,
+        "pos_months": 2,
+        "tot_months": 4,
+        "pos_months_frac": 0.5,
+        "monthly": {
+          "2025-01": {
+            "n": 57,
+            "pnl_usd": -2052.93,
+            "roi": -0.3602
+          },
+          "2025-02": {
+            "n": 23,
+            "pnl_usd": 115.56,
+            "roi": 0.0502
+          },
+          "2025-03": {
+            "n": 13,
+            "pnl_usd": 146.43,
+            "roi": 0.1126
+          },
+          "2025-12": {
+            "n": 1,
+            "pnl_usd": -100.0,
+            "roi": -1.0
+          }
+        },
+        "mean_est_ev": 0.1168,
+        "ll_model_selected": 0.75868,
+        "ll_mkt_selected": 0.70591,
+        "delta_ll_selected": 0.05277,
+        "brier_model_selected": 0.27896,
+        "brier_mkt_selected": 0.25579
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "status_reason": "PASSED_2024_AND_2025_AFTER_1PCT_SLIP (DEV_EVIDENCE_ONLY; FREEZE_FOR_UNSEEN_PROSPECTIVE)",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "6a6d978e03234278",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 685,
+        "min_train_priced_games": 198,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 729,
+        "min_train_priced_games": 678,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 22
+      },
+      "frozen_rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.03,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00234,
+      "dev_2024_stats": {
+        "n_plays": 35,
+        "wins": 24,
+        "losses": 11,
+        "pushes": 0,
+        "win_rate": 0.6857,
+        "risked_usd": 3500.0,
+        "pnl_usd_base": 1432.22,
+        "pnl_usd_slip1pct": 1332.35,
+        "pnl_usd_slip2pct": 1236.47,
+        "roi_base": 0.40921,
+        "roi_slip1pct": 0.38067,
+        "roi_slip2pct": 0.35328,
+        "se_roi": 0.1651,
+        "roi_ci95_low": 0.07094,
+        "roi_ci95_high": 0.73244,
+        "max_drawdown_u": 2.0,
+        "max_drawdown_usd": 200.0,
+        "h1_roi": 0.32877,
+        "h2_roi": 0.48517,
+        "pos_months": 6,
+        "tot_months": 6,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-01": {
+            "n": 16,
+            "pnl_usd": 471.96,
+            "roi": 0.295
+          },
+          "2024-02": {
+            "n": 11,
+            "pnl_usd": 718.1,
+            "roi": 0.6528
+          },
+          "2024-03": {
+            "n": 4,
+            "pnl_usd": 25.24,
+            "roi": 0.0631
+          },
+          "2024-10": {
+            "n": 1,
+            "pnl_usd": 105.0,
+            "roi": 1.05
+          },
+          "2024-11": {
+            "n": 1,
+            "pnl_usd": 76.92,
+            "roi": 0.7692
+          },
+          "2024-12": {
+            "n": 2,
+            "pnl_usd": 35.0,
+            "roi": 0.175
+          }
+        },
+        "mean_est_ev": 0.04659,
+        "ll_model_selected": 0.6871,
+        "ll_mkt_selected": 0.72144,
+        "delta_ll_selected": -0.03434,
+        "brier_model_selected": 0.24699,
+        "brier_mkt_selected": 0.26404
+      },
+      "replay_2025_all_ll_model": 0.69065,
+      "replay_2025_all_ll_mkt": 0.6916,
+      "replay_2025_all_delta_ll": -0.00095,
+      "replay_2025_all_brier_model": 0.24875,
+      "replay_2025_all_brier_mkt": 0.24922,
+      "replay_2025_stats": {
+        "n_plays": 43,
+        "wins": 26,
+        "losses": 17,
+        "pushes": 0,
+        "win_rate": 0.6047,
+        "risked_usd": 4300.0,
+        "pnl_usd_base": 1000.39,
+        "pnl_usd_slip1pct": 893.56,
+        "pnl_usd_slip2pct": 790.98,
+        "roi_base": 0.23265,
+        "roi_slip1pct": 0.2078,
+        "roi_slip2pct": 0.18395,
+        "se_roi": 0.15558,
+        "roi_ci95_low": -0.03943,
+        "roi_ci95_high": 0.51895,
+        "max_drawdown_u": 3.23,
+        "max_drawdown_usd": 323.08,
+        "h1_roi": 0.21244,
+        "h2_roi": 0.25194,
+        "pos_months": 3,
+        "tot_months": 5,
+        "pos_months_frac": 0.6,
+        "monthly": {
+          "2025-01": {
+            "n": 6,
+            "pnl_usd": -29.09,
+            "roi": -0.0485
+          },
+          "2025-02": {
+            "n": 11,
+            "pnl_usd": 270.22,
+            "roi": 0.2457
+          },
+          "2025-03": {
+            "n": 19,
+            "pnl_usd": 594.26,
+            "roi": 0.3128
+          },
+          "2025-04": {
+            "n": 6,
+            "pnl_usd": 265.0,
+            "roi": 0.4417
+          },
+          "2025-12": {
+            "n": 1,
+            "pnl_usd": -100.0,
+            "roi": -1.0
+          }
+        },
+        "mean_est_ev": 0.04612,
+        "ll_model_selected": 0.69276,
+        "ll_mkt_selected": 0.71148,
+        "delta_ll_selected": -0.01872,
+        "brier_model_selected": 0.24984,
+        "brier_mkt_selected": 0.25906
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "ML",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "status_reason": "PASSED_2024_AND_2025_AFTER_1PCT_SLIP (DEV_EVIDENCE_ONLY; FREEZE_FOR_UNSEEN_PROSPECTIVE)",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "d2aec9dd02847262",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 2054,
+        "min_train_priced_games": 1159,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 5637,
+        "min_train_priced_games": 2054,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "frozen_rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_08",
+        "p_col": "p_fund_shrink_w08",
+        "min_ev": 0.02,
+        "side_filter": "HOME_ONLY",
+        "odds_band": "MOD_DOG_2.0_3.5",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 4e-05,
+      "dev_2024_stats": {
+        "n_plays": 45,
+        "wins": 24,
+        "losses": 21,
+        "pushes": 0,
+        "win_rate": 0.5333,
+        "risked_usd": 4500.0,
+        "pnl_usd_base": 2030.0,
+        "pnl_usd_slip1pct": 1852.54,
+        "pnl_usd_slip2pct": 1684.7,
+        "roi_base": 0.45111,
+        "roi_slip1pct": 0.41168,
+        "roi_slip2pct": 0.37438,
+        "se_roi": 0.21058,
+        "roi_ci95_low": 0.09769,
+        "roi_ci95_high": 0.82283,
+        "max_drawdown_u": 5.5,
+        "max_drawdown_usd": 550.0,
+        "h1_roi": 0.63182,
+        "h2_roi": 0.27826,
+        "pos_months": 2,
+        "tot_months": 2,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-11": {
+            "n": 36,
+            "pnl_usd": 1275.0,
+            "roi": 0.3542
+          },
+          "2024-12": {
+            "n": 9,
+            "pnl_usd": 755.0,
+            "roi": 0.8389
+          }
+        },
+        "mean_est_ev": 0.04135,
+        "ll_model_selected": 0.73766,
+        "ll_mkt_selected": 0.7557,
+        "delta_ll_selected": -0.01804,
+        "brier_model_selected": 0.2712,
+        "brier_mkt_selected": 0.27945
+      },
+      "replay_2025_all_ll_model": 0.51738,
+      "replay_2025_all_ll_mkt": 0.51756,
+      "replay_2025_all_delta_ll": -0.00018,
+      "replay_2025_all_brier_model": 0.1736,
+      "replay_2025_all_brier_mkt": 0.17372,
+      "replay_2025_stats": {
+        "n_plays": 26,
+        "wins": 11,
+        "losses": 15,
+        "pushes": 0,
+        "win_rate": 0.4231,
+        "risked_usd": 2600.0,
+        "pnl_usd_base": 77.0,
+        "pnl_usd_slip1pct": 11.18,
+        "pnl_usd_slip2pct": -51.38,
+        "roi_base": 0.02962,
+        "roi_slip1pct": 0.0043,
+        "roi_slip2pct": -0.01976,
+        "se_roi": 0.24803,
+        "roi_ci95_low": -0.43347,
+        "roi_ci95_high": 0.52376,
+        "max_drawdown_u": 7.0,
+        "max_drawdown_usd": 700.0,
+        "h1_roi": 0.36923,
+        "h2_roi": -0.31,
+        "pos_months": 2,
+        "tot_months": 3,
+        "pos_months_frac": 0.6667,
+        "monthly": {
+          "2025-03": {
+            "n": 1,
+            "pnl_usd": 130.0,
+            "roi": 1.3
+          },
+          "2025-11": {
+            "n": 24,
+            "pnl_usd": 47.0,
+            "roi": 0.0196
+          },
+          "2025-12": {
+            "n": 1,
+            "pnl_usd": -100.0,
+            "roi": -1.0
+          }
+        },
+        "mean_est_ev": 0.04689,
+        "ll_model_selected": 0.63181,
+        "ll_mkt_selected": 0.63479,
+        "delta_ll_selected": -0.00298,
+        "brier_model_selected": 0.2199,
+        "brier_mkt_selected": 0.2218
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "SPREAD",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "status_reason": "PASSED_2024_AND_2025_AFTER_1PCT_SLIP (DEV_EVIDENCE_ONLY; FREEZE_FOR_UNSEEN_PROSPECTIVE)",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "37cc3f224a9b8c10",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 2158,
+        "min_train_priced_games": 1231,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 5801,
+        "min_train_priced_games": 2158,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "frozen_rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_08",
+        "p_col": "p_fund_shrink_w08",
+        "min_ev": 0.02,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00086,
+      "dev_2024_stats": {
+        "n_plays": 41,
+        "wins": 26,
+        "losses": 15,
+        "pushes": 0,
+        "win_rate": 0.6341,
+        "risked_usd": 4100.0,
+        "pnl_usd_base": 868.48,
+        "pnl_usd_slip1pct": 775.24,
+        "pnl_usd_slip2pct": 685.43,
+        "roi_base": 0.21183,
+        "roi_slip1pct": 0.18908,
+        "roi_slip2pct": 0.16718,
+        "se_roi": 0.14571,
+        "roi_ci95_low": -0.02441,
+        "roi_ci95_high": 0.47989,
+        "max_drawdown_u": 2.17,
+        "max_drawdown_usd": 216.67,
+        "h1_roi": 0.24261,
+        "h2_roi": 0.18251,
+        "pos_months": 2,
+        "tot_months": 2,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-11": {
+            "n": 28,
+            "pnl_usd": 820.66,
+            "roi": 0.2931
+          },
+          "2024-12": {
+            "n": 13,
+            "pnl_usd": 47.83,
+            "roi": 0.0368
+          }
+        },
+        "mean_est_ev": 0.04595,
+        "ll_model_selected": 0.66395,
+        "ll_mkt_selected": 0.6911,
+        "delta_ll_selected": -0.02716,
+        "brier_model_selected": 0.23549,
+        "brier_mkt_selected": 0.24898
+      },
+      "replay_2025_all_ll_model": 0.69187,
+      "replay_2025_all_ll_mkt": 0.6924,
+      "replay_2025_all_delta_ll": -0.00053,
+      "replay_2025_all_brier_model": 0.24938,
+      "replay_2025_all_brier_mkt": 0.24964,
+      "replay_2025_stats": {
+        "n_plays": 55,
+        "wins": 33,
+        "losses": 22,
+        "pushes": 0,
+        "win_rate": 0.6,
+        "risked_usd": 5500.0,
+        "pnl_usd_base": 794.57,
+        "pnl_usd_slip1pct": 676.7,
+        "pnl_usd_slip2pct": 563.16,
+        "roi_base": 0.14447,
+        "roi_slip1pct": 0.12304,
+        "roi_slip2pct": 0.10239,
+        "se_roi": 0.12724,
+        "roi_ci95_low": -0.07267,
+        "roi_ci95_high": 0.3645,
+        "max_drawdown_u": 3.41,
+        "max_drawdown_usd": 340.75,
+        "h1_roi": -0.01183,
+        "h2_roi": 0.29518,
+        "pos_months": 3,
+        "tot_months": 4,
+        "pos_months_frac": 0.75,
+        "monthly": {
+          "2025-01": {
+            "n": 1,
+            "pnl_usd": 95.24,
+            "roi": 0.9524
+          },
+          "2025-03": {
+            "n": 1,
+            "pnl_usd": 95.24,
+            "roi": 0.9524
+          },
+          "2025-11": {
+            "n": 30,
+            "pnl_usd": -157.59,
+            "roi": -0.0525
+          },
+          "2025-12": {
+            "n": 23,
+            "pnl_usd": 761.68,
+            "roi": 0.3312
+          }
+        },
+        "mean_est_ev": 0.03196,
+        "ll_model_selected": 0.68384,
+        "ll_mkt_selected": 0.6937,
+        "delta_ll_selected": -0.00986,
+        "brier_model_selected": 0.24535,
+        "brier_mkt_selected": 0.25028
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "FAILS_1PCT_SLIPPAGE_2025(-0.01026) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "d860d89afa8bf18f",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 2157,
+        "min_train_priced_games": 1230,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 5806,
+        "min_train_priced_games": 2157,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "frozen_rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.03,
+        "side_filter": "OVER_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00141,
+      "dev_2024_stats": {
+        "n_plays": 101,
+        "wins": 55,
+        "losses": 46,
+        "pushes": 0,
+        "win_rate": 0.5446,
+        "risked_usd": 10100.0,
+        "pnl_usd_base": 1335.24,
+        "pnl_usd_slip1pct": 1086.51,
+        "pnl_usd_slip2pct": 849.38,
+        "roi_base": 0.1322,
+        "roi_slip1pct": 0.10758,
+        "roi_slip2pct": 0.0841,
+        "se_roi": 0.11142,
+        "roi_ci95_low": -0.06898,
+        "roi_ci95_high": 0.30474,
+        "max_drawdown_u": 5.0,
+        "max_drawdown_usd": 500.0,
+        "h1_roi": 0.17716,
+        "h2_roi": 0.08812,
+        "pos_months": 2,
+        "tot_months": 2,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-11": {
+            "n": 57,
+            "pnl_usd": 1153.35,
+            "roi": 0.2023
+          },
+          "2024-12": {
+            "n": 44,
+            "pnl_usd": 181.88,
+            "roi": 0.0413
+          }
+        },
+        "mean_est_ev": 0.05488,
+        "ll_model_selected": 0.71574,
+        "ll_mkt_selected": 0.72084,
+        "delta_ll_selected": -0.00511,
+        "brier_model_selected": 0.26042,
+        "brier_mkt_selected": 0.26229
+      },
+      "replay_2025_all_ll_model": 0.69259,
+      "replay_2025_all_ll_mkt": 0.69261,
+      "replay_2025_all_delta_ll": -2e-05,
+      "replay_2025_all_brier_model": 0.24972,
+      "replay_2025_all_brier_mkt": 0.24973,
+      "replay_2025_stats": {
+        "n_plays": 1560,
+        "wins": 825,
+        "losses": 735,
+        "pushes": 0,
+        "win_rate": 0.5288,
+        "risked_usd": 156000.0,
+        "pnl_usd_base": 1348.23,
+        "pnl_usd_slip1pct": -1600.26,
+        "pnl_usd_slip2pct": -4440.09,
+        "roi_base": 0.00864,
+        "roi_slip1pct": -0.01026,
+        "roi_slip2pct": -0.02846,
+        "se_roi": 0.02414,
+        "roi_ci95_low": -0.03571,
+        "roi_ci95_high": 0.06062,
+        "max_drawdown_u": 57.0,
+        "max_drawdown_usd": 5700.45,
+        "h1_roi": -0.01514,
+        "h2_roi": 0.03242,
+        "pos_months": 5,
+        "tot_months": 6,
+        "pos_months_frac": 0.8333,
+        "monthly": {
+          "2025-01": {
+            "n": 107,
+            "pnl_usd": 570.85,
+            "roi": 0.0534
+          },
+          "2025-02": {
+            "n": 404,
+            "pnl_usd": -1585.96,
+            "roi": -0.0393
+          },
+          "2025-03": {
+            "n": 574,
+            "pnl_usd": 297.14,
+            "roi": 0.0052
+          },
+          "2025-04": {
+            "n": 5,
+            "pnl_usd": 252.11,
+            "roi": 0.5042
+          },
+          "2025-11": {
+            "n": 158,
+            "pnl_usd": 218.89,
+            "roi": 0.0139
+          },
+          "2025-12": {
+            "n": 312,
+            "pnl_usd": 1595.2,
+            "roi": 0.0511
+          }
+        },
+        "mean_est_ev": 0.07309,
+        "ll_model_selected": 0.69186,
+        "ll_mkt_selected": 0.69177,
+        "delta_ll_selected": 9e-05,
+        "brier_model_selected": 0.24936,
+        "brier_mkt_selected": 0.24931
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "FAILS_1PCT_SLIPPAGE_2025(-0.00549) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "52a7e6df04f4e604",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 2044,
+        "min_train_priced_games": 1171,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 5636,
+        "min_train_priced_games": 2044,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "frozen_rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_08",
+        "p_col": "p_fund_shrink_w08",
+        "min_ev": 0.01,
+        "side_filter": "BOTH",
+        "odds_band": "MODERATE_1.5_2.5",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 4e-05,
+      "dev_2024_stats": {
+        "n_plays": 36,
+        "wins": 25,
+        "losses": 11,
+        "pushes": 0,
+        "win_rate": 0.6944,
+        "risked_usd": 3600.0,
+        "pnl_usd_base": 1928.09,
+        "pnl_usd_slip1pct": 1806.23,
+        "pnl_usd_slip2pct": 1689.71,
+        "roi_base": 0.53558,
+        "roi_slip1pct": 0.50173,
+        "roi_slip2pct": 0.46936,
+        "se_roi": 0.17762,
+        "roi_ci95_low": 0.16937,
+        "roi_ci95_high": 0.85681,
+        "max_drawdown_u": 3.0,
+        "max_drawdown_usd": 300.0,
+        "h1_roi": 0.49894,
+        "h2_roi": 0.57222,
+        "pos_months": 2,
+        "tot_months": 2,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-11": {
+            "n": 27,
+            "pnl_usd": 1428.09,
+            "roi": 0.5289
+          },
+          "2024-12": {
+            "n": 9,
+            "pnl_usd": 500.0,
+            "roi": 0.5556
+          }
+        },
+        "mean_est_ev": 0.02843,
+        "ll_model_selected": 0.74399,
+        "ll_mkt_selected": 0.76747,
+        "delta_ll_selected": -0.02348,
+        "brier_model_selected": 0.27537,
+        "brier_mkt_selected": 0.28664
+      },
+      "replay_2025_all_ll_model": 0.51498,
+      "replay_2025_all_ll_mkt": 0.51474,
+      "replay_2025_all_delta_ll": 0.00025,
+      "replay_2025_all_brier_model": 0.17245,
+      "replay_2025_all_brier_mkt": 0.1724,
+      "replay_2025_stats": {
+        "n_plays": 40,
+        "wins": 19,
+        "losses": 21,
+        "pushes": 0,
+        "win_rate": 0.475,
+        "risked_usd": 4000.0,
+        "pnl_usd_base": 64.57,
+        "pnl_usd_slip1pct": -21.98,
+        "pnl_usd_slip2pct": -104.86,
+        "roi_base": 0.01614,
+        "roi_slip1pct": -0.00549,
+        "roi_slip2pct": -0.02622,
+        "se_roi": 0.17386,
+        "roi_ci95_low": -0.32573,
+        "roi_ci95_high": 0.34002,
+        "max_drawdown_u": 9.15,
+        "max_drawdown_usd": 915.0,
+        "h1_roi": 0.47978,
+        "h2_roi": -0.4475,
+        "pos_months": 2,
+        "tot_months": 5,
+        "pos_months_frac": 0.4,
+        "monthly": {
+          "2025-01": {
+            "n": 3,
+            "pnl_usd": 170.0,
+            "roi": 0.5667
+          },
+          "2025-02": {
+            "n": 3,
+            "pnl_usd": -55.0,
+            "roi": -0.1833
+          },
+          "2025-03": {
+            "n": 4,
+            "pnl_usd": 275.0,
+            "roi": 0.6875
+          },
+          "2025-11": {
+            "n": 26,
+            "pnl_usd": -145.43,
+            "roi": -0.0559
+          },
+          "2025-12": {
+            "n": 4,
+            "pnl_usd": -180.0,
+            "roi": -0.45
+          }
+        },
+        "mean_est_ev": 0.0232,
+        "ll_model_selected": 0.68071,
+        "ll_mkt_selected": 0.68072,
+        "delta_ll_selected": -1e-05,
+        "brier_model_selected": 0.24388,
+        "brier_mkt_selected": 0.2438
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.14363) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "576aea893f1cc9be",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 2157,
+        "min_train_priced_games": 1230,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 5800,
+        "min_train_priced_games": 2157,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "frozen_rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_15",
+        "p_col": "p_fund_shrink_w15",
+        "min_ev": 0.07,
+        "side_filter": "HOME_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00146,
+      "dev_2024_stats": {
+        "n_plays": 95,
+        "wins": 55,
+        "losses": 40,
+        "pushes": 0,
+        "win_rate": 0.5789,
+        "risked_usd": 9500.0,
+        "pnl_usd_base": 1054.87,
+        "pnl_usd_slip1pct": 856.02,
+        "pnl_usd_slip2pct": 664.52,
+        "roi_base": 0.11104,
+        "roi_slip1pct": 0.09011,
+        "roi_slip2pct": 0.06995,
+        "se_roi": 0.09779,
+        "roi_ci95_low": -0.10046,
+        "roi_ci95_high": 0.32564,
+        "max_drawdown_u": 6.07,
+        "max_drawdown_usd": 606.64,
+        "h1_roi": 0.06364,
+        "h2_roi": 0.15745,
+        "pos_months": 2,
+        "tot_months": 2,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-11": {
+            "n": 86,
+            "pnl_usd": 985.72,
+            "roi": 0.1146
+          },
+          "2024-12": {
+            "n": 9,
+            "pnl_usd": 69.15,
+            "roi": 0.0768
+          }
+        },
+        "mean_est_ev": 0.10455,
+        "ll_model_selected": 0.68766,
+        "ll_mkt_selected": 0.69584,
+        "delta_ll_selected": -0.00818,
+        "brier_model_selected": 0.24717,
+        "brier_mkt_selected": 0.25135
+      },
+      "replay_2025_all_ll_model": 0.69382,
+      "replay_2025_all_ll_mkt": 0.69289,
+      "replay_2025_all_delta_ll": 0.00093,
+      "replay_2025_all_brier_model": 0.25033,
+      "replay_2025_all_brier_mkt": 0.24987,
+      "replay_2025_stats": {
+        "n_plays": 83,
+        "wins": 37,
+        "losses": 46,
+        "pushes": 0,
+        "win_rate": 0.4458,
+        "risked_usd": 8300.0,
+        "pnl_usd_base": -1192.11,
+        "pnl_usd_slip1pct": -1326.15,
+        "pnl_usd_slip2pct": -1455.23,
+        "roi_base": -0.14363,
+        "roi_slip1pct": -0.15978,
+        "roi_slip2pct": -0.17533,
+        "se_roi": 0.1055,
+        "roi_ci95_low": -0.37486,
+        "roi_ci95_high": 0.01867,
+        "max_drawdown_u": 14.37,
+        "max_drawdown_usd": 1437.07,
+        "h1_roi": -0.0583,
+        "h2_roi": -0.22693,
+        "pos_months": 0,
+        "tot_months": 3,
+        "pos_months_frac": 0.0,
+        "monthly": {
+          "2025-03": {
+            "n": 1,
+            "pnl_usd": -100.0,
+            "roi": -1.0
+          },
+          "2025-11": {
+            "n": 73,
+            "pnl_usd": -573.98,
+            "roi": -0.0786
+          },
+          "2025-12": {
+            "n": 9,
+            "pnl_usd": -518.12,
+            "roi": -0.5757
+          }
+        },
+        "mean_est_ev": 0.10582,
+        "ll_model_selected": 0.73636,
+        "ll_mkt_selected": 0.69448,
+        "delta_ll_selected": 0.04188,
+        "brier_model_selected": 0.27111,
+        "brier_mkt_selected": 0.25067
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "FAILS_1PCT_SLIPPAGE_2025(-0.00994) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "92d38be14d43a7c6",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 2157,
+        "min_train_priced_games": 1230,
+        "max_train_cutoff": "2024-11-30",
+        "train_regimes": [
+          "INTRA_2024_EXPANDING_ODDS_START",
+          "WARMUP_INSUFFICIENT_PRIOR_ODDS"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 5805,
+        "min_train_priced_games": 2157,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 25
+      },
+      "frozen_rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.02,
+        "side_filter": "OVER_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00302,
+      "dev_2024_stats": {
+        "n_plays": 89,
+        "wins": 51,
+        "losses": 38,
+        "pushes": 0,
+        "win_rate": 0.573,
+        "risked_usd": 8900.0,
+        "pnl_usd_base": 810.33,
+        "pnl_usd_slip1pct": 628.85,
+        "pnl_usd_slip2pct": 454.02,
+        "roi_base": 0.09105,
+        "roi_slip1pct": 0.07066,
+        "roi_slip2pct": 0.05101,
+        "se_roi": 0.10043,
+        "roi_ci95_low": -0.03953,
+        "roi_ci95_high": 0.22581,
+        "max_drawdown_u": 5.09,
+        "max_drawdown_usd": 509.09,
+        "h1_roi": 0.12158,
+        "h2_roi": 0.06119,
+        "pos_months": 1,
+        "tot_months": 1,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-12": {
+            "n": 89,
+            "pnl_usd": 810.33,
+            "roi": 0.091
+          }
+        },
+        "mean_est_ev": 0.06049,
+        "ll_model_selected": 0.68654,
+        "ll_mkt_selected": 0.69053,
+        "delta_ll_selected": -0.00398,
+        "brier_model_selected": 0.24668,
+        "brier_mkt_selected": 0.24869
+      },
+      "replay_2025_all_ll_model": 0.69484,
+      "replay_2025_all_ll_mkt": 0.69296,
+      "replay_2025_all_delta_ll": 0.00188,
+      "replay_2025_all_brier_model": 0.25082,
+      "replay_2025_all_brier_mkt": 0.24991,
+      "replay_2025_stats": {
+        "n_plays": 903,
+        "wins": 477,
+        "losses": 426,
+        "pushes": 0,
+        "win_rate": 0.5282,
+        "risked_usd": 90300.0,
+        "pnl_usd_base": 810.91,
+        "pnl_usd_slip1pct": -897.31,
+        "pnl_usd_slip2pct": -2542.62,
+        "roi_base": 0.00898,
+        "roi_slip1pct": -0.00994,
+        "roi_slip2pct": -0.02816,
+        "se_roi": 0.03176,
+        "roi_ci95_low": -0.05427,
+        "roi_ci95_high": 0.07074,
+        "max_drawdown_u": 29.95,
+        "max_drawdown_usd": 2995.41,
+        "h1_roi": 0.04931,
+        "h2_roi": -0.03126,
+        "pos_months": 3,
+        "tot_months": 6,
+        "pos_months_frac": 0.5,
+        "monthly": {
+          "2025-01": {
+            "n": 184,
+            "pnl_usd": 1459.81,
+            "roi": 0.0793
+          },
+          "2025-02": {
+            "n": 234,
+            "pnl_usd": -694.88,
+            "roi": -0.0297
+          },
+          "2025-03": {
+            "n": 118,
+            "pnl_usd": 1374.75,
+            "roi": 0.1165
+          },
+          "2025-04": {
+            "n": 5,
+            "pnl_usd": -113.85,
+            "roi": -0.2277
+          },
+          "2025-11": {
+            "n": 243,
+            "pnl_usd": -1928.25,
+            "roi": -0.0794
+          },
+          "2025-12": {
+            "n": 119,
+            "pnl_usd": 713.32,
+            "roi": 0.0599
+          }
+        },
+        "mean_est_ev": 0.04973,
+        "ll_model_selected": 0.69239,
+        "ll_mkt_selected": 0.69317,
+        "delta_ll_selected": -0.00078,
+        "brier_model_selected": 0.24961,
+        "brier_mkt_selected": 0.25001
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.16475) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "b066ac3a1f7b2fc8",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 831,
+        "min_train_priced_games": 456,
+        "max_train_cutoff": "2023-12-30",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 847,
+        "min_train_priced_games": 1287,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "frozen_rule": {
+        "sport": "NCAAF",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.02,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "COINFLIP_1.75_2.2",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00346,
+      "dev_2024_stats": {
+        "n_plays": 29,
+        "wins": 18,
+        "losses": 11,
+        "pushes": 0,
+        "win_rate": 0.6207,
+        "risked_usd": 2900.0,
+        "pnl_usd_base": 786.42,
+        "pnl_usd_slip1pct": 712.07,
+        "pnl_usd_slip2pct": 640.67,
+        "roi_base": 0.27118,
+        "roi_slip1pct": 0.24554,
+        "roi_slip2pct": 0.22092,
+        "se_roi": 0.18908,
+        "roi_ci95_low": -0.09052,
+        "roi_ci95_high": 0.66135,
+        "max_drawdown_u": 3.0,
+        "max_drawdown_usd": 300.0,
+        "h1_roi": 0.33874,
+        "h2_roi": 0.20812,
+        "pos_months": 4,
+        "tot_months": 4,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-09": {
+            "n": 5,
+            "pnl_usd": 335.91,
+            "roi": 0.6718
+          },
+          "2024-10": {
+            "n": 8,
+            "pnl_usd": 238.33,
+            "roi": 0.2979
+          },
+          "2024-11": {
+            "n": 14,
+            "pnl_usd": 192.18,
+            "roi": 0.1373
+          },
+          "2024-12": {
+            "n": 2,
+            "pnl_usd": 20.0,
+            "roi": 0.1
+          }
+        },
+        "mean_est_ev": 0.06796,
+        "ll_model_selected": 0.69232,
+        "ll_mkt_selected": 0.70841,
+        "delta_ll_selected": -0.01608,
+        "brier_model_selected": 0.24948,
+        "brier_mkt_selected": 0.25759
+      },
+      "replay_2025_all_ll_model": 0.51196,
+      "replay_2025_all_ll_mkt": 0.51225,
+      "replay_2025_all_delta_ll": -0.00029,
+      "replay_2025_all_brier_model": 0.17206,
+      "replay_2025_all_brier_mkt": 0.17168,
+      "replay_2025_stats": {
+        "n_plays": 26,
+        "wins": 11,
+        "losses": 15,
+        "pushes": 0,
+        "win_rate": 0.4231,
+        "risked_usd": 2600.0,
+        "pnl_usd_base": -428.36,
+        "pnl_usd_slip1pct": -470.51,
+        "pnl_usd_slip2pct": -511.05,
+        "roi_base": -0.16475,
+        "roi_slip1pct": -0.18096,
+        "roi_slip2pct": -0.19656,
+        "se_roi": 0.19551,
+        "roi_ci95_low": -0.51421,
+        "roi_ci95_high": 0.17502,
+        "max_drawdown_u": 7.01,
+        "max_drawdown_usd": 700.52,
+        "h1_roi": -0.37674,
+        "h2_roi": 0.04723,
+        "pos_months": 1,
+        "tot_months": 5,
+        "pos_months_frac": 0.2,
+        "monthly": {
+          "2025-08": {
+            "n": 4,
+            "pnl_usd": -195.0,
+            "roi": -0.4875
+          },
+          "2025-09": {
+            "n": 8,
+            "pnl_usd": -194.76,
+            "roi": -0.2435
+          },
+          "2025-10": {
+            "n": 9,
+            "pnl_usd": -110.76,
+            "roi": -0.1231
+          },
+          "2025-11": {
+            "n": 3,
+            "pnl_usd": -100.0,
+            "roi": -0.3333
+          },
+          "2025-12": {
+            "n": 2,
+            "pnl_usd": 172.16,
+            "roi": 0.8608
+          }
+        },
+        "mean_est_ev": 0.06589,
+        "ll_model_selected": 0.6769,
+        "ll_mkt_selected": 0.65727,
+        "delta_ll_selected": 0.01963,
+        "brier_model_selected": 0.24192,
+        "brier_mkt_selected": 0.23215
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.03215) -> ABSTAIN",
+      "rebuild_triggered": true,
+      "wave_selected": 2,
+      "spec_hash": "9d4a36e7ffc605ab",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 870,
+        "min_train_priced_games": 408,
+        "max_train_cutoff": "2023-12-30",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 924,
+        "min_train_priced_games": 1270,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "frozen_rule": {
+        "sport": "NCAAF",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "SPREAD",
+        "wave": 2,
+        "model_family": "V51_SITUATIONAL_COMPACT",
+        "p_col": "p_situational_compact",
+        "min_ev": 0.07,
+        "side_filter": "HOME_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.01161,
+      "dev_2024_stats": {
+        "n_plays": 56,
+        "wins": 32,
+        "losses": 24,
+        "pushes": 0,
+        "win_rate": 0.5714,
+        "risked_usd": 5600.0,
+        "pnl_usd_base": 494.32,
+        "pnl_usd_slip1pct": 380.14,
+        "pnl_usd_slip2pct": 270.18,
+        "roi_base": 0.08827,
+        "roi_slip1pct": 0.06788,
+        "roi_slip2pct": 0.04825,
+        "se_roi": 0.12746,
+        "roi_ci95_low": -0.09439,
+        "roi_ci95_high": 0.25869,
+        "max_drawdown_u": 5.09,
+        "max_drawdown_usd": 509.09,
+        "h1_roi": 0.00394,
+        "h2_roi": 0.1726,
+        "pos_months": 5,
+        "tot_months": 6,
+        "pos_months_frac": 0.8333,
+        "monthly": {
+          "2024-01": {
+            "n": 1,
+            "pnl_usd": 83.33,
+            "roi": 0.8333
+          },
+          "2024-08": {
+            "n": 3,
+            "pnl_usd": 233.02,
+            "roi": 0.7767
+          },
+          "2024-09": {
+            "n": 5,
+            "pnl_usd": -309.09,
+            "roi": -0.6182
+          },
+          "2024-10": {
+            "n": 15,
+            "pnl_usd": 25.21,
+            "roi": 0.0168
+          },
+          "2024-11": {
+            "n": 28,
+            "pnl_usd": 283.28,
+            "roi": 0.1012
+          },
+          "2024-12": {
+            "n": 4,
+            "pnl_usd": 178.57,
+            "roi": 0.4464
+          }
+        },
+        "mean_est_ev": 0.11933,
+        "ll_model_selected": 0.68464,
+        "ll_mkt_selected": 0.69121,
+        "delta_ll_selected": -0.00657,
+        "brier_model_selected": 0.24584,
+        "brier_mkt_selected": 0.24907
+      },
+      "replay_2025_all_ll_model": 0.69558,
+      "replay_2025_all_ll_mkt": 0.69334,
+      "replay_2025_all_delta_ll": 0.00224,
+      "replay_2025_all_brier_model": 0.2512,
+      "replay_2025_all_brier_mkt": 0.2501,
+      "replay_2025_stats": {
+        "n_plays": 81,
+        "wins": 41,
+        "losses": 40,
+        "pushes": 0,
+        "win_rate": 0.5062,
+        "risked_usd": 8100.0,
+        "pnl_usd_base": -260.4,
+        "pnl_usd_slip1pct": -407.54,
+        "pnl_usd_slip2pct": -549.26,
+        "roi_base": -0.03215,
+        "roi_slip1pct": -0.05031,
+        "roi_slip2pct": -0.06781,
+        "se_roi": 0.10692,
+        "roi_ci95_low": -0.24797,
+        "roi_ci95_high": 0.13938,
+        "max_drawdown_u": 9.72,
+        "max_drawdown_usd": 971.77,
+        "h1_roi": -0.09423,
+        "h2_roi": 0.02842,
+        "pos_months": 3,
+        "tot_months": 6,
+        "pos_months_frac": 0.5,
+        "monthly": {
+          "2025-01": {
+            "n": 6,
+            "pnl_usd": -404.76,
+            "roi": -0.6746
+          },
+          "2025-08": {
+            "n": 27,
+            "pnl_usd": 353.94,
+            "roi": 0.1311
+          },
+          "2025-09": {
+            "n": 8,
+            "pnl_usd": -426.09,
+            "roi": -0.5326
+          },
+          "2025-10": {
+            "n": 13,
+            "pnl_usd": 45.45,
+            "roi": 0.035
+          },
+          "2025-11": {
+            "n": 21,
+            "pnl_usd": -374.41,
+            "roi": -0.1783
+          },
+          "2025-12": {
+            "n": 6,
+            "pnl_usd": 545.45,
+            "roi": 0.9091
+          }
+        },
+        "mean_est_ev": 0.10005,
+        "ll_model_selected": 0.70589,
+        "ll_mkt_selected": 0.69552,
+        "delta_ll_selected": 0.01037,
+        "brier_model_selected": 0.25626,
+        "brier_mkt_selected": 0.25119
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.23176) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "308155e9e3939285",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 872,
+        "min_train_priced_games": 413,
+        "max_train_cutoff": "2023-12-30",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 931,
+        "min_train_priced_games": 1285,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "frozen_rule": {
+        "sport": "NCAAF",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.05,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00321,
+      "dev_2024_stats": {
+        "n_plays": 25,
+        "wins": 18,
+        "losses": 7,
+        "pushes": 0,
+        "win_rate": 0.72,
+        "risked_usd": 2500.0,
+        "pnl_usd_base": 946.58,
+        "pnl_usd_slip1pct": 881.81,
+        "pnl_usd_slip2pct": 819.43,
+        "roi_base": 0.37863,
+        "roi_slip1pct": 0.35273,
+        "roi_slip2pct": 0.32777,
+        "se_roi": 0.17558,
+        "roi_ci95_low": 0.16241,
+        "roi_ci95_high": 0.63964,
+        "max_drawdown_u": 1.09,
+        "max_drawdown_usd": 109.09,
+        "h1_roi": 0.12482,
+        "h2_roi": 0.61292,
+        "pos_months": 4,
+        "tot_months": 5,
+        "pos_months_frac": 0.8,
+        "monthly": {
+          "2024-08": {
+            "n": 6,
+            "pnl_usd": -27.27,
+            "roi": -0.0455
+          },
+          "2024-09": {
+            "n": 7,
+            "pnl_usd": 264.01,
+            "roi": 0.3772
+          },
+          "2024-10": {
+            "n": 4,
+            "pnl_usd": 173.1,
+            "roi": 0.4328
+          },
+          "2024-11": {
+            "n": 6,
+            "pnl_usd": 354.92,
+            "roi": 0.5915
+          },
+          "2024-12": {
+            "n": 2,
+            "pnl_usd": 181.82,
+            "roi": 0.9091
+          }
+        },
+        "mean_est_ev": 0.07989,
+        "ll_model_selected": 0.63654,
+        "ll_mkt_selected": 0.68435,
+        "delta_ll_selected": -0.04782,
+        "brier_model_selected": 0.22186,
+        "brier_mkt_selected": 0.24565
+      },
+      "replay_2025_all_ll_model": 0.69142,
+      "replay_2025_all_ll_mkt": 0.69177,
+      "replay_2025_all_delta_ll": -0.00036,
+      "replay_2025_all_brier_model": 0.24913,
+      "replay_2025_all_brier_mkt": 0.24931,
+      "replay_2025_stats": {
+        "n_plays": 30,
+        "wins": 12,
+        "losses": 18,
+        "pushes": 0,
+        "win_rate": 0.4,
+        "risked_usd": 3000.0,
+        "pnl_usd_base": -695.29,
+        "pnl_usd_slip1pct": -738.74,
+        "pnl_usd_slip2pct": -780.57,
+        "roi_base": -0.23176,
+        "roi_slip1pct": -0.24625,
+        "roi_slip2pct": -0.26019,
+        "se_roi": 0.17476,
+        "roi_ci95_low": -0.58844,
+        "roi_ci95_high": 0.07639,
+        "max_drawdown_u": 7.86,
+        "max_drawdown_usd": 786.2,
+        "h1_roi": -0.36075,
+        "h2_roi": -0.10278,
+        "pos_months": 2,
+        "tot_months": 6,
+        "pos_months_frac": 0.3333,
+        "monthly": {
+          "2025-01": {
+            "n": 2,
+            "pnl_usd": -200.0,
+            "roi": -1.0
+          },
+          "2025-08": {
+            "n": 8,
+            "pnl_usd": -418.18,
+            "roi": -0.5227
+          },
+          "2025-09": {
+            "n": 9,
+            "pnl_usd": 54.92,
+            "roi": 0.061
+          },
+          "2025-10": {
+            "n": 6,
+            "pnl_usd": 177.06,
+            "roi": 0.2951
+          },
+          "2025-11": {
+            "n": 3,
+            "pnl_usd": -300.0,
+            "roi": -1.0
+          },
+          "2025-12": {
+            "n": 2,
+            "pnl_usd": -9.09,
+            "roi": -0.0455
+          }
+        },
+        "mean_est_ev": 0.07323,
+        "ll_model_selected": 0.73128,
+        "ll_mkt_selected": 0.69693,
+        "delta_ll_selected": 0.03435,
+        "brier_model_selected": 0.2689,
+        "brier_mkt_selected": 0.25189
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "FAILS_1PCT_SLIPPAGE_2025(-0.02076) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "afef066c62802e22",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 822,
+        "min_train_priced_games": 1599,
+        "max_train_cutoff": "2023-12-30",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 845,
+        "min_train_priced_games": 2421,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "frozen_rule": {
+        "sport": "NCAAF",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.01,
+        "side_filter": "DOG_ONLY",
+        "odds_band": "COINFLIP_1.75_2.2",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00075,
+      "dev_2024_stats": {
+        "n_plays": 36,
+        "wins": 20,
+        "losses": 16,
+        "pushes": 0,
+        "win_rate": 0.5556,
+        "risked_usd": 3600.0,
+        "pnl_usd_base": 515.24,
+        "pnl_usd_slip1pct": 432.2,
+        "pnl_usd_slip2pct": 352.45,
+        "roi_base": 0.14312,
+        "roi_slip1pct": 0.12005,
+        "roi_slip2pct": 0.0979,
+        "se_roi": 0.173,
+        "roi_ci95_low": -0.19168,
+        "roi_ci95_high": 0.49257,
+        "max_drawdown_u": 4.9,
+        "max_drawdown_usd": 490.0,
+        "h1_roi": 0.13889,
+        "h2_roi": 0.14735,
+        "pos_months": 4,
+        "tot_months": 5,
+        "pos_months_frac": 0.8,
+        "monthly": {
+          "2024-08": {
+            "n": 1,
+            "pnl_usd": 110.0,
+            "roi": 1.1
+          },
+          "2024-09": {
+            "n": 13,
+            "pnl_usd": 340.0,
+            "roi": 0.2615
+          },
+          "2024-10": {
+            "n": 10,
+            "pnl_usd": -390.0,
+            "roi": -0.39
+          },
+          "2024-11": {
+            "n": 10,
+            "pnl_usd": 240.24,
+            "roi": 0.2402
+          },
+          "2024-12": {
+            "n": 2,
+            "pnl_usd": 215.0,
+            "roi": 1.075
+          }
+        },
+        "mean_est_ev": 0.04801,
+        "ll_model_selected": 0.68539,
+        "ll_mkt_selected": 0.69937,
+        "delta_ll_selected": -0.01398,
+        "brier_model_selected": 0.24613,
+        "brier_mkt_selected": 0.25311
+      },
+      "replay_2025_all_ll_model": 0.51302,
+      "replay_2025_all_ll_mkt": 0.51044,
+      "replay_2025_all_delta_ll": 0.00258,
+      "replay_2025_all_brier_model": 0.17181,
+      "replay_2025_all_brier_mkt": 0.17075,
+      "replay_2025_stats": {
+        "n_plays": 34,
+        "wins": 16,
+        "losses": 18,
+        "pushes": 0,
+        "win_rate": 0.4706,
+        "risked_usd": 3400.0,
+        "pnl_usd_base": 0.24,
+        "pnl_usd_slip1pct": -70.58,
+        "pnl_usd_slip2pct": -138.51,
+        "roi_base": 7e-05,
+        "roi_slip1pct": -0.02076,
+        "roi_slip2pct": -0.04074,
+        "se_roi": 0.18482,
+        "roi_ci95_low": -0.3209,
+        "roi_ci95_high": 0.30556,
+        "max_drawdown_u": 3.9,
+        "max_drawdown_usd": 390.0,
+        "h1_roi": 0.01176,
+        "h2_roi": -0.01162,
+        "pos_months": 4,
+        "tot_months": 6,
+        "pos_months_frac": 0.6667,
+        "monthly": {
+          "2025-01": {
+            "n": 2,
+            "pnl_usd": -200.0,
+            "roi": -1.0
+          },
+          "2025-08": {
+            "n": 2,
+            "pnl_usd": 20.0,
+            "roi": 0.1
+          },
+          "2025-09": {
+            "n": 4,
+            "pnl_usd": 25.0,
+            "roi": 0.0625
+          },
+          "2025-10": {
+            "n": 9,
+            "pnl_usd": 175.0,
+            "roi": 0.1944
+          },
+          "2025-11": {
+            "n": 12,
+            "pnl_usd": -155.0,
+            "roi": -0.1292
+          },
+          "2025-12": {
+            "n": 5,
+            "pnl_usd": 135.24,
+            "roi": 0.2705
+          }
+        },
+        "mean_est_ev": 0.04449,
+        "ll_model_selected": 0.70372,
+        "ll_mkt_selected": 0.70174,
+        "delta_ll_selected": 0.00198,
+        "brier_model_selected": 0.25529,
+        "brier_mkt_selected": 0.25426
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.0642) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "5b307b88f62c1ab9",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 866,
+        "min_train_priced_games": 571,
+        "max_train_cutoff": "2023-12-30",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 922,
+        "min_train_priced_games": 1437,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "frozen_rule": {
+        "sport": "NCAAF",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.05,
+        "side_filter": "DOG_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": 0.00348,
+      "dev_2024_stats": {
+        "n_plays": 51,
+        "wins": 30,
+        "losses": 21,
+        "pushes": 0,
+        "win_rate": 0.5882,
+        "risked_usd": 5100.0,
+        "pnl_usd_base": 678.21,
+        "pnl_usd_slip1pct": 568.92,
+        "pnl_usd_slip2pct": 463.7,
+        "roi_base": 0.13298,
+        "roi_slip1pct": 0.11155,
+        "roi_slip2pct": 0.09092,
+        "se_roi": 0.13421,
+        "roi_ci95_low": -0.14317,
+        "roi_ci95_high": 0.34488,
+        "max_drawdown_u": 9.26,
+        "max_drawdown_usd": 926.09,
+        "h1_roi": 0.23813,
+        "h2_roi": 0.03188,
+        "pos_months": 4,
+        "tot_months": 5,
+        "pos_months_frac": 0.8,
+        "monthly": {
+          "2024-08": {
+            "n": 16,
+            "pnl_usd": 334.93,
+            "roi": 0.2093
+          },
+          "2024-09": {
+            "n": 20,
+            "pnl_usd": 299.02,
+            "roi": 0.1495
+          },
+          "2024-10": {
+            "n": 5,
+            "pnl_usd": -313.04,
+            "roi": -0.6261
+          },
+          "2024-11": {
+            "n": 6,
+            "pnl_usd": 179.43,
+            "roi": 0.2991
+          },
+          "2024-12": {
+            "n": 4,
+            "pnl_usd": 177.87,
+            "roi": 0.4447
+          }
+        },
+        "mean_est_ev": 0.08981,
+        "ll_model_selected": 0.67924,
+        "ll_mkt_selected": 0.69391,
+        "delta_ll_selected": -0.01467,
+        "brier_model_selected": 0.24317,
+        "brier_mkt_selected": 0.25038
+      },
+      "replay_2025_all_ll_model": 0.6953,
+      "replay_2025_all_ll_mkt": 0.69393,
+      "replay_2025_all_delta_ll": 0.00138,
+      "replay_2025_all_brier_model": 0.25103,
+      "replay_2025_all_brier_mkt": 0.25034,
+      "replay_2025_stats": {
+        "n_plays": 66,
+        "wins": 32,
+        "losses": 34,
+        "pushes": 0,
+        "win_rate": 0.4848,
+        "risked_usd": 6600.0,
+        "pnl_usd_base": -423.75,
+        "pnl_usd_slip1pct": -540.77,
+        "pnl_usd_slip2pct": -653.43,
+        "roi_base": -0.0642,
+        "roi_slip1pct": -0.08193,
+        "roi_slip2pct": -0.099,
+        "se_roi": 0.11972,
+        "roi_ci95_low": -0.33164,
+        "roi_ci95_high": 0.15439,
+        "max_drawdown_u": 12.45,
+        "max_drawdown_usd": 1245.08,
+        "h1_roi": 0.17268,
+        "h2_roi": -0.30109,
+        "pos_months": 2,
+        "tot_months": 6,
+        "pos_months_frac": 0.3333,
+        "monthly": {
+          "2025-01": {
+            "n": 2,
+            "pnl_usd": -200.0,
+            "roi": -1.0
+          },
+          "2025-08": {
+            "n": 9,
+            "pnl_usd": 265.2,
+            "roi": 0.2947
+          },
+          "2025-09": {
+            "n": 29,
+            "pnl_usd": -15.35,
+            "roi": -0.0053
+          },
+          "2025-10": {
+            "n": 13,
+            "pnl_usd": -526.9,
+            "roi": -0.4053
+          },
+          "2025-11": {
+            "n": 10,
+            "pnl_usd": -22.94,
+            "roi": -0.0229
+          },
+          "2025-12": {
+            "n": 3,
+            "pnl_usd": 76.24,
+            "roi": 0.2541
+          }
+        },
+        "mean_est_ev": 0.0767,
+        "ll_model_selected": 0.69891,
+        "ll_mkt_selected": 0.69074,
+        "delta_ll_selected": 0.00818,
+        "brier_model_selected": 0.25283,
+        "brier_mkt_selected": 0.2488
+      },
+      "dlab_2025_windows": {}
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "status_reason": "NEGATIVE_2025_ROI(-0.13799) -> ABSTAIN",
+      "rebuild_triggered": false,
+      "wave_selected": 1,
+      "spec_hash": "a7155211947ed5e3",
+      "dev_meta": {
+        "status": "OK",
+        "eval_year": 2024,
+        "n_eval_games": 871,
+        "min_train_priced_games": 577,
+        "max_train_cutoff": "2023-12-30",
+        "train_regimes": [
+          "STRICT_PRE_2024_TRAIN"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "replay_meta": {
+        "status": "OK",
+        "eval_year": 2025,
+        "n_eval_games": 930,
+        "min_train_priced_games": 1448,
+        "max_train_cutoff": "2025-11-30",
+        "train_regimes": [
+          "CHRONOLOGICAL_EXPANDING_MONTHLY"
+        ],
+        "n_resid_features": 24,
+        "n_compact_features": 23
+      },
+      "frozen_rule": {
+        "sport": "NCAAF",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.03,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024_all_delta_ll": -0.00412,
+      "dev_2024_stats": {
+        "n_plays": 84,
+        "wins": 54,
+        "losses": 30,
+        "pushes": 0,
+        "win_rate": 0.6429,
+        "risked_usd": 8400.0,
+        "pnl_usd_base": 1890.49,
+        "pnl_usd_slip1pct": 1697.85,
+        "pnl_usd_slip2pct": 1512.29,
+        "roi_base": 0.22506,
+        "roi_slip1pct": 0.20212,
+        "roi_slip2pct": 0.18003,
+        "se_roi": 0.10039,
+        "roi_ci95_low": 0.05359,
+        "roi_ci95_high": 0.41749,
+        "max_drawdown_u": 3.33,
+        "max_drawdown_usd": 333.33,
+        "h1_roi": 0.27424,
+        "h2_roi": 0.17587,
+        "pos_months": 5,
+        "tot_months": 5,
+        "pos_months_frac": 1.0,
+        "monthly": {
+          "2024-08": {
+            "n": 14,
+            "pnl_usd": 118.68,
+            "roi": 0.0848
+          },
+          "2024-09": {
+            "n": 33,
+            "pnl_usd": 920.1,
+            "roi": 0.2788
+          },
+          "2024-10": {
+            "n": 12,
+            "pnl_usd": 120.77,
+            "roi": 0.1006
+          },
+          "2024-11": {
+            "n": 22,
+            "pnl_usd": 462.16,
+            "roi": 0.2101
+          },
+          "2024-12": {
+            "n": 3,
+            "pnl_usd": 268.77,
+            "roi": 0.8959
+          }
+        },
+        "mean_est_ev": 0.05106,
+        "ll_model_selected": 0.66608,
+        "ll_mkt_selected": 0.68743,
+        "delta_ll_selected": -0.02135,
+        "brier_model_selected": 0.23653,
+        "brier_mkt_selected": 0.24715
+      },
+      "replay_2025_all_ll_model": 0.6936,
+      "replay_2025_all_ll_mkt": 0.69222,
+      "replay_2025_all_delta_ll": 0.00138,
+      "replay_2025_all_brier_model": 0.25022,
+      "replay_2025_all_brier_mkt": 0.24953,
+      "replay_2025_stats": {
+        "n_plays": 67,
+        "wins": 30,
+        "losses": 37,
+        "pushes": 0,
+        "win_rate": 0.4478,
+        "risked_usd": 6700.0,
+        "pnl_usd_base": -924.5,
+        "pnl_usd_slip1pct": -1033.64,
+        "pnl_usd_slip2pct": -1138.73,
+        "roi_base": -0.13799,
+        "roi_slip1pct": -0.15427,
+        "roi_slip2pct": -0.16996,
+        "se_roi": 0.11789,
+        "roi_ci95_low": -0.37348,
+        "roi_ci95_high": 0.07924,
+        "max_drawdown_u": 13.71,
+        "max_drawdown_usd": 1370.61,
+        "h1_roi": -0.30113,
+        "h2_roi": 0.02036,
+        "pos_months": 2,
+        "tot_months": 6,
+        "pos_months_frac": 0.3333,
+        "monthly": {
+          "2025-01": {
+            "n": 3,
+            "pnl_usd": -300.0,
+            "roi": -1.0
+          },
+          "2025-08": {
+            "n": 19,
+            "pnl_usd": -744.7,
+            "roi": -0.3919
+          },
+          "2025-09": {
+            "n": 23,
+            "pnl_usd": 210.08,
+            "roi": 0.0913
+          },
+          "2025-10": {
+            "n": 7,
+            "pnl_usd": -126.9,
+            "roi": -0.1813
+          },
+          "2025-11": {
+            "n": 8,
+            "pnl_usd": -218.61,
+            "roi": -0.2733
+          },
+          "2025-12": {
+            "n": 7,
+            "pnl_usd": 255.63,
+            "roi": 0.3652
+          }
+        },
+        "mean_est_ev": 0.05555,
+        "ll_model_selected": 0.71269,
+        "ll_mkt_selected": 0.69257,
+        "delta_ll_selected": 0.02013,
+        "brier_model_selected": 0.25965,
+        "brier_mkt_selected": 0.24971
+      },
+      "dlab_2025_windows": {}
+    }
+  ],
+  "frozen_candidates": [
+    {
+      "spec_hash": "d44a33ac3dfc1d68",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NBA",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_15",
+        "p_col": "p_fund_shrink_w15",
+        "min_ev": 0.05,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 49,
+        "pnl_usd_base": 3194.0,
+        "roi_base": 0.65184,
+        "roi_slip1pct": 0.52816,
+        "roi_ci95": [
+          -0.12341,
+          1.37864
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 40,
+        "pnl_usd_base": 1888.97,
+        "roi_base": 0.47224,
+        "roi_slip1pct": 0.39377,
+        "roi_slip2pct": 0.32463,
+        "roi_ci95": [
+          -0.2516,
+          1.33272
+        ],
+        "max_drawdown_u": 7.0,
+        "pos_months_frac": 0.8571,
+        "delta_ll_selected": -0.01268
+      }
+    },
+    {
+      "spec_hash": "a93f2fdaf027e780",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.07,
+        "side_filter": "HOME_ONLY",
+        "odds_band": "COINFLIP_1.75_2.2",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 37,
+        "pnl_usd_base": 389.58,
+        "roi_base": 0.10529,
+        "roi_slip1pct": 0.08619,
+        "roi_ci95": [
+          -0.16039,
+          0.39606
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 26,
+        "pnl_usd_base": 117.0,
+        "roi_base": 0.045,
+        "roi_slip1pct": 0.02654,
+        "roi_slip2pct": 0.00878,
+        "roi_ci95": [
+          -0.2973,
+          0.3775
+        ],
+        "max_drawdown_u": 4.6,
+        "pos_months_frac": 0.6,
+        "delta_ll_selected": -0.00127
+      }
+    },
+    {
+      "spec_hash": "6a6d978e03234278",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.03,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 35,
+        "pnl_usd_base": 1432.22,
+        "roi_base": 0.40921,
+        "roi_slip1pct": 0.38067,
+        "roi_ci95": [
+          0.07094,
+          0.73244
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 43,
+        "pnl_usd_base": 1000.39,
+        "roi_base": 0.23265,
+        "roi_slip1pct": 0.2078,
+        "roi_slip2pct": 0.18395,
+        "roi_ci95": [
+          -0.03943,
+          0.51895
+        ],
+        "max_drawdown_u": 3.23,
+        "pos_months_frac": 0.6,
+        "delta_ll_selected": -0.01872
+      }
+    },
+    {
+      "spec_hash": "d2aec9dd02847262",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_08",
+        "p_col": "p_fund_shrink_w08",
+        "min_ev": 0.02,
+        "side_filter": "HOME_ONLY",
+        "odds_band": "MOD_DOG_2.0_3.5",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 45,
+        "pnl_usd_base": 2030.0,
+        "roi_base": 0.45111,
+        "roi_slip1pct": 0.41168,
+        "roi_ci95": [
+          0.09769,
+          0.82283
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 26,
+        "pnl_usd_base": 77.0,
+        "roi_base": 0.02962,
+        "roi_slip1pct": 0.0043,
+        "roi_slip2pct": -0.01976,
+        "roi_ci95": [
+          -0.43347,
+          0.52376
+        ],
+        "max_drawdown_u": 7.0,
+        "pos_months_frac": 0.6667,
+        "delta_ll_selected": -0.00298
+      }
+    },
+    {
+      "spec_hash": "37cc3f224a9b8c10",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_08",
+        "p_col": "p_fund_shrink_w08",
+        "min_ev": 0.02,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 41,
+        "pnl_usd_base": 868.48,
+        "roi_base": 0.21183,
+        "roi_slip1pct": 0.18908,
+        "roi_ci95": [
+          -0.02441,
+          0.47989
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 55,
+        "pnl_usd_base": 794.57,
+        "roi_base": 0.14447,
+        "roi_slip1pct": 0.12304,
+        "roi_slip2pct": 0.10239,
+        "roi_ci95": [
+          -0.07267,
+          0.3645
+        ],
+        "max_drawdown_u": 3.41,
+        "pos_months_frac": 0.75,
+        "delta_ll_selected": -0.00986
+      }
+    }
+  ]
+}

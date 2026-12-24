@@ -1,0 +1,380 @@
+{
+  "schema_version": "ag_v5_frozen_prospective_strategies_v1",
+  "agent": "antigravity",
+  "execution_mode": "PAPER_ONLY_DEC_011",
+  "live_trading_authorized": false,
+  "evidence_warning": "Selected on 2024 Dev and replayed on 2025 Historical Development Evidence. Must pass untouched prospective DEC-011 unseen games before any live consideration.",
+  "active_prospective_candidates": [
+    {
+      "spec_hash": "d44a33ac3dfc1d68",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NBA",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_15",
+        "p_col": "p_fund_shrink_w15",
+        "min_ev": 0.05,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 49,
+        "pnl_usd_base": 3194.0,
+        "roi_base": 0.65184,
+        "roi_slip1pct": 0.52816,
+        "roi_ci95": [
+          -0.12341,
+          1.37864
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 40,
+        "pnl_usd_base": 1888.97,
+        "roi_base": 0.47224,
+        "roi_slip1pct": 0.39377,
+        "roi_slip2pct": 0.32463,
+        "roi_ci95": [
+          -0.2516,
+          1.33272
+        ],
+        "max_drawdown_u": 7.0,
+        "pos_months_frac": 0.8571,
+        "delta_ll_selected": -0.01268
+      }
+    },
+    {
+      "spec_hash": "a93f2fdaf027e780",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_RESID_LINEAR",
+        "p_col": "p_resid_linear",
+        "min_ev": 0.07,
+        "side_filter": "HOME_ONLY",
+        "odds_band": "COINFLIP_1.75_2.2",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 37,
+        "pnl_usd_base": 389.58,
+        "roi_base": 0.10529,
+        "roi_slip1pct": 0.08619,
+        "roi_ci95": [
+          -0.16039,
+          0.39606
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 26,
+        "pnl_usd_base": 117.0,
+        "roi_base": 0.045,
+        "roi_slip1pct": 0.02654,
+        "roi_slip2pct": 0.00878,
+        "roi_ci95": [
+          -0.2973,
+          0.3775
+        ],
+        "max_drawdown_u": 4.6,
+        "pos_months_frac": 0.6,
+        "delta_ll_selected": -0.00127
+      }
+    },
+    {
+      "spec_hash": "6a6d978e03234278",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_CLOSE_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NHL",
+        "window": "SPORTSBOOK_CLOSE_SIM",
+        "market": "TOTAL",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_25",
+        "p_col": "p_fund_shrink_w25",
+        "min_ev": 0.03,
+        "side_filter": "BOTH",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 35,
+        "pnl_usd_base": 1432.22,
+        "roi_base": 0.40921,
+        "roi_slip1pct": 0.38067,
+        "roi_ci95": [
+          0.07094,
+          0.73244
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 43,
+        "pnl_usd_base": 1000.39,
+        "roi_base": 0.23265,
+        "roi_slip1pct": 0.2078,
+        "roi_slip2pct": 0.18395,
+        "roi_ci95": [
+          -0.03943,
+          0.51895
+        ],
+        "max_drawdown_u": 3.23,
+        "pos_months_frac": 0.6,
+        "delta_ll_selected": -0.01872
+      }
+    },
+    {
+      "spec_hash": "d2aec9dd02847262",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "ML",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_08",
+        "p_col": "p_fund_shrink_w08",
+        "min_ev": 0.02,
+        "side_filter": "HOME_ONLY",
+        "odds_band": "MOD_DOG_2.0_3.5",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 45,
+        "pnl_usd_base": 2030.0,
+        "roi_base": 0.45111,
+        "roi_slip1pct": 0.41168,
+        "roi_ci95": [
+          0.09769,
+          0.82283
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 26,
+        "pnl_usd_base": 77.0,
+        "roi_base": 0.02962,
+        "roi_slip1pct": 0.0043,
+        "roi_slip2pct": -0.01976,
+        "roi_ci95": [
+          -0.43347,
+          0.52376
+        ],
+        "max_drawdown_u": 7.0,
+        "pos_months_frac": 0.6667,
+        "delta_ll_selected": -0.00298
+      }
+    },
+    {
+      "spec_hash": "37cc3f224a9b8c10",
+      "status": "PROSPECTIVE_CANDIDATE",
+      "quote_timing_provenance": "DATE_ONLY_OPEN_SIM",
+      "evidence_classification": "HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY",
+      "rule": {
+        "sport": "NCAAB",
+        "window": "SPORTSBOOK_OPEN_SIM",
+        "market": "SPREAD",
+        "wave": 1,
+        "model_family": "V5_FUND_SHRINK_08",
+        "p_col": "p_fund_shrink_w08",
+        "min_ev": 0.02,
+        "side_filter": "AWAY_ONLY",
+        "odds_band": "ALL",
+        "max_ev_cap": null,
+        "uses_opening_odds_input": false
+      },
+      "dev_2024": {
+        "n_plays": 41,
+        "pnl_usd_base": 868.48,
+        "roi_base": 0.21183,
+        "roi_slip1pct": 0.18908,
+        "roi_ci95": [
+          -0.02441,
+          0.47989
+        ]
+      },
+      "replay_2025": {
+        "n_plays": 55,
+        "pnl_usd_base": 794.57,
+        "roi_base": 0.14447,
+        "roi_slip1pct": 0.12304,
+        "roi_slip2pct": 0.10239,
+        "roi_ci95": [
+          -0.07267,
+          0.3645
+        ],
+        "max_drawdown_u": 3.41,
+        "pos_months_frac": 0.75,
+        "delta_ll_selected": -0.00986
+      }
+    }
+  ],
+  "explicit_abstain_markets": [
+    {
+      "sport": "NFL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "ML",
+      "status": "ABSTAIN_2024_NO_EDGE",
+      "reason": "Zero strategies passed pre-registered 2024 Dev Gate after Wave-1 & Wave-2 rebuilds -> 0 plays"
+    },
+    {
+      "sport": "NFL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "LOW_SAMPLE_2025(N=9<15) -> ABSTAIN"
+    },
+    {
+      "sport": "NFL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.12562) -> ABSTAIN"
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "LOW_SAMPLE_2025(N=3<25) -> ABSTAIN"
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.22983) -> ABSTAIN"
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "UNSTABLE_2025_MONTHS(0.4286) -> ABSTAIN"
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "UNSTABLE_2025_MONTHS(0.4286) -> ABSTAIN"
+    },
+    {
+      "sport": "NBA",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.36275) -> ABSTAIN"
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.49717) -> ABSTAIN"
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.14761) -> ABSTAIN"
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "LOW_SAMPLE_2025(N=10<25) -> ABSTAIN"
+    },
+    {
+      "sport": "NHL",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.20116) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "FAILS_1PCT_SLIPPAGE_2025(-0.01026) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "FAILS_1PCT_SLIPPAGE_2025(-0.00549) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.14363) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAB",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "FAILS_1PCT_SLIPPAGE_2025(-0.00994) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.16475) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.03215) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_OPEN_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.23176) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "ML",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "FAILS_1PCT_SLIPPAGE_2025(-0.02076) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "SPREAD",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.0642) -> ABSTAIN"
+    },
+    {
+      "sport": "NCAAF",
+      "window": "SPORTSBOOK_CLOSE_SIM",
+      "market": "TOTAL",
+      "status": "FAILED_2025_REPLAY",
+      "reason": "NEGATIVE_2025_ROI(-0.13799) -> ABSTAIN"
+    }
+  ]
+}

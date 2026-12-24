@@ -151,7 +151,7 @@ class TestPregameLiveFeeds(unittest.TestCase):
                 )
                 self.assertTrue(arc["ok"])
                 self.assertEqual(arc["fetched"], 1)
-                self.assertTrue((snap_dir / "kenpom_2026-12-01.csv").exists())
+                self.assertTrue((snap_dir / "kenpom_pit_2026-12-01.csv").exists())
 
     def test_ncaaf_bowl_optout_parser_and_override_swing(self) -> None:
         from betting_analyst.pregame_intel import _parse_covers_bowl_optouts_html

@@ -447,14 +447,14 @@ def _assemble_live_feature_row(
 
 
 def _latest_kenpom_pit(tracker: DatasetAccessTracker, today_iso: str) -> Tuple[Optional[str], Dict[str, Tuple[float, float, float, float]]]:
+    from betting_analyst.kenpom_api import FORBIDDEN_ARCHIVE_LEAKAGE_FIELDS, iter_kenpom_pit_csv_files
+
     arch_dir = pathlib.Path("/opt/quant-lab-v2/data/kenpom_official/archive_pit")
     if not arch_dir.exists():
         return None, {}
-    cands: List[Tuple[str, pathlib.Path]] = []
-    for p in sorted(arch_dir.glob("kenpom_pit_*.csv")):
-        d_str = p.stem.replace("kenpom_pit_", "")
-        if len(d_str) == 10 and d_str < today_iso:
-            cands.append((d_str, p))
+    cands: List[Tuple[str, pathlib.Path]] = [
+        (d_str, p) for d_str, p in iter_kenpom_pit_csv_files(arch_dir) if d_str < today_iso
+    ]
     if not cands:
         return None, {}
     arch_date, latest = cands[-1]
@@ -462,6 +462,9 @@ def _latest_kenpom_pit(tracker: DatasetAccessTracker, today_iso: str) -> Tuple[O
         latest, store="kenpom_official_pit", release_id=f"kenpom_pit_{arch_date}",
         data_class="EXTERNAL_RATING_PIT", sport="NCAAB", source="official_kenpom_pit", season=arch_date[:4],
     )
+    bad = set(kdf.columns).intersection(FORBIDDEN_ARCHIVE_LEAKAGE_FIELDS)
+    if bad:
+        raise ValueError(f"KenPom PIT leakage detected in {latest.name}: {sorted(bad)}")
     tmap: Dict[str, Tuple[float, float, float, float]] = {}
     for _, r in kdf.iterrows():
         nm = str(r.get("Team") or r.get("TeamName") or "").strip().lower()

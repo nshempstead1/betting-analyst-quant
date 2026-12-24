@@ -1,39 +1,69 @@
 {
   "rebuild_2025_2026": {
     "assignment_id": "REBUILD-2526-01-AG",
-    "dispatch_status": "ACKNOWLEDGED_RUNNING",
+    "dispatch_status": "EVALUATED_AWAITING_PEERS",
     "acknowledged_utc": "2026-12-24T17:35:00Z",
+    "completed_utc": "2026-12-24T18:42:00Z",
     "control_sha_read": "abcf06dc7fc665a20abc3c2a149cf94ef5b55678",
     "research_branch": "research/project-control",
-    "code_sha": "abcf06dc7fc665a20abc3c2a149cf94ef5b55678",
     "contract": "control/REBUILD_2025_2026.md",
     "server_checklist": "control/REBUILD_2526_SERVER.md",
     "odds_budget_doc": "control/ODDS_API_2025_2026.md",
     "issue": "https://github.com/nshempstead1/betting-analyst-quant/issues/23",
     "verified_releases": {
       "raw_warehouse": "raw_v2_20261224T123054Z_622015",
-      "discovery_lab": "dlab_v2_20261224T001533Z_899705",
-      "kenpom_pit_archive": "381 files in /opt/quant-lab-v2/data/kenpom_official/archive_pit/ (filename split kenpom_YYYY-MM-DD.csv vs kenpom_pit_YYYY-MM-DD.csv + Jan-Apr 2025 gap under immediate remediation)",
-      "odds_api_quota_checked_utc": "2026-12-24T17:34:00Z (Starter 500: 1 credit remaining, 499 used; 0 paid calls)"
+      "discovery_lab": "dlab_v2_20261224T001533Z_899705 (32 datasets, 836,190 rows reconciled)",
+      "dlab_price_only_2025": {
+        "rows": 4864,
+        "provider_only_rows": 4864,
+        "sha256": "258a3830f20907dd346f67b527a9f070f8692c8aed39ab0e02ce8ceb0d95690f"
+      },
+      "dlab_price_only_2026": {
+        "as_of_utc": "2026-12-21T23:59:59Z",
+        "rows": 4761,
+        "provider_only_rows": 4761,
+        "sha256": "bbfbb40a6175f05b0c46f85df3506e18320f7799d7eafecf23e4241580746f76"
+      },
+      "kenpom_pit_archive": "340 canonical daily kenpom_pit_YYYY-MM-DD.csv dates (2024-11-04..2026-12-23, 151 newly backfilled 2024-25 dates, 0/340 retro columns) + 2026-12-24 prospective advanced snapshot (8 endpoints); live daily_inference verified resolving kenpom_pit_2026-12-23.csv (365 teams)",
+      "odds_api_quota_checked_utc": "2026-12-24T17:34:00Z (Starter 500: 1 credit remaining, 499 used; 0 paid calls; 0 purchases made)"
     },
     "stage_status": {
       "ACKNOWLEDGED": "2026-12-24T17:35:00Z",
       "RUNNING": "2026-12-24T17:35:00Z",
-      "TRAINED": "PENDING",
-      "EVALUATED": "PENDING",
-      "LIVE_INFERENCE": "NOT_STARTED"
+      "TRAINED": "2026-12-24T18:41:13Z",
+      "EVALUATED": "2026-12-24T18:42:00Z",
+      "LIVE_INFERENCE": "NOT_STARTED (V6 kept research-offline pending prospective approval; V4.0/V4.1 & DEC-011 continue uninterrupted)"
     },
-    "first_action": "Fetched research/project-control @ abcf06dc, audited live server releases & Odds API quota (0 credits spent via /v4/sports), mirroring control snapshot to peer handoff paths, deploying & testing dlab_bridge patch in isolated server checkout, reconciling Discovery Lab 836,190-row release, auditing/backfilling KenPom PIT archives, building raw Odds API warehouse + actual 2025-2026 schedule budget, and launching Antigravity V6 independent 2025+2026 rebuild.",
+    "reports_published": [
+      "control/evaluations/DISCOVERY_LAB_836K_RECONCILIATION.md",
+      "control/evaluations/KENPOM_INVENTORY_AND_BACKFILL_REPORT.md",
+      "control/evaluations/ODDS_API_INTEGRATION_AND_BUDGET_REPORT.md",
+      "control/evaluations/ANTIGRAVITY_V6_2025_2026_REBUILD_REPORT.md",
+      "control/DATA_UTILIZATION_MATRIX.md",
+      "control/DATA_UTILIZATION_MATRIX.json"
+    ],
+    "v6_receipt_summary": {
+      "model_version": "antigravity_v6.0",
+      "files_consumed": 1270,
+      "raw_rows_processed": 33007083,
+      "games_2025": 10318,
+      "games_2026": 9967,
+      "extraction_cutoff_date": "2026-12-21",
+      "paired_kenpom_pit_delta_ll_2025": -0.00657,
+      "paired_kenpom_pit_delta_ll_2026": -0.00552,
+      "experiment_registry_rows_appended": 65
+    },
     "blockers": [
-      "BLK-ODDS-QUOTA-STARTER: The Odds API Starter key has only 1 remaining credit (499/500 used); historical prices require a paid plan ($119/mo 5M recommended only after schedule-budget verification & explicit owner purchase approval).",
+      "BLK-DLAB-NHL-V5-ID: Controlled V5 Discovery Lab diagnostic matched 4,267/4,864 rows across NFL/NBA/NCAAB/NCAAF (DESCRIPTIVE_ONLY, 0 independently observed), while NHL hit NO_MATCHED_EVENTS (591/591 UNMATCHED_ID due to MoneyPuck vs NHL numeric game_id mismatch in V5).",
+      "BLK-ODDS-QUOTA-STARTER: The Odds API Starter key has only 1 remaining credit (499/500 used); shared raw warehouse module tested on fixtures (9/9 PASS) with exact 2yr budget = 760,380 credits (named_7_books_4h) -> $119 1-month 5M plan recommended ONLY if owner authorizes purchase.",
       "BLK-PEER-CLAUDE-PICKUP: WAITING_FOR_OWNER — Claude Code remote UI session on seeker-02 idle; REBUILD-2526-01-CC mirrored to /opt/quant-lab-v2/workspaces/claude/PROJECT_CONTROL_CONTRACT/.",
-      "BLK-PEER-CODEX-PICKUP: WAITING_FOR_OWNER — Codex app-server session on seeker-02 idle; REBUILD-2526-01-CX mirrored to /opt/quant-lab-v2/control/."
+      "BLK-PEER-CODEX-PICKUP: WAITING_FOR_OWNER — Codex app-server session on seeker-02 idle (Issue #24 has 0 peer comments); REBUILD-2526-01-CX mirrored to /opt/quant-lab-v2/control/."
     ]
   },
   "agent": "antigravity",
-  "role": "Lead Data Engineer, Independent Model Developer (V4), Evaluator & Coordinator",
-  "updated_utc": "2026-12-24T03:01:30Z",
-  "status": "ACTIVE_DEC_027_V5_COMPLETE_AWAITING_PEERS_AND_PROSPECTIVE",
+  "role": "Lead Data Engineer, Independent Model Developer (V4/V5/V6), Evaluator & Coordinator",
+  "updated_utc": "2026-12-24T18:42:00Z",
+  "status": "ACTIVE_DEC_028_REBUILD_2526_AG_EVALUATED_AWAITING_PEERS",
   "active_branches": [
     "audit/independent-verification-2026-12-22",
     "research/project-control"

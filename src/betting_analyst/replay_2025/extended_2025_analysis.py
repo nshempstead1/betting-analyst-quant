@@ -309,7 +309,10 @@ def compute_78m_warehouse_accounting() -> Dict[str, Any]:
     """Exact row-for-row accounting of the 78M+ raw warehouse + external licensed stores."""
     rw = json.loads(RW_MANIFEST.read_text(encoding="utf-8"))
     dlab = json.loads(DLAB_MANIFEST.read_text(encoding="utf-8"))
-    kp_files = sorted(KP_DIR.glob("kenpom_pit_*.csv")) if KP_DIR.exists() else []
+    from betting_analyst.kenpom_api import iter_kenpom_pit_csv_files
+
+    kp_pairs = iter_kenpom_pit_csv_files(KP_DIR) if KP_DIR.exists() else []
+    kp_files = [p for _, p in kp_pairs]
     kp_rows = sum(max(0, sum(1 for _ in f.open()) - 1) for f in kp_files)
 
     # Group raw_warehouse datasets by (sport, table, source, data_class)

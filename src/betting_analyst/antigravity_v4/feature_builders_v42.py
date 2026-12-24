@@ -52,15 +52,14 @@ from betting_analyst.utilization_receipts import DatasetAccessTracker
 
 
 def _load_kenpom_pit_all_csv(tracker: DatasetAccessTracker) -> Dict[str, Dict[str, Tuple[float, float, float, float]]]:
-    """Fixed KenPom PIT loader matching both `kenpom_pit_YYYY-MM-DD.csv` AND `kenpom_YYYY-MM-DD.csv`."""
+    """Fixed KenPom PIT loader matching both `kenpom_pit_YYYY-MM-DD.csv` AND `kenpom_YYYY-MM-DD.csv` (deduped by date)."""
+    from betting_analyst.kenpom_api import iter_kenpom_pit_csv_files
+
     arch_dir = KP_ROOT / "archive_pit"
     if not arch_dir.exists():
         return {}
     by_date: Dict[str, Dict[str, Tuple[float, float, float, float]]] = {}
-    for cf in sorted(arch_dir.glob("kenpom_*.csv")):
-        d_str = cf.stem.replace("kenpom_pit_", "").replace("kenpom_", "")
-        if len(d_str) != 10 or d_str[4] != "-":
-            continue
+    for d_str, cf in iter_kenpom_pit_csv_files(arch_dir):
         kdf = tracker.read_csv(
             cf, store="kenpom_official_pit", release_id=f"kenpom_pit_{d_str}",
             data_class="EXTERNAL_RATING_PIT", sport="NCAAB", source="official_kenpom_pit", season=d_str[:4],

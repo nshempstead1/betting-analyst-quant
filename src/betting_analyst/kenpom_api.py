@@ -414,6 +414,32 @@ def sync_kenpom_api(
     }
 
 
+def iter_kenpom_pit_csv_files(archive_dir: str | Path) -> list[tuple[str, Path]]:
+    """Return sorted `(YYYY-MM-DD, Path)` pairs for PIT KenPom CSVs, deduplicated by date.
+
+    Accepts both canonical `kenpom_pit_YYYY-MM-DD.csv` and legacy `kenpom_YYYY-MM-DD.csv`,
+    preferring `kenpom_pit_YYYY-MM-DD.csv` when both exist for the same date.
+    """
+    ad = Path(archive_dir)
+    if not ad.exists():
+        return []
+    by_date: dict[str, Path] = {}
+    # First pass: legacy kenpom_YYYY-MM-DD.csv
+    for cf in sorted(ad.glob("kenpom_*.csv")):
+        stem = cf.stem
+        if stem.startswith("kenpom_pit_"):
+            continue
+        d_str = stem.replace("kenpom_", "")
+        if len(d_str) == 10 and d_str[4] == "-" and d_str[7] == "-":
+            by_date[d_str] = cf
+    # Second pass: canonical kenpom_pit_YYYY-MM-DD.csv overrides legacy for same date
+    for cf in sorted(ad.glob("kenpom_pit_*.csv")):
+        d_str = cf.stem.replace("kenpom_pit_", "")
+        if len(d_str) == 10 and d_str[4] == "-" and d_str[7] == "-":
+            by_date[d_str] = cf
+    return sorted(by_date.items(), key=lambda kv: kv[0])
+
+
 def backfill_kenpom_archive(
     *,
     dates: Sequence[str],
@@ -425,8 +451,9 @@ def backfill_kenpom_archive(
 ) -> dict[str, Any]:
     """Pull strictly sanitized historical point-in-time KenPom archive snapshots (`endpoint=archive`).
 
-    Every saved JSON & CSV strips all 13 forbidden retrospective/end-of-season fields so future
-    season outcomes can NEVER contaminate historical feature pipelines.
+    Every saved JSON (`archive_YYYY-MM-DD.json`) & canonical CSV (`kenpom_pit_YYYY-MM-DD.csv`)
+    strips all 13 forbidden retrospective/end-of-season fields so future season outcomes can
+    NEVER contaminate historical feature pipelines.
     """
     key = (api_key if api_key is not None else os.environ.get("KENPOM_API_KEY", "")).strip()
     if not key:
@@ -436,6 +463,7 @@ def backfill_kenpom_archive(
     snap_dir.mkdir(parents=True, exist_ok=True)
     fetched = 0
     skipped_existing = 0
+    normalized_existing = 0
     preseason_saved: list[int] = []
     errors: list[str] = []
 
@@ -459,10 +487,20 @@ def backfill_kenpom_archive(
     for d_str in dates:
         day = str(d_str).strip()[:10]
         target_json = snap_dir / f"archive_{day}.json"
-        target_csv = snap_dir / f"kenpom_{day}.csv"
+        target_csv = snap_dir / f"kenpom_pit_{day}.csv"
         if target_json.exists() and target_json.stat().st_size > 1000 and target_csv.exists():
             skipped_existing += 1
             continue
+        if target_json.exists() and target_json.stat().st_size > 1000 and not target_csv.exists():
+            try:
+                existing_clean = json.loads(target_json.read_text(encoding="utf-8"))
+                assert_no_kenpom_leakage(existing_clean)
+                norm_rows = normalize_kenpom_ratings_rows(existing_clean, is_archive=True)
+                write_kenpom_csv(norm_rows, target_csv, include_archive_meta=True)
+                normalized_existing += 1
+                continue
+            except Exception:
+                pass
         try:
             raw = _request_kenpom_endpoint(api_key=key, endpoint="archive", params={"d": day}, base_url=base_url)
             clean = sanitize_archive_rows(raw)
@@ -482,12 +520,98 @@ def backfill_kenpom_archive(
     return {
         "ok": len(errors) == 0,
         "provenance": PROVENANCE_OFFICIAL_KENPOM_API,
+        "canonical_csv_pattern": "kenpom_pit_YYYY-MM-DD.csv",
         "retrospective_fields_stripped": sorted(FORBIDDEN_ARCHIVE_LEAKAGE_FIELDS),
         "fetched": fetched,
         "skipped_existing": skipped_existing,
+        "normalized_existing": normalized_existing,
         "preseason_saved": preseason_saved,
         "errors": errors,
     }
+
+
+def archive_kenpom_prospective_advanced(
+    *,
+    api_key: str | None = None,
+    prospective_root: Path = DEFAULT_PRIVATE_RESEARCH_KENPOM_DIR / "prospective_snapshots",
+    season: int | None = None,
+    date_utc: str | None = None,
+    base_url: str = DEFAULT_KENPOM_API_BASE,
+    pause_s: float = 0.35,
+) -> dict[str, Any]:
+    """Timestamped prospective-only archiving of KenPom advanced endpoints.
+
+    Stores snapshots under `<prospective_root>/YYYY-MM-DD/<endpoint>.json` with explicit
+    `captured_utc` metadata and `PROSPECTIVE_ONLY_NO_HISTORICAL_BACKFILL` classification so
+    current-season advanced stats can NEVER leak into earlier historical games.
+    """
+    key = (api_key if api_key is not None else os.environ.get("KENPOM_API_KEY", "")).strip()
+    if not key:
+        return {"ok": False, "skipped": True, "reason": "KENPOM_API_KEY not configured"}
+
+    now = _utc_now()
+    y = int(season or current_ncaab_season(now))
+    day = (date_utc or now.strftime("%Y-%m-%d"))[:10]
+    day_dir = Path(prospective_root) / day
+    day_dir.mkdir(parents=True, exist_ok=True)
+
+    endpoints: tuple[tuple[str, dict[str, Any]], ...] = (
+        ("ratings", {"y": y}),
+        ("four-factors", {"y": y}),
+        ("pointdist", {"y": y}),
+        ("height", {"y": y}),
+        ("misc-stats", {"y": y}),
+        ("conf-ratings", {"y": y}),
+        ("fanmatch", {"d": day}),
+        ("teams", {"y": y}),
+        ("conferences", {"y": y}),
+    )
+    saved: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for ep, params in endpoints:
+        try:
+            payload = _request_kenpom_endpoint(api_key=key, endpoint=ep, params=params, base_url=base_url)
+            captured = _utc_iso()
+            rows = payload if isinstance(payload, list) else (payload.get("data", []) if isinstance(payload, dict) else [])
+            data_through = rows[0].get("DataThrough") if rows and isinstance(rows[0], Mapping) else None
+            envelope = {
+                "endpoint": ep,
+                "params": params,
+                "season": y,
+                "snapshot_date_utc": day,
+                "captured_utc": captured,
+                "data_through": data_through,
+                "provenance": PROVENANCE_OFFICIAL_KENPOM_API,
+                "usage_policy": "PROSPECTIVE_ONLY_NEVER_APPLY_RETROSPECTIVELY",
+                "row_count": len(rows) if isinstance(rows, list) else 0,
+                "data": payload,
+            }
+            out_file = day_dir / f"{ep}.json"
+            tmp = out_file.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+            tmp.replace(out_file)
+            saved[ep] = {
+                "rows": envelope["row_count"],
+                "data_through": data_through,
+                "captured_utc": captured,
+                "sha256": hashlib.sha256(out_file.read_bytes()).hexdigest(),
+            }
+        except Exception as exc:
+            errors.append(f"{ep}: {exc}")
+        if pause_s > 0:
+            time.sleep(pause_s)
+
+    manifest = {
+        "snapshot_date_utc": day,
+        "season": y,
+        "captured_utc": _utc_iso(),
+        "provenance": PROVENANCE_OFFICIAL_KENPOM_API,
+        "usage_policy": "PROSPECTIVE_ONLY_NEVER_APPLY_RETROSPECTIVELY",
+        "endpoints": saved,
+        "errors": errors,
+    }
+    (day_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return {"ok": len(errors) == 0, **manifest}
 
 
 class PointInTimeKenPomStore:
@@ -692,10 +816,18 @@ def main() -> None:
     ap.add_argument("--no-advanced", action="store_true", help="Skip four-factors/pointdist/height/misc/fanmatch")
     ap.add_argument("--archive-dates", nargs="*", default=None, help="Historical YYYY-MM-DD archive dates to pull")
     ap.add_argument("--preseason-seasons", nargs="*", type=int, default=(), help="Preseason archive seasons to pull")
+    ap.add_argument("--prospective-advanced", action="store_true", help="Archive current-season advanced endpoints prospectively only")
+    ap.add_argument("--prospective-root", type=Path, default=DEFAULT_PRIVATE_RESEARCH_KENPOM_DIR / "prospective_snapshots")
     ap.add_argument("--snapshots-dir", type=Path, default=DEFAULT_PRIVATE_RESEARCH_KENPOM_DIR / "archive_pit")
     args = ap.parse_args()
 
-    if args.archive_dates or args.preseason_seasons:
+    if args.prospective_advanced:
+        res = archive_kenpom_prospective_advanced(
+            season=args.season,
+            prospective_root=args.prospective_root,
+        )
+        print(json.dumps(res, indent=2))
+    elif args.archive_dates or args.preseason_seasons:
         res = backfill_kenpom_archive(
             dates=args.archive_dates or [],
             preseason_seasons=args.preseason_seasons,

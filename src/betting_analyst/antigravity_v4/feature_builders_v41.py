@@ -63,19 +63,18 @@ NFL_STATUS_WEIGHTS: Dict[str, float] = {
 
 
 def _load_kenpom_pit_csv_lookup(tracker: DatasetAccessTracker) -> Dict[str, Dict[str, Tuple[float, float, float, float]]]:
-    """Load strictly prior-day Official KenPom PIT CSV snapshots (`kenpom_pit_YYYY-MM-DD.csv`).
+    """Load strictly prior-day Official KenPom PIT CSV snapshots (`kenpom_pit_YYYY-MM-DD.csv` or `kenpom_YYYY-MM-DD.csv`).
 
     Verifies ZERO of the 13 forbidden retrospective columns are present.
     Returns `{archive_date: {team_lower: (AdjEM, AdjO, AdjD, AdjT)}}`.
     """
+    from betting_analyst.kenpom_api import iter_kenpom_pit_csv_files
+
     arch_dir = KP_ROOT / "archive_pit"
     if not arch_dir.exists():
         return {}
     by_date: Dict[str, Dict[str, Tuple[float, float, float, float]]] = {}
-    for cf in sorted(arch_dir.glob("kenpom_pit_*.csv")):
-        d_str = cf.stem.replace("kenpom_pit_", "")
-        if len(d_str) != 10:
-            continue
+    for d_str, cf in iter_kenpom_pit_csv_files(arch_dir):
         kdf = tracker.read_csv(
             cf,
             store="kenpom_official_pit",

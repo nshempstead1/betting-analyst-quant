@@ -2178,7 +2178,7 @@ DASHBOARD_HTML = """<!doctype html>
   #mp-notice {padding:10px 12px;margin-top:12px;border:1px solid #926c31;background:#30271a;color:#ffdf9e;border-radius:10px}
   .mp-controls {flex-wrap:wrap}
   .mp-controls select {min-width:0;flex:1 1 118px;font-size:14px}
-  .mp-controls #mp-version {flex:2 1 226px}
+  .mp-controls #mp-version {flex:1 1 120px}
   .mp-controls select,#tab-picks button {min-height:42px}
   #tab-picks button {font-weight:600;border-radius:9px}
   .mp-switch {background:var(--sheet);border:1px solid var(--rule);padding:3px;gap:2px;border-radius:11px}
@@ -2422,6 +2422,22 @@ DASHBOARD_HTML = """<!doctype html>
   #mp-tabs {display:flex;gap:4px;flex-wrap:wrap}
   #mp-tabs button {flex:1 1 auto;min-width:0;padding:0 10px}
   #mp-tabs button:first-child {flex:0 1 68px}
+  #mp-day-bar {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  #mp-day-bar label {display:flex;align-items:center;gap:10px;color:var(--soft);font-size:13px}
+  #mp-date,#mp-future {color-scheme:dark;color:var(--ink);background:var(--sheet);border:1px solid var(--rule);min-width:0;min-height:42px;padding:6px 10px;border-radius:10px;font:inherit}
+  #mp-future {min-width:173px;font-size:16px;max-width:100%;text-overflow:ellipsis}
+  #mp-list .mp-day-heading {margin:0;padding:11px 16px;color:var(--mint);font-size:14px;background:#182b39}
+  @media(max-width:660px){
+    #mp-days {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+    #mp-days button {padding:0 2px}
+    #mp-future {width:60%;min-width:0;max-width:220px}
+    #mp-day-bar label {width:100%;justify-content:space-between}
+    #mp-date {width:62%;min-width:174px;max-width:200px}
+  }
+  @media(max-width:360px){
+    #mp-day-bar #mp-future-label {display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+    #mp-future {width:100%;max-width:none}
+  }
   #mp-desk [onclick^="quickPickTop"],#mp-desk #lad-m-prop,#mp-slip-open,#mp-slip-close {display:none}
   #mp-desk #mp-feedback {position:sticky;top:70px;z-index:4;color:#ffe2aa;background:#31281d;border:1px solid #735b37;border-radius:10px;padding:12px}
   #mp-list .mp-bet {background:var(--mint);color:#06281f;min-width:78px;border:0;padding:6px 10px}
@@ -2580,19 +2596,26 @@ DASHBOARD_HTML = """<!doctype html>
         <button type="button" data-agent="combined" aria-pressed="false">Combined</button>
       </div>
       <div class="mp-muted" id="mp-method" hidden></div>
+      <div id="mp-day-bar">
+        <div id="mp-days" class="mp-switch" role="group" aria-label="Game day in Eastern time">
+          <button type="button" data-day="today" aria-pressed="true">Today</button>
+          <button type="button" data-day="tomorrow" aria-pressed="false">Tomorrow</button>
+          <button type="button" data-day="all" id="mp-every" aria-pressed="false">All upcoming</button>
+        </div>
+        <label id="mp-future-label" for="mp-future">Future dates (ET)
+          <select id="mp-future"><option value="">All upcoming</option></select>
+        </label>
+        <label id="mp-date-label" for="mp-date" hidden>Game day (ET)<input type="date" id="mp-date"></label>
+      </div>
       <div id="mp-controls" class="mp-controls">
         <select aria-label="Model group" id="mp-group">
           <option value="current">Current models</option><option value="history">Earlier versions</option>
-        </select>
-        <select aria-label="Time window" id="mp-window">
-          <option value="0">All dates</option><option value="1">Last 24 hours</option>
-          <option value="7">Last 7 days</option><option value="30">Last 30 days</option>
         </select>
         <select aria-label="Agent" id="mp-agent"><option value="">All agents</option></select>
         <select aria-label="Sport" id="mp-sport"><option value="">All sports</option></select>
         <select aria-label="Market" id="mp-market"><option value="">All markets</option></select>
         <select aria-label="Model version" id="mp-version"><option value="">All versions</option></select>
-        <select aria-label="Sort plays" id="mp-sort"><option value="edge">Highest edge</option><option value="start">Game time</option></select>
+        <select aria-label="Sort plays" id="mp-sort"><option value="day">Day, then edge</option><option value="edge">Highest edge</option><option value="start">Game time</option></select>
       </div>
       <div class="mp-stats" id="mp-stats" aria-label="Record for selected filters"></div>
       <details id="mp-models">
@@ -3959,6 +3982,52 @@ const modelBoard = (() => {
     timeZone:'America/New_York', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'
   });
   const when = t => Number.isFinite(Date.parse(t)) ? clock.format(Date.parse(t)) + ' ET' : '—';
+  const calendar = new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit'
+  });
+  const heading = new Intl.DateTimeFormat('en-US', {
+    timeZone:'UTC', weekday:'short', month:'short', day:'numeric', year:'numeric'
+  });
+  function easternDay(ms) {
+    if (!Number.isFinite(ms)) return '';
+    const parts = Object.fromEntries(calendar.formatToParts(ms).map(p=>[p.type,p.value]));
+    return parts.year+'-'+parts.month+'-'+parts.day;
+  }
+  // Advance the Eastern calendar date, even when the local day is 23 or 25 hours long.
+  function selectedDay(now) {
+    if (dayMode==='all') return '';
+    if (dayMode==='today') return easternDay(now);
+    if (dayMode!=='tomorrow') return dayMode;
+    const next = new Date(easternDay(now)+'T00:00:00Z');
+    next.setUTCDate(next.getUTCDate()+1);
+    return next.toISOString().slice(0,10);
+  }
+  const dayLabel = key => key ? heading.format(new Date(key+'T00:00:00Z'))+' ET' : 'Game date unavailable';
+  // Build the menu before the day filter and pagination. Only remaining games belong here.
+  function futureDates(scope,gameDay,day,now) {
+    const picker=el('future');
+    const keys=[...new Set(scope.filter(p=>upcoming(p,now)).map(gameDay).filter(Boolean))].sort();
+    const signature=JSON.stringify([day,keys]);
+    if (picker.dataset.signature===signature) {
+      picker.value=day;
+      return;
+    }
+    const options=[new Option('All upcoming','')];
+    for (const key of keys) options.push(new Option(heading.format(new Date(key+'T00:00:00Z')),key));
+    // Keep an empty selection explicit if the sport changes or the last game starts.
+    if (day && !keys.includes(day)) {
+      const empty=new Option('No games left',day);
+      empty.disabled=true;
+      options.unshift(empty);
+    }
+    picker.replaceChildren(...options);
+    picker.dataset.signature=signature;
+    picker.value=day;
+  }
+  function initialView() {
+    const now=Date.now(), day=selectedDay(now);
+    return day && day<easternDay(now) && el('agent').value!=='combined' ? 'all' : 'upcoming';
+  }
   const agent = v => ({antigravity:'Antigravity',claude:'Claude',codex:'Codex',combined:'Combined'})[v] || v;
   const identity = p => JSON.stringify([p.provider || p.agent, p.sport, p.model_version]);
   const graded = p => ['WON','LOST','PUSH','VOID'].includes(p.current_status);
@@ -3971,7 +4040,7 @@ const modelBoard = (() => {
   const units = n => fmt(n,1,'u',2);
   const field = (label,value) => '<div><small>'+label+'</small>'+esc(value)+'</div>';
   const pageSize = 50;
-  let view = 'upcoming', limit = pageSize, data, failed = false;
+  let view = 'upcoming', dayMode = 'today', limit = pageSize, data, failed = false;
 
   const providers = ['antigravity','claude','codex'];
   const validSlug = s => typeof s==='string' && /^[a-z0-9][a-z0-9_.-]{3,199}$/i.test(s)
@@ -4241,14 +4310,21 @@ const modelBoard = (() => {
   function render() {
     if (!data) return;
     const history = el('group').value === 'history';
-    const now = Date.now(), days = Number(el('window').value);
+    const now = Date.now();
+    const day = selectedDay(now);
+    if (el('date').value!==day) el('date').value=day;
+    for (const b of el('days').querySelectorAll('[data-day]'))
+      b.setAttribute('aria-pressed',String(b.dataset.day===dayMode));
     const issued = ledger(data,history);
     const combined = !history && el('agent').value==='combined';
     const group = combined ? combine(issued,now) : issued.map(p=>priceRow(p,now));
     el('tabs').hidden=history;
     el('agent').hidden=!history;
     el('sort').hidden=view==='graded';
-    for (const key of ['stats','models','switch','version','window']) el(key).hidden=combined;
+    for (const key of ['stats','models','switch','version']) el(key).hidden=combined;
+    el('future-label').hidden=view!=='upcoming';
+    el('date-label').hidden=view==='upcoming';
+    el('every').textContent=view==='upcoming'?'All upcoming':'All days';
     for (const b of el('tabs').querySelectorAll('[data-agent]'))
       b.setAttribute('aria-pressed',String(b.dataset.agent===el('agent').value));
     const models = history ? [] : data.prospective_challengers;
@@ -4268,23 +4344,39 @@ const modelBoard = (() => {
       && (!el('sport').value || p.sport === el('sport').value);
     options('version','All versions',choices.filter(match).map(p=>p.model_version));
     const selected = p => match(p) && (!el('version').value || p.model_version === el('version').value);
-    const rows = group.filter(p => selected(p) && (!el('market').value || el('market').value === p.market)
-      && (combined || !days || Date.parse(p.issue_utc) >= now - days*86400000));
+    const byDay = view!=='graded' && el('sort').value==='day' && !day;
+    const gameDates = new Map();
+    function gameDay(p) {
+      const t=p.scheduled_start_utc;
+      if (!gameDates.has(t)) gameDates.set(t,easternDay(Date.parse(t)));
+      return gameDates.get(t);
+    }
+    const scope = group.filter(p => selected(p) && (!el('market').value || el('market').value === p.market));
+    if (view==='upcoming') futureDates(scope,gameDay,day,now);
+    const rows = day ? scope.filter(p=>gameDay(p)===day) : scope;
     const stats = summary(rows);
     const metrics = [['Issued',rows.length],['Exposures',stats.unique],['W–L–P–V',stats.record],
       ['Units',stats.pnl],['ROI',stats.roi],['Avg. CLV',stats.clv]];
     el('stats').innerHTML = metrics.map(([k,v]) => `<div><span class="mp-muted">${k}</span><strong>${v}</strong></div>`).join('');
     renderRoster(models.filter(selected),rows,history);
     const display = rows.filter(p => view === 'all' || (view === 'graded' ? graded(p) : upcoming(p,now)));
-    if (view !== 'graded') display.sort(el('sort').value==='start'
+    if (byDay) display.sort((a,b)=>{
+      const left=gameDay(a), right=gameDay(b);
+      return Number(!left)-Number(!right) || left.localeCompare(right) || highestEdge(a,b);
+    });
+    else if (view !== 'graded') display.sort(el('sort').value==='start'
       ? (a,b)=>Date.parse(a.scheduled_start_utc)-Date.parse(b.scheduled_start_utc) : highestEdge);
     if (view === 'graded') display.sort((a,b)=>Date.parse(b.settled_utc)-Date.parse(a.settled_utc));
     const opened = new Set([...el('list').querySelectorAll('details[open]')].map(d=>d.dataset.playId));
     const shown = display.slice(0,limit);
     visible = new Map(shown.map(p=>[p.issuance_id,p]));
-    el('list').innerHTML = shown.map(p=>renderPlay(p,opened.has(p.issuance_id))).join('')
-      || (combined ? '<div class="mp-empty">No matching three-agent markets yet.</div>'
-        : '<div class="mp-empty">No '+(view==='all'?'':view+' ')+'plays match these filters.</div>');
+    const empty = combined ? 'No matching three-agent markets' : 'No '+(view==='all'?'':view+' ')+'plays';
+    el('list').innerHTML = shown.map((p,i)=>{
+      const newDay = byDay && (!i || gameDay(p)!==gameDay(shown[i-1]));
+      const title = newDay ? '<h2 class="mp-day-heading">'+esc(dayLabel(gameDay(p)))+'</h2>' : '';
+      return title+renderPlay(p,opened.has(p.issuance_id));
+    }).join('') || '<div class="mp-empty">'+empty
+      +(day ? ' for '+esc(dayLabel(day))+'.' : combined ? ' yet.' : ' match these filters.')+'</div>';
     sync();
     el('more').hidden = shown.length >= display.length;
     el('count').textContent = shown.length + ' of ' + display.length + (combined?' matches':' plays');
@@ -4299,7 +4391,7 @@ const modelBoard = (() => {
     el('notice').textContent = warnings.join(' ');
     el('time').textContent = 'Updated '+when(data.generated_utc)+' · '+(history?'Earlier versions':'Current models');
     const activeFilters=['sport','market','version','agent'].filter(k=>el(k).value && (history || k!=='agent')).length
-      + Number(!combined && days>0) + Number(history);
+      + Number(history);
     el('filters').textContent = activeFilters ? 'Filters ('+activeFilters+')' : 'Filters';
     el('content').hidden = false;
     el('nav-count').textContent = String(ledger(data,false).filter(p=>upcoming(p,now)).length);
@@ -4312,7 +4404,7 @@ const modelBoard = (() => {
     el('agent').value=name;
     el('version').value='';
     el('feedback').hidden=true;
-    view='upcoming';
+    view=initialView();
     limit=pageSize;
     render();
   }
@@ -4320,11 +4412,23 @@ const modelBoard = (() => {
     if (e.target.dataset.agent!==undefined) choose(e.target.dataset.agent);
   });
   el('list').addEventListener('click',add);
+  function setDay(mode) {
+    dayMode=mode;
+    el('feedback').hidden=true;
+    limit=pageSize;
+    if (view==='upcoming') view=initialView();
+    render();
+  }
+  el('days').addEventListener('click',e=>{
+    if (e.target.dataset.day) setDay(e.target.dataset.day);
+  });
+  el('future').addEventListener('change',e=>setDay(e.target.value || 'all'));
+  el('date').addEventListener('change',e=>setDay(e.target.value || 'all'));
   el('controls').addEventListener('change',e=>{
     el('feedback').hidden=true;
     if (e.target.id==='mp-group') {
-      view = e.target.value==='history' ? 'all' : 'upcoming';
       for (const key of ['agent','sport','version','market']) el(key).value='';
+      view = e.target.value==='history' ? 'all' : initialView();
     }
     if (['mp-sport','mp-agent'].includes(e.target.id)) el('version').value='';
     limit=pageSize;
@@ -4333,6 +4437,8 @@ const modelBoard = (() => {
   el('switch').addEventListener('click',e=>{
     if (!e.target.dataset.view) return;
     view=e.target.dataset.view;
+    const now=Date.now(), day=selectedDay(now);
+    if (view==='upcoming' && day && day<easternDay(now)) dayMode='today';
     limit=pageSize;
     render();
   });
@@ -4353,7 +4459,7 @@ const modelBoard = (() => {
       if (el('group').value==='history') {
         el('group').value='current';
         for (const key of ['agent','sport','version','market']) el(key).value='';
-        view='upcoming';
+        view=initialView();
         limit=pageSize;
       }
       render();

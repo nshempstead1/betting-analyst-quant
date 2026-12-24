@@ -1,4 +1,12 @@
 {
+  "odds_2526_01": {
+    "assignment_id": "ODDS-2526-01-CX",
+    "dispatched_utc": "2026-12-24T18:58:46Z",
+    "dispatch_status": "ACK_REQUIRED",
+    "contract": "control/ODDS_2526_01.md",
+    "issue": "https://github.com/nshempstead1/betting-analyst-quant/issues/24",
+    "first_action": "Prepare independent exact-line replay and report coverage. Use the shared price-only release. No vendor calls or key access."
+  },
   "rebuild_2025_2026": {
     "assignment_id": "REBUILD-2526-01-CX",
     "dispatch_status": "ACK_REQUIRED",

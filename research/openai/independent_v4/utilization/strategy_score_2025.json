@@ -1,0 +1,770 @@
+{
+  "classification": "DEVELOPMENT_ONLY_UNVERIFIED_TIMES",
+  "freeze_sha256": "eac360f78fcc9885890ff357ae6335f023df919028a4d8c2895097fadec0d82a",
+  "software": {
+    "STRATEGY_PROTOCOL.md": "8a8699fe519837186f13ea4b77487464bd2f0cd73dd011c40a4576109644f2e6",
+    "refit_2025.py": "78f1ecc5ed2cc5032a67d92f355b53d3ab71cd3774cd56e6263455069c343205",
+    "strategy_trial.py": "67f8f0a57429404797d4957f6bc93232d3fbc490a6169d02b4de7d62cce116d9"
+  },
+  "sports": {
+    "NBA": {
+      "first_target": "2025-01-01",
+      "first_train": "2010-10-26",
+      "forecast": {
+        "accuracy": 0.656414,
+        "brier": 0.213815,
+        "log_loss": 0.616252
+      },
+      "games": 1333,
+      "history_digest": "b5201a7eeba137ceef91c70a7c8711b299cef74a479932e04f99ae9eb8d9af2e",
+      "last_target": "2025-12-31",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "both_years_pass": false,
+          "coverage": {
+            "SPORTSBOOK_CLOSE_SIM": {
+              "U02": {
+                "accuracy": 0.65988,
+                "brier": 0.21446,
+                "log_loss": 0.617696
+              },
+              "book": {
+                "accuracy": 0.697006,
+                "brier": 0.198423,
+                "log_loss": 0.579071
+              },
+              "excluded": 1,
+              "line_losses": 285,
+              "line_wins": 551,
+              "lines": 836,
+              "paired": 835,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.701796,
+                "brier": 0.19931,
+                "log_loss": 0.582164
+              }
+            },
+            "SPORTSBOOK_OPEN_SIM": {
+              "U02": {
+                "accuracy": 0.659091,
+                "brier": 0.214584,
+                "log_loss": 0.61795
+              },
+              "book": {
+                "accuracy": 0.688995,
+                "brier": 0.201427,
+                "log_loss": 0.586192
+              },
+              "excluded": 0,
+              "line_losses": 285,
+              "line_wins": 551,
+              "lines": 836,
+              "paired": 836,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.686603,
+                "brier": 0.201996,
+                "log_loss": 0.588386
+              }
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": {
+            "dates": 62,
+            "drawdown_usd": 1190.0,
+            "gross_roi": -0.06735632,
+            "half_usd": [
+              -436.0,
+              -237.0
+            ],
+            "losses": 46,
+            "lower": -0.4230254414248806,
+            "net_usd": -673.0,
+            "passed": false,
+            "plays": 87,
+            "pushes": 0,
+            "roi": -0.07735632,
+            "stable": false,
+            "stress_roi": -0.08735632,
+            "wins": 41
+          },
+          "reason": "2024 or 2025 performance gate failed",
+          "references": {
+            "SPORTSBOOK_CLOSE_SIM": {
+              "dates": 144,
+              "drawdown_usd": 7015.0,
+              "gross_roi": -0.05545723,
+              "half_usd": [
+                -1037.0,
+                -3401.0
+              ],
+              "losses": 441,
+              "lower": -0.24335233557811708,
+              "net_usd": -4438.0,
+              "passed": false,
+              "plays": 678,
+              "pushes": 0,
+              "roi": -0.06545723,
+              "stable": false,
+              "stress_roi": -0.07545723,
+              "wins": 237
+            },
+            "SPORTSBOOK_OPEN_SIM": {
+              "dates": 144,
+              "drawdown_usd": 6874.0,
+              "gross_roi": -0.05467375,
+              "half_usd": [
+                -1812.0,
+                -2450.0
+              ],
+              "losses": 427,
+              "lower": -0.24459218563151253,
+              "net_usd": -4262.0,
+              "passed": false,
+              "plays": 659,
+              "pushes": 0,
+              "roi": -0.06467375,
+              "stable": false,
+              "stress_roi": -0.07467375,
+              "wins": 232
+            }
+          },
+          "rule": {
+            "band": "1.8_to_2.2",
+            "edge": 2,
+            "horizon": "SPORTSBOOK_OPEN_SIM",
+            "version": "U02"
+          }
+        },
+        "SPREAD": {
+          "both_years_pass": false,
+          "coverage": {},
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        },
+        "TOTAL": {
+          "both_years_pass": false,
+          "coverage": {},
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        }
+      },
+      "model_sha256": "0f75a487f63593f5b445d04514c875570d71d69b38220b6c2d074a4da1bff24a",
+      "train": 16990
+    },
+    "NCAAB": {
+      "first_target": "2025-01-01",
+      "first_train": "2015-11-13",
+      "forecast": {
+        "accuracy": 0.740531,
+        "brier": 0.170226,
+        "log_loss": 0.507256
+      },
+      "games": 6363,
+      "history_digest": "c6da77687fdbee18faedee3d5a5e4642576596782489b85041519cfb13e30a84",
+      "last_target": "2025-12-31",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "both_years_pass": false,
+          "coverage": {},
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        },
+        "SPREAD": {
+          "both_years_pass": false,
+          "coverage": {
+            "LINES_ONLY": {
+              "excluded": 0,
+              "line_losses": 2650,
+              "line_wins": 2674,
+              "lines": 5359,
+              "paired": 0,
+              "pushes": 35
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        },
+        "TOTAL": {
+          "both_years_pass": false,
+          "coverage": {
+            "LINES_ONLY": {
+              "excluded": 0,
+              "line_losses": 2665,
+              "line_wins": 2675,
+              "lines": 5359,
+              "paired": 0,
+              "pushes": 19
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        }
+      },
+      "model_sha256": "080e5e8b8be94e82ca1ab41a750ac7bea6fc317b5472c6e9eea0b57aa789ff05",
+      "train": 48749
+    },
+    "NCAAF": {
+      "first_target": "2025-01-01",
+      "first_train": "2016-08-26",
+      "forecast": {
+        "accuracy": 0.737226,
+        "brier": 0.168652,
+        "log_loss": 0.507166
+      },
+      "games": 959,
+      "history_digest": "6f280411c5ccdbdc32d57e252e846c4b9b041ce4a26aa3e4ecb021831ff7030b",
+      "last_target": "2025-12-31",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "both_years_pass": false,
+          "coverage": {
+            "UNDATED_BOOK": {
+              "U02": {
+                "accuracy": 0.70138,
+                "brier": 0.189675,
+                "log_loss": 0.559908
+              },
+              "book": {
+                "accuracy": 0.737767,
+                "brier": 0.177903,
+                "log_loss": 0.530851
+              },
+              "excluded": 8,
+              "line_losses": 243,
+              "line_wins": 562,
+              "lines": 805,
+              "paired": 797,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.742785,
+                "brier": 0.177718,
+                "log_loss": 0.531566
+              }
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": {
+            "dates": 72,
+            "drawdown_usd": 4665.63,
+            "gross_roi": -0.01183168,
+            "half_usd": [
+              904.73,
+              -1943.92
+            ],
+            "losses": 268,
+            "lower": -0.19343782973432913,
+            "net_usd": -1039.19,
+            "passed": false,
+            "plays": 476,
+            "pushes": 0,
+            "roi": -0.02183168,
+            "stable": false,
+            "stress_roi": -0.03183168,
+            "wins": 208
+          },
+          "reason": "2024 or 2025 performance gate failed",
+          "references": {
+            "UNDATED_BOOK": {
+              "dates": 70,
+              "drawdown_usd": 7817.27,
+              "gross_roi": -0.0966077,
+              "half_usd": [
+                -4023.79,
+                -2052.85
+              ],
+              "losses": 382,
+              "lower": -0.33967676615800513,
+              "net_usd": -6076.64,
+              "passed": false,
+              "plays": 570,
+              "pushes": 0,
+              "roi": -0.1066077,
+              "stable": false,
+              "stress_roi": -0.1166077,
+              "wins": 188
+            }
+          },
+          "rule": {
+            "band": "at_most_5",
+            "edge": 1,
+            "horizon": "UNDATED_BOOK",
+            "version": "U02"
+          }
+        },
+        "SPREAD": {
+          "both_years_pass": false,
+          "coverage": {
+            "LINES_ONLY": {
+              "excluded": 0,
+              "line_losses": 457,
+              "line_wins": 490,
+              "lines": 947,
+              "paired": 0,
+              "pushes": 0
+            },
+            "UNDATED_BOOK": {
+              "excluded": 0,
+              "line_losses": 384,
+              "line_wins": 404,
+              "lines": 805,
+              "paired": 0,
+              "pushes": 17
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        },
+        "TOTAL": {
+          "both_years_pass": false,
+          "coverage": {
+            "LINES_ONLY": {
+              "excluded": 0,
+              "line_losses": 465,
+              "line_wins": 482,
+              "lines": 947,
+              "paired": 0,
+              "pushes": 0
+            },
+            "UNDATED_BOOK": {
+              "excluded": 0,
+              "line_losses": 391,
+              "line_wins": 403,
+              "lines": 805,
+              "paired": 0,
+              "pushes": 11
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        }
+      },
+      "model_sha256": "89fa13aa580bfa3e71629378736d1eb6e55c92cc93538b15f09efa9729969bb9",
+      "train": 6798
+    },
+    "NFL": {
+      "first_target": "2025-01-04",
+      "first_train": "1999-09-12",
+      "forecast": {
+        "accuracy": 0.640845,
+        "brier": 0.224878,
+        "log_loss": 0.639856
+      },
+      "games": 285,
+      "history_digest": "0a4ba9070b5577dea7ca3518140262cf47576f95aa1d9f45efca8c9c9461e480",
+      "last_target": "2025-12-29",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "both_years_pass": false,
+          "coverage": {
+            "UNDATED_BOOK": {
+              "U02": {
+                "accuracy": 0.640845,
+                "brier": 0.224878,
+                "log_loss": 0.639856
+              },
+              "book": {
+                "accuracy": 0.65493,
+                "brier": 0.212101,
+                "log_loss": 0.610337
+              },
+              "excluded": 0,
+              "line_losses": 102,
+              "line_wins": 182,
+              "lines": 285,
+              "paired": 285,
+              "pushes": 1,
+              "shrink": {
+                "accuracy": 0.658451,
+                "brier": 0.213333,
+                "log_loss": 0.613962
+              }
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": {
+            "dates": 54,
+            "drawdown_usd": 2292.16,
+            "gross_roi": -0.06270182,
+            "half_usd": [
+              -1757.48,
+              194.39
+            ],
+            "losses": 142,
+            "lower": -0.3482283465204931,
+            "net_usd": -1563.09,
+            "passed": false,
+            "plays": 215,
+            "pushes": 1,
+            "roi": -0.07270182,
+            "stable": false,
+            "stress_roi": -0.08270182,
+            "wins": 72
+          },
+          "reason": "2024 or 2025 performance gate failed",
+          "references": {
+            "UNDATED_BOOK": {
+              "dates": 53,
+              "drawdown_usd": 2197.48,
+              "gross_roi": -0.04801422,
+              "half_usd": [
+                -1577.48,
+                382.38
+              ],
+              "losses": 136,
+              "lower": -0.35050002324892043,
+              "net_usd": -1195.09,
+              "passed": false,
+              "plays": 206,
+              "pushes": 1,
+              "roi": -0.05801422,
+              "stable": false,
+              "stress_roi": -0.06801422,
+              "wins": 69
+            }
+          },
+          "rule": {
+            "band": "all",
+            "edge": 2,
+            "horizon": "UNDATED_BOOK",
+            "version": "U02"
+          }
+        },
+        "SPREAD": {
+          "both_years_pass": false,
+          "coverage": {
+            "UNDATED_BOOK": {
+              "U02": {
+                "accuracy": 0.489437,
+                "brier": 0.260019,
+                "log_loss": 0.713729
+              },
+              "book": {
+                "accuracy": 0.514085,
+                "brier": 0.249713,
+                "log_loss": 0.692572
+              },
+              "excluded": 0,
+              "line_losses": 145,
+              "line_wins": 139,
+              "lines": 285,
+              "paired": 285,
+              "pushes": 1,
+              "shrink": {
+                "accuracy": 0.461268,
+                "brier": 0.250641,
+                "log_loss": 0.694414
+              }
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": {
+            "dates": 53,
+            "drawdown_usd": 1663.73,
+            "gross_roi": -0.06903848,
+            "half_usd": [
+              -565.21,
+              -762.64
+            ],
+            "losses": 86,
+            "lower": -0.2692041655757562,
+            "net_usd": -1327.85,
+            "passed": false,
+            "plays": 168,
+            "pushes": 1,
+            "roi": -0.07903848,
+            "stable": false,
+            "stress_roi": -0.08903848,
+            "wins": 81
+          },
+          "reason": "2024 or 2025 performance gate failed",
+          "references": {
+            "UNDATED_BOOK": {
+              "dates": 51,
+              "drawdown_usd": 1404.83,
+              "gross_roi": -0.05995662,
+              "half_usd": [
+                -151.8,
+                -925.53
+              ],
+              "losses": 78,
+              "lower": -0.2655967170480782,
+              "net_usd": -1077.33,
+              "passed": false,
+              "plays": 154,
+              "pushes": 1,
+              "roi": -0.06995662,
+              "stable": false,
+              "stress_roi": -0.07995662,
+              "wins": 75
+            }
+          },
+          "rule": {
+            "band": "1.8_to_2.2",
+            "edge": 2,
+            "horizon": "UNDATED_BOOK",
+            "version": "U02"
+          }
+        },
+        "TOTAL": {
+          "both_years_pass": false,
+          "coverage": {
+            "UNDATED_BOOK": {
+              "U02": {
+                "accuracy": 0.473684,
+                "brier": 0.262505,
+                "log_loss": 0.719388
+              },
+              "book": {
+                "accuracy": 0.508772,
+                "brier": 0.250437,
+                "log_loss": 0.694023
+              },
+              "excluded": 0,
+              "line_losses": 150,
+              "line_wins": 135,
+              "lines": 285,
+              "paired": 285,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.470175,
+                "brier": 0.251886,
+                "log_loss": 0.696924
+              }
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": {
+            "dates": 49,
+            "drawdown_usd": 2346.92,
+            "gross_roi": -0.11396868,
+            "half_usd": [
+              117.52,
+              -1952.25
+            ],
+            "losses": 80,
+            "lower": -0.3385972247019117,
+            "net_usd": -1834.74,
+            "passed": false,
+            "plays": 148,
+            "pushes": 0,
+            "roi": -0.12396868,
+            "stable": false,
+            "stress_roi": -0.13396868,
+            "wins": 68
+          },
+          "reason": "2024 or 2025 performance gate failed",
+          "references": {
+            "UNDATED_BOOK": {
+              "dates": 51,
+              "drawdown_usd": 2507.6,
+              "gross_roi": -0.10002896,
+              "half_usd": [
+                233.54,
+                -2115.03
+              ],
+              "losses": 91,
+              "lower": -0.3104216250785257,
+              "net_usd": -1881.5,
+              "passed": false,
+              "plays": 171,
+              "pushes": 0,
+              "roi": -0.11002896,
+              "stable": false,
+              "stress_roi": -0.12002896,
+              "wins": 80
+            }
+          },
+          "rule": {
+            "band": "1.8_to_2.2",
+            "edge": 5,
+            "horizon": "UNDATED_BOOK",
+            "version": "U02"
+          }
+        }
+      },
+      "model_sha256": "7088a718c8ef689b86a8ced894319f578ba420976e16b4e08e81ab8d8c2d8115",
+      "train": 6649
+    },
+    "NHL": {
+      "first_target": "2025-01-01",
+      "first_train": "2014-10-08",
+      "forecast": {
+        "accuracy": 0.552834,
+        "brier": 0.245673,
+        "log_loss": 0.684367
+      },
+      "games": 1429,
+      "history_digest": "6887e394383c8cefb6311f7d64c51729cca8f185646e91443f71231d1d573a49",
+      "last_target": "2025-12-31",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "both_years_pass": false,
+          "coverage": {
+            "SPORTSBOOK_CLOSE_SIM": {
+              "U02": {
+                "accuracy": 0.586683,
+                "brier": 0.241592,
+                "log_loss": 0.67613
+              },
+              "book": {
+                "accuracy": 0.611809,
+                "brier": 0.230088,
+                "log_loss": 0.651923
+              },
+              "excluded": 0,
+              "line_losses": 329,
+              "line_wins": 467,
+              "lines": 796,
+              "paired": 796,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.614322,
+                "brier": 0.231459,
+                "log_loss": 0.654991
+              }
+            },
+            "SPORTSBOOK_OPEN_SIM": {
+              "U02": {
+                "accuracy": 0.586683,
+                "brier": 0.241592,
+                "log_loss": 0.67613
+              },
+              "book": {
+                "accuracy": 0.601759,
+                "brier": 0.232902,
+                "log_loss": 0.657918
+              },
+              "excluded": 0,
+              "line_losses": 329,
+              "line_wins": 467,
+              "lines": 796,
+              "paired": 796,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.59799,
+                "brier": 0.233812,
+                "log_loss": 0.659966
+              }
+            }
+          },
+          "decision": "NO_PLAY",
+          "diagnostic": {
+            "dates": 135,
+            "drawdown_usd": 9872.0,
+            "gross_roi": -0.11584337,
+            "half_usd": [
+              -4304.0,
+              -4052.0
+            ],
+            "losses": 423,
+            "lower": -0.2663706365782897,
+            "net_usd": -8356.0,
+            "passed": false,
+            "plays": 664,
+            "pushes": 0,
+            "roi": -0.12584337,
+            "stable": false,
+            "stress_roi": -0.13584337,
+            "wins": 241
+          },
+          "reason": "2024 or 2025 performance gate failed",
+          "references": {
+            "SPORTSBOOK_CLOSE_SIM": {
+              "dates": 134,
+              "drawdown_usd": 8449.0,
+              "gross_roi": -0.09708819,
+              "half_usd": [
+                -3256.0,
+                -3180.0
+              ],
+              "losses": 383,
+              "lower": -0.26119320252667994,
+              "net_usd": -6436.0,
+              "passed": false,
+              "plays": 601,
+              "pushes": 0,
+              "roi": -0.10708819,
+              "stable": false,
+              "stress_roi": -0.11708819,
+              "wins": 218
+            },
+            "SPORTSBOOK_OPEN_SIM": {
+              "dates": 131,
+              "drawdown_usd": 6209.0,
+              "gross_roi": -0.05985714,
+              "half_usd": [
+                -2608.0,
+                -1304.0
+              ],
+              "losses": 342,
+              "lower": -0.22130457829409497,
+              "net_usd": -3912.0,
+              "passed": false,
+              "plays": 560,
+              "pushes": 0,
+              "roi": -0.06985714,
+              "stable": false,
+              "stress_roi": -0.07985714,
+              "wins": 218
+            }
+          },
+          "rule": {
+            "band": "at_most_5",
+            "edge": 1,
+            "horizon": "SPORTSBOOK_CLOSE_SIM",
+            "version": "U02"
+          }
+        },
+        "SPREAD": {
+          "both_years_pass": false,
+          "coverage": {},
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        },
+        "TOTAL": {
+          "both_years_pass": false,
+          "coverage": {},
+          "decision": "NO_PLAY",
+          "diagnostic": null,
+          "reason": "insufficient 2024 sample or missing paired prices",
+          "references": {},
+          "rule": null
+        }
+      },
+      "model_sha256": "b2794d679788766e1165529d79d08f5e6a403da137d21225f6a883e332c7331a",
+      "train": 12186
+    }
+  },
+  "year": 2025
+}

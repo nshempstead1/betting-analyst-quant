@@ -1,15 +1,42 @@
 {
   "rebuild_2025_2026": {
     "assignment_id": "REBUILD-2526-01-CX",
-    "dispatch_status": "ACK_REQUIRED",
+    "dispatch_status": "EVALUATED",
     "contract": "control/REBUILD_2025_2026.md",
     "issue": "https://github.com/nshempstead1/betting-analyst-quant/issues/24",
-    "first_checkpoint": "Publish your own UTC, control and code SHAs, source releases, first action and blockers before training."
+    "first_checkpoint": "Publish your own UTC, control and code SHAs, source releases, first action and blockers before training.",
+    "acknowledged_utc": "2026-12-24T18:29:17Z",
+    "acknowledgment": "https://github.com/nshempstead1/betting-analyst-quant/issues/24#issuecomment-8042613263",
+    "control_sha": "f64fd03ec8ba700967121a94e24b0b6af9d96b2e",
+    "branch": "research/openai/rebuild-2526-cx",
+    "source_commit": "a312fff4715fe3f9d960b3c13fc7f96f4b7d3916",
+    "report": "research/openai/independent_v4/utilization/cx2526/README.md",
+    "trained": [
+      "NFL",
+      "NBA",
+      "NHL",
+      "NCAAB",
+      "NCAAF"
+    ],
+    "evaluation": "Historical expanding and frozen end-2025. Two-day minimum label lag, no protected dates.",
+    "eligible_calendar_games": {
+      "2025": 10286,
+      "2026": 9943
+    },
+    "through": "2026-12-21",
+    "pregame_ml_pairs": 8070,
+    "independently_observed_quotes": 0,
+    "tests": 21,
+    "live_inference": false,
+    "blockers": [
+      "Both price-only exports lack independent observation timestamps. No verified executable ROI.",
+      "2026 quote coverage ends April 12. No 2026 spread quotes."
+    ]
   },
   "agent": "codex",
   "role": "Independent Researcher (Dynamic State-Space & Sequential Bayesian Models)",
-  "updated_utc": "2026-12-24T00:58:30Z",
-  "status": "U02_LIVE_REPLAY_2025_02_DISPATCHED_ACK_REQUIRED",
+  "updated_utc": "2026-12-24T18:38:54Z",
+  "status": "U03_HISTORICALLY_EVALUATED_EXECUTION_UNVERIFIED",
   "branch": "research/openai/independent-v3",
   "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
   "handoff_pr": 18,

@@ -1,0 +1,6563 @@
+{
+  "classification": "DEVELOPMENT_ONLY_UNVERIFIED_TIMES",
+  "software": {
+    "STRATEGY_PROTOCOL.md": "8a8699fe519837186f13ea4b77487464bd2f0cd73dd011c40a4576109644f2e6",
+    "refit_2025.py": "78f1ecc5ed2cc5032a67d92f355b53d3ab71cd3774cd56e6263455069c343205",
+    "strategy_trial.py": "67f8f0a57429404797d4957f6bc93232d3fbc490a6169d02b4de7d62cce116d9"
+  },
+  "sports": {
+    "NBA": {
+      "first_target": "2024-01-01",
+      "first_train": "2010-10-26",
+      "forecast": {
+        "accuracy": 0.648936,
+        "brier": 0.218046,
+        "log_loss": 0.625203
+      },
+      "games": 1316,
+      "history_digest": "b5201a7eeba137ceef91c70a7c8711b299cef74a479932e04f99ae9eb8d9af2e",
+      "last_target": "2024-12-31",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "coverage": {
+            "SPORTSBOOK_CLOSE_SIM": {
+              "U02": {
+                "accuracy": 0.659091,
+                "brier": 0.211888,
+                "log_loss": 0.611662
+              },
+              "book": {
+                "accuracy": 0.669421,
+                "brier": 0.204728,
+                "log_loss": 0.594861
+              },
+              "excluded": 0,
+              "line_losses": 165,
+              "line_wins": 319,
+              "lines": 484,
+              "paired": 484,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.673554,
+                "brier": 0.204151,
+                "log_loss": 0.593837
+              }
+            },
+            "SPORTSBOOK_OPEN_SIM": {
+              "U02": {
+                "accuracy": 0.659091,
+                "brier": 0.211888,
+                "log_loss": 0.611662
+              },
+              "book": {
+                "accuracy": 0.652893,
+                "brier": 0.209291,
+                "log_loss": 0.605076
+              },
+              "excluded": 0,
+              "line_losses": 165,
+              "line_wins": 319,
+              "lines": 484,
+              "paired": 484,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.667355,
+                "brier": 0.207902,
+                "log_loss": 0.602228
+              }
+            }
+          },
+          "grid": [
+            {
+              "dates": 66,
+              "drawdown_usd": 3557.0,
+              "gross_roi": -0.00711584,
+              "half_usd": [
+                1353.0,
+                -2077.0
+              ],
+              "losses": 263,
+              "lower": -0.26377337921749067,
+              "net_usd": -724.0,
+              "passed": false,
+              "plays": 423,
+              "pushes": 0,
+              "roi": -0.01711584,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.02711584,
+              "wins": 160
+            },
+            {
+              "dates": 66,
+              "drawdown_usd": 3574.0,
+              "gross_roi": 0.02687324,
+              "half_usd": [
+                3033.0,
+                -2434.0
+              ],
+              "losses": 203,
+              "lower": -0.22706973963478783,
+              "net_usd": 599.0,
+              "passed": false,
+              "plays": 355,
+              "pushes": 0,
+              "roi": 0.01687324,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00687324,
+              "wins": 152
+            },
+            {
+              "dates": 35,
+              "drawdown_usd": 1259.0,
+              "gross_roi": -0.06491228,
+              "half_usd": [
+                251.0,
+                -678.0
+              ],
+              "losses": 30,
+              "lower": -0.5006330562213352,
+              "net_usd": -427.0,
+              "passed": false,
+              "plays": 57,
+              "pushes": 0,
+              "roi": -0.07491228,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.08491228,
+              "wins": 27
+            },
+            {
+              "dates": 65,
+              "drawdown_usd": 3761.0,
+              "gross_roi": -0.00768473,
+              "half_usd": [
+                1563.0,
+                -2281.0
+              ],
+              "losses": 256,
+              "lower": -0.27153368603396794,
+              "net_usd": -718.0,
+              "passed": false,
+              "plays": 406,
+              "pushes": 0,
+              "roi": -0.01768473,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.02768473,
+              "wins": 150
+            },
+            {
+              "dates": 65,
+              "drawdown_usd": 3778.0,
+              "gross_roi": 0.02789941,
+              "half_usd": [
+                3243.0,
+                -2638.0
+              ],
+              "losses": 196,
+              "lower": -0.23393046325472738,
+              "net_usd": 605.0,
+              "passed": false,
+              "plays": 338,
+              "pushes": 0,
+              "roi": 0.01789941,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00789941,
+              "wins": 142
+            },
+            {
+              "dates": 34,
+              "drawdown_usd": 1356.0,
+              "gross_roi": -0.12403846,
+              "half_usd": [
+                271.0,
+                -968.0
+              ],
+              "losses": 29,
+              "lower": -0.5595478484791462,
+              "net_usd": -697.0,
+              "passed": false,
+              "plays": 52,
+              "pushes": 0,
+              "roi": -0.13403846,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.14403846,
+              "wins": 23
+            },
+            {
+              "dates": 64,
+              "drawdown_usd": 3634.0,
+              "gross_roi": -0.00992366,
+              "half_usd": [
+                1778.0,
+                -2561.0
+              ],
+              "losses": 249,
+              "lower": -0.28806976962406006,
+              "net_usd": -783.0,
+              "passed": false,
+              "plays": 393,
+              "pushes": 0,
+              "roi": -0.01992366,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.02992366,
+              "wins": 144
+            },
+            {
+              "dates": 64,
+              "drawdown_usd": 3651.0,
+              "gross_roi": 0.02346626,
+              "half_usd": [
+                2717.0,
+                -2278.0
+              ],
+              "losses": 190,
+              "lower": -0.24615473839819085,
+              "net_usd": 439.0,
+              "passed": false,
+              "plays": 326,
+              "pushes": 0,
+              "roi": 0.01346626,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00346626,
+              "wins": 136
+            },
+            {
+              "dates": 34,
+              "drawdown_usd": 1356.0,
+              "gross_roi": -0.12403846,
+              "half_usd": [
+                271.0,
+                -968.0
+              ],
+              "losses": 29,
+              "lower": -0.5595478484791462,
+              "net_usd": -697.0,
+              "passed": false,
+              "plays": 52,
+              "pushes": 0,
+              "roi": -0.13403846,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.14403846,
+              "wins": 23
+            },
+            {
+              "dates": 62,
+              "drawdown_usd": 3476.0,
+              "gross_roi": -0.00049315,
+              "half_usd": [
+                1558.0,
+                -1941.0
+              ],
+              "losses": 236,
+              "lower": -0.29880741602009625,
+              "net_usd": -383.0,
+              "passed": false,
+              "plays": 365,
+              "pushes": 0,
+              "roi": -0.01049315,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.02049315,
+              "wins": 129
+            },
+            {
+              "dates": 62,
+              "drawdown_usd": 3493.0,
+              "gross_roi": 0.03468227,
+              "half_usd": [
+                3137.0,
+                -2399.0
+              ],
+              "losses": 178,
+              "lower": -0.2509813925502224,
+              "net_usd": 738.0,
+              "passed": false,
+              "plays": 299,
+              "pushes": 0,
+              "roi": 0.02468227,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.01468227,
+              "wins": 121
+            },
+            {
+              "dates": 34,
+              "drawdown_usd": 1154.0,
+              "gross_roi": -0.07319149,
+              "half_usd": [
+                473.0,
+                -864.0
+              ],
+              "losses": 25,
+              "lower": -0.5381405084641067,
+              "net_usd": -391.0,
+              "passed": false,
+              "plays": 47,
+              "pushes": 0,
+              "roi": -0.08319149,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.09319149,
+              "wins": 22
+            },
+            {
+              "dates": 62,
+              "drawdown_usd": 2572.0,
+              "gross_roi": -0.01298361,
+              "half_usd": [
+                683.0,
+                -1384.0
+              ],
+              "losses": 204,
+              "lower": -0.34130285393803433,
+              "net_usd": -701.0,
+              "passed": false,
+              "plays": 305,
+              "pushes": 0,
+              "roi": -0.02298361,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.03298361,
+              "wins": 101
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 2460.0,
+              "gross_roi": 0.04406639,
+              "half_usd": [
+                2663.0,
+                -1842.0
+              ],
+              "losses": 147,
+              "lower": -0.2881291572593515,
+              "net_usd": 821.0,
+              "passed": false,
+              "plays": 241,
+              "pushes": 0,
+              "roi": 0.03406639,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.02406639,
+              "wins": 94
+            },
+            {
+              "dates": 27,
+              "drawdown_usd": 981.0,
+              "gross_roi": -0.12305556,
+              "half_usd": [
+                257.0,
+                -736.0
+              ],
+              "losses": 20,
+              "lower": -0.6538127539088536,
+              "net_usd": -479.0,
+              "passed": false,
+              "plays": 36,
+              "pushes": 0,
+              "roi": -0.13305556,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.14305556,
+              "wins": 16
+            },
+            {
+              "dates": 62,
+              "drawdown_usd": 2351.0,
+              "gross_roi": -0.00364,
+              "half_usd": [
+                677.0,
+                -1018.0
+              ],
+              "losses": 170,
+              "lower": -0.36191737148999176,
+              "net_usd": -341.0,
+              "passed": false,
+              "plays": 250,
+              "pushes": 0,
+              "roi": -0.01364,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.02364,
+              "wins": 80
+            },
+            {
+              "dates": 59,
+              "drawdown_usd": 1671.0,
+              "gross_roi": 0.10973684,
+              "half_usd": [
+                2657.0,
+                -762.0
+              ],
+              "losses": 115,
+              "lower": -0.2798449301715398,
+              "net_usd": 1895.0,
+              "passed": false,
+              "plays": 190,
+              "pushes": 0,
+              "roi": 0.09973684,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.08973684,
+              "wins": 75
+            },
+            {
+              "dates": 21,
+              "drawdown_usd": 875.0,
+              "gross_roi": -0.19185185,
+              "half_usd": [
+                -13.0,
+                -532.0
+              ],
+              "losses": 16,
+              "lower": -0.8151024850267042,
+              "net_usd": -545.0,
+              "passed": false,
+              "plays": 27,
+              "pushes": 0,
+              "roi": -0.20185185,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.21185185,
+              "wins": 11
+            },
+            {
+              "dates": 61,
+              "drawdown_usd": 2958.0,
+              "gross_roi": -0.02310502,
+              "half_usd": [
+                643.0,
+                -1368.0
+              ],
+              "losses": 154,
+              "lower": -0.4006492966886882,
+              "net_usd": -725.0,
+              "passed": false,
+              "plays": 219,
+              "pushes": 0,
+              "roi": -0.03310502,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.04310502,
+              "wins": 65
+            },
+            {
+              "dates": 58,
+              "drawdown_usd": 2264.0,
+              "gross_roi": 0.07134146,
+              "half_usd": [
+                2375.0,
+                -1369.0
+              ],
+              "losses": 104,
+              "lower": -0.34803914911649403,
+              "net_usd": 1006.0,
+              "passed": false,
+              "plays": 164,
+              "pushes": 0,
+              "roi": 0.06134146,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.05134146,
+              "wins": 60
+            },
+            {
+              "dates": 15,
+              "drawdown_usd": 925.0,
+              "gross_roi": -0.35947368,
+              "half_usd": [
+                22.0,
+                -724.0
+              ],
+              "losses": 13,
+              "lower": -1.1970019803195497,
+              "net_usd": -702.0,
+              "passed": false,
+              "plays": 19,
+              "pushes": 0,
+              "roi": -0.36947368,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.37947368,
+              "wins": 6
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 2150.0,
+              "gross_roi": -0.05591837,
+              "half_usd": [
+                -382.0,
+                -910.0
+              ],
+              "losses": 140,
+              "lower": -0.44729311522740084,
+              "net_usd": -1292.0,
+              "passed": false,
+              "plays": 196,
+              "pushes": 0,
+              "roi": -0.06591837,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.07591837,
+              "wins": 56
+            },
+            {
+              "dates": 57,
+              "drawdown_usd": 1621.0,
+              "gross_roi": 0.03380282,
+              "half_usd": [
+                1194.0,
+                -856.0
+              ],
+              "losses": 91,
+              "lower": -0.39765982073778233,
+              "net_usd": 338.0,
+              "passed": false,
+              "plays": 142,
+              "pushes": 0,
+              "roi": 0.02380282,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.01380282,
+              "wins": 51
+            },
+            {
+              "dates": 13,
+              "drawdown_usd": 704.0,
+              "gross_roi": -0.31066667,
+              "half_usd": [
+                -60.0,
+                -421.0
+              ],
+              "losses": 10,
+              "lower": -1.3475450659411168,
+              "net_usd": -481.0,
+              "passed": false,
+              "plays": 15,
+              "pushes": 0,
+              "roi": -0.32066667,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.33066667,
+              "wins": 5
+            },
+            {
+              "dates": 56,
+              "drawdown_usd": 1910.0,
+              "gross_roi": -0.03449367,
+              "half_usd": [
+                -182.0,
+                -521.0
+              ],
+              "losses": 115,
+              "lower": -0.5274555672176294,
+              "net_usd": -703.0,
+              "passed": false,
+              "plays": 158,
+              "pushes": 0,
+              "roi": -0.04449367,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.05449367,
+              "wins": 43
+            },
+            {
+              "dates": 51,
+              "drawdown_usd": 1658.0,
+              "gross_roi": 0.05842593,
+              "half_usd": [
+                1293.0,
+                -770.0
+              ],
+              "losses": 70,
+              "lower": -0.48813937045062833,
+              "net_usd": 523.0,
+              "passed": false,
+              "plays": 108,
+              "pushes": 0,
+              "roi": 0.04842593,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.03842593,
+              "wins": 38
+            },
+            {
+              "dates": 10,
+              "drawdown_usd": 606.0,
+              "gross_roi": -0.384,
+              "half_usd": [
+                -77.0,
+                -317.0
+              ],
+              "losses": 7,
+              "lower": -1.7844526414257333,
+              "net_usd": -394.0,
+              "passed": false,
+              "plays": 10,
+              "pushes": 0,
+              "roi": -0.394,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.404,
+              "wins": 3
+            },
+            {
+              "dates": 49,
+              "drawdown_usd": 1453.0,
+              "gross_roi": 0.05333333,
+              "half_usd": [
+                -252.0,
+                629.0
+              ],
+              "losses": 66,
+              "lower": -0.7664519200460225,
+              "net_usd": 377.0,
+              "passed": false,
+              "plays": 87,
+              "pushes": 0,
+              "roi": 0.04333333,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.03333333,
+              "wins": 21
+            },
+            {
+              "dates": 33,
+              "drawdown_usd": 808.0,
+              "gross_roi": 0.18666667,
+              "half_usd": [
+                516.0,
+                279.0
+              ],
+              "losses": 29,
+              "lower": -0.725957725164936,
+              "net_usd": 795.0,
+              "passed": false,
+              "plays": 45,
+              "pushes": 0,
+              "roi": 0.17666667,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.16666667,
+              "wins": 16
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 0.0,
+              "gross_roi": 1.14,
+              "half_usd": [
+                0.0,
+                113.0
+              ],
+              "losses": 0,
+              "lower": null,
+              "net_usd": 113.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": 1.13,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 1.12,
+              "wins": 1
+            },
+            {
+              "dates": 66,
+              "drawdown_usd": 2965.0,
+              "gross_roi": -0.00301932,
+              "half_usd": [
+                1288.0,
+                -1827.0
+              ],
+              "losses": 256,
+              "lower": -0.2729874545544616,
+              "net_usd": -539.0,
+              "passed": false,
+              "plays": 414,
+              "pushes": 0,
+              "roi": -0.01301932,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.02301932,
+              "wins": 158
+            },
+            {
+              "dates": 66,
+              "drawdown_usd": 3280.0,
+              "gross_roi": 0.00732759,
+              "half_usd": [
+                2714.0,
+                -2807.0
+              ],
+              "losses": 199,
+              "lower": -0.22387558236071045,
+              "net_usd": -93.0,
+              "passed": false,
+              "plays": 348,
+              "pushes": 0,
+              "roi": -0.00267241,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.01267241,
+              "wins": 149
+            },
+            {
+              "dates": 41,
+              "drawdown_usd": 936.0,
+              "gross_roi": 0.2345,
+              "half_usd": [
+                1424.0,
+                -77.0
+              ],
+              "losses": 23,
+              "lower": -0.19670891755183617,
+              "net_usd": 1347.0,
+              "passed": false,
+              "plays": 60,
+              "pushes": 0,
+              "roi": 0.2245,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.2145,
+              "wins": 37
+            },
+            {
+              "dates": 66,
+              "drawdown_usd": 2688.0,
+              "gross_roi": 0.0124557,
+              "half_usd": [
+                1647.0,
+                -1550.0
+              ],
+              "losses": 245,
+              "lower": -0.2655991612654763,
+              "net_usd": 97.0,
+              "passed": false,
+              "plays": 395,
+              "pushes": 0,
+              "roi": 0.0024557,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.0075443,
+              "wins": 150
+            },
+            {
+              "dates": 66,
+              "drawdown_usd": 3003.0,
+              "gross_roi": 0.02339394,
+              "half_usd": [
+                2972.0,
+                -2530.0
+              ],
+              "losses": 189,
+              "lower": -0.21554760707335877,
+              "net_usd": 442.0,
+              "passed": false,
+              "plays": 330,
+              "pushes": 0,
+              "roi": 0.01339394,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00339394,
+              "wins": 141
+            },
+            {
+              "dates": 40,
+              "drawdown_usd": 734.0,
+              "gross_roi": 0.26561404,
+              "half_usd": [
+                1433.0,
+                24.0
+              ],
+              "losses": 21,
+              "lower": -0.14896788979325049,
+              "net_usd": 1457.0,
+              "passed": false,
+              "plays": 57,
+              "pushes": 0,
+              "roi": 0.25561404,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.24561404,
+              "wins": 36
+            },
+            {
+              "dates": 66,
+              "drawdown_usd": 2710.0,
+              "gross_roi": 0.0202122,
+              "half_usd": [
+                1941.0,
+                -1556.0
+              ],
+              "losses": 237,
+              "lower": -0.2744889324241189,
+              "net_usd": 385.0,
+              "passed": false,
+              "plays": 377,
+              "pushes": 0,
+              "roi": 0.0102122,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.0002122,
+              "wins": 140
+            },
+            {
+              "dates": 66,
+              "drawdown_usd": 2890.0,
+              "gross_roi": 0.03009585,
+              "half_usd": [
+                3165.0,
+                -2536.0
+              ],
+              "losses": 182,
+              "lower": -0.22312618604641163,
+              "net_usd": 629.0,
+              "passed": false,
+              "plays": 313,
+              "pushes": 0,
+              "roi": 0.02009585,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.01009585,
+              "wins": 131
+            },
+            {
+              "dates": 40,
+              "drawdown_usd": 745.0,
+              "gross_roi": 0.27163636,
+              "half_usd": [
+                1433.0,
+                6.0
+              ],
+              "losses": 20,
+              "lower": -0.1761306235292437,
+              "net_usd": 1439.0,
+              "passed": false,
+              "plays": 55,
+              "pushes": 0,
+              "roi": 0.26163636,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.25163636,
+              "wins": 35
+            },
+            {
+              "dates": 65,
+              "drawdown_usd": 2879.0,
+              "gross_roi": 8.427e-05,
+              "half_usd": [
+                1795.0,
+                -2148.0
+              ],
+              "losses": 228,
+              "lower": -0.29537038246576974,
+              "net_usd": -353.0,
+              "passed": false,
+              "plays": 356,
+              "pushes": 0,
+              "roi": -0.00991573,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.01991573,
+              "wins": 128
+            },
+            {
+              "dates": 65,
+              "drawdown_usd": 2975.0,
+              "gross_roi": 0.0202381,
+              "half_usd": [
+                2817.0,
+                -2516.0
+              ],
+              "losses": 174,
+              "lower": -0.24277183335505842,
+              "net_usd": 301.0,
+              "passed": false,
+              "plays": 294,
+              "pushes": 0,
+              "roi": 0.0102381,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.0002381,
+              "wins": 120
+            },
+            {
+              "dates": 37,
+              "drawdown_usd": 835.0,
+              "gross_roi": 0.3224,
+              "half_usd": [
+                1646.0,
+                -84.0
+              ],
+              "losses": 17,
+              "lower": -0.16925911454370113,
+              "net_usd": 1562.0,
+              "passed": false,
+              "plays": 50,
+              "pushes": 0,
+              "roi": 0.3124,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.3024,
+              "wins": 33
+            },
+            {
+              "dates": 63,
+              "drawdown_usd": 1889.0,
+              "gross_roi": 0.04820069,
+              "half_usd": [
+                1881.0,
+                -777.0
+              ],
+              "losses": 187,
+              "lower": -0.3024982839874837,
+              "net_usd": 1104.0,
+              "passed": false,
+              "plays": 289,
+              "pushes": 0,
+              "roi": 0.03820069,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.02820069,
+              "wins": 102
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 2013.0,
+              "gross_roi": 0.07326087,
+              "half_usd": [
+                2876.0,
+                -1421.0
+              ],
+              "losses": 136,
+              "lower": -0.23725819491685496,
+              "net_usd": 1455.0,
+              "passed": false,
+              "plays": 230,
+              "pushes": 0,
+              "roi": 0.06326087,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.05326087,
+              "wins": 94
+            },
+            {
+              "dates": 29,
+              "drawdown_usd": 431.0,
+              "gross_roi": 0.46705882,
+              "half_usd": [
+                1357.0,
+                197.0
+              ],
+              "losses": 9,
+              "lower": -0.058270520806471826,
+              "net_usd": 1554.0,
+              "passed": false,
+              "plays": 34,
+              "pushes": 0,
+              "roi": 0.45705882,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.44705882,
+              "wins": 25
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 1462.0,
+              "gross_roi": 0.08123348,
+              "half_usd": [
+                1441.0,
+                176.0
+              ],
+              "losses": 147,
+              "lower": -0.32121212378569924,
+              "net_usd": 1617.0,
+              "passed": false,
+              "plays": 227,
+              "pushes": 0,
+              "roi": 0.07123348,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.06123348,
+              "wins": 80
+            },
+            {
+              "dates": 56,
+              "drawdown_usd": 1616.0,
+              "gross_roi": 0.1254023,
+              "half_usd": [
+                2893.0,
+                -885.0
+              ],
+              "losses": 101,
+              "lower": -0.23716352104179883,
+              "net_usd": 2008.0,
+              "passed": false,
+              "plays": 174,
+              "pushes": 0,
+              "roi": 0.1154023,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.1054023,
+              "wins": 73
+            },
+            {
+              "dates": 21,
+              "drawdown_usd": 113.0,
+              "gross_roi": 0.6152,
+              "half_usd": [
+                885.0,
+                628.0
+              ],
+              "losses": 5,
+              "lower": 0.04524841052166695,
+              "net_usd": 1513.0,
+              "passed": false,
+              "plays": 25,
+              "pushes": 0,
+              "roi": 0.6052,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.5952,
+              "wins": 20
+            },
+            {
+              "dates": 58,
+              "drawdown_usd": 1319.0,
+              "gross_roi": 0.08613065,
+              "half_usd": [
+                837.0,
+                678.0
+              ],
+              "losses": 131,
+              "lower": -0.343662891937574,
+              "net_usd": 1515.0,
+              "passed": false,
+              "plays": 199,
+              "pushes": 0,
+              "roi": 0.07613065,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.06613065,
+              "wins": 68
+            },
+            {
+              "dates": 54,
+              "drawdown_usd": 1001.0,
+              "gross_roi": 0.13278912,
+              "half_usd": [
+                2012.0,
+                -207.0
+              ],
+              "losses": 86,
+              "lower": -0.2276775524322932,
+              "net_usd": 1805.0,
+              "passed": false,
+              "plays": 147,
+              "pushes": 0,
+              "roi": 0.12278912,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.11278912,
+              "wins": 61
+            },
+            {
+              "dates": 17,
+              "drawdown_usd": 113.0,
+              "gross_roi": 0.537,
+              "half_usd": [
+                627.0,
+                427.0
+              ],
+              "losses": 5,
+              "lower": -0.17841179609518387,
+              "net_usd": 1054.0,
+              "passed": false,
+              "plays": 20,
+              "pushes": 0,
+              "roi": 0.527,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.517,
+              "wins": 15
+            },
+            {
+              "dates": 58,
+              "drawdown_usd": 1567.0,
+              "gross_roi": 0.03242775,
+              "half_usd": [
+                -437.0,
+                825.0
+              ],
+              "losses": 119,
+              "lower": -0.42969775079565625,
+              "net_usd": 388.0,
+              "passed": false,
+              "plays": 173,
+              "pushes": 0,
+              "roi": 0.02242775,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.01242775,
+              "wins": 54
+            },
+            {
+              "dates": 52,
+              "drawdown_usd": 1345.0,
+              "gross_roi": 0.04869919,
+              "half_usd": [
+                625.0,
+                -149.0
+              ],
+              "losses": 76,
+              "lower": -0.3529316998683629,
+              "net_usd": 476.0,
+              "passed": false,
+              "plays": 123,
+              "pushes": 0,
+              "roi": 0.03869919,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.02869919,
+              "wins": 47
+            },
+            {
+              "dates": 13,
+              "drawdown_usd": 101.0,
+              "gross_roi": 0.551875,
+              "half_usd": [
+                428.0,
+                439.0
+              ],
+              "losses": 4,
+              "lower": -0.29708889210305855,
+              "net_usd": 867.0,
+              "passed": false,
+              "plays": 16,
+              "pushes": 0,
+              "roi": 0.541875,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.531875,
+              "wins": 12
+            },
+            {
+              "dates": 54,
+              "drawdown_usd": 1320.0,
+              "gross_roi": -0.00045802,
+              "half_usd": [
+                74.0,
+                -211.0
+              ],
+              "losses": 94,
+              "lower": -0.5535178816475503,
+              "net_usd": -137.0,
+              "passed": false,
+              "plays": 131,
+              "pushes": 0,
+              "roi": -0.01045802,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.02045802,
+              "wins": 37
+            },
+            {
+              "dates": 43,
+              "drawdown_usd": 1590.0,
+              "gross_roi": 0.02494118,
+              "half_usd": [
+                934.0,
+                -807.0
+              ],
+              "losses": 54,
+              "lower": -0.5013395219716803,
+              "net_usd": 127.0,
+              "passed": false,
+              "plays": 85,
+              "pushes": 0,
+              "roi": 0.01494118,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.00494118,
+              "wins": 31
+            },
+            {
+              "dates": 8,
+              "drawdown_usd": 101.0,
+              "gross_roi": 0.60666667,
+              "half_usd": [
+                308.0,
+                229.0
+              ],
+              "losses": 2,
+              "lower": -0.7663608655765838,
+              "net_usd": 537.0,
+              "passed": false,
+              "plays": 9,
+              "pushes": 0,
+              "roi": 0.59666667,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.58666667,
+              "wins": 7
+            },
+            {
+              "dates": 37,
+              "drawdown_usd": 1391.0,
+              "gross_roi": 0.13857143,
+              "half_usd": [
+                879.0,
+                -159.0
+              ],
+              "losses": 41,
+              "lower": -0.8557064745716485,
+              "net_usd": 720.0,
+              "passed": false,
+              "plays": 56,
+              "pushes": 0,
+              "roi": 0.12857143,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.11857143,
+              "wins": 15
+            },
+            {
+              "dates": 22,
+              "drawdown_usd": 886.0,
+              "gross_roi": 0.21142857,
+              "half_usd": [
+                830.0,
+                -266.0
+              ],
+              "losses": 17,
+              "lower": -0.8822374385028202,
+              "net_usd": 564.0,
+              "passed": false,
+              "plays": 28,
+              "pushes": 0,
+              "roi": 0.20142857,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.19142857,
+              "wins": 11
+            },
+            {
+              "dates": 3,
+              "drawdown_usd": 0.0,
+              "gross_roi": 1.12666667,
+              "half_usd": [
+                110.0,
+                225.0
+              ],
+              "losses": 0,
+              "lower": 0.9009121013976189,
+              "net_usd": 335.0,
+              "passed": false,
+              "plays": 3,
+              "pushes": 0,
+              "roi": 1.11666667,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 1.10666667,
+              "wins": 3
+            }
+          ],
+          "selected": {
+            "dates": 40,
+            "drawdown_usd": 734.0,
+            "gross_roi": 0.26561404,
+            "half_usd": [
+              1433.0,
+              24.0
+            ],
+            "losses": 21,
+            "lower": -0.14896788979325049,
+            "net_usd": 1457.0,
+            "passed": false,
+            "plays": 57,
+            "pushes": 0,
+            "roi": 0.25561404,
+            "rule": {
+              "band": "1.8_to_2.2",
+              "edge": 2,
+              "horizon": "SPORTSBOOK_OPEN_SIM",
+              "version": "U02"
+            },
+            "stable": true,
+            "stress_roi": 0.24561404,
+            "wins": 36
+          },
+          "trials": 60
+        },
+        "SPREAD": {
+          "coverage": {},
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        },
+        "TOTAL": {
+          "coverage": {},
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        }
+      },
+      "model_sha256": "0f75a487f63593f5b445d04514c875570d71d69b38220b6c2d074a4da1bff24a",
+      "train": 16990
+    },
+    "NCAAB": {
+      "first_target": "2024-01-01",
+      "first_train": "2015-11-13",
+      "forecast": {
+        "accuracy": 0.728994,
+        "brier": 0.176672,
+        "log_loss": 0.521247
+      },
+      "games": 6284,
+      "history_digest": "c6da77687fdbee18faedee3d5a5e4642576596782489b85041519cfb13e30a84",
+      "last_target": "2024-12-31",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "coverage": {},
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        },
+        "SPREAD": {
+          "coverage": {
+            "LINES_ONLY": {
+              "excluded": 0,
+              "line_losses": 2411,
+              "line_wins": 2514,
+              "lines": 5025,
+              "paired": 0,
+              "pushes": 100
+            }
+          },
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        },
+        "TOTAL": {
+          "coverage": {
+            "LINES_ONLY": {
+              "excluded": 0,
+              "line_losses": 2427,
+              "line_wins": 2554,
+              "lines": 5035,
+              "paired": 0,
+              "pushes": 54
+            }
+          },
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        }
+      },
+      "model_sha256": "080e5e8b8be94e82ca1ab41a750ac7bea6fc317b5472c6e9eea0b57aa789ff05",
+      "train": 48749
+    },
+    "NCAAF": {
+      "first_target": "2024-01-01",
+      "first_train": "2016-08-26",
+      "forecast": {
+        "accuracy": 0.719792,
+        "brier": 0.180751,
+        "log_loss": 0.53296
+      },
+      "games": 960,
+      "history_digest": "6f280411c5ccdbdc32d57e252e846c4b9b041ce4a26aa3e4ecb021831ff7030b",
+      "last_target": "2024-12-31",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "coverage": {
+            "UNDATED_BOOK": {
+              "U02": {
+                "accuracy": 0.676862,
+                "brier": 0.206211,
+                "log_loss": 0.596676
+              },
+              "book": {
+                "accuracy": 0.710106,
+                "brier": 0.185803,
+                "log_loss": 0.547879
+              },
+              "excluded": 8,
+              "line_losses": 247,
+              "line_wins": 513,
+              "lines": 760,
+              "paired": 752,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.710106,
+                "brier": 0.187805,
+                "log_loss": 0.553116
+              }
+            }
+          },
+          "grid": [
+            {
+              "dates": 66,
+              "drawdown_usd": 6495.27,
+              "gross_roi": -0.08107233,
+              "half_usd": [
+                -6070.44,
+                970.39
+              ],
+              "losses": 374,
+              "lower": -0.34261249245257225,
+              "net_usd": -5100.05,
+              "passed": false,
+              "plays": 560,
+              "pushes": 0,
+              "roi": -0.09107233,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.10107233,
+              "wins": 186
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 2719.09,
+              "gross_roi": 0.00117805,
+              "half_usd": [
+                -1928.44,
+                1554.39
+              ],
+              "losses": 249,
+              "lower": -0.25397364302597236,
+              "net_usd": -374.05,
+              "passed": false,
+              "plays": 424,
+              "pushes": 0,
+              "roi": -0.00882195,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.01882195,
+              "wins": 175
+            },
+            {
+              "dates": 24,
+              "drawdown_usd": 1077.13,
+              "gross_roi": 0.03130645,
+              "half_usd": [
+                -875.13,
+                1005.1
+              ],
+              "losses": 30,
+              "lower": -0.32430541730086254,
+              "net_usd": 129.97,
+              "passed": false,
+              "plays": 61,
+              "pushes": 0,
+              "roi": 0.02130645,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.01130645,
+              "wins": 31
+            },
+            {
+              "dates": 65,
+              "drawdown_usd": 6810.61,
+              "gross_roi": -0.08983251,
+              "half_usd": [
+                -5991.01,
+                510.21
+              ],
+              "losses": 371,
+              "lower": -0.3510373358962644,
+              "net_usd": -5480.8,
+              "passed": false,
+              "plays": 549,
+              "pushes": 0,
+              "roi": -0.09983251,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.10983251,
+              "wins": 178
+            },
+            {
+              "dates": 59,
+              "drawdown_usd": 2732.91,
+              "gross_roi": -0.01067161,
+              "half_usd": [
+                -1950.01,
+                1094.21
+              ],
+              "losses": 247,
+              "lower": -0.26831108705881324,
+              "net_usd": -855.8,
+              "passed": false,
+              "plays": 414,
+              "pushes": 0,
+              "roi": -0.02067161,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.03067161,
+              "wins": 167
+            },
+            {
+              "dates": 23,
+              "drawdown_usd": 976.13,
+              "gross_roi": 0.04849489,
+              "half_usd": [
+                -774.13,
+                1005.1
+              ],
+              "losses": 29,
+              "lower": -0.31201236921771996,
+              "net_usd": 230.97,
+              "passed": false,
+              "plays": 60,
+              "pushes": 0,
+              "roi": 0.03849489,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.02849489,
+              "wins": 31
+            },
+            {
+              "dates": 63,
+              "drawdown_usd": 6846.53,
+              "gross_roi": -0.09124896,
+              "half_usd": [
+                -5960.79,
+                594.6
+              ],
+              "losses": 360,
+              "lower": -0.35681389123288765,
+              "net_usd": -5366.2,
+              "passed": false,
+              "plays": 530,
+              "pushes": 0,
+              "roi": -0.10124896,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.11124896,
+              "wins": 170
+            },
+            {
+              "dates": 58,
+              "drawdown_usd": 2732.91,
+              "gross_roi": 9.56e-05,
+              "half_usd": [
+                -1471.79,
+                1077.6
+              ],
+              "losses": 238,
+              "lower": -0.2588864426992986,
+              "net_usd": -394.2,
+              "passed": false,
+              "plays": 398,
+              "pushes": 0,
+              "roi": -0.0099044,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.0199044,
+              "wins": 160
+            },
+            {
+              "dates": 23,
+              "drawdown_usd": 976.13,
+              "gross_roi": 0.03457844,
+              "half_usd": [
+                -774.13,
+                919.15
+              ],
+              "losses": 29,
+              "lower": -0.3222196416261144,
+              "net_usd": 145.01,
+              "passed": false,
+              "plays": 59,
+              "pushes": 0,
+              "roi": 0.02457844,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.01457844,
+              "wins": 30
+            },
+            {
+              "dates": 61,
+              "drawdown_usd": 7542.22,
+              "gross_roi": -0.10468213,
+              "half_usd": [
+                -6344.08,
+                759.06
+              ],
+              "losses": 340,
+              "lower": -0.38186164539986955,
+              "net_usd": -5585.02,
+              "passed": false,
+              "plays": 487,
+              "pushes": 0,
+              "roi": -0.11468213,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.12468213,
+              "wins": 147
+            },
+            {
+              "dates": 56,
+              "drawdown_usd": 3435.6,
+              "gross_roi": -0.02376786,
+              "half_usd": [
+                -2158.08,
+                939.06
+              ],
+              "losses": 224,
+              "lower": -0.2958450013907052,
+              "net_usd": -1219.02,
+              "passed": false,
+              "plays": 361,
+              "pushes": 0,
+              "roi": -0.03376786,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04376786,
+              "wins": 137
+            },
+            {
+              "dates": 23,
+              "drawdown_usd": 875.13,
+              "gross_roi": 0.03930049,
+              "half_usd": [
+                -752.13,
+                919.15
+              ],
+              "losses": 28,
+              "lower": -0.33028324593921826,
+              "net_usd": 167.01,
+              "passed": false,
+              "plays": 57,
+              "pushes": 0,
+              "roi": 0.02930049,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.01930049,
+              "wins": 29
+            },
+            {
+              "dates": 59,
+              "drawdown_usd": 7247.41,
+              "gross_roi": -0.11837991,
+              "half_usd": [
+                -5827.93,
+                358.94
+              ],
+              "losses": 305,
+              "lower": -0.39926618306744877,
+              "net_usd": -5468.98,
+              "passed": false,
+              "plays": 426,
+              "pushes": 0,
+              "roi": -0.12837991,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.13837991,
+              "wins": 121
+            },
+            {
+              "dates": 54,
+              "drawdown_usd": 3529.81,
+              "gross_roi": -0.024688,
+              "half_usd": [
+                -1709.44,
+                651.46
+              ],
+              "losses": 193,
+              "lower": -0.3130749218250274,
+              "net_usd": -1057.98,
+              "passed": false,
+              "plays": 305,
+              "pushes": 0,
+              "roi": -0.034688,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.044688,
+              "wins": 112
+            },
+            {
+              "dates": 22,
+              "drawdown_usd": 748.13,
+              "gross_roi": 0.02340544,
+              "half_usd": [
+                -669.13,
+                733.48
+              ],
+              "losses": 24,
+              "lower": -0.35030017743253067,
+              "net_usd": 64.35,
+              "passed": false,
+              "plays": 48,
+              "pushes": 0,
+              "roi": 0.01340544,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00340544,
+              "wins": 24
+            },
+            {
+              "dates": 51,
+              "drawdown_usd": 5018.79,
+              "gross_roi": -0.10885188,
+              "half_usd": [
+                -3933.5,
+                177.78
+              ],
+              "losses": 235,
+              "lower": -0.4699825294420208,
+              "net_usd": -3755.72,
+              "passed": false,
+              "plays": 316,
+              "pushes": 0,
+              "roi": -0.11885188,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.12885188,
+              "wins": 81
+            },
+            {
+              "dates": 43,
+              "drawdown_usd": 2385.22,
+              "gross_roi": 0.00479811,
+              "half_usd": [
+                825.21,
+                -933.93
+              ],
+              "losses": 136,
+              "lower": -0.38629012052427614,
+              "net_usd": -108.72,
+              "passed": false,
+              "plays": 209,
+              "pushes": 0,
+              "roi": -0.00520189,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.01520189,
+              "wins": 73
+            },
+            {
+              "dates": 15,
+              "drawdown_usd": 404.0,
+              "gross_roi": -0.04443057,
+              "half_usd": [
+                -254.09,
+                112.57
+              ],
+              "losses": 14,
+              "lower": -0.5421673566633329,
+              "net_usd": -141.52,
+              "passed": false,
+              "plays": 26,
+              "pushes": 0,
+              "roi": -0.05443057,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.06443057,
+              "wins": 12
+            },
+            {
+              "dates": 47,
+              "drawdown_usd": 3913.67,
+              "gross_roi": -0.08783593,
+              "half_usd": [
+                -1068.0,
+                -1554.0
+              ],
+              "losses": 203,
+              "lower": -0.49243169681437143,
+              "net_usd": -2622.0,
+              "passed": false,
+              "plays": 268,
+              "pushes": 0,
+              "roi": -0.09783593,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.10783593,
+              "wins": 65
+            },
+            {
+              "dates": 38,
+              "drawdown_usd": 1846.0,
+              "gross_roi": 0.0616665,
+              "half_usd": [
+                611.0,
+                257.0
+              ],
+              "losses": 110,
+              "lower": -0.37668074011530406,
+              "net_usd": 868.0,
+              "passed": false,
+              "plays": 168,
+              "pushes": 0,
+              "roi": 0.0516665,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.0416665,
+              "wins": 58
+            },
+            {
+              "dates": 13,
+              "drawdown_usd": 303.0,
+              "gross_roi": -0.00614035,
+              "half_usd": [
+                -41.0,
+                10.33
+              ],
+              "losses": 10,
+              "lower": -0.6857866382543135,
+              "net_usd": -30.67,
+              "passed": false,
+              "plays": 19,
+              "pushes": 0,
+              "roi": -0.01614035,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.02614035,
+              "wins": 9
+            },
+            {
+              "dates": 40,
+              "drawdown_usd": 3199.67,
+              "gross_roi": -0.07318916,
+              "half_usd": [
+                -1886.0,
+                -35.67
+              ],
+              "losses": 177,
+              "lower": -0.5136136506851543,
+              "net_usd": -1921.67,
+              "passed": false,
+              "plays": 231,
+              "pushes": 0,
+              "roi": -0.08318916,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.09318916,
+              "wins": 54
+            },
+            {
+              "dates": 30,
+              "drawdown_usd": 1616.0,
+              "gross_roi": 0.10352361,
+              "half_usd": [
+                864.0,
+                445.33
+              ],
+              "losses": 92,
+              "lower": -0.4318442421906382,
+              "net_usd": 1309.33,
+              "passed": false,
+              "plays": 140,
+              "pushes": 0,
+              "roi": 0.09352361,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.08352361,
+              "wins": 48
+            },
+            {
+              "dates": 10,
+              "drawdown_usd": 202.0,
+              "gross_roi": -0.02444444,
+              "half_usd": [
+                -59.0,
+                7.33
+              ],
+              "losses": 8,
+              "lower": -0.7568630797480294,
+              "net_usd": -51.67,
+              "passed": false,
+              "plays": 15,
+              "pushes": 0,
+              "roi": -0.03444444,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.04444444,
+              "wins": 7
+            },
+            {
+              "dates": 34,
+              "drawdown_usd": 3113.0,
+              "gross_roi": -0.04833349,
+              "half_usd": [
+                -505.0,
+                -580.0
+              ],
+              "losses": 145,
+              "lower": -0.5848809011684977,
+              "net_usd": -1085.0,
+              "passed": false,
+              "plays": 186,
+              "pushes": 0,
+              "roi": -0.05833349,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.06833349,
+              "wins": 41
+            },
+            {
+              "dates": 27,
+              "drawdown_usd": 1218.0,
+              "gross_roi": 0.16247497,
+              "half_usd": [
+                1145.0,
+                395.0
+              ],
+              "losses": 66,
+              "lower": -0.4183532704657798,
+              "net_usd": 1540.0,
+              "passed": false,
+              "plays": 101,
+              "pushes": 0,
+              "roi": 0.15247497,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.14247497,
+              "wins": 35
+            },
+            {
+              "dates": 6,
+              "drawdown_usd": 404.0,
+              "gross_roi": -0.19375,
+              "half_usd": [
+                -404.0,
+                241.0
+              ],
+              "losses": 5,
+              "lower": -2.2008097317417175,
+              "net_usd": -163.0,
+              "passed": false,
+              "plays": 8,
+              "pushes": 0,
+              "roi": -0.20375,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.21375,
+              "wins": 3
+            },
+            {
+              "dates": 27,
+              "drawdown_usd": 2827.0,
+              "gross_roi": -0.11885246,
+              "half_usd": [
+                -993.0,
+                -579.0
+              ],
+              "losses": 102,
+              "lower": -0.8177814014498586,
+              "net_usd": -1572.0,
+              "passed": false,
+              "plays": 122,
+              "pushes": 0,
+              "roi": -0.12885246,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.13885246,
+              "wins": 20
+            },
+            {
+              "dates": 21,
+              "drawdown_usd": 1470.0,
+              "gross_roi": -0.00614035,
+              "half_usd": [
+                848.0,
+                -940.0
+              ],
+              "losses": 42,
+              "lower": -0.5595418217971316,
+              "net_usd": -92.0,
+              "passed": false,
+              "plays": 57,
+              "pushes": 0,
+              "roi": -0.01614035,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.02614035,
+              "wins": 15
+            },
+            {
+              "dates": 2,
+              "drawdown_usd": 303.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                -101.0,
+                -202.0
+              ],
+              "losses": 3,
+              "lower": null,
+              "net_usd": -303.0,
+              "passed": false,
+              "plays": 3,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            }
+          ],
+          "selected": {
+            "dates": 60,
+            "drawdown_usd": 2719.09,
+            "gross_roi": 0.00117805,
+            "half_usd": [
+              -1928.44,
+              1554.39
+            ],
+            "losses": 249,
+            "lower": -0.25397364302597236,
+            "net_usd": -374.05,
+            "passed": false,
+            "plays": 424,
+            "pushes": 0,
+            "roi": -0.00882195,
+            "rule": {
+              "band": "at_most_5",
+              "edge": 1,
+              "horizon": "UNDATED_BOOK",
+              "version": "U02"
+            },
+            "stable": false,
+            "stress_roi": -0.01882195,
+            "wins": 175
+          },
+          "trials": 30
+        },
+        "SPREAD": {
+          "coverage": {
+            "LINES_ONLY": {
+              "excluded": 0,
+              "line_losses": 491,
+              "line_wins": 459,
+              "lines": 951,
+              "paired": 0,
+              "pushes": 1
+            },
+            "UNDATED_BOOK": {
+              "excluded": 0,
+              "line_losses": 389,
+              "line_wins": 352,
+              "lines": 760,
+              "paired": 0,
+              "pushes": 19
+            }
+          },
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        },
+        "TOTAL": {
+          "coverage": {
+            "LINES_ONLY": {
+              "excluded": 0,
+              "line_losses": 448,
+              "line_wins": 503,
+              "lines": 951,
+              "paired": 0,
+              "pushes": 0
+            },
+            "UNDATED_BOOK": {
+              "excluded": 0,
+              "line_losses": 345,
+              "line_wins": 399,
+              "lines": 760,
+              "paired": 0,
+              "pushes": 16
+            }
+          },
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        }
+      },
+      "model_sha256": "89fa13aa580bfa3e71629378736d1eb6e55c92cc93538b15f09efa9729969bb9",
+      "train": 6798
+    },
+    "NFL": {
+      "first_target": "2024-01-06",
+      "first_train": "1999-09-12",
+      "forecast": {
+        "accuracy": 0.642105,
+        "brier": 0.216966,
+        "log_loss": 0.624262
+      },
+      "games": 285,
+      "history_digest": "0a4ba9070b5577dea7ca3518140262cf47576f95aa1d9f45efca8c9c9461e480",
+      "last_target": "2024-12-30",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "coverage": {
+            "UNDATED_BOOK": {
+              "U02": {
+                "accuracy": 0.642105,
+                "brier": 0.216966,
+                "log_loss": 0.624262
+              },
+              "book": {
+                "accuracy": 0.705263,
+                "brier": 0.202278,
+                "log_loss": 0.591952
+              },
+              "excluded": 0,
+              "line_losses": 102,
+              "line_wins": 183,
+              "lines": 285,
+              "paired": 285,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.698246,
+                "brier": 0.203858,
+                "log_loss": 0.595397
+              }
+            }
+          },
+          "grid": [
+            {
+              "dates": 61,
+              "drawdown_usd": 4290.28,
+              "gross_roi": -0.13918311,
+              "half_usd": [
+                -968.85,
+                -2238.59
+              ],
+              "losses": 135,
+              "lower": -0.390629256846704,
+              "net_usd": -3207.44,
+              "passed": false,
+              "plays": 215,
+              "pushes": 0,
+              "roi": -0.14918311,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.15918311,
+              "wins": 80
+            },
+            {
+              "dates": 59,
+              "drawdown_usd": 3835.28,
+              "gross_roi": -0.1199724,
+              "half_usd": [
+                -947.81,
+                -1703.62
+              ],
+              "losses": 125,
+              "lower": -0.39638355756615984,
+              "net_usd": -2651.44,
+              "passed": false,
+              "plays": 204,
+              "pushes": 0,
+              "roi": -0.1299724,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.1399724,
+              "wins": 79
+            },
+            {
+              "dates": 19,
+              "drawdown_usd": 313.79,
+              "gross_roi": 0.1417569,
+              "half_usd": [
+                267.24,
+                154.38
+              ],
+              "losses": 14,
+              "lower": -0.4352098557050278,
+              "net_usd": 421.62,
+              "passed": false,
+              "plays": 32,
+              "pushes": 0,
+              "roi": 0.1317569,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.1217569,
+              "wins": 18
+            },
+            {
+              "dates": 61,
+              "drawdown_usd": 4012.6,
+              "gross_roi": -0.13218551,
+              "half_usd": [
+                -721.99,
+                -2263.91
+              ],
+              "losses": 132,
+              "lower": -0.38828498353979424,
+              "net_usd": -2985.9,
+              "passed": false,
+              "plays": 210,
+              "pushes": 0,
+              "roi": -0.14218551,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.15218551,
+              "wins": 78
+            },
+            {
+              "dates": 59,
+              "drawdown_usd": 3557.6,
+              "gross_roi": -0.11210531,
+              "half_usd": [
+                -700.96,
+                -1728.94
+              ],
+              "losses": 122,
+              "lower": -0.393446661484131,
+              "net_usd": -2429.9,
+              "passed": false,
+              "plays": 199,
+              "pushes": 0,
+              "roi": -0.12210531,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.13210531,
+              "wins": 77
+            },
+            {
+              "dates": 19,
+              "drawdown_usd": 313.79,
+              "gross_roi": 0.1417569,
+              "half_usd": [
+                267.24,
+                154.38
+              ],
+              "losses": 14,
+              "lower": -0.4352098557050278,
+              "net_usd": 421.62,
+              "passed": false,
+              "plays": 32,
+              "pushes": 0,
+              "roi": 0.1317569,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.1217569,
+              "wins": 18
+            },
+            {
+              "dates": 61,
+              "drawdown_usd": 4088.18,
+              "gross_roi": -0.14265936,
+              "half_usd": [
+                -856.06,
+                -2242.92
+              ],
+              "losses": 130,
+              "lower": -0.41053193128766835,
+              "net_usd": -3098.99,
+              "passed": false,
+              "plays": 203,
+              "pushes": 0,
+              "roi": -0.15265936,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.16265936,
+              "wins": 73
+            },
+            {
+              "dates": 59,
+              "drawdown_usd": 3633.18,
+              "gross_roi": -0.12244714,
+              "half_usd": [
+                -835.03,
+                -1707.96
+              ],
+              "losses": 120,
+              "lower": -0.41750182221316356,
+              "net_usd": -2542.99,
+              "passed": false,
+              "plays": 192,
+              "pushes": 0,
+              "roi": -0.13244714,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.14244714,
+              "wins": 72
+            },
+            {
+              "dates": 18,
+              "drawdown_usd": 432.79,
+              "gross_roi": 0.10762002,
+              "half_usd": [
+                267.24,
+                35.38
+              ],
+              "losses": 14,
+              "lower": -0.47867715403690236,
+              "net_usd": 302.62,
+              "passed": false,
+              "plays": 31,
+              "pushes": 0,
+              "roi": 0.09762002,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.08762002,
+              "wins": 17
+            },
+            {
+              "dates": 57,
+              "drawdown_usd": 4373.53,
+              "gross_roi": -0.16662137,
+              "half_usd": [
+                -1131.31,
+                -2153.85
+              ],
+              "losses": 125,
+              "lower": -0.46142244869593985,
+              "net_usd": -3285.16,
+              "passed": false,
+              "plays": 186,
+              "pushes": 0,
+              "roi": -0.17662137,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.18662137,
+              "wins": 61
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 3918.53,
+              "gross_roi": -0.14595185,
+              "half_usd": [
+                -828.31,
+                -1900.85
+              ],
+              "losses": 115,
+              "lower": -0.4718957455753132,
+              "net_usd": -2729.16,
+              "passed": false,
+              "plays": 175,
+              "pushes": 0,
+              "roi": -0.15595185,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.16595185,
+              "wins": 60
+            },
+            {
+              "dates": 18,
+              "drawdown_usd": 432.79,
+              "gross_roi": 0.08013713,
+              "half_usd": [
+                154.24,
+                42.15
+              ],
+              "losses": 13,
+              "lower": -0.5340566166794953,
+              "net_usd": 196.38,
+              "passed": false,
+              "plays": 28,
+              "pushes": 0,
+              "roi": 0.07013713,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.06013713,
+              "wins": 15
+            },
+            {
+              "dates": 51,
+              "drawdown_usd": 4551.98,
+              "gross_roi": -0.21042833,
+              "half_usd": [
+                -735.68,
+                -2636.87
+              ],
+              "losses": 107,
+              "lower": -0.5638339624773887,
+              "net_usd": -3372.55,
+              "passed": false,
+              "plays": 153,
+              "pushes": 0,
+              "roi": -0.22042833,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.23042833,
+              "wins": 46
+            },
+            {
+              "dates": 49,
+              "drawdown_usd": 3743.98,
+              "gross_roi": -0.1610801,
+              "half_usd": [
+                -432.68,
+                -2030.87
+              ],
+              "losses": 98,
+              "lower": -0.531325183486753,
+              "net_usd": -2463.55,
+              "passed": false,
+              "plays": 144,
+              "pushes": 0,
+              "roi": -0.1710801,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.1810801,
+              "wins": 46
+            },
+            {
+              "dates": 16,
+              "drawdown_usd": 513.76,
+              "gross_roi": 0.01184032,
+              "half_usd": [
+                -158.76,
+                163.18
+              ],
+              "losses": 12,
+              "lower": -0.714307533517137,
+              "net_usd": 4.42,
+              "passed": false,
+              "plays": 24,
+              "pushes": 0,
+              "roi": 0.00184032,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.00815968,
+              "wins": 12
+            },
+            {
+              "dates": 41,
+              "drawdown_usd": 3446.09,
+              "gross_roi": -0.14925386,
+              "half_usd": [
+                -141.0,
+                -1547.09
+              ],
+              "losses": 75,
+              "lower": -0.6162503212578818,
+              "net_usd": -1688.09,
+              "passed": false,
+              "plays": 106,
+              "pushes": 0,
+              "roi": -0.15925386,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.16925386,
+              "wins": 31
+            },
+            {
+              "dates": 39,
+              "drawdown_usd": 2739.09,
+              "gross_roi": -0.07980519,
+              "half_usd": [
+                427.0,
+                -1307.09
+              ],
+              "losses": 67,
+              "lower": -0.5698684583137029,
+              "net_usd": -880.09,
+              "passed": false,
+              "plays": 98,
+              "pushes": 0,
+              "roi": -0.08980519,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.09980519,
+              "wins": 31
+            },
+            {
+              "dates": 10,
+              "drawdown_usd": 207.09,
+              "gross_roi": 0.04075758,
+              "half_usd": [
+                141.0,
+                -104.09
+              ],
+              "losses": 6,
+              "lower": -1.1025534050048658,
+              "net_usd": 36.91,
+              "passed": false,
+              "plays": 12,
+              "pushes": 0,
+              "roi": 0.03075758,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.02075758,
+              "wins": 6
+            },
+            {
+              "dates": 35,
+              "drawdown_usd": 3575.0,
+              "gross_roi": -0.23023529,
+              "half_usd": [
+                0.0,
+                -2042.0
+              ],
+              "losses": 63,
+              "lower": -0.7714706476529065,
+              "net_usd": -2042.0,
+              "passed": false,
+              "plays": 85,
+              "pushes": 0,
+              "roi": -0.24023529,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.25023529,
+              "wins": 22
+            },
+            {
+              "dates": 33,
+              "drawdown_usd": 2969.0,
+              "gross_roi": -0.16115385,
+              "half_usd": [
+                303.0,
+                -1638.0
+              ],
+              "losses": 56,
+              "lower": -0.7331250953972658,
+              "net_usd": -1335.0,
+              "passed": false,
+              "plays": 78,
+              "pushes": 0,
+              "roi": -0.17115385,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.18115385,
+              "wins": 22
+            },
+            {
+              "dates": 9,
+              "drawdown_usd": 297.0,
+              "gross_roi": 0.058,
+              "half_usd": [
+                143.0,
+                -95.0
+              ],
+              "losses": 5,
+              "lower": -1.2583275062731676,
+              "net_usd": 48.0,
+              "passed": false,
+              "plays": 10,
+              "pushes": 0,
+              "roi": 0.048,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.038,
+              "wins": 5
+            },
+            {
+              "dates": 33,
+              "drawdown_usd": 3070.0,
+              "gross_roi": -0.21453333,
+              "half_usd": [
+                -109.0,
+                -1575.0
+              ],
+              "losses": 56,
+              "lower": -0.8243738255094493,
+              "net_usd": -1684.0,
+              "passed": false,
+              "plays": 75,
+              "pushes": 0,
+              "roi": -0.22453333,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.23453333,
+              "wins": 19
+            },
+            {
+              "dates": 31,
+              "drawdown_usd": 2464.0,
+              "gross_roi": -0.13367647,
+              "half_usd": [
+                358.0,
+                -1335.0
+              ],
+              "losses": 49,
+              "lower": -0.7800389331230086,
+              "net_usd": -977.0,
+              "passed": false,
+              "plays": 68,
+              "pushes": 0,
+              "roi": -0.14367647,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.15367647,
+              "wins": 19
+            },
+            {
+              "dates": 7,
+              "drawdown_usd": 202.0,
+              "gross_roi": -0.1,
+              "half_usd": [
+                117.0,
+                -194.0
+              ],
+              "losses": 4,
+              "lower": -2.105794427106504,
+              "net_usd": -77.0,
+              "passed": false,
+              "plays": 7,
+              "pushes": 0,
+              "roi": -0.11,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.12,
+              "wins": 3
+            },
+            {
+              "dates": 26,
+              "drawdown_usd": 2410.0,
+              "gross_roi": -0.18867925,
+              "half_usd": [
+                64.0,
+                -1117.0
+              ],
+              "losses": 40,
+              "lower": -0.8906570329442071,
+              "net_usd": -1053.0,
+              "passed": false,
+              "plays": 53,
+              "pushes": 0,
+              "roi": -0.19867925,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.20867925,
+              "wins": 13
+            },
+            {
+              "dates": 24,
+              "drawdown_usd": 1804.0,
+              "gross_roi": -0.08510638,
+              "half_usd": [
+                266.0,
+                -713.0
+              ],
+              "losses": 34,
+              "lower": -0.8495234518332915,
+              "net_usd": -447.0,
+              "passed": false,
+              "plays": 47,
+              "pushes": 0,
+              "roi": -0.09510638,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.10510638,
+              "wins": 13
+            },
+            {
+              "dates": 3,
+              "drawdown_usd": 103.0,
+              "gross_roi": -0.33333333,
+              "half_usd": [
+                -101.0,
+                -2.0
+              ],
+              "losses": 2,
+              "lower": -11.861451133362486,
+              "net_usd": -103.0,
+              "passed": false,
+              "plays": 3,
+              "pushes": 0,
+              "roi": -0.34333333,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.35333333,
+              "wins": 1
+            },
+            {
+              "dates": 15,
+              "drawdown_usd": 972.0,
+              "gross_roi": 0.028,
+              "half_usd": [
+                487.0,
+                -451.0
+              ],
+              "losses": 14,
+              "lower": -1.4932956707411817,
+              "net_usd": 36.0,
+              "passed": false,
+              "plays": 20,
+              "pushes": 0,
+              "roi": 0.018,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.008,
+              "wins": 6
+            },
+            {
+              "dates": 14,
+              "drawdown_usd": 770.0,
+              "gross_roi": 0.14222222,
+              "half_usd": [
+                487.0,
+                -249.0
+              ],
+              "losses": 12,
+              "lower": -1.5183017600036801,
+              "net_usd": 238.0,
+              "passed": false,
+              "plays": 18,
+              "pushes": 0,
+              "roi": 0.13222222,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.12222222,
+              "wins": 6
+            },
+            {
+              "dates": 0,
+              "gross_roi": null,
+              "losses": 0,
+              "lower": null,
+              "net_usd": 0,
+              "passed": false,
+              "plays": 0,
+              "pushes": 0,
+              "roi": null,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": null,
+              "wins": 0
+            }
+          ],
+          "selected": {
+            "dates": 61,
+            "drawdown_usd": 4012.6,
+            "gross_roi": -0.13218551,
+            "half_usd": [
+              -721.99,
+              -2263.91
+            ],
+            "losses": 132,
+            "lower": -0.38828498353979424,
+            "net_usd": -2985.9,
+            "passed": false,
+            "plays": 210,
+            "pushes": 0,
+            "roi": -0.14218551,
+            "rule": {
+              "band": "all",
+              "edge": 2,
+              "horizon": "UNDATED_BOOK",
+              "version": "U02"
+            },
+            "stable": false,
+            "stress_roi": -0.15218551,
+            "wins": 78
+          },
+          "trials": 30
+        },
+        "SPREAD": {
+          "coverage": {
+            "UNDATED_BOOK": {
+              "U02": {
+                "accuracy": 0.516014,
+                "brier": 0.255732,
+                "log_loss": 0.707689
+              },
+              "book": {
+                "accuracy": 0.476868,
+                "brier": 0.250836,
+                "log_loss": 0.69482
+              },
+              "excluded": 0,
+              "line_losses": 136,
+              "line_wins": 145,
+              "lines": 285,
+              "paired": 285,
+              "pushes": 4,
+              "shrink": {
+                "accuracy": 0.523132,
+                "brier": 0.250027,
+                "log_loss": 0.693223
+              }
+            }
+          },
+          "grid": [
+            {
+              "dates": 61,
+              "drawdown_usd": 1372.61,
+              "gross_roi": 0.02471151,
+              "half_usd": [
+                -233.05,
+                546.4
+              ],
+              "losses": 98,
+              "lower": -0.17399248868762102,
+              "net_usd": 313.36,
+              "passed": false,
+              "plays": 213,
+              "pushes": 3,
+              "roi": 0.01471151,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00471151,
+              "wins": 112
+            },
+            {
+              "dates": 61,
+              "drawdown_usd": 1372.61,
+              "gross_roi": 0.02471151,
+              "half_usd": [
+                -233.05,
+                546.4
+              ],
+              "losses": 98,
+              "lower": -0.17399248868762102,
+              "net_usd": 313.36,
+              "passed": false,
+              "plays": 213,
+              "pushes": 3,
+              "roi": 0.01471151,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00471151,
+              "wins": 112
+            },
+            {
+              "dates": 61,
+              "drawdown_usd": 1372.61,
+              "gross_roi": 0.02471151,
+              "half_usd": [
+                -233.05,
+                546.4
+              ],
+              "losses": 98,
+              "lower": -0.17399248868762102,
+              "net_usd": 313.36,
+              "passed": false,
+              "plays": 213,
+              "pushes": 3,
+              "roi": 0.01471151,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00471151,
+              "wins": 112
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 1306.85,
+              "gross_roi": 0.04099402,
+              "half_usd": [
+                17.86,
+                620.61
+              ],
+              "losses": 93,
+              "lower": -0.16733808450260806,
+              "net_usd": 638.48,
+              "passed": false,
+              "plays": 206,
+              "pushes": 3,
+              "roi": 0.03099402,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.02099402,
+              "wins": 110
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 1306.85,
+              "gross_roi": 0.04099402,
+              "half_usd": [
+                17.86,
+                620.61
+              ],
+              "losses": 93,
+              "lower": -0.16733808450260806,
+              "net_usd": 638.48,
+              "passed": false,
+              "plays": 206,
+              "pushes": 3,
+              "roi": 0.03099402,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.02099402,
+              "wins": 110
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 1306.85,
+              "gross_roi": 0.04099402,
+              "half_usd": [
+                17.86,
+                620.61
+              ],
+              "losses": 93,
+              "lower": -0.16733808450260806,
+              "net_usd": 638.48,
+              "passed": false,
+              "plays": 206,
+              "pushes": 3,
+              "roi": 0.03099402,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.02099402,
+              "wins": 110
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 1453.11,
+              "gross_roi": 0.04262253,
+              "half_usd": [
+                -62.64,
+                721.61
+              ],
+              "losses": 91,
+              "lower": -0.1705410838414868,
+              "net_usd": 658.98,
+              "passed": false,
+              "plays": 202,
+              "pushes": 3,
+              "roi": 0.03262253,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.02262253,
+              "wins": 108
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 1453.11,
+              "gross_roi": 0.04262253,
+              "half_usd": [
+                -62.64,
+                721.61
+              ],
+              "losses": 91,
+              "lower": -0.1705410838414868,
+              "net_usd": 658.98,
+              "passed": false,
+              "plays": 202,
+              "pushes": 3,
+              "roi": 0.03262253,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.02262253,
+              "wins": 108
+            },
+            {
+              "dates": 60,
+              "drawdown_usd": 1453.11,
+              "gross_roi": 0.04262253,
+              "half_usd": [
+                -62.64,
+                721.61
+              ],
+              "losses": 91,
+              "lower": -0.1705410838414868,
+              "net_usd": 658.98,
+              "passed": false,
+              "plays": 202,
+              "pushes": 3,
+              "roi": 0.03262253,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.02262253,
+              "wins": 108
+            },
+            {
+              "dates": 56,
+              "drawdown_usd": 1450.87,
+              "gross_roi": 0.03457799,
+              "half_usd": [
+                211.74,
+                238.04
+              ],
+              "losses": 83,
+              "lower": -0.19646803355037676,
+              "net_usd": 449.78,
+              "passed": false,
+              "plays": 183,
+              "pushes": 3,
+              "roi": 0.02457799,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.01457799,
+              "wins": 97
+            },
+            {
+              "dates": 56,
+              "drawdown_usd": 1450.87,
+              "gross_roi": 0.03457799,
+              "half_usd": [
+                211.74,
+                238.04
+              ],
+              "losses": 83,
+              "lower": -0.19646803355037676,
+              "net_usd": 449.78,
+              "passed": false,
+              "plays": 183,
+              "pushes": 3,
+              "roi": 0.02457799,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.01457799,
+              "wins": 97
+            },
+            {
+              "dates": 56,
+              "drawdown_usd": 1450.87,
+              "gross_roi": 0.03457799,
+              "half_usd": [
+                211.74,
+                238.04
+              ],
+              "losses": 83,
+              "lower": -0.19646803355037676,
+              "net_usd": 449.78,
+              "passed": false,
+              "plays": 183,
+              "pushes": 3,
+              "roi": 0.02457799,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.01457799,
+              "wins": 97
+            },
+            {
+              "dates": 54,
+              "drawdown_usd": 939.8,
+              "gross_roi": 0.06307152,
+              "half_usd": [
+                472.76,
+                275.55
+              ],
+              "losses": 62,
+              "lower": -0.22509223945290438,
+              "net_usd": 748.31,
+              "passed": false,
+              "plays": 141,
+              "pushes": 2,
+              "roi": 0.05307152,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.04307152,
+              "wins": 77
+            },
+            {
+              "dates": 54,
+              "drawdown_usd": 939.8,
+              "gross_roi": 0.06307152,
+              "half_usd": [
+                472.76,
+                275.55
+              ],
+              "losses": 62,
+              "lower": -0.22509223945290438,
+              "net_usd": 748.31,
+              "passed": false,
+              "plays": 141,
+              "pushes": 2,
+              "roi": 0.05307152,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.04307152,
+              "wins": 77
+            },
+            {
+              "dates": 54,
+              "drawdown_usd": 939.8,
+              "gross_roi": 0.06307152,
+              "half_usd": [
+                472.76,
+                275.55
+              ],
+              "losses": 62,
+              "lower": -0.22509223945290438,
+              "net_usd": 748.31,
+              "passed": false,
+              "plays": 141,
+              "pushes": 2,
+              "roi": 0.05307152,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": true,
+              "stress_roi": 0.04307152,
+              "wins": 77
+            },
+            {
+              "dates": 24,
+              "drawdown_usd": 646.47,
+              "gross_roi": 0.02709654,
+              "half_usd": [
+                146.2,
+                -69.27
+              ],
+              "losses": 21,
+              "lower": -0.4323800536464665,
+              "net_usd": 76.93,
+              "passed": false,
+              "plays": 45,
+              "pushes": 0,
+              "roi": 0.01709654,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.00709654,
+              "wins": 24
+            },
+            {
+              "dates": 24,
+              "drawdown_usd": 646.47,
+              "gross_roi": 0.02709654,
+              "half_usd": [
+                146.2,
+                -69.27
+              ],
+              "losses": 21,
+              "lower": -0.4323800536464665,
+              "net_usd": 76.93,
+              "passed": false,
+              "plays": 45,
+              "pushes": 0,
+              "roi": 0.01709654,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.00709654,
+              "wins": 24
+            },
+            {
+              "dates": 24,
+              "drawdown_usd": 646.47,
+              "gross_roi": 0.02709654,
+              "half_usd": [
+                146.2,
+                -69.27
+              ],
+              "losses": 21,
+              "lower": -0.4323800536464665,
+              "net_usd": 76.93,
+              "passed": false,
+              "plays": 45,
+              "pushes": 0,
+              "roi": 0.01709654,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.00709654,
+              "wins": 24
+            },
+            {
+              "dates": 18,
+              "drawdown_usd": 560.52,
+              "gross_roi": -0.04122652,
+              "half_usd": [
+                -2.09,
+                -151.59
+              ],
+              "losses": 15,
+              "lower": -0.6900561788096184,
+              "net_usd": -153.68,
+              "passed": false,
+              "plays": 30,
+              "pushes": 0,
+              "roi": -0.05122652,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.06122652,
+              "wins": 15
+            },
+            {
+              "dates": 18,
+              "drawdown_usd": 560.52,
+              "gross_roi": -0.04122652,
+              "half_usd": [
+                -2.09,
+                -151.59
+              ],
+              "losses": 15,
+              "lower": -0.6900561788096184,
+              "net_usd": -153.68,
+              "passed": false,
+              "plays": 30,
+              "pushes": 0,
+              "roi": -0.05122652,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.06122652,
+              "wins": 15
+            },
+            {
+              "dates": 18,
+              "drawdown_usd": 560.52,
+              "gross_roi": -0.04122652,
+              "half_usd": [
+                -2.09,
+                -151.59
+              ],
+              "losses": 15,
+              "lower": -0.6900561788096184,
+              "net_usd": -153.68,
+              "passed": false,
+              "plays": 30,
+              "pushes": 0,
+              "roi": -0.05122652,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.06122652,
+              "wins": 15
+            },
+            {
+              "dates": 14,
+              "drawdown_usd": 431.77,
+              "gross_roi": -0.14222219,
+              "half_usd": [
+                44.05,
+                -318.05
+              ],
+              "losses": 10,
+              "lower": -0.9532797800110266,
+              "net_usd": -274.0,
+              "passed": false,
+              "plays": 18,
+              "pushes": 0,
+              "roi": -0.15222219,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.16222219,
+              "wins": 8
+            },
+            {
+              "dates": 14,
+              "drawdown_usd": 431.77,
+              "gross_roi": -0.14222219,
+              "half_usd": [
+                44.05,
+                -318.05
+              ],
+              "losses": 10,
+              "lower": -0.9532797800110266,
+              "net_usd": -274.0,
+              "passed": false,
+              "plays": 18,
+              "pushes": 0,
+              "roi": -0.15222219,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.16222219,
+              "wins": 8
+            },
+            {
+              "dates": 14,
+              "drawdown_usd": 431.77,
+              "gross_roi": -0.14222219,
+              "half_usd": [
+                44.05,
+                -318.05
+              ],
+              "losses": 10,
+              "lower": -0.9532797800110266,
+              "net_usd": -274.0,
+              "passed": false,
+              "plays": 18,
+              "pushes": 0,
+              "roi": -0.15222219,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.16222219,
+              "wins": 8
+            },
+            {
+              "dates": 8,
+              "drawdown_usd": 113.71,
+              "gross_roi": 0.2975087,
+              "half_usd": [
+                84.52,
+                174.23
+              ],
+              "losses": 3,
+              "lower": -0.9849578432621826,
+              "net_usd": 258.76,
+              "passed": false,
+              "plays": 9,
+              "pushes": 0,
+              "roi": 0.2875087,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.2775087,
+              "wins": 6
+            },
+            {
+              "dates": 8,
+              "drawdown_usd": 113.71,
+              "gross_roi": 0.2975087,
+              "half_usd": [
+                84.52,
+                174.23
+              ],
+              "losses": 3,
+              "lower": -0.9849578432621826,
+              "net_usd": 258.76,
+              "passed": false,
+              "plays": 9,
+              "pushes": 0,
+              "roi": 0.2875087,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.2775087,
+              "wins": 6
+            },
+            {
+              "dates": 8,
+              "drawdown_usd": 113.71,
+              "gross_roi": 0.2975087,
+              "half_usd": [
+                84.52,
+                174.23
+              ],
+              "losses": 3,
+              "lower": -0.9849578432621826,
+              "net_usd": 258.76,
+              "passed": false,
+              "plays": 9,
+              "pushes": 0,
+              "roi": 0.2875087,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.2775087,
+              "wins": 6
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 101.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                0.0,
+                -101.0
+              ],
+              "losses": 1,
+              "lower": null,
+              "net_usd": -101.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 101.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                0.0,
+                -101.0
+              ],
+              "losses": 1,
+              "lower": null,
+              "net_usd": -101.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 101.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                0.0,
+                -101.0
+              ],
+              "losses": 1,
+              "lower": null,
+              "net_usd": -101.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            }
+          ],
+          "selected": {
+            "dates": 60,
+            "drawdown_usd": 1306.85,
+            "gross_roi": 0.04099402,
+            "half_usd": [
+              17.86,
+              620.61
+            ],
+            "losses": 93,
+            "lower": -0.16733808450260806,
+            "net_usd": 638.48,
+            "passed": false,
+            "plays": 206,
+            "pushes": 3,
+            "roi": 0.03099402,
+            "rule": {
+              "band": "1.8_to_2.2",
+              "edge": 2,
+              "horizon": "UNDATED_BOOK",
+              "version": "U02"
+            },
+            "stable": true,
+            "stress_roi": 0.02099402,
+            "wins": 110
+          },
+          "trials": 30
+        },
+        "TOTAL": {
+          "coverage": {
+            "UNDATED_BOOK": {
+              "U02": {
+                "accuracy": 0.507143,
+                "brier": 0.26161,
+                "log_loss": 0.718907
+              },
+              "book": {
+                "accuracy": 0.539286,
+                "brier": 0.250124,
+                "log_loss": 0.693395
+              },
+              "excluded": 0,
+              "line_losses": 138,
+              "line_wins": 142,
+              "lines": 285,
+              "paired": 285,
+              "pushes": 5,
+              "shrink": {
+                "accuracy": 0.517857,
+                "brier": 0.251306,
+                "log_loss": 0.695775
+              }
+            }
+          },
+          "grid": [
+            {
+              "dates": 55,
+              "drawdown_usd": 1271.05,
+              "gross_roi": -0.01328897,
+              "half_usd": [
+                62.84,
+                -514.65
+              ],
+              "losses": 92,
+              "lower": -0.26542820795158145,
+              "net_usd": -451.81,
+              "passed": false,
+              "plays": 194,
+              "pushes": 4,
+              "roi": -0.02328897,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.03328897,
+              "wins": 98
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 1271.05,
+              "gross_roi": -0.01328897,
+              "half_usd": [
+                62.84,
+                -514.65
+              ],
+              "losses": 92,
+              "lower": -0.26542820795158145,
+              "net_usd": -451.81,
+              "passed": false,
+              "plays": 194,
+              "pushes": 4,
+              "roi": -0.02328897,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.03328897,
+              "wins": 98
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 1271.05,
+              "gross_roi": -0.01328897,
+              "half_usd": [
+                62.84,
+                -514.65
+              ],
+              "losses": 92,
+              "lower": -0.26542820795158145,
+              "net_usd": -451.81,
+              "passed": false,
+              "plays": 194,
+              "pushes": 4,
+              "roi": -0.02328897,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.03328897,
+              "wins": 98
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 1183.53,
+              "gross_roi": -0.02175348,
+              "half_usd": [
+                4.46,
+                -582.37
+              ],
+              "losses": 87,
+              "lower": -0.2617896077030511,
+              "net_usd": -577.91,
+              "passed": false,
+              "plays": 182,
+              "pushes": 4,
+              "roi": -0.03175348,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04175348,
+              "wins": 91
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 1183.53,
+              "gross_roi": -0.02175348,
+              "half_usd": [
+                4.46,
+                -582.37
+              ],
+              "losses": 87,
+              "lower": -0.2617896077030511,
+              "net_usd": -577.91,
+              "passed": false,
+              "plays": 182,
+              "pushes": 4,
+              "roi": -0.03175348,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04175348,
+              "wins": 91
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 1183.53,
+              "gross_roi": -0.02175348,
+              "half_usd": [
+                4.46,
+                -582.37
+              ],
+              "losses": 87,
+              "lower": -0.2617896077030511,
+              "net_usd": -577.91,
+              "passed": false,
+              "plays": 182,
+              "pushes": 4,
+              "roi": -0.03175348,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04175348,
+              "wins": 91
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 1082.53,
+              "gross_roi": -0.0048135,
+              "half_usd": [
+                219.18,
+                -481.37
+              ],
+              "losses": 83,
+              "lower": -0.24996554037821758,
+              "net_usd": -262.2,
+              "passed": false,
+              "plays": 177,
+              "pushes": 4,
+              "roi": -0.0148135,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.0248135,
+              "wins": 90
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 1082.53,
+              "gross_roi": -0.0048135,
+              "half_usd": [
+                219.18,
+                -481.37
+              ],
+              "losses": 83,
+              "lower": -0.24996554037821758,
+              "net_usd": -262.2,
+              "passed": false,
+              "plays": 177,
+              "pushes": 4,
+              "roi": -0.0148135,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.0248135,
+              "wins": 90
+            },
+            {
+              "dates": 55,
+              "drawdown_usd": 1082.53,
+              "gross_roi": -0.0048135,
+              "half_usd": [
+                219.18,
+                -481.37
+              ],
+              "losses": 83,
+              "lower": -0.24996554037821758,
+              "net_usd": -262.2,
+              "passed": false,
+              "plays": 177,
+              "pushes": 4,
+              "roi": -0.0148135,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.0248135,
+              "wins": 90
+            },
+            {
+              "dates": 51,
+              "drawdown_usd": 909.0,
+              "gross_roi": 0.02064603,
+              "half_usd": [
+                307.74,
+                -148.05
+              ],
+              "losses": 69,
+              "lower": -0.2374890361975222,
+              "net_usd": 159.69,
+              "passed": false,
+              "plays": 150,
+              "pushes": 2,
+              "roi": 0.01064603,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00064603,
+              "wins": 79
+            },
+            {
+              "dates": 51,
+              "drawdown_usd": 909.0,
+              "gross_roi": 0.02064603,
+              "half_usd": [
+                307.74,
+                -148.05
+              ],
+              "losses": 69,
+              "lower": -0.2374890361975222,
+              "net_usd": 159.69,
+              "passed": false,
+              "plays": 150,
+              "pushes": 2,
+              "roi": 0.01064603,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00064603,
+              "wins": 79
+            },
+            {
+              "dates": 51,
+              "drawdown_usd": 909.0,
+              "gross_roi": 0.02064603,
+              "half_usd": [
+                307.74,
+                -148.05
+              ],
+              "losses": 69,
+              "lower": -0.2374890361975222,
+              "net_usd": 159.69,
+              "passed": false,
+              "plays": 150,
+              "pushes": 2,
+              "roi": 0.01064603,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": 0.00064603,
+              "wins": 79
+            },
+            {
+              "dates": 42,
+              "drawdown_usd": 1141.01,
+              "gross_roi": -0.08359051,
+              "half_usd": [
+                -94.98,
+                -812.85
+              ],
+              "losses": 50,
+              "lower": -0.4061772274144727,
+              "net_usd": -907.83,
+              "passed": false,
+              "plays": 97,
+              "pushes": 1,
+              "roi": -0.09359051,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.10359051,
+              "wins": 46
+            },
+            {
+              "dates": 42,
+              "drawdown_usd": 1141.01,
+              "gross_roi": -0.08359051,
+              "half_usd": [
+                -94.98,
+                -812.85
+              ],
+              "losses": 50,
+              "lower": -0.4061772274144727,
+              "net_usd": -907.83,
+              "passed": false,
+              "plays": 97,
+              "pushes": 1,
+              "roi": -0.09359051,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.10359051,
+              "wins": 46
+            },
+            {
+              "dates": 42,
+              "drawdown_usd": 1141.01,
+              "gross_roi": -0.08359051,
+              "half_usd": [
+                -94.98,
+                -812.85
+              ],
+              "losses": 50,
+              "lower": -0.4061772274144727,
+              "net_usd": -907.83,
+              "passed": false,
+              "plays": 97,
+              "pushes": 1,
+              "roi": -0.09359051,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.10359051,
+              "wins": 46
+            },
+            {
+              "dates": 20,
+              "drawdown_usd": 853.67,
+              "gross_roi": -0.20356695,
+              "half_usd": [
+                -208.51,
+                -560.33
+              ],
+              "losses": 21,
+              "lower": -0.6733203263099312,
+              "net_usd": -768.84,
+              "passed": false,
+              "plays": 36,
+              "pushes": 0,
+              "roi": -0.21356695,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.22356695,
+              "wins": 15
+            },
+            {
+              "dates": 20,
+              "drawdown_usd": 853.67,
+              "gross_roi": -0.20356695,
+              "half_usd": [
+                -208.51,
+                -560.33
+              ],
+              "losses": 21,
+              "lower": -0.6733203263099312,
+              "net_usd": -768.84,
+              "passed": false,
+              "plays": 36,
+              "pushes": 0,
+              "roi": -0.21356695,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.22356695,
+              "wins": 15
+            },
+            {
+              "dates": 20,
+              "drawdown_usd": 853.67,
+              "gross_roi": -0.20356695,
+              "half_usd": [
+                -208.51,
+                -560.33
+              ],
+              "losses": 21,
+              "lower": -0.6733203263099312,
+              "net_usd": -768.84,
+              "passed": false,
+              "plays": 36,
+              "pushes": 0,
+              "roi": -0.21356695,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.22356695,
+              "wins": 15
+            },
+            {
+              "dates": 17,
+              "drawdown_usd": 914.19,
+              "gross_roi": -0.34161209,
+              "half_usd": [
+                -262.26,
+                -651.93
+              ],
+              "losses": 17,
+              "lower": -0.9756708451609104,
+              "net_usd": -914.19,
+              "passed": false,
+              "plays": 26,
+              "pushes": 0,
+              "roi": -0.35161209,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.36161209,
+              "wins": 9
+            },
+            {
+              "dates": 17,
+              "drawdown_usd": 914.19,
+              "gross_roi": -0.34161209,
+              "half_usd": [
+                -262.26,
+                -651.93
+              ],
+              "losses": 17,
+              "lower": -0.9756708451609104,
+              "net_usd": -914.19,
+              "passed": false,
+              "plays": 26,
+              "pushes": 0,
+              "roi": -0.35161209,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.36161209,
+              "wins": 9
+            },
+            {
+              "dates": 17,
+              "drawdown_usd": 914.19,
+              "gross_roi": -0.34161209,
+              "half_usd": [
+                -262.26,
+                -651.93
+              ],
+              "losses": 17,
+              "lower": -0.9756708451609104,
+              "net_usd": -914.19,
+              "passed": false,
+              "plays": 26,
+              "pushes": 0,
+              "roi": -0.35161209,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.36161209,
+              "wins": 9
+            },
+            {
+              "dates": 11,
+              "drawdown_usd": 554.23,
+              "gross_roi": -0.28709716,
+              "half_usd": [
+                -135.84,
+                -339.52
+              ],
+              "losses": 10,
+              "lower": -1.1542479906759893,
+              "net_usd": -475.36,
+              "passed": false,
+              "plays": 16,
+              "pushes": 0,
+              "roi": -0.29709716,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.30709716,
+              "wins": 6
+            },
+            {
+              "dates": 11,
+              "drawdown_usd": 554.23,
+              "gross_roi": -0.28709716,
+              "half_usd": [
+                -135.84,
+                -339.52
+              ],
+              "losses": 10,
+              "lower": -1.1542479906759893,
+              "net_usd": -475.36,
+              "passed": false,
+              "plays": 16,
+              "pushes": 0,
+              "roi": -0.29709716,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.30709716,
+              "wins": 6
+            },
+            {
+              "dates": 11,
+              "drawdown_usd": 554.23,
+              "gross_roi": -0.28709716,
+              "half_usd": [
+                -135.84,
+                -339.52
+              ],
+              "losses": 10,
+              "lower": -1.1542479906759893,
+              "net_usd": -475.36,
+              "passed": false,
+              "plays": 16,
+              "pushes": 0,
+              "roi": -0.29709716,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.30709716,
+              "wins": 6
+            },
+            {
+              "dates": 3,
+              "drawdown_usd": 214.71,
+              "gross_roi": -0.1840514,
+              "half_usd": [
+                -101.0,
+                -34.84
+              ],
+              "losses": 4,
+              "lower": -5.300165849674427,
+              "net_usd": -135.84,
+              "passed": false,
+              "plays": 7,
+              "pushes": 0,
+              "roi": -0.1940514,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.2040514,
+              "wins": 3
+            },
+            {
+              "dates": 3,
+              "drawdown_usd": 214.71,
+              "gross_roi": -0.1840514,
+              "half_usd": [
+                -101.0,
+                -34.84
+              ],
+              "losses": 4,
+              "lower": -5.300165849674427,
+              "net_usd": -135.84,
+              "passed": false,
+              "plays": 7,
+              "pushes": 0,
+              "roi": -0.1940514,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.2040514,
+              "wins": 3
+            },
+            {
+              "dates": 3,
+              "drawdown_usd": 214.71,
+              "gross_roi": -0.1840514,
+              "half_usd": [
+                -101.0,
+                -34.84
+              ],
+              "losses": 4,
+              "lower": -5.300165849674427,
+              "net_usd": -135.84,
+              "passed": false,
+              "plays": 7,
+              "pushes": 0,
+              "roi": -0.1940514,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.2040514,
+              "wins": 3
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 101.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                0.0,
+                -101.0
+              ],
+              "losses": 1,
+              "lower": null,
+              "net_usd": -101.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 101.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                0.0,
+                -101.0
+              ],
+              "losses": 1,
+              "lower": null,
+              "net_usd": -101.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 101.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                0.0,
+                -101.0
+              ],
+              "losses": 1,
+              "lower": null,
+              "net_usd": -101.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "UNDATED_BOOK",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            }
+          ],
+          "selected": {
+            "dates": 51,
+            "drawdown_usd": 909.0,
+            "gross_roi": 0.02064603,
+            "half_usd": [
+              307.74,
+              -148.05
+            ],
+            "losses": 69,
+            "lower": -0.2374890361975222,
+            "net_usd": 159.69,
+            "passed": false,
+            "plays": 150,
+            "pushes": 2,
+            "roi": 0.01064603,
+            "rule": {
+              "band": "1.8_to_2.2",
+              "edge": 5,
+              "horizon": "UNDATED_BOOK",
+              "version": "U02"
+            },
+            "stable": false,
+            "stress_roi": 0.00064603,
+            "wins": 79
+          },
+          "trials": 30
+        }
+      },
+      "model_sha256": "7088a718c8ef689b86a8ced894319f578ba420976e16b4e08e81ab8d8c2d8115",
+      "train": 6649
+    },
+    "NHL": {
+      "first_target": "2024-01-01",
+      "first_train": "2014-10-08",
+      "forecast": {
+        "accuracy": 0.567227,
+        "brier": 0.242856,
+        "log_loss": 0.678533
+      },
+      "games": 1428,
+      "history_digest": "6887e394383c8cefb6311f7d64c51729cca8f185646e91443f71231d1d573a49",
+      "last_target": "2024-12-31",
+      "last_train": "2023-12-30",
+      "markets": {
+        "ML": {
+          "coverage": {
+            "SPORTSBOOK_CLOSE_SIM": {
+              "U02": {
+                "accuracy": 0.551667,
+                "brier": 0.244735,
+                "log_loss": 0.682292
+              },
+              "book": {
+                "accuracy": 0.601667,
+                "brier": 0.234419,
+                "log_loss": 0.660927
+              },
+              "excluded": 0,
+              "line_losses": 269,
+              "line_wins": 331,
+              "lines": 600,
+              "paired": 600,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.606667,
+                "brier": 0.235532,
+                "log_loss": 0.663396
+              }
+            },
+            "SPORTSBOOK_OPEN_SIM": {
+              "U02": {
+                "accuracy": 0.551667,
+                "brier": 0.244735,
+                "log_loss": 0.682292
+              },
+              "book": {
+                "accuracy": 0.61,
+                "brier": 0.235601,
+                "log_loss": 0.663689
+              },
+              "excluded": 0,
+              "line_losses": 269,
+              "line_wins": 331,
+              "lines": 600,
+              "paired": 600,
+              "pushes": 0,
+              "shrink": {
+                "accuracy": 0.605,
+                "brier": 0.236655,
+                "log_loss": 0.665877
+              }
+            }
+          },
+          "grid": [
+            {
+              "dates": 82,
+              "drawdown_usd": 2923.0,
+              "gross_roi": -0.01931034,
+              "half_usd": [
+                -1124.0,
+                -321.0
+              ],
+              "losses": 290,
+              "lower": -0.2148123084714397,
+              "net_usd": -1445.0,
+              "passed": false,
+              "plays": 493,
+              "pushes": 0,
+              "roi": -0.02931034,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.03931034,
+              "wins": 203
+            },
+            {
+              "dates": 82,
+              "drawdown_usd": 2822.0,
+              "gross_roi": -0.01731707,
+              "half_usd": [
+                -1124.0,
+                -220.0
+              ],
+              "losses": 289,
+              "lower": -0.21222245800336528,
+              "net_usd": -1344.0,
+              "passed": false,
+              "plays": 492,
+              "pushes": 0,
+              "roi": -0.02731707,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.03731707,
+              "wins": 203
+            },
+            {
+              "dates": 59,
+              "drawdown_usd": 896.0,
+              "gross_roi": -0.05477477,
+              "half_usd": [
+                -236.0,
+                -483.0
+              ],
+              "losses": 59,
+              "lower": -0.3931452568145157,
+              "net_usd": -719.0,
+              "passed": false,
+              "plays": 111,
+              "pushes": 0,
+              "roi": -0.06477477,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.07477477,
+              "wins": 52
+            },
+            {
+              "dates": 82,
+              "drawdown_usd": 3038.0,
+              "gross_roi": -0.02698514,
+              "half_usd": [
+                -1387.0,
+                -355.0
+              ],
+              "losses": 280,
+              "lower": -0.22555473980940163,
+              "net_usd": -1742.0,
+              "passed": false,
+              "plays": 471,
+              "pushes": 0,
+              "roi": -0.03698514,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04698514,
+              "wins": 191
+            },
+            {
+              "dates": 82,
+              "drawdown_usd": 2937.0,
+              "gross_roi": -0.02491489,
+              "half_usd": [
+                -1387.0,
+                -254.0
+              ],
+              "losses": 279,
+              "lower": -0.22311052120822122,
+              "net_usd": -1641.0,
+              "passed": false,
+              "plays": 470,
+              "pushes": 0,
+              "roi": -0.03491489,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04491489,
+              "wins": 191
+            },
+            {
+              "dates": 56,
+              "drawdown_usd": 1333.0,
+              "gross_roi": -0.1009901,
+              "half_usd": [
+                -537.0,
+                -584.0
+              ],
+              "losses": 56,
+              "lower": -0.4584243674620805,
+              "net_usd": -1121.0,
+              "passed": false,
+              "plays": 101,
+              "pushes": 0,
+              "roi": -0.1109901,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.1209901,
+              "wins": 45
+            },
+            {
+              "dates": 81,
+              "drawdown_usd": 2845.0,
+              "gross_roi": -0.0304878,
+              "half_usd": [
+                -1667.0,
+                -159.0
+              ],
+              "losses": 271,
+              "lower": -0.23289953528243668,
+              "net_usd": -1826.0,
+              "passed": false,
+              "plays": 451,
+              "pushes": 0,
+              "roi": -0.0404878,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.0504878,
+              "wins": 180
+            },
+            {
+              "dates": 81,
+              "drawdown_usd": 2772.0,
+              "gross_roi": -0.02833333,
+              "half_usd": [
+                -1667.0,
+                -58.0
+              ],
+              "losses": 270,
+              "lower": -0.23061513153749982,
+              "net_usd": -1725.0,
+              "passed": false,
+              "plays": 450,
+              "pushes": 0,
+              "roi": -0.03833333,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04833333,
+              "wins": 180
+            },
+            {
+              "dates": 53,
+              "drawdown_usd": 1490.0,
+              "gross_roi": -0.1398913,
+              "half_usd": [
+                -685.0,
+                -694.0
+              ],
+              "losses": 53,
+              "lower": -0.515719605645607,
+              "net_usd": -1379.0,
+              "passed": false,
+              "plays": 92,
+              "pushes": 0,
+              "roi": -0.1498913,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.1598913,
+              "wins": 39
+            },
+            {
+              "dates": 81,
+              "drawdown_usd": 2866.0,
+              "gross_roi": -0.02621687,
+              "half_usd": [
+                -1369.0,
+                -134.0
+              ],
+              "losses": 252,
+              "lower": -0.24678928278482107,
+              "net_usd": -1503.0,
+              "passed": false,
+              "plays": 415,
+              "pushes": 0,
+              "roi": -0.03621687,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04621687,
+              "wins": 163
+            },
+            {
+              "dates": 81,
+              "drawdown_usd": 2765.0,
+              "gross_roi": -0.02386473,
+              "half_usd": [
+                -1369.0,
+                -33.0
+              ],
+              "losses": 251,
+              "lower": -0.2445974599268747,
+              "net_usd": -1402.0,
+              "passed": false,
+              "plays": 414,
+              "pushes": 0,
+              "roi": -0.03386473,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.04386473,
+              "wins": 163
+            },
+            {
+              "dates": 49,
+              "drawdown_usd": 1409.0,
+              "gross_roi": -0.17239437,
+              "half_usd": [
+                -820.0,
+                -475.0
+              ],
+              "losses": 42,
+              "lower": -0.6071888066737972,
+              "net_usd": -1295.0,
+              "passed": false,
+              "plays": 71,
+              "pushes": 0,
+              "roi": -0.18239437,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.19239437,
+              "wins": 29
+            },
+            {
+              "dates": 79,
+              "drawdown_usd": 4213.0,
+              "gross_roi": -0.06243077,
+              "half_usd": [
+                -2102.0,
+                -252.0
+              ],
+              "losses": 207,
+              "lower": -0.33267436765345093,
+              "net_usd": -2354.0,
+              "passed": false,
+              "plays": 325,
+              "pushes": 0,
+              "roi": -0.07243077,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.08243077,
+              "wins": 118
+            },
+            {
+              "dates": 79,
+              "drawdown_usd": 4112.0,
+              "gross_roi": -0.05953704,
+              "half_usd": [
+                -2102.0,
+                -151.0
+              ],
+              "losses": 206,
+              "lower": -0.33050722752288697,
+              "net_usd": -2253.0,
+              "passed": false,
+              "plays": 324,
+              "pushes": 0,
+              "roi": -0.06953704,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.07953704,
+              "wins": 118
+            },
+            {
+              "dates": 32,
+              "drawdown_usd": 1141.0,
+              "gross_roi": -0.25388889,
+              "half_usd": [
+                -785.0,
+                -165.0
+              ],
+              "losses": 23,
+              "lower": -0.8649684910695614,
+              "net_usd": -950.0,
+              "passed": false,
+              "plays": 36,
+              "pushes": 0,
+              "roi": -0.26388889,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.27388889,
+              "wins": 13
+            },
+            {
+              "dates": 77,
+              "drawdown_usd": 3588.0,
+              "gross_roi": -0.06810606,
+              "half_usd": [
+                -2427.0,
+                365.0
+              ],
+              "losses": 171,
+              "lower": -0.3584068810184678,
+              "net_usd": -2062.0,
+              "passed": false,
+              "plays": 264,
+              "pushes": 0,
+              "roi": -0.07810606,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.08810606,
+              "wins": 93
+            },
+            {
+              "dates": 77,
+              "drawdown_usd": 3487.0,
+              "gross_roi": -0.06456274,
+              "half_usd": [
+                -2427.0,
+                466.0
+              ],
+              "losses": 170,
+              "lower": -0.356291484646971,
+              "net_usd": -1961.0,
+              "passed": false,
+              "plays": 263,
+              "pushes": 0,
+              "roi": -0.07456274,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.08456274,
+              "wins": 93
+            },
+            {
+              "dates": 16,
+              "drawdown_usd": 405.0,
+              "gross_roi": 0.03222222,
+              "half_usd": [
+                -296.0,
+                336.0
+              ],
+              "losses": 9,
+              "lower": -0.945638943316639,
+              "net_usd": 40.0,
+              "passed": false,
+              "plays": 18,
+              "pushes": 0,
+              "roi": 0.02222222,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 0.01222222,
+              "wins": 9
+            },
+            {
+              "dates": 73,
+              "drawdown_usd": 4375.0,
+              "gross_roi": -0.1318932,
+              "half_usd": [
+                -2036.0,
+                -887.0
+              ],
+              "losses": 141,
+              "lower": -0.4638416954268244,
+              "net_usd": -2923.0,
+              "passed": false,
+              "plays": 206,
+              "pushes": 0,
+              "roi": -0.1418932,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.1518932,
+              "wins": 65
+            },
+            {
+              "dates": 73,
+              "drawdown_usd": 4274.0,
+              "gross_roi": -0.12765854,
+              "half_usd": [
+                -2036.0,
+                -786.0
+              ],
+              "losses": 140,
+              "lower": -0.46076257034185564,
+              "net_usd": -2822.0,
+              "passed": false,
+              "plays": 205,
+              "pushes": 0,
+              "roi": -0.13765854,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.14765854,
+              "wins": 65
+            },
+            {
+              "dates": 10,
+              "drawdown_usd": 202.0,
+              "gross_roi": 0.432,
+              "half_usd": [
+                108.0,
+                314.0
+              ],
+              "losses": 3,
+              "lower": -0.9622608294179509,
+              "net_usd": 422.0,
+              "passed": false,
+              "plays": 10,
+              "pushes": 0,
+              "roi": 0.422,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.412,
+              "wins": 7
+            },
+            {
+              "dates": 70,
+              "drawdown_usd": 3915.0,
+              "gross_roi": -0.15042424,
+              "half_usd": [
+                -1552.0,
+                -1095.0
+              ],
+              "losses": 116,
+              "lower": -0.5120420473801593,
+              "net_usd": -2647.0,
+              "passed": false,
+              "plays": 165,
+              "pushes": 0,
+              "roi": -0.16042424,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.17042424,
+              "wins": 49
+            },
+            {
+              "dates": 70,
+              "drawdown_usd": 3814.0,
+              "gross_roi": -0.1452439,
+              "half_usd": [
+                -1552.0,
+                -994.0
+              ],
+              "losses": 115,
+              "lower": -0.5069492296170026,
+              "net_usd": -2546.0,
+              "passed": false,
+              "plays": 164,
+              "pushes": 0,
+              "roi": -0.1552439,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.1652439,
+              "wins": 49
+            },
+            {
+              "dates": 4,
+              "drawdown_usd": 101.0,
+              "gross_roi": 0.5475,
+              "half_usd": [
+                207.0,
+                8.0
+              ],
+              "losses": 1,
+              "lower": -5.08341902940535,
+              "net_usd": 215.0,
+              "passed": false,
+              "plays": 4,
+              "pushes": 0,
+              "roi": 0.5375,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": true,
+              "stress_roi": 0.5275,
+              "wins": 3
+            },
+            {
+              "dates": 51,
+              "drawdown_usd": 3829.0,
+              "gross_roi": -0.29102273,
+              "half_usd": [
+                -1194.0,
+                -1455.0
+              ],
+              "losses": 68,
+              "lower": -0.8629167495051724,
+              "net_usd": -2649.0,
+              "passed": false,
+              "plays": 88,
+              "pushes": 0,
+              "roi": -0.30102273,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.31102273,
+              "wins": 20
+            },
+            {
+              "dates": 50,
+              "drawdown_usd": 3728.0,
+              "gross_roi": -0.28287356,
+              "half_usd": [
+                -1194.0,
+                -1354.0
+              ],
+              "losses": 67,
+              "lower": -0.861096591831344,
+              "net_usd": -2548.0,
+              "passed": false,
+              "plays": 87,
+              "pushes": 0,
+              "roi": -0.29287356,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.30287356,
+              "wins": 20
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 0.0,
+              "gross_roi": 1.1,
+              "half_usd": [
+                0.0,
+                109.0
+              ],
+              "losses": 0,
+              "lower": null,
+              "net_usd": 109.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": 1.09,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": 1.08,
+              "wins": 1
+            },
+            {
+              "dates": 23,
+              "drawdown_usd": 1381.0,
+              "gross_roi": -0.22384615,
+              "half_usd": [
+                65.0,
+                -673.0
+              ],
+              "losses": 20,
+              "lower": -1.384135896496458,
+              "net_usd": -608.0,
+              "passed": false,
+              "plays": 26,
+              "pushes": 0,
+              "roi": -0.23384615,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.24384615,
+              "wins": 6
+            },
+            {
+              "dates": 22,
+              "drawdown_usd": 1280.0,
+              "gross_roi": -0.1928,
+              "half_usd": [
+                65.0,
+                -572.0
+              ],
+              "losses": 19,
+              "lower": -1.4015693654228447,
+              "net_usd": -507.0,
+              "passed": false,
+              "plays": 25,
+              "pushes": 0,
+              "roi": -0.2028,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.2128,
+              "wins": 6
+            },
+            {
+              "dates": 0,
+              "gross_roi": null,
+              "losses": 0,
+              "lower": null,
+              "net_usd": 0,
+              "passed": false,
+              "plays": 0,
+              "pushes": 0,
+              "roi": null,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_CLOSE_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": null,
+              "wins": 0
+            },
+            {
+              "dates": 83,
+              "drawdown_usd": 4252.0,
+              "gross_roi": -0.06014768,
+              "half_usd": [
+                -2939.0,
+                -386.0
+              ],
+              "losses": 286,
+              "lower": -0.25452190285067433,
+              "net_usd": -3325.0,
+              "passed": false,
+              "plays": 474,
+              "pushes": 0,
+              "roi": -0.07014768,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.08014768,
+              "wins": 188
+            },
+            {
+              "dates": 83,
+              "drawdown_usd": 4252.0,
+              "gross_roi": -0.06014768,
+              "half_usd": [
+                -2939.0,
+                -386.0
+              ],
+              "losses": 286,
+              "lower": -0.25452190285067433,
+              "net_usd": -3325.0,
+              "passed": false,
+              "plays": 474,
+              "pushes": 0,
+              "roi": -0.07014768,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.08014768,
+              "wins": 188
+            },
+            {
+              "dates": 63,
+              "drawdown_usd": 2726.0,
+              "gross_roi": -0.08632353,
+              "half_usd": [
+                -463.0,
+                -847.0
+              ],
+              "losses": 75,
+              "lower": -0.3927511094857526,
+              "net_usd": -1310.0,
+              "passed": false,
+              "plays": 136,
+              "pushes": 0,
+              "roi": -0.09632353,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.10632353,
+              "wins": 61
+            },
+            {
+              "dates": 80,
+              "drawdown_usd": 3187.0,
+              "gross_roi": -0.03766968,
+              "half_usd": [
+                -1888.0,
+                -219.0
+              ],
+              "losses": 264,
+              "lower": -0.24511533351614084,
+              "net_usd": -2107.0,
+              "passed": false,
+              "plays": 442,
+              "pushes": 0,
+              "roi": -0.04766968,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.05766968,
+              "wins": 178
+            },
+            {
+              "dates": 80,
+              "drawdown_usd": 3187.0,
+              "gross_roi": -0.03766968,
+              "half_usd": [
+                -1888.0,
+                -219.0
+              ],
+              "losses": 264,
+              "lower": -0.24511533351614084,
+              "net_usd": -2107.0,
+              "passed": false,
+              "plays": 442,
+              "pushes": 0,
+              "roi": -0.04766968,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.05766968,
+              "wins": 178
+            },
+            {
+              "dates": 63,
+              "drawdown_usd": 2415.0,
+              "gross_roi": -0.07806452,
+              "half_usd": [
+                -346.0,
+                -746.0
+              ],
+              "losses": 68,
+              "lower": -0.38201907977389143,
+              "net_usd": -1092.0,
+              "passed": false,
+              "plays": 124,
+              "pushes": 0,
+              "roi": -0.08806452,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.09806452,
+              "wins": 56
+            },
+            {
+              "dates": 80,
+              "drawdown_usd": 3195.0,
+              "gross_roi": -0.03899522,
+              "half_usd": [
+                -1576.0,
+                -472.0
+              ],
+              "losses": 252,
+              "lower": -0.2617626485584728,
+              "net_usd": -2048.0,
+              "passed": false,
+              "plays": 418,
+              "pushes": 0,
+              "roi": -0.04899522,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.05899522,
+              "wins": 166
+            },
+            {
+              "dates": 80,
+              "drawdown_usd": 3195.0,
+              "gross_roi": -0.03899522,
+              "half_usd": [
+                -1576.0,
+                -472.0
+              ],
+              "losses": 252,
+              "lower": -0.2617626485584728,
+              "net_usd": -2048.0,
+              "passed": false,
+              "plays": 418,
+              "pushes": 0,
+              "roi": -0.04899522,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.05899522,
+              "wins": 166
+            },
+            {
+              "dates": 59,
+              "drawdown_usd": 1887.0,
+              "gross_roi": -0.08192661,
+              "half_usd": [
+                -41.0,
+                -961.0
+              ],
+              "losses": 60,
+              "lower": -0.4180559564658847,
+              "net_usd": -1002.0,
+              "passed": false,
+              "plays": 109,
+              "pushes": 0,
+              "roi": -0.09192661,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.10192661,
+              "wins": 49
+            },
+            {
+              "dates": 78,
+              "drawdown_usd": 3352.0,
+              "gross_roi": -0.05817694,
+              "half_usd": [
+                -2171.0,
+                -372.0
+              ],
+              "losses": 232,
+              "lower": -0.2881917468996034,
+              "net_usd": -2543.0,
+              "passed": false,
+              "plays": 373,
+              "pushes": 0,
+              "roi": -0.06817694,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.07817694,
+              "wins": 141
+            },
+            {
+              "dates": 78,
+              "drawdown_usd": 3352.0,
+              "gross_roi": -0.05817694,
+              "half_usd": [
+                -2171.0,
+                -372.0
+              ],
+              "losses": 232,
+              "lower": -0.2881917468996034,
+              "net_usd": -2543.0,
+              "passed": false,
+              "plays": 373,
+              "pushes": 0,
+              "roi": -0.06817694,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.07817694,
+              "wins": 141
+            },
+            {
+              "dates": 51,
+              "drawdown_usd": 1928.0,
+              "gross_roi": -0.19297619,
+              "half_usd": [
+                -529.0,
+                -1176.0
+              ],
+              "losses": 51,
+              "lower": -0.5604624260411903,
+              "net_usd": -1705.0,
+              "passed": false,
+              "plays": 84,
+              "pushes": 0,
+              "roi": -0.20297619,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.21297619,
+              "wins": 33
+            },
+            {
+              "dates": 76,
+              "drawdown_usd": 4281.0,
+              "gross_roi": -0.10402685,
+              "half_usd": [
+                -2242.0,
+                -1156.0
+              ],
+              "losses": 195,
+              "lower": -0.36644992448504327,
+              "net_usd": -3398.0,
+              "passed": false,
+              "plays": 298,
+              "pushes": 0,
+              "roi": -0.11402685,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.12402685,
+              "wins": 103
+            },
+            {
+              "dates": 76,
+              "drawdown_usd": 4281.0,
+              "gross_roi": -0.10402685,
+              "half_usd": [
+                -2242.0,
+                -1156.0
+              ],
+              "losses": 195,
+              "lower": -0.36644992448504327,
+              "net_usd": -3398.0,
+              "passed": false,
+              "plays": 298,
+              "pushes": 0,
+              "roi": -0.11402685,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.12402685,
+              "wins": 103
+            },
+            {
+              "dates": 38,
+              "drawdown_usd": 2096.0,
+              "gross_roi": -0.37913043,
+              "half_usd": [
+                -678.0,
+                -1112.0
+              ],
+              "losses": 32,
+              "lower": -0.9140345548794142,
+              "net_usd": -1790.0,
+              "passed": false,
+              "plays": 46,
+              "pushes": 0,
+              "roi": -0.38913043,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "U02"
+              },
+              "stable": false,
+              "stress_roi": -0.39913043,
+              "wins": 14
+            },
+            {
+              "dates": 70,
+              "drawdown_usd": 2677.0,
+              "gross_roi": -0.05455446,
+              "half_usd": [
+                -1427.0,
+                123.0
+              ],
+              "losses": 131,
+              "lower": -0.3617180041711605,
+              "net_usd": -1304.0,
+              "passed": false,
+              "plays": 202,
+              "pushes": 0,
+              "roi": -0.06455446,
+              "rule": {
+                "band": "all",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.07455446,
+              "wins": 71
+            },
+            {
+              "dates": 70,
+              "drawdown_usd": 2677.0,
+              "gross_roi": -0.05455446,
+              "half_usd": [
+                -1427.0,
+                123.0
+              ],
+              "losses": 131,
+              "lower": -0.3617180041711605,
+              "net_usd": -1304.0,
+              "passed": false,
+              "plays": 202,
+              "pushes": 0,
+              "roi": -0.06455446,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.07455446,
+              "wins": 71
+            },
+            {
+              "dates": 13,
+              "drawdown_usd": 620.0,
+              "gross_roi": -0.20866667,
+              "half_usd": [
+                -228.0,
+                -100.0
+              ],
+              "losses": 9,
+              "lower": -1.4030526173115725,
+              "net_usd": -328.0,
+              "passed": false,
+              "plays": 15,
+              "pushes": 0,
+              "roi": -0.21866667,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 1,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.22866667,
+              "wins": 6
+            },
+            {
+              "dates": 63,
+              "drawdown_usd": 1858.0,
+              "gross_roi": -0.04680556,
+              "half_usd": [
+                -1261.0,
+                443.0
+              ],
+              "losses": 96,
+              "lower": -0.44611451365966165,
+              "net_usd": -818.0,
+              "passed": false,
+              "plays": 144,
+              "pushes": 0,
+              "roi": -0.05680556,
+              "rule": {
+                "band": "all",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.06680556,
+              "wins": 48
+            },
+            {
+              "dates": 63,
+              "drawdown_usd": 1858.0,
+              "gross_roi": -0.04680556,
+              "half_usd": [
+                -1261.0,
+                443.0
+              ],
+              "losses": 96,
+              "lower": -0.44611451365966165,
+              "net_usd": -818.0,
+              "passed": false,
+              "plays": 144,
+              "pushes": 0,
+              "roi": -0.05680556,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.06680556,
+              "wins": 48
+            },
+            {
+              "dates": 4,
+              "drawdown_usd": 303.0,
+              "gross_roi": -0.572,
+              "half_usd": [
+                12.0,
+                -303.0
+              ],
+              "losses": 4,
+              "lower": -5.620896373951676,
+              "net_usd": -291.0,
+              "passed": false,
+              "plays": 5,
+              "pushes": 0,
+              "roi": -0.582,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 2,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.592,
+              "wins": 1
+            },
+            {
+              "dates": 57,
+              "drawdown_usd": 1702.0,
+              "gross_roi": -0.01081081,
+              "half_usd": [
+                127.0,
+                -358.0
+              ],
+              "losses": 74,
+              "lower": -0.5129022581665597,
+              "net_usd": -231.0,
+              "passed": false,
+              "plays": 111,
+              "pushes": 0,
+              "roi": -0.02081081,
+              "rule": {
+                "band": "all",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.03081081,
+              "wins": 37
+            },
+            {
+              "dates": 57,
+              "drawdown_usd": 1702.0,
+              "gross_roi": -0.01081081,
+              "half_usd": [
+                127.0,
+                -358.0
+              ],
+              "losses": 74,
+              "lower": -0.5129022581665597,
+              "net_usd": -231.0,
+              "passed": false,
+              "plays": 111,
+              "pushes": 0,
+              "roi": -0.02081081,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.03081081,
+              "wins": 37
+            },
+            {
+              "dates": 2,
+              "drawdown_usd": 202.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                -101.0,
+                -101.0
+              ],
+              "losses": 2,
+              "lower": null,
+              "net_usd": -202.0,
+              "passed": false,
+              "plays": 2,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 3,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            },
+            {
+              "dates": 46,
+              "drawdown_usd": 2321.0,
+              "gross_roi": -0.11227273,
+              "half_usd": [
+                -131.0,
+                -676.0
+              ],
+              "losses": 47,
+              "lower": -0.8192673882413547,
+              "net_usd": -807.0,
+              "passed": false,
+              "plays": 66,
+              "pushes": 0,
+              "roi": -0.12227273,
+              "rule": {
+                "band": "all",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.13227273,
+              "wins": 19
+            },
+            {
+              "dates": 46,
+              "drawdown_usd": 2321.0,
+              "gross_roi": -0.11227273,
+              "half_usd": [
+                -131.0,
+                -676.0
+              ],
+              "losses": 47,
+              "lower": -0.8192673882413547,
+              "net_usd": -807.0,
+              "passed": false,
+              "plays": 66,
+              "pushes": 0,
+              "roi": -0.12227273,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.13227273,
+              "wins": 19
+            },
+            {
+              "dates": 1,
+              "drawdown_usd": 101.0,
+              "gross_roi": -1.0,
+              "half_usd": [
+                0.0,
+                -101.0
+              ],
+              "losses": 1,
+              "lower": null,
+              "net_usd": -101.0,
+              "passed": false,
+              "plays": 1,
+              "pushes": 0,
+              "roi": -1.01,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 5,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -1.02,
+              "wins": 0
+            },
+            {
+              "dates": 14,
+              "drawdown_usd": 707.0,
+              "gross_roi": -0.28642857,
+              "half_usd": [
+                292.0,
+                -707.0
+              ],
+              "losses": 11,
+              "lower": -1.796749023758249,
+              "net_usd": -415.0,
+              "passed": false,
+              "plays": 14,
+              "pushes": 0,
+              "roi": -0.29642857,
+              "rule": {
+                "band": "all",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.30642857,
+              "wins": 3
+            },
+            {
+              "dates": 14,
+              "drawdown_usd": 707.0,
+              "gross_roi": -0.28642857,
+              "half_usd": [
+                292.0,
+                -707.0
+              ],
+              "losses": 11,
+              "lower": -1.796749023758249,
+              "net_usd": -415.0,
+              "passed": false,
+              "plays": 14,
+              "pushes": 0,
+              "roi": -0.29642857,
+              "rule": {
+                "band": "at_most_5",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": -0.30642857,
+              "wins": 3
+            },
+            {
+              "dates": 0,
+              "gross_roi": null,
+              "losses": 0,
+              "lower": null,
+              "net_usd": 0,
+              "passed": false,
+              "plays": 0,
+              "pushes": 0,
+              "roi": null,
+              "rule": {
+                "band": "1.8_to_2.2",
+                "edge": 10,
+                "horizon": "SPORTSBOOK_OPEN_SIM",
+                "version": "shrink"
+              },
+              "stable": false,
+              "stress_roi": null,
+              "wins": 0
+            }
+          ],
+          "selected": {
+            "dates": 82,
+            "drawdown_usd": 2822.0,
+            "gross_roi": -0.01731707,
+            "half_usd": [
+              -1124.0,
+              -220.0
+            ],
+            "losses": 289,
+            "lower": -0.21222245800336528,
+            "net_usd": -1344.0,
+            "passed": false,
+            "plays": 492,
+            "pushes": 0,
+            "roi": -0.02731707,
+            "rule": {
+              "band": "at_most_5",
+              "edge": 1,
+              "horizon": "SPORTSBOOK_CLOSE_SIM",
+              "version": "U02"
+            },
+            "stable": false,
+            "stress_roi": -0.03731707,
+            "wins": 203
+          },
+          "trials": 60
+        },
+        "SPREAD": {
+          "coverage": {},
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        },
+        "TOTAL": {
+          "coverage": {},
+          "grid": [],
+          "selected": null,
+          "trials": 0
+        }
+      },
+      "model_sha256": "b2794d679788766e1165529d79d08f5e6a403da137d21225f6a883e332c7331a",
+      "train": 12186
+    }
+  },
+  "year": 2024
+}

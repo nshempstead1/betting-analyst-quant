@@ -1,0 +1,48 @@
+{
+  "inputs": {
+    "nba.csv": {
+      "records": 2642,
+      "sha256": "016bee0de2a214a42269e819c013ef673c12e8fa4a59e3eb0fa067397a3f14ae"
+    },
+    "nba_fill.csv": {
+      "records": 497,
+      "sha256": "ded58d52f9ff4262aaa0ab4c502acc3099c41c3beb2ef7d5d97aa8026733fe82"
+    },
+    "nba_history.csv": {
+      "records": 17828,
+      "sha256": "ccac8ce8b287dd4d2138522d5e49db993c41ce80f35b5ca213a73c6d5e4905b5"
+    },
+    "ncaab.csv": {
+      "records": 61423,
+      "sha256": "6dbf437b9afe01117fadc05dd3bc8e5566bfa574975b2d09144b06020bed5efc"
+    },
+    "ncaaf.csv": {
+      "records": 11044,
+      "sha256": "431a51591acfcc6c27cf8d12b721bc46d6fe935fa9894164041ca6b7c3a6d727"
+    },
+    "nfl.csv": {
+      "records": 7247,
+      "sha256": "d6e98f04069f1b6c220da26189852d7dfc181c23e14042780b98fe729a5737a4"
+    },
+    "nhl.csv": {
+      "records": 2792,
+      "sha256": "3af9a01ac8f6d9843eaec3148d5fc4332f861754620270a8b07e8f75f582a6b2"
+    },
+    "nhl_fill.csv": {
+      "records": 633,
+      "sha256": "6764f96d36fbcd3a561dc0f46d2ef9cabc8041d85eddde2f94c7e0c6f0419607"
+    },
+    "nhl_history.csv": {
+      "records": 13023,
+      "sha256": "c2c01bb2e98ce1e40ab2aa9f877275916a0ef8e2f71d0904507d13263178adbc"
+    }
+  },
+  "libraries": {
+    "numpy": "2.3.5",
+    "pandas": "2.2.3",
+    "polars": "1.31.0",
+    "pyarrow": "27.0.0",
+    "scipy": "1.17.0"
+  },
+  "python": "3.12.16"
+}

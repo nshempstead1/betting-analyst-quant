@@ -2695,6 +2695,69 @@ def _compute_consensus_disagreement(rows: Sequence[Dict[str, Any]]) -> Dict[str,
     return {k: _summarize_bucket(v) for k, v in buckets.items()}
 
 
+def _compute_unique_consensus_record(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Grade ONE unique consensus decision per (sport, market_slug, exact_line) using 1-agent-1-vote.
+
+    Strictly restricted to PRIMARY_ACTIVE models declared in `configs/model_registry_v2.json`.
+    Multiple model variants from one agent NEVER inflate vote counts, and consensus decisions
+    are graded separately from underlying individual model records.
+    """
+    try:
+        from betting_analyst.model_registry_v2 import get_primary_model_map
+        prim_map = get_primary_model_map()
+        prim_versions = {k: str(v.get("model_version") or "") for k, v in prim_map.items()}
+    except Exception:
+        prim_versions = {}
+
+    by_mkt: Dict[Tuple[str, str, Any], Dict[str, Dict[str, Any]]] = defaultdict(dict)
+    for r in rows:
+        prov = str(r.get("provider") or "").lower()
+        sp = str(r.get("sport") or "").upper()
+        mv = str(r.get("model_version") or "")
+        if prim_versions and prim_versions.get((prov, sp)) != mv:
+            continue
+        mslug = str(r.get("market_slug") or "")
+        if not mslug:
+            continue
+        mkey = (sp, mslug, r.get("line"))
+        prev = by_mkt[mkey].get(prov)
+        if prev is None or (bool(r.get("pregame_valid")) and not bool(prev.get("pregame_valid"))) or (
+            bool(r.get("pregame_valid")) == bool(prev.get("pregame_valid"))
+            and str(r.get("issue_utc") or "") >= str(prev.get("issue_utc") or "")
+        ):
+            by_mkt[mkey][prov] = r
+
+    buckets: Dict[str, List[Dict[str, Any]]] = {
+        "consensus_all_2plus_unique": [],
+        "consensus_2_agents_unique": [],
+        "consensus_3_agents_unique": [],
+        "split_disagreement_unique": [],
+        "solo_1_agent_unique": [],
+    }
+    for _, agent_votes in by_mkt.items():
+        n_ag = len(agent_votes)
+        sides = {str(v.get("side") or "").upper() for v in agent_votes.values()}
+        ordered = sorted(agent_votes.values(), key=lambda x: str(x.get("issue_utc") or ""))
+        rep = dict(ordered[-1])
+        prices = sorted(float(v.get("displayed_price") or 0.5) for v in ordered)
+        rep["displayed_price"] = prices[len(prices) // 2]
+        rep["consensus_voters"] = sorted(agent_votes.keys())
+        rep["consensus_vote_count"] = n_ag
+
+        if n_ag == 1:
+            buckets["solo_1_agent_unique"].append(rep)
+        elif len(sides) > 1:
+            buckets["split_disagreement_unique"].append(rep)
+        elif n_ag == 2:
+            buckets["consensus_2_agents_unique"].append(rep)
+            buckets["consensus_all_2plus_unique"].append(rep)
+        else:
+            buckets["consensus_3_agents_unique"].append(rep)
+            buckets["consensus_all_2plus_unique"].append(rep)
+
+    return {k: _summarize_bucket(v) for k, v in buckets.items()}
+
+
 def _load_pre_cutover_archive_summary(prod_data_dir: pathlib.Path) -> Dict[str, Any]:
     pdir = prod_data_dir / "paper_trades"
     by_ledger: Dict[str, Any] = {}
@@ -2717,7 +2780,7 @@ def _load_pre_cutover_archive_summary(prod_data_dir: pathlib.Path) -> Dict[str, 
             }
     return {
         "cutover_utc": DEC_011_CUTOVER_UTC,
-        "note": "Preserved untouched prior to DEC-011 cutover; reported separately from official DEC-011 model records.",
+        "note": "Preserved untouched prior to official tracking start (Dec 22, 2026); reported separately from official model records.",
         "total_legacy_rows": total_rows,
         "ledgers": by_ledger,
     }
@@ -2850,6 +2913,7 @@ def compute_paper_scoreboard(
                 window_rows, lambda r: f"{r.get('provider')} | {r.get('sport')}"
             ),
             "consensus_disagreement": _compute_consensus_disagreement(window_rows),
+            "unique_consensus_record": _compute_unique_consensus_record(window_rows),
         }
 
     daily_rows = [r for r in dec011_plays if (parse_utc(r.get("issue_utc")) or now_dt) >= day_ago]
@@ -2906,46 +2970,101 @@ def compute_paper_scoreboard(
                 }
             )
 
-    recent_plays = sorted(dec011_plays, key=lambda r: str(r.get("issue_utc") or ""), reverse=True)[:500]
+    recent_plays = sorted(dec011_plays, key=lambda r: str(r.get("issue_utc") or ""), reverse=True)[:5000]
     recently_graded = sorted(
         [r for r in dec011_plays if r.get("current_status") in ("WON", "LOST", "PUSH", "VOID")],
         key=lambda r: str(r.get("settled_utc") or ""),
         reverse=True,
-    )[:100]
+    )[:250]
+
+    w_daily = build_window(daily_rows)
+    w_weekly = build_window(weekly_rows)
+    w_monthly = build_window(monthly_rows)
+    w_all = build_window(dec011_plays)
+    pre_cut = _load_pre_cutover_archive_summary(prod_data_dir)
+
+    reconciliation_audit = {
+        "as_of_utc": now_str,
+        "tracking_start_utc": DEC_011_CUTOVER_UTC,
+        "tracking_start_label": "Dec 22, 2026",
+        "default_window": "all_time",
+        "plays_payload_truncated": len(dec011_plays) > len(recent_plays),
+        "plays_payload_count": len(recent_plays),
+        "window_counts": {
+            "daily_24h": {
+                "issued": w_daily["totals"]["issued_plays"],
+                "settled": w_daily["totals"]["settled_plays"],
+                "open": w_daily["totals"]["open_plays"],
+                "unique_exposures": w_daily["totals"]["unique_exposures"],
+            },
+            "weekly_7d": {
+                "issued": w_weekly["totals"]["issued_plays"],
+                "settled": w_weekly["totals"]["settled_plays"],
+                "open": w_weekly["totals"]["open_plays"],
+                "unique_exposures": w_weekly["totals"]["unique_exposures"],
+            },
+            "monthly_30d": {
+                "issued": w_monthly["totals"]["issued_plays"],
+                "settled": w_monthly["totals"]["settled_plays"],
+                "open": w_monthly["totals"]["open_plays"],
+                "unique_exposures": w_monthly["totals"]["unique_exposures"],
+            },
+            "all_time": {
+                "issued": w_all["totals"]["issued_plays"],
+                "settled": w_all["totals"]["settled_plays"],
+                "open": w_all["totals"]["open_plays"],
+                "unique_exposures": w_all["totals"]["unique_exposures"],
+                "pregame_valid": w_all["pregame_valid_totals"]["issued_plays"],
+                "flagged_late_exceptions": w_all["totals"]["late_exceptions"],
+                "flagged_stale_quotes": w_all["totals"]["stale_quote_flags"],
+                "withdrawn_still_graded": w_all["totals"]["withdrawn_plays"],
+            },
+        },
+        "pre_cutover_legacy_preserved_rows": pre_cut.get("total_legacy_rows", 0),
+        "note": (
+            "All historical official plays since Dec 22, 2026 are preserved immutably; losses and withdrawn "
+            "selections are never deleted. Rolling 24h daily views exclude earlier sports slates (e.g., NHL "
+            "games from Dec 22-23 appear in Weekly/Monthly/All-Time even on days with 0 scheduled NHL games)."
+        ),
+    }
 
     return {
-        "schema_version": "2.0",
+        "schema_version": "2.1",
         "title": "Model Plays & Records",
+        "tracking_start_utc": DEC_011_CUTOVER_UTC,
+        "tracking_start_label": "Dec 22, 2026",
         "dec_011_cutover_utc": DEC_011_CUTOVER_UTC,
         "generated_utc": now_str,
         "paper_only": True,
         "automated_trading_authorized": False,
         "disclaimer": (
-            "Official graded model plays (DEC-011). Calculated hypothetical model units & ROI are strictly "
-            "separate from actual personal financial returns. Owner handles all real-money wagers manually; "
-            "no automated order placement is authorized."
+            "Official graded model plays tracked since Dec 22, 2026. Calculated hypothetical model units & ROI "
+            "are strictly separate from actual personal financial returns. The owner handles all real-money "
+            "wagers manually; automated order placement is disabled."
         ),
         "counts": {
             "total_forecasts_recorded": len(forecasts),
             "total_dec011_plays": len(dec011_plays),
+            "total_official_plays": len(dec011_plays),
             "unique_dec011_exposures": len({(r.get("sport"), r.get("market_slug"), r.get("side")) for r in dec011_plays}),
             "today_plays": sum(1 for r in dec011_plays if r.get("is_today")),
             "upcoming_plays": sum(1 for r in dec011_plays if r.get("is_upcoming")),
             "settled_plays": sum(1 for r in dec011_plays if r.get("current_status") in ("WON", "LOST", "PUSH", "VOID")),
             "scan_receipts_logged": len(receipts),
         },
+        "reconciliation_audit": reconciliation_audit,
         "windows": {
-            "daily": build_window(daily_rows),
-            "weekly": build_window(weekly_rows),
-            "monthly": build_window(monthly_rows),
-            "all_time": build_window(dec011_plays),
+            "daily": w_daily,
+            "weekly": w_weekly,
+            "monthly": w_monthly,
+            "all_time": w_all,
         },
         "availability": availability,
         "latest_receipt": receipts[-1] if receipts else None,
         "plays": recent_plays,
         "codex_ledger": [r for r in dec011_plays if r.get("provider") == "codex"],
         "recently_graded": recently_graded,
-        "pre_cutover_preserved": _load_pre_cutover_archive_summary(prod_data_dir),
+        "pre_cutover_preserved": pre_cut,
     }
 
 

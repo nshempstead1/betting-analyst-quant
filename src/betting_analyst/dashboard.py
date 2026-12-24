@@ -875,6 +875,19 @@ def start_live_quote_poller() -> bool:
     return True
 
 
+_INTEGRITY_CACHE: Dict[str, Tuple[float, Any]] = {}
+
+
+def _cached_integrity_payload(key: str, ttl_sec: float, builder, force: bool = False) -> Any:
+    now_m = time.monotonic()
+    hit = _INTEGRITY_CACHE.get(key)
+    if not force and hit and (now_m - hit[0]) < ttl_sec:
+        return hit[1]
+    val = builder()
+    _INTEGRITY_CACHE[key] = (now_m, val)
+    return val
+
+
 def is_live_trading_armed(include_account: bool) -> bool:
     """True ONLY when server runs with --with-account AND human explicitly set POLYMARKET_LIVE_TRADING=1."""
     return bool(include_account and os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1")
@@ -2189,7 +2202,7 @@ DASHBOARD_HTML = """<!doctype html>
   .mx-crown {font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(99,230,192,0.18);color:var(--mint);border:1px solid rgba(99,230,192,0.45)}
   .wrap {grid-template-columns:minmax(0,1fr);padding-top:18px}
   .wrap>*,.desk-grid>*,.two-col>*,.ctrl-row,.bar>* {min-width:0}
-  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-results,#tab-positions,#tab-gamenight {grid-template-columns:minmax(0,1fr)}
+  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-paper,#tab-results,#tab-positions,#tab-gamenight {grid-template-columns:minmax(0,1fr)}
   #tab-gamenight {display:grid;gap:14px}
   .gn-top {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:linear-gradient(135deg,rgba(20,34,54,0.96),rgba(14,24,38,0.98));border:1px solid #2b4263;border-radius:14px;padding:12px 14px}
   .gn-games {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -2363,6 +2376,7 @@ DASHBOARD_HTML = """<!doctype html>
       <button id="nt-gamenight" class="ntab" onclick="showTab('gamenight')"><span>Props &amp; SGP</span></button>
       <button id="nt-proj" class="ntab" onclick="showTab('proj')"><span>Projections</span><span id="pr-cnt" class="ntab-cnt">0</span></button>
       <button id="nt-trade" class="ntab" onclick="showTab('trade')"><span>Trade</span></button>
+      <button id="nt-paper" class="ntab" onclick="showTab('paper')"><span>Model Records</span><span id="pt-cnt" class="ntab-cnt">0</span></button>
       <button id="nt-record" class="ntab" onclick="showTab('record')"><span>Tracking</span></button>
       <button id="nt-account" class="ntab" onclick="showTab('account')"><span>Account</span><span id="acct-pos-cnt" class="ntab-cnt">0</span></button>
     </nav>
@@ -2381,9 +2395,9 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="menu-claude" onclick="showTab('claude')">Claude (<span id="cv-cnt">0</span>)</button>
           <button id="nt-mm" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
           <small>Research &amp; App</small>
+          <button onclick="showTab('paper')">Model Plays &amp; Records</button>
           <button onclick="showTab('record')">Model Tracking &amp; Results</button>
           <button id="nt-arena" onclick="showTab('arena')">Model Arena / Research Archive (<span id="ar-cnt">0</span>)</button>
-          <button id="nt-integrity" onclick="showTab('integrity')">Model Integrity &amp; Validation</button>
           <button id="btn-install-pwa" class="hidden" onclick="installPwaApp()">Install Edge App</button>
           <span id="updated-pill" class="pill">Live</span>
         </div>
@@ -2444,6 +2458,34 @@ DASHBOARD_HTML = """<!doctype html>
 
   <!-- TAB 1: TRADING DESK (UNIFIED MODEL PLAYS / CLAUDE / PINNACLE EDGE + SHARED BET SLIP) -->
   <section id="tab-picks">
+    <section id="cx-paper" hidden>
+      <style>
+        #cx-paper{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;margin:0 0 18px;font-variant-numeric:tabular-nums}
+        #cx-paper .cxbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+        #cx-paper h2{margin:0;font-size:20px}
+        #cx-paper .cxfilters{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+        #cx-paper select,#cx-paper button{min-height:34px;font-size:13px}
+        #cx-record{font-size:16px;font-weight:650;margin:12px 0}
+        #cx-list{max-height:62vh;overflow:auto}
+        #cx-list article{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.5fr) 1fr 1fr 1fr 1fr;align-items:center;gap:10px;border-top:1px solid var(--border);padding:12px 4px;font-size:14px}
+        #cx-list small{display:block;font-size:12px;margin-top:3px;opacity:.78}
+        #cx-list article div{overflow-wrap:anywhere}
+        @media(max-width:720px){#cx-paper{padding:10px}#cx-list article{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;font-size:13px}#cx-list article div:nth-child(-n+2){grid-column:span 2}}
+      </style>
+      <div class="cxbar"><h2>Codex · Official paper plays</h2><button class="qbtn" onclick="loadPaperTracking(true)">Refresh results</button></div>
+      <div class="cxfilters">
+        <select aria-label="Play group" id="cx-group" onchange="drawCxPaper()"><option value="all">All issued plays</option><option value="first">Original 69</option></select>
+        <select aria-label="Record quality" id="cx-quality" onchange="drawCxPaper()"><option value="">All records</option><option value="verified">Verified pregame</option><option value="flagged">Flagged</option></select>
+        <select aria-label="Paper sport" id="cx-sport" onchange="drawCxPaper()"><option value="">All sports</option><option>NHL</option><option>NBA</option><option>NCAAB</option></select>
+        <select aria-label="Paper result" id="cx-status" onchange="drawCxPaper()"><option value="">All results</option><option>Pending</option><option>Settled</option><option>Won</option><option>Lost</option><option>Push</option><option>Void</option><option>Withdrawn</option></select>
+        <select aria-label="Paper market" id="cx-market" onchange="drawCxPaper()"><option value="">All markets</option><option>ML</option><option>SPREAD</option><option>TOTAL</option></select>
+      </div>
+      <div id="cx-record" aria-live="polite">Loading recorded plays…</div>
+      <div id="cx-asof" class="sub"></div>
+      <div id="cx-list"></div>
+      <p class="sub">Original prices and estimated edge after fees · $10 paper stake per play · All times UTC. All records includes flagged plays. Choose Verified pregame for the strict scorecard. Withdrawals remain tracked through settlement. No real orders.</p>
+    </section>
+
     <div class="desk-grid">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
@@ -2489,6 +2531,79 @@ DASHBOARD_HTML = """<!doctype html>
             Lower Brier scores mean better probabilities. Each game uses the last matched pregame forecast and the midpoint of its two-sided quote. ROI assumes one contract at the ask plus the rounded gross API fee when the estimated gap is at least two percentage points. No rebates or guaranteed fills. Ties, pushes and unusable quotes are excluded. Early results can change quickly.
           </details>
         </section>
+        <!-- OFFICIAL SINGLE-SOURCE PLAYS BOARD (DASHBOARD-INTEGRITY-01) -->
+        <section id="official-plays-card" class="card" style="padding:12px 14px;display:grid;gap:10px;border:1px solid #2b4263;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <b style="font-size:15px;">Official Model Plays &amp; 1-Agent-1-Vote Consensus</b>
+              <span class="pill live">SINGLE SOURCE OF TRUTH</span>
+              <span class="pill" style="border-color:#3fb950;color:#3fb950;">AUTO-TRADING OFF (0 BOTS)</span>
+              <span id="op-updated-pill" class="sub" style="font-size:11.5px;">Loading registered primary models&hellip;</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button class="qbtn" onclick="loadOfficialPlays(true)">&#8635; Refresh Official Plays</button>
+              <button class="qbtn" onclick="showTab('paper')">View All-Time Records &rarr;</button>
+            </div>
+          </div>
+
+          <div class="sub" style="background:rgba(16,30,48,0.72);border:1px solid #263c5a;border-radius:8px;padding:7px 10px;font-size:11.5px;line-height:1.45;">
+            <b>Honest Pricing &amp; Model Integrity:</b> Default Net EV uses immediate executable <code>bestAsk</code> (<code>1 &minus; bestBid</code> for NO) plus <b>full gross official API fees</b> (<code>ceil(6.95 &times; p &times; (1&minus;p))/100</code>). The 70% API promotional rebate expires <b>Dec 31, 2026</b>, applies to API taker fills only (not mobile app or maker bids), and is <b>excluded</b> from default Net EV. Unfilled resting bids are displayed separately and never treated as immediately executable. Only registered <code>PRIMARY_ACTIVE</code> models vote (max 1 vote per agent; zero silent fallback to legacy clones).
+          </div>
+
+          <div class="ctrl-row" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <select id="op-agent" onchange="renderOfficialPlays()" aria-label="Filter by agent">
+              <option value="ALL">All Agents / Consensus</option>
+              <option value="CONSENSUS2">Multi-Agent Consensus (2+ Votes)</option>
+              <option value="antigravity">Antigravity Active</option>
+              <option value="claude">Claude Active</option>
+              <option value="codex">Codex Active</option>
+            </select>
+            <select id="op-sport" onchange="renderOfficialPlays()" aria-label="Filter by sport">
+              <option value="ALL">All Sports</option>
+              <option value="NFL">NFL</option>
+              <option value="NBA">NBA</option>
+              <option value="NHL">NHL</option>
+              <option value="NCAAB">NCAAB</option>
+              <option value="NCAAF">NCAAF</option>
+            </select>
+            <select id="op-market" onchange="renderOfficialPlays()" aria-label="Filter by market">
+              <option value="ALL">All Markets</option>
+              <option value="ML">Moneyline (ML)</option>
+              <option value="SPREAD">Spread</option>
+              <option value="TOTAL">Total</option>
+            </select>
+            <select id="op-model" onchange="renderOfficialPlays()" aria-label="Filter by model version">
+              <option value="ALL">All Registered Versions</option>
+            </select>
+            <select id="op-min-ev" onchange="renderOfficialPlays()" aria-label="Minimum net EV">
+              <option value="-999">Min Net EV: Any</option>
+              <option value="0" selected>Min Net EV: &ge; 0.0%</option>
+              <option value="0.02">Min Net EV: &ge; +2.0%</option>
+              <option value="0.05">Min Net EV: &ge; +5.0%</option>
+              <option value="0.10">Min Net EV: &ge; +10.0%</option>
+            </select>
+            <select id="op-val" onchange="renderOfficialPlays()" aria-label="Validation status">
+              <option value="ALL">All Validation Tiers</option>
+              <option value="EXPERIMENTAL">Experimental</option>
+              <option value="VALIDATED">Validated Only</option>
+              <option value="UNAVAILABLE">Unavailable Models</option>
+            </select>
+            <input id="op-search" type="text" placeholder="Search team / matchup..." oninput="renderOfficialPlays()" style="width:155px;"/>
+            <span id="op-shown-cnt" class="sub" style="font-size:11.5px;margin-left:auto;"></span>
+          </div>
+
+          <div id="op-summary-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;"></div>
+
+          <div class="scroll" style="max-height:620px;overflow:auto;">
+            <table id="op-tbl-plays" style="width:100%;font-size:12px;"></table>
+          </div>
+        </section>
+
+        <details id="legacy-desk-drawer" style="margin-top:6px;">
+          <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:var(--muted);padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:8px;">
+            Legacy Comparison Desk &amp; Historical Archive (Deprecated Clones &mdash; Not Used for Official Plays)
+          </summary>
+          <div style="margin-top:8px;display:grid;gap:8px;">
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2548,8 +2663,10 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
 
         <div class="bar" style="font-size:11.5px;color:var(--dim);">
-          <span>Live Polymarket US BBO (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO). Official taker fee: <code>0.0695 &times; p &times; (1&minus;p)</code>; Maker bids: $0 fee. Informational analytics only.</span>
+          <span>Legacy desk reference only. Live Polymarket US BBO (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO). Official gross API taker fee: <code>ceil(6.95 &times; p &times; (1&minus;p))/100</code>; Maker bids: $0 fee only when passively filled (not immediately executable).</span>
         </div>
+          </div>
+        </details>
       </div>
 
       <!-- RIGHT: STICKY INTERACTIVE BET SLIP -->
@@ -2994,7 +3111,7 @@ DASHBOARD_HTML = """<!doctype html>
   <section id="tab-arena" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:15px;">Model Arena &amp; Research Archive</b>
+        <b style="font-size:15px;">Model Arena &mdash; Legacy Research Archive (Deprecated Clones, Excluded from Official Plays)</b>
         <span id="ar-meta-pill" class="pill live">4-Way Live</span>
       </div>
       <div class="sub-pills">
@@ -3295,64 +3412,138 @@ DASHBOARD_HTML = """<!doctype html>
     </div>
   </section>
 
-  <!-- TAB MODEL INTEGRITY & VALIDATION (Phase 9 Staging) -->
-  <section id="tab-integrity" class="hidden" style="display:grid;gap:14px;">
+  <!-- TAB TRACKING: MODEL TRACKING, CALIBRATION & RESULTS -->
+  <section id="tab-paper" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:15px;">Model Integrity &amp; Validation</b>
-        <span id="int-repro-pill" class="pill">Loading audit...</span>
+        <b style="font-size:15px;">Model Plays &amp; Records</b>
+        <span class="pill live">OFFICIAL GRADED MODEL RECORDS &bull; MANUAL EXECUTION ONLY</span>
+        <span id="pt-cutover-pill" class="pill">Tracking since Dec 22, 2026</span>
+        <span id="pt-updated-pill" class="sub" style="font-size:11.5px;"></span>
       </div>
       <div class="sub-pills">
+        <button class="active" onclick="showTab('paper')">Model Plays &amp; Records</button>
         <button onclick="showTab('record')">Model Tracking</button>
         <button onclick="showTab('results')">3-Model Results</button>
         <button onclick="showTab('arena')">Model Arena</button>
-        <button class="active" onclick="showTab('integrity')">Integrity &amp; Validation</button>
       </div>
     </div>
-    <div id="int-banner" class="card" style="padding:12px 14px;border-left:4px solid #f59e0b;font-size:12px;line-height:1.5;">
-      <b>Audit Notice:</b> Historical maker returns are explicitly labeled <b>HYPOTHETICAL</b> unless backed by verified live fill receipts. Post-start records are quarantined from live metrics, and missing closing lines are never treated as 0&cent; CLV.
+
+    <div class="sub" style="background:rgba(20,34,54,0.65);border:1px solid #2b4263;border-radius:10px;padding:8px 12px;font-size:12px;">
+      <b>Calculated Model Performance vs Actual Personal Returns:</b> Every official model play issued since <b>Dec 22, 2026</b> is permanently recorded and automatically graded on its original terms (1.00u hypothetical risk unit per play), regardless of whether you personally place a wager. Historical losses and withdrawn selections are never deleted. Actual personal wagers and account P/L remain separate on the <b>Account</b> tab. Automated order placement is <b>OFF</b>.
     </div>
+
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 14px;">
-      <span class="sub" style="font-size:12px;">Sport filter for backtest, independence heatmap, execution &amp; calibration:</span>
+      <div class="sub-pills" id="pt-window-pills">
+        <button id="pt-win-all_time" class="active" onclick="setPaperWindow('all_time')">All-Time (Since Dec 22, 2026)</button>
+        <button id="pt-win-daily" onclick="setPaperWindow('daily')">Daily (24h)</button>
+        <button id="pt-win-weekly" onclick="setPaperWindow('weekly')">Weekly (7d)</button>
+        <button id="pt-win-monthly" onclick="setPaperWindow('monthly')">Monthly (30d)</button>
+      </div>
       <div class="ctrl-row">
-        <select id="int-sport" onchange="renderModelIntegrity()">
-          <option value="NCAAB">NCAAB (Flagship)</option>
+        <select id="pt-view" onchange="renderPaperTracking()">
+          <option value="ALL">All Official Plays</option>
+          <option value="TODAY">Today's Official Plays</option>
+          <option value="UPCOMING">Upcoming Plays</option>
+          <option value="GRADED">Recently Graded Plays</option>
+          <option value="WITHDRAWN">Withdrawn (Still Graded)</option>
+          <option value="FLAGGED">Flagged Exceptions</option>
+        </select>
+        <select id="pt-agent" onchange="renderPaperTracking()">
+          <option value="ALL">All Agents</option>
+          <option value="antigravity">Antigravity</option>
+          <option value="claude">Claude</option>
+          <option value="codex">Codex</option>
+        </select>
+        <select id="pt-sport" onchange="renderPaperTracking()">
+          <option value="ALL">All Sports</option>
           <option value="NFL">NFL</option>
           <option value="NBA">NBA</option>
           <option value="NHL">NHL</option>
+          <option value="NCAAB">NCAAB</option>
           <option value="NCAAF">NCAAF</option>
+          <option value="NFL_PROPS">NFL Props</option>
         </select>
-        <button class="qbtn" onclick="loadModelIntegrity(true)">&#8635; Reload Audit</button>
+        <select id="pt-market" onchange="renderPaperTracking()">
+          <option value="ALL">All Markets</option>
+          <option value="ML">Moneyline</option>
+          <option value="SPREAD">Spread</option>
+          <option value="TOTAL">Total</option>
+          <option value="PROP">Prop</option>
+        </select>
+        <button class="qbtn" onclick="loadPaperTracking(true)">&#8635; Refresh</button>
       </div>
     </div>
-    <div id="int-summary-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;"></div>
+
+    <div id="pt-kpi-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;"></div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;">
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">Performance by Agent</h3>
+        <div class="scroll"><table id="pt-tbl-agent"></table></div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">Performance by Sport</h3>
+        <div class="scroll"><table id="pt-tbl-sport"></table></div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">Performance by Market</h3>
+        <div class="scroll"><table id="pt-tbl-market"></table></div>
+      </div>
+      <div class="card" style="padding:12px 14px;">
+        <h3 style="margin:0 0 8px 0;">1-Agent-1-Vote Unique Consensus Record (Primary Models Only)</h3>
+        <div class="sub" style="font-size:11px;margin-bottom:6px;">One vote per agent per (event, market, line). Graded separately from individual models; secondary variants excluded. Consensus profitability is never assumed.</div>
+        <div class="scroll"><table id="pt-tbl-unique-consensus"></table></div>
+        <details style="margin-top:8px;">
+          <summary class="sub" style="cursor:pointer;font-size:11px;">Legacy Multi-Variant Bucket Breakdown (All Issued Variants)</summary>
+          <div class="scroll" style="margin-top:6px;"><table id="pt-tbl-consensus"></table></div>
+        </details>
+      </div>
+    </div>
+
     <div class="card" style="padding:12px 14px;">
-      <div style="font-weight:600;margin-bottom:8px;">1. Historical Walk-Forward Performance vs Market Benchmark (Matched Games, Pushes Included)</div>
-      <div id="int-backtest-tbl" style="overflow-x:auto;font-size:12px;"></div>
+      <h3 style="margin:0 0 8px 0;">Performance by Model Version</h3>
+      <div class="scroll"><table id="pt-tbl-model"></table></div>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
-      <div class="card" style="padding:12px 14px;">
-        <div style="font-weight:600;margin-bottom:8px;">2. Model Independence Heatmap (Current Server Providers vs Differentiated Challengers)</div>
-        <div id="int-indep-box" style="overflow-x:auto;font-size:12px;"></div>
+
+    <div class="card" style="padding:12px 14px;">
+      <div class="bar-row" style="margin-bottom:6px;">
+        <h3 style="margin:0;">Model Independence &amp; Walk-Forward OOS Combiner Audit</h3>
+        <span class="sub" style="font-size:11.5px;">Legacy clone overlap vs. independent primary models &bull; Earlier-OOS trained combiners</span>
       </div>
-      <div class="card" style="padding:12px 14px;">
-        <div style="font-weight:600;margin-bottom:8px;">3. Verified vs Hypothetical Execution ROI &amp; Adverse-Selection Stress</div>
-        <div id="int-exec-box" style="overflow-x:auto;font-size:12px;"></div>
-      </div>
+      <div id="pt-ind-audit" class="sub" style="font-size:12px;">Loading independence diagnostics&hellip;</div>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
-      <div class="card" style="padding:12px 14px;">
-        <div style="font-weight:600;margin-bottom:8px;">4. Calibration Reliability &amp; ECE</div>
-        <div id="int-cal-box" style="overflow-x:auto;font-size:12px;"></div>
+
+    <div class="card" style="padding:12px 14px;">
+      <div class="bar-row" style="margin-bottom:6px;">
+        <h3 style="margin:0;">Single-Source Model Registry (<code>configs/model_registry_v2.json</code>)</h3>
+        <span id="pt-reg-prov" class="sub" style="font-size:11.5px;">Loading live warehouse, KenPom &amp; Discovery Lab provenance&hellip;</span>
       </div>
-      <div class="card" style="padding:12px 14px;">
-        <div style="font-weight:600;margin-bottom:8px;">5. Provider Availability, Contamination Quarantine &amp; Missing Evidence</div>
-        <div id="int-prov-box" style="overflow-x:auto;font-size:12px;"></div>
+      <div class="scroll"><table id="pt-tbl-registry"></table></div>
+    </div>
+
+    <div class="card" style="padding:12px 14px;">
+      <div class="bar-row" style="margin-bottom:6px;">
+        <h3 style="margin:0;">Available Model Versions &amp; Last Successful Refresh</h3>
+        <span class="sub" style="font-size:11.5px;">Unavailable models explicitly flagged &bull; Forecasts tracked separately from official plays</span>
       </div>
+      <div class="scroll"><table id="pt-tbl-avail"></table></div>
+    </div>
+
+    <div class="card" style="padding:12px 14px;">
+      <div class="bar-row" style="margin-bottom:6px;">
+        <h3 style="margin:0;">Official Model Plays Ledger (<span id="pt-plays-shown">0</span>)</h3>
+        <span class="sub" style="font-size:11.5px;">Original issued odds vs current &amp; closing odds &bull; Withdrawn &amp; losing plays permanently graded on original terms</span>
+      </div>
+      <div class="scroll"><table id="pt-tbl-plays"></table></div>
+    </div>
+
+    <div class="card" style="padding:12px 14px;">
+      <h3 style="margin:0 0 6px 0;">Preserved Pre-Cutover Archive (Before 2026-12-22T20:22:33Z)</h3>
+      <div id="pt-precutover" class="sub" style="font-size:12px;">Loading...</div>
     </div>
   </section>
 
-  <!-- TAB TRACKING: MODEL TRACKING, CALIBRATION & RESULTS -->
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -3360,10 +3551,10 @@ DASHBOARD_HTML = """<!doctype html>
         <span id="tr-scope-badge" class="pill">Current Production</span>
       </div>
       <div class="sub-pills">
+        <button onclick="showTab('paper')">Model Plays &amp; Records</button>
         <button class="active" onclick="showTab('record')">Model Tracking</button>
         <button onclick="showTab('results')">3-Model Results</button>
         <button onclick="showTab('arena')">Model Arena</button>
-        <button onclick="showTab('integrity')">Integrity &amp; Validation</button>
       </div>
     </div>
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 14px;">
@@ -3601,7 +3792,7 @@ function _loadPrefs() {
   try { return JSON.parse(localStorage.getItem(_PREFS_KEY) || '{}') || {}; } catch (e) { return {}; }
 }
 const _INIT_PREFS = _loadPrefs();
-let PRICE_MODE = (_INIT_PREFS.priceMode === 'now') ? 'now' : 'bid'; // 'bid' (At my bid) | 'now' (Fill now)
+let PRICE_MODE = (_INIT_PREFS.priceMode === 'bid') ? 'bid' : 'now'; // default 'now' (Executable Best Ask + Full Gross Official Fee)
 let SORT_COL = _INIT_PREFS.sortCol || 'edge';
 let SORT_DIR = (_INIT_PREFS.sortDir === 'asc') ? 'asc' : 'desc';
 let GROUP_BY = ['none', 'sport', 'day'].includes(_INIT_PREFS.groupBy) ? _INIT_PREFS.groupBy : 'none';
@@ -3737,11 +3928,11 @@ function showTab(t) {
   document.getElementById('tab-claude')?.classList.toggle('hidden', t !== 'claude');
   document.getElementById('tab-trade')?.classList.toggle('hidden', t !== 'trade');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
+  document.getElementById('tab-paper')?.classList.toggle('hidden', t !== 'paper');
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
-  document.getElementById('tab-integrity')?.classList.toggle('hidden', t !== 'integrity');
-  const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena', 'integrity'].includes(t) ? 'record' : t);
-  ['picks', 'games', 'gamenight', 'proj', 'trade', 'record', 'account'].forEach(k => {
+  const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena'].includes(t) ? 'record' : t);
+  ['picks', 'games', 'gamenight', 'proj', 'trade', 'paper', 'record', 'account'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === topActive);
     document.getElementById('mn-' + k)?.classList.toggle('active', k === topActive);
   });
@@ -3751,120 +3942,458 @@ function showTab(t) {
   if (t === 'mm') renderMarketMaker();
   if (t === 'claude') renderClaude();
   if (t === 'arena') renderArena();
-  if (t === 'integrity') loadModelIntegrity(false);
+  document.getElementById('cx-paper').hidden = t !== 'codex';
+  if (t === 'codex' || t === 'paper') loadPaperTracking(true);
   window.scrollTo(0, 0);
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
 }
 
-let INTEGRITY_DATA = null;
-async function loadModelIntegrity(force) {
-  if (INTEGRITY_DATA && !force) { renderModelIntegrity(); return; }
-  const pill = document.getElementById('int-repro-pill');
-  if (pill) pill.textContent = 'Loading...';
+let PAPER_DATA = null;
+let PAPER_WIN = 'all_time';
+
+function setPaperWindow(w) {
+  PAPER_WIN = w;
+  ['daily', 'weekly', 'monthly', 'all_time'].forEach(k => {
+    document.getElementById('pt-win-' + k)?.classList.toggle('active', k === w);
+  });
+  renderPaperTracking();
+}
+
+async function loadPaperTracking(force = false) {
   try {
-    const res = await fetch('/api/model_integrity', { cache: 'no-store' });
-    INTEGRITY_DATA = await res.json();
-    renderModelIntegrity();
+    if (!PAPER_DATA || force) {
+      const r = await fetch('/api/paper-tracking' + (force ? '?_=' + Date.now() : ''), { cache: 'no-store' });
+      if (r.ok) PAPER_DATA = await r.json();
+    }
+    if (PAPER_DATA && PAPER_DATA.counts) {
+      const cntEl = document.getElementById('pt-cnt');
+      if (cntEl) cntEl.textContent = String(PAPER_DATA.counts.total_dec011_plays || 0);
+    }
+    if (CUR_TAB === 'paper') renderPaperTracking();
+    if (CUR_TAB === 'codex') drawCxPaper();
   } catch (e) {
-    if (pill) pill.textContent = 'Unavailable';
-    const el = document.getElementById('int-backtest-tbl');
-    if (el) el.innerHTML = '<div class="sub">Audit integrity artifacts not found on this host.</div>';
+    console.warn('model plays load error', e);
   }
 }
 
-function renderModelIntegrity() {
-  const d = INTEGRITY_DATA;
-  if (!d) return;
-  const sp = (document.getElementById('int-sport')?.value || 'NCAAB').toUpperCase();
-  const pill = document.getElementById('int-repro-pill');
-  const val = (d.integrity_checks || {}).validation_summary || {};
-  if (pill) {
-    pill.textContent = d.available
-      ? `Verified ${val.passed || 0}/${val.total || 0} experiments · ${d.generated_utc || ''}`
-      : 'Audit package not staged';
+function drawCxPaper(){
+  if(!PAPER_DATA)return;
+  const d=PAPER_DATA, get=id=>document.getElementById('cx-'+id), esc=_ptEsc;
+  const settled=x=>['WON','LOST','PUSH','VOID'].includes(x.current_status);
+  const status=get('status').value;
+  const rows=(d.codex_ledger||d.plays.filter(x=>x.provider==='codex')).filter(x=>{
+    if(get('group').value==='first' && !(x.issue_utc>='2026-12-22T20:36:42Z' && x.issue_utc<'2026-12-22T20:36:59Z'))return false;
+    if(get('quality').value && (get('quality').value==='verified')!==!!x.pregame_valid)return false;
+    if(get('sport').value && get('sport').value!==x.sport)return false;
+    if(get('market').value && get('market').value!==x.market)return false;
+    return !status || (status==='Pending'?!settled(x):status==='Settled'?settled(x):status==='Withdrawn'?x.was_withdrawn:status.toUpperCase()===x.current_status);
+  }).sort((a,b)=>String(a.scheduled_start_utc).localeCompare(String(b.scheduled_start_utc))||a.matchup.localeCompare(b.matchup));
+  const n=k=>rows.filter(x=>x.current_status===k).length;
+  const graded=rows.filter(settled), pnl=graded.reduce((s,x)=>s+x.paper_pnl,0);
+  const stake=graded.filter(x=>['WON','LOST'].includes(x.current_status)).reduce((s,x)=>s+x.paper_stake,0);
+  const dollars=x=>(x<0?'−$':'$')+Math.abs(x).toFixed(2);
+  get('record').textContent=rows.length+' plays · '+(rows.length-graded.length)+' pending · '+n('WON')+' W / '+n('LOST')+' L / '+n('PUSH')+' push / '+n('VOID')+' void · P&L '+(graded.length?dollars(pnl):'—')+' · ROI '+(stake?(100*pnl/stake).toFixed(1)+'%':'—');
+  const stamp=t=>String(t||'').slice(5,16).replace('T',' ');
+  const asof=d.generated_utc;
+  get('asof').textContent=rows.filter(x=>x.pregame_valid).length+' verified pregame · '+rows.filter(x=>!x.pregame_valid).length+' flagged · '+rows.filter(x=>x.was_withdrawn).length+' withdrawn · Updated '+stamp(asof)+' UTC · Five-minute schedule'+(Date.now()-Date.parse(asof)>600000?' · Delayed feed':'');
+  const cell=(v,k)=>'<div><b>'+esc(v)+'</b><small>'+esc(k)+'</small></div>';
+  get('list').innerHTML=rows.map(x=>{
+    const ln=x.line==null?'':(' '+(x.market==='SPREAD' && x.line>0?'+':'')+x.line);
+    const label=settled(x)?x.current_status+' '+dollars(x.paper_pnl):Date.parse(x.scheduled_start_utc)<=Date.now()?'Awaiting result':'Pending';
+    return '<article data-paper-id="'+esc(x.issuance_id)+'">'+cell(x.matchup,x.sport+' · '+stamp(x.scheduled_start_utc))+cell(x.selection+ln,x.market+' · '+String(x.model_version).split('_').pop())+
+      cell((100*x.displayed_price).toFixed(1)+'¢','Issue price')+cell((100*x.probability).toFixed(1)+'%','Model')+cell((100*x.edge).toFixed(1)+'¢','Net edge')+
+      cell(label,(x.was_withdrawn?'Withdrawn':'Issued '+stamp(x.issue_utc))+(x.pregame_valid?'':' · '+(x.flags||[]).join(', ').replaceAll('_',' ').toLowerCase()))+'</article>';
+  }).join('')||'<p>No plays match these filters.</p>';
+}
+setInterval(()=>{if(CUR_TAB==='codex'||CUR_TAB==='paper')loadPaperTracking(true)},60000);
+
+function _ptEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function _ptRenderBreakdownTable(elId, labelHeader, groupMap) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const entries = Object.entries(groupMap || {});
+  if (!entries.length) {
+    el.innerHTML = '<tr><td class="sub">No official plays in this window yet.</td></tr>';
+    return;
   }
-  const arena = d.arena_forensics || {};
-  const bt = (d.backtest_summary || {})[sp] || {};
-  const sg = document.getElementById('int-summary-grid');
-  if (sg) {
-    sg.innerHTML = [
-      ['Historical Eval Dataset', `${bt.n_total_dataset_rows || 0} games`, `Open odds: ${bt.open_odds_coverage || 0} · Close: ${bt.close_odds_coverage || 0}`],
-      ['Arena Post-Start Quarantined', `${arena.post_start_settled_ge_0m ?? '—'} rows`, `>=15m late: ${arena.post_start_settled_ge_15m ?? '—'} (excluded, preserved)`],
-      ['Genuine Pregame CLV Coverage', `${arena.genuine_clv_coverage_pct ?? '—'}%`, `Placeholder CLV=0 excluded: ${arena.clv_zero_with_closing_eq_snapshot ?? '—'}`],
-      ['Incomplete 3-LLM Consensus', `${arena.ensemble_3llm_markets_incomplete_missing_llm ?? '—'} mkts`, `Now strictly blocked unless 3/3 active`],
-    ].map(([t, v, s]) => `<div class="card" style="padding:10px 12px;"><div class="sub" style="font-size:11px;">${t}</div><div style="font-size:18px;font-weight:700;margin:2px 0;">${v}</div><div class="sub" style="font-size:11px;">${s}</div></div>`).join('');
+  const rows = entries.map(([k, v]) => {
+    const wr = v.win_rate_pct == null ? '—' : v.win_rate_pct.toFixed(1) + '%';
+    const roi = v.paper_roi_pct == null ? '—' : (v.paper_roi_pct >= 0 ? '+' : '') + v.paper_roi_pct.toFixed(1) + '%';
+    const uVal = Number(v.units_pnl || 0);
+    const uCls = uVal > 0 ? 'pos' : (uVal < 0 ? 'neg' : '');
+    const units = (uVal >= 0 ? '+' : '-') + Math.abs(uVal).toFixed(2) + 'u';
+    const clv = v.avg_clv_cents == null ? '—' : ((v.avg_clv_cents >= 0 ? '+' : '') + v.avg_clv_cents.toFixed(2) + 'c (' + v.clv_n + ')');
+    const rec = `${v.wins}-${v.losses}-${v.pushes || 0}P` + (v.voids ? `/${v.voids}V` : '');
+    return `<tr><td><b>${_ptEsc(k)}</b></td><td class="num">${v.issued_plays}</td><td class="num">${v.unique_exposures}</td><td class="num">${v.open_plays}</td><td class="num">${rec}</td><td class="num">${wr}</td><td class="num ${uCls}">${units}</td><td class="num ${uCls}">${roi}</td><td class="num">${clv}</td></tr>`;
+  }).join('');
+  el.innerHTML = `<thead><tr><th>${labelHeader}</th><th class="num">Plays</th><th class="num">Uniq</th><th class="num">Open</th><th class="num">W-L-P</th><th class="num">Win%</th><th class="num">Units</th><th class="num">ROI</th><th class="num">CLV</th></tr></thead><tbody>${rows}</tbody>`;
+}
+
+function renderPaperTracking() {
+  if (!PAPER_DATA) return;
+  const d = PAPER_DATA;
+  const win = (d.windows || {})[PAPER_WIN] || {};
+  const tot = win.totals || {};
+  const cnts = d.counts || {};
+  const winLabels = { daily: 'Daily (24h)', weekly: 'Weekly (7d)', monthly: 'Monthly (30d)', all_time: 'All-Time (Since Dec 22, 2026)' };
+  const upd = document.getElementById('pt-updated-pill');
+  if (upd) upd.textContent = `${winLabels[PAPER_WIN] || PAPER_WIN} • Showing ${tot.issued_plays || 0} issued (${tot.settled_plays || 0} graded) • All-Time Total: ${cnts.total_dec011_plays || 0} (${cnts.settled_plays || 0} graded) • Updated ${d.generated_utc || ''}`;
+  const cntEl = document.getElementById('pt-cnt');
+  if (cntEl) cntEl.textContent = String(tot.issued_plays != null ? tot.issued_plays : (cnts.total_dec011_plays || 0));
+
+  const kpiEl = document.getElementById('pt-kpi-row');
+  if (kpiEl) {
+    const wr = tot.win_rate_pct == null ? '—' : tot.win_rate_pct.toFixed(1) + '%';
+    const roi = tot.paper_roi_pct == null ? '—' : (tot.paper_roi_pct >= 0 ? '+' : '') + tot.paper_roi_pct.toFixed(1) + '%';
+    const uVal = Number(tot.units_pnl || 0);
+    const units = (uVal >= 0 ? '+' : '-') + Math.abs(uVal).toFixed(2) + 'u';
+    const clv = tot.avg_clv_cents == null ? '— (0)' : ((tot.avg_clv_cents >= 0 ? '+' : '') + tot.avg_clv_cents.toFixed(2) + 'c (' + tot.clv_n + ')');
+    const card = (lbl, val, sub) => `<div class="card" style="padding:10px 12px;"><div class="sub" style="font-size:11px;">${lbl}</div><div style="font-size:19px;font-weight:800;margin-top:2px;">${val}</div><div class="sub" style="font-size:11px;margin-top:2px;">${sub}</div></div>`;
+    kpiEl.innerHTML =
+      card('Official Plays', tot.issued_plays || 0, `Pregame Valid: ${(win.pregame_valid_totals || {}).issued_plays || 0}`) +
+      card('Unique Exposures', tot.unique_exposures || 0, 'Deduped (sport+market+side)') +
+      card('Open / Upcoming', tot.open_plays || 0, `Withdrawn (still graded): ${tot.withdrawn_plays || 0}`) +
+      card('Graded Record', `${tot.wins || 0}-${tot.losses || 0}-${tot.pushes || 0}P`, `Win Rate: ${wr} • Voids: ${tot.voids || 0}`) +
+      card('Model Units & ROI', units, `ROI: ${roi} (calculated model)`) +
+      card('Avg CLV & Flags', clv, `Stale: ${tot.stale_quote_flags || 0} • Late: ${tot.late_exceptions || 0}`);
   }
-  const btEl = document.getElementById('int-backtest-tbl');
-  if (btEl) {
-    const models = bt.models || {};
-    const keys = Object.keys(models);
-    if (!keys.length) {
-      btEl.innerHTML = '<div class="sub">No backtest summary loaded for ' + sp + '.</div>';
-    } else {
-      const rows = keys.map(k => {
-        const m = models[k] || {};
-        const mk = m.matched_market_ml || {};
-        const spm = m.matched_spread || {};
-        const ci = (mk.ll_diff_ci && mk.ll_diff_ci.ci_lo != null) ? `[${mk.ll_diff_ci.ci_lo.toFixed(4)}, ${mk.ll_diff_ci.ci_hi.toFixed(4)}]` : '—';
-        return `<tr><td><b>${escHtml(k)}</b></td><td>${m.n_games ?? '—'}</td><td>${m.log_loss != null ? m.log_loss.toFixed(5) : '—'}</td><td>${m.brier != null ? m.brier.toFixed(5) : '—'}</td><td>${m.ece != null ? m.ece.toFixed(4) : '—'}</td><td>${mk.ll_diff_model_minus_market != null ? (mk.ll_diff_model_minus_market >= 0 ? '+' : '') + mk.ll_diff_model_minus_market.toFixed(5) : '—'}</td><td>${ci}</td><td>${spm.model_mae_incl_pushes ?? '—'} vs ${spm.vegas_mae_incl_pushes ?? '—'}</td></tr>`;
-      }).join('');
-      btEl.innerHTML = `<table class="tbl"><thead><tr><th>Model</th><th>N</th><th>Log-Loss</th><th>Brier</th><th>ECE</th><th>&Delta;LL vs Close</th><th>95% CI</th><th>Spread MAE (Model vs Vegas incl. pushes)</th></tr></thead><tbody>${rows}</tbody></table>`;
+
+  _ptRenderBreakdownTable('pt-tbl-agent', 'Agent', win.by_agent);
+  _ptRenderBreakdownTable('pt-tbl-sport', 'Sport', win.by_sport);
+  _ptRenderBreakdownTable('pt-tbl-market', 'Market', win.by_market);
+  _ptRenderBreakdownTable('pt-tbl-unique-consensus', '1-Agent-1-Vote Bucket', win.unique_consensus_record || {});
+  _ptRenderBreakdownTable('pt-tbl-consensus', 'Agreement Bucket', win.consensus_disagreement);
+  _ptRenderBreakdownTable('pt-tbl-model', 'Model Version', win.by_model_version);
+  renderRegistryAndIndependence();
+
+  const avEl = document.getElementById('pt-tbl-avail');
+  if (avEl) {
+    const arows = (d.availability || []).map(a => {
+      const badge = a.status === 'ACTIVE' ? '<span class="pill live">ACTIVE</span>' : '<span class="pill" style="border-color:#ff7b72;color:#ff7b72;">UNAVAILABLE</span>';
+      return `<tr><td><b>${_ptEsc(a.provider)}</b></td><td>${_ptEsc(a.sport)}</td><td>${badge}</td><td>${_ptEsc((a.model_versions || []).join(', ') || '—')}</td><td class="num">${a.forecasts_recorded || 0}</td><td class="num">${a.issued_plays_dec011 || 0}</td><td class="sub">${_ptEsc(a.last_write_utc || '—')}</td><td class="sub">${_ptEsc(a.note || '')}</td></tr>`;
+    }).join('');
+    avEl.innerHTML = `<thead><tr><th>Agent</th><th>Sport</th><th>Status</th><th>Model Version(s)</th><th class="num">Forecasts</th><th class="num">Official Plays</th><th>Last Refresh (UTC)</th><th>Notes</th></tr></thead><tbody>${arows}</tbody>`;
+  }
+
+  const fView = document.getElementById('pt-view')?.value || 'ALL';
+  const fAg = document.getElementById('pt-agent')?.value || 'ALL';
+  const fSp = document.getElementById('pt-sport')?.value || 'ALL';
+  const fMk = document.getElementById('pt-market')?.value || 'ALL';
+  const srcList = (fView === 'GRADED' && d.recently_graded) ? d.recently_graded : (d.plays || []);
+  const nowMs = Date.parse(d.generated_utc || '') || Date.now();
+  const winCutoffMs = PAPER_WIN === 'daily' ? (nowMs - 86400e3) : (PAPER_WIN === 'weekly' ? (nowMs - 7 * 86400e3) : (PAPER_WIN === 'monthly' ? (nowMs - 30 * 86400e3) : 0));
+  const plays = srcList.filter(p => {
+    if (winCutoffMs > 0) {
+      const pMs = Date.parse(p.issue_utc || '');
+      if (Number.isFinite(pMs) && pMs < winCutoffMs) return false;
     }
-  }
-  const indEl = document.getElementById('int-indep-box');
-  if (indEl) {
-    const cur = ((d.independence || {})[sp] || {}).current || {};
-    const chal = ((d.independence || {})[sp] || {}).challengers || {};
-    const fmtMat = (title, obj) => {
-      const ps = obj.providers || [];
-      const mat = (obj.matrices || {}).raw_prob_corr || {};
-      if (ps.length < 2) return `<div class="sub">${title}: unavailable</div>`;
-      const hdr = ps.map(p => `<th>${escHtml(p.replace('prod_','').replace('current_','').replace('challenger_',''))}</th>`).join('');
-      const body = ps.map(a => `<tr><td><b>${escHtml(a.replace('prod_','').replace('current_','').replace('challenger_',''))}</b></td>` + ps.map(b => {
-        const v = (mat[a] || {})[b];
-        const bg = (v != null && a !== b && v > 0.99) ? 'rgba(239,68,68,0.22)' : (v != null && a !== b && v < 0.95 ? 'rgba(34,197,94,0.18)' : 'transparent');
-        return `<td style="background:${bg};">${v != null ? v.toFixed(4) : '—'}</td>`;
-      }).join('') + '</tr>').join('');
-      return `<div style="margin-bottom:10px;"><div class="sub" style="margin-bottom:4px;"><b>${title}</b> (N=${obj.n_common_games || 0})</div><table class="tbl"><thead><tr><th></th>${hdr}</tr></thead><tbody>${body}</tbody></table></div>`;
-    };
-    indEl.innerHTML = fmtMat('Current Server Providers', cur) + fmtMat('Differentiated Challengers', chal);
-  }
-  const exEl = document.getElementById('int-exec-box');
-  if (exEl) {
-    const ex = ((d.execution_results || {})[sp] || {}).prod_antigravity || {};
-    const ref = ex.vs_opening_odds || ex.vs_closing_odds || {};
-    const thr3 = ((ref.thresholds || {}).prob_point_edge || {})['3%'] || {};
-    const tiers = [
-      ['Theoretical Mid (Zero Cost)', thr3.theoretical_fair_value, 'THEORETICAL'],
-      ['Modeled Maker 100% Fill', thr3.hypothetical_maker_100pct, 'MODELED SCENARIO'],
-      ['Modeled Maker Adverse-Sel (100/35/0%)', thr3.conservative_simulated_maker, 'MODELED SCENARIO'],
-      ['Modeled Sportsbook Taker (Ask + Fee)', thr3.executable_taker, 'MODELED SPORTSBOOK SIM'],
-      ['Modeled Sportsbook Taker (+2c Stress)', (thr3.adverse_stress_taker || {})['+2c'], 'MODELED STRESS'],
-    ];
-    const rows = tiers.map(([lbl, obj, tag]) => {
-      const o = obj || {};
-      const ci = Array.isArray(o.roi_ci_95) ? `[${o.roi_ci_95[0]}%, ${o.roi_ci_95[1]}%]` : '—';
-      return `<tr><td>${lbl} <span class="pill" style="font-size:10px;">${tag}</span></td><td>${o.n_filled ?? o.n_positions ?? 0}</td><td>${o.fill_rate != null ? (o.fill_rate*100).toFixed(0)+'%' : '—'}</td><td>${o.roi_pct != null ? o.roi_pct.toFixed(2)+'%' : '—'}</td><td>${ci}</td></tr>`;
+    if (fAg !== 'ALL' && p.provider !== fAg) return false;
+    if (fSp !== 'ALL' && p.sport !== fSp) return false;
+    if (fMk !== 'ALL' && p.market !== fMk) return false;
+    const st = String(p.current_status || 'OPEN').toUpperCase();
+    if (fView === 'TODAY' && !p.is_today) return false;
+    if (fView === 'UPCOMING' && !p.is_upcoming) return false;
+    if (fView === 'GRADED' && !['WON', 'LOST', 'PUSH', 'VOID'].includes(st)) return false;
+    if (fView === 'WITHDRAWN' && !p.was_withdrawn) return false;
+    if (fView === 'FLAGGED' && (!p.flags || !p.flags.length)) return false;
+    return true;
+  });
+  const shownEl = document.getElementById('pt-plays-shown');
+  if (shownEl) shownEl.textContent = String(plays.length);
+  const plEl = document.getElementById('pt-tbl-plays');
+  if (plEl) {
+    const fmtPx = x => x == null ? '—' : (Number(x) * 100).toFixed(1) + 'c';
+    const prows = plays.slice(0, 250).map(p => {
+      const origPx = fmtPx(p.displayed_price);
+      const curPx = fmtPx(p.current_price);
+      const clsPx = fmtPx(p.closing_price);
+      const clv = p.clv_cents == null ? '—' : ((p.clv_cents >= 0 ? '+' : '') + Number(p.clv_cents).toFixed(1) + 'c');
+      const prob = p.probability == null ? '—' : (p.probability * 100).toFixed(1) + '%';
+      const uTxt = ['WON', 'LOST', 'PUSH', 'VOID'].includes(String(p.current_status || '').toUpperCase())
+        ? ((p.units_pnl >= 0 ? '+' : '-') + Math.abs(p.units_pnl || 0).toFixed(2) + 'u')
+        : '—';
+      const flg = (p.flags && p.flags.length) ? ' [' + p.flags.join(',') + ']' : '';
+      return `<tr><td><b>${_ptEsc(p.provider)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.model_version)}</div></td><td>${_ptEsc(p.sport)}</td><td>${_ptEsc(p.market)}</td><td><b>${_ptEsc(p.selection)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.matchup)}</div></td><td class="num">${origPx}</td><td class="num">${curPx}</td><td class="num">${clsPx}</td><td class="num">${clv}</td><td class="num">${prob}</td><td class="num">${uTxt}</td><td>${_ptEsc(p.current_status || 'OPEN')}<div class="sub" style="font-size:10px;">${_ptEsc(flg)}</div></td><td class="sub" style="font-size:10.5px;">${_ptEsc((p.issue_utc || '').slice(5, 16))}<br>${_ptEsc((p.scheduled_start_utc || '').slice(5, 16))}</td></tr>`;
     }).join('');
-    exEl.innerHTML = `<div class="sub" style="margin-bottom:4px;">Antigravity @ 3% Prob-Point Edge — <b>Historical Sportsbook Price Simulation</b> (${ex.vs_opening_odds ? 'vs Opening Odds' : 'vs Closing Odds'}; NOT exchange order-book replay or verified fills)</div><table class="tbl"><thead><tr><th>Modeled Tier</th><th>Filled</th><th>Modeled Fill%</th><th>Modeled ROI</th><th>95% CI</th></tr></thead><tbody>${rows}<tr><td>Verified Live Exchange Fills <span class="pill" style="font-size:10px;">UNAVAILABLE</span></td><td colspan="4" class="sub">No historical live exchange fill receipts</td></tr></tbody></table>`;
+    plEl.innerHTML = `<thead><tr><th>Agent / Model</th><th>Sport</th><th>Mkt</th><th>Selection / Matchup</th><th class="num">Orig</th><th class="num">Curr</th><th class="num">Close</th><th class="num">CLV</th><th class="num">Prob</th><th class="num">Units</th><th>Status / Flags</th><th>Issued / Start (UTC)</th></tr></thead><tbody>${prows || '<tr><td colspan="12" class="sub">No matching plays.</td></tr>'}</tbody>`;
   }
-  const calEl = document.getElementById('int-cal-box');
-  if (calEl) {
-    const c = (d.calibration || {})[sp] || {};
-    const rows = Object.keys(c).slice(0, 6).map(k => {
-      const v = c[k] || {};
-      return `<tr><td><b>${escHtml(k)}</b></td><td>${v.ece != null ? v.ece.toFixed(4) : '—'}</td><td>${v.cal_intercept != null ? v.cal_intercept.toFixed(3) : '—'}</td><td>${v.cal_slope != null ? v.cal_slope.toFixed(3) : '—'}</td></tr>`;
-    }).join('');
-    calEl.innerHTML = `<table class="tbl"><thead><tr><th>Model</th><th>ECE</th><th>Intercept</th><th>Slope</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="sub">No calibration data</td></tr>'}</tbody></table>`;
-  }
-  const prEl = document.getElementById('int-prov-box');
-  if (prEl) {
-    const unav = bt.unavailable_benchmarks || {};
-    const missRows = Object.entries(unav).map(([k, v]) => `<li><b>${escHtml(k)}:</b> ${escHtml(String(v))}</li>`).join('');
-    prEl.innerHTML = `<div class="sub" style="margin-bottom:6px;">Explicitly Unavailable Benchmarks (never fabricated):</div><ul style="margin:0 0 8px 16px;padding:0;line-height:1.5;">${missRows || '<li>None listed</li>'}</ul><div class="sub">GitHub committed Arena LLM rows: <b>${(d.provider_availability || {}).github_committed_arena_ledger_llm_rows ?? '—'}</b> | Live server archive providers: <b>${Object.keys((d.provider_availability || {}).server_archive_arena_ledger_row_counts || {}).join(', ') || '—'}</b></div>`;
+
+  const preEl = document.getElementById('pt-precutover');
+  if (preEl && d.pre_cutover_preserved) {
+    const pre = d.pre_cutover_preserved;
+    const items = Object.entries(pre.ledgers || {}).map(([name, info]) =>
+      `${name}: ${info.rows} rows (${info.wins}W-${info.losses}L, ${info.pending} pending, ${info.first_utc || '?'} .. ${info.last_utc || '?'})`
+    ).join(' &bull; ');
+    preEl.innerHTML = `${_ptEsc(pre.note)} Total preserved legacy rows: <b>${pre.total_legacy_rows || 0}</b>.<br>${items}`;
   }
 }
+
+setTimeout(() => loadPaperTracking(false), 1200);
+
+let OFFICIAL_PLAYS_DATA = null;
+let MODEL_REGISTRY_DATA = null;
+
+async function loadModelRegistry(force = false) {
+  try {
+    if (!MODEL_REGISTRY_DATA || force) {
+      const r = await fetch('/api/model-registry' + (force ? '?_=' + Date.now() : ''), { cache: 'no-store' });
+      if (r.ok) MODEL_REGISTRY_DATA = await r.json();
+    }
+    const mvSel = document.getElementById('op-model');
+    if (mvSel && MODEL_REGISTRY_DATA && Array.isArray(MODEL_REGISTRY_DATA.models)) {
+      const prev = mvSel.value || 'ALL';
+      const primModels = MODEL_REGISTRY_DATA.models.filter(m => m.model_role === 'PRIMARY_ACTIVE' || m.model_role === 'UNAVAILABLE');
+      const opts = ['<option value="ALL">All Registered Versions</option>'].concat(
+        primModels.map(m => `<option value="${_ptEsc(m.model_version)}">${_ptEsc(m.agent)} &bull; ${_ptEsc(m.sport)} &bull; ${_ptEsc(m.model_version)} (${_ptEsc(m.model_role)})</option>`)
+      );
+      mvSel.innerHTML = opts.join('');
+      if ([...mvSel.options].some(o => o.value === prev)) mvSel.value = prev;
+    }
+    renderRegistryAndIndependence();
+  } catch (e) {
+    console.warn('model registry load error', e);
+  }
+}
+
+async function loadOfficialPlays(force = false) {
+  try {
+    if (!OFFICIAL_PLAYS_DATA || force) {
+      const r = await fetch('/api/official-plays' + (force ? '?refresh=1&_=' + Date.now() : ''), { cache: 'no-store' });
+      if (r.ok) OFFICIAL_PLAYS_DATA = await r.json();
+    }
+    renderOfficialPlays();
+    renderRegistryAndIndependence();
+  } catch (e) {
+    console.warn('official plays load error', e);
+  }
+}
+
+function _opFmtAgentCell(cell) {
+  if (!cell || cell.status !== 'ACTIVE' || cell.prob_selection == null) {
+    const rsn = (cell && cell.reason) ? cell.reason : 'Model unavailable';
+    const lastInf = (cell && cell.last_inference_utc) ? ('Last: ' + cell.last_inference_utc.slice(5, 16) + 'Z') : 'No prior run';
+    const mv = (cell && cell.model_version) ? cell.model_version : 'unregistered';
+    return `<span class="pill" style="border-color:#ff7b72;color:#ff7b72;font-size:10px;padding:1px 5px;" title="${_ptEsc(rsn)}">UNAVAILABLE</span><div class="sub" style="font-size:10px;" title="${_ptEsc(rsn)}">${_ptEsc(mv)} &bull; ${_ptEsc(lastInf)}</div>`;
+  }
+  const pTxt = (cell.prob_selection * 100).toFixed(1) + '%';
+  const ev = cell.pricing_selection ? cell.pricing_selection.net_ev_after_gross_fees : null;
+  const evTxt = ev == null ? '' : ` (${ev >= 0 ? '+' : ''}${(ev * 100).toFixed(1)}c)`;
+  const evCls = ev != null && ev > 0 ? 'pos' : 'sub';
+  const hr = cell.historical_record || {};
+  const recTxt = (hr.wins != null && (hr.wins + hr.losses) > 0) ? `${hr.wins}-${hr.losses}` : '0-0';
+  return `<b>${pTxt}</b> <span class="${evCls}" style="font-size:10.5px;">${evTxt}</span><div class="sub" style="font-size:10px;">${_ptEsc(cell.model_version)} &bull; ${recTxt}</div>`;
+}
+
+function addOfficialPlayToSlip(mslug, side) {
+  if (!OFFICIAL_PLAYS_DATA) return;
+  const row = (OFFICIAL_PLAYS_DATA.plays || []).find(r => r.market_slug === mslug && r.side === side);
+  if (!row) return;
+  const pr = row.pricing || {};
+  const synthetic = {
+    market_slug: row.market_slug,
+    side: row.side,
+    sport: row.sport,
+    market_type: row.market,
+    line: row.line,
+    matchup: row.matchup,
+    selection: row.selection,
+    price_paid: pr.executable_best_ask,
+    fee_per_contract: pr.gross_api_fee,
+    effective_cost: pr.all_in_executable_cost,
+    maker_bid_price: pr.resting_bid_price != null ? pr.resting_bid_price : pr.executable_best_ask,
+    raw_model_prob: row.consensus ? row.consensus.prob_selection : 0.5,
+    start_time: row.scheduled_start_utc,
+  };
+  if (typeof SLIP_MAP === 'object' && SLIP_MAP !== null) {
+    SLIP_MAP[row.market_slug] = synthetic;
+  }
+  if (typeof DATA === 'object' && DATA !== null) {
+    DATA.best_value_bets = DATA.best_value_bets || [];
+    if (!DATA.best_value_bets.some(x => x.market_slug === row.market_slug)) {
+      DATA.best_value_bets.push(synthetic);
+    }
+  }
+  if (typeof toggleSlip === 'function') toggleSlip(row.market_slug);
+}
+
+function renderOfficialPlays() {
+  const tbl = document.getElementById('op-tbl-plays');
+  const kpiEl = document.getElementById('op-summary-kpis');
+  const updEl = document.getElementById('op-updated-pill');
+  const cntEl = document.getElementById('op-shown-cnt');
+  if (!tbl || !OFFICIAL_PLAYS_DATA) return;
+  const d = OFFICIAL_PLAYS_DATA;
+  const c = d.counts || {};
+  if (updEl) {
+    updEl.textContent = `Updated ${d.generated_utc || ''} • ${c.total_markets_evaluated || 0} live markets • ${c.multi_agent_consensus_count || 0} multi-agent • ${c.positive_net_ev_count || 0} +EV (Gross Fee)`;
+  }
+  const bvBadge = document.getElementById('bv-cnt');
+  if (bvBadge) bvBadge.textContent = String(c.positive_net_ev_count || 0);
+
+  if (kpiEl) {
+    const card = (lbl, val, sub) => `<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:7px 10px;"><div class="sub" style="font-size:10.5px;">${lbl}</div><div style="font-size:16px;font-weight:800;margin-top:2px;">${val}</div><div class="sub" style="font-size:10px;">${sub}</div></div>`;
+    kpiEl.innerHTML =
+      card('Evaluated Markets', c.total_markets_evaluated || 0, 'Upcoming pregame main lines') +
+      card('+Net EV (Gross Fee)', c.positive_net_ev_count || 0, 'Executable bestAsk + gross API fee') +
+      card('Multi-Agent (2+ Votes)', c.multi_agent_consensus_count || 0, 'Strictly 1 vote per agent') +
+      card('Single-Agent / Unavail', `${c.single_agent_only_count || 0} / ${c.all_unavailable_count || 0}`, 'Zero legacy fallback');
+  }
+
+  const fAg = document.getElementById('op-agent')?.value || 'ALL';
+  const fSp = document.getElementById('op-sport')?.value || 'ALL';
+  const fMk = document.getElementById('op-market')?.value || 'ALL';
+  const fMv = document.getElementById('op-model')?.value || 'ALL';
+  const fEv = Number(document.getElementById('op-min-ev')?.value || -999);
+  const fVal = document.getElementById('op-val')?.value || 'ALL';
+  const fQ = (document.getElementById('op-search')?.value || '').trim().toLowerCase();
+
+  const rows = (d.plays || []).filter(r => {
+    if (fSp !== 'ALL' && r.sport !== fSp) return false;
+    if (fMk !== 'ALL' && r.market !== fMk) return false;
+    if (fVal !== 'ALL' && r.validation_status !== fVal) return false;
+    if (fAg === 'CONSENSUS2' && (!r.consensus || r.consensus.vote_count < 2)) return false;
+    if (['antigravity', 'claude', 'codex'].includes(fAg)) {
+      const cell = (r.agents || {})[fAg];
+      if (!cell || cell.status !== 'ACTIVE') return false;
+    }
+    if (fMv !== 'ALL') {
+      const hasMv = Object.values(r.agents || {}).some(a => a && a.model_version === fMv);
+      if (!hasMv) return false;
+    }
+    const ev = (r.pricing || {}).net_ev_after_gross_fees;
+    if (fEv > -900 && (ev == null || ev < fEv)) return false;
+    if (fQ && !(`${r.matchup} ${r.selection} ${r.sport} ${r.market}`).toLowerCase().includes(fQ)) return false;
+    return true;
+  });
+
+  if (cntEl) cntEl.textContent = `Showing ${rows.length} of ${(d.plays || []).length} markets`;
+
+  const htmlRows = rows.slice(0, 120).map(r => {
+    const pr = r.pricing || {};
+    const cons = r.consensus || {};
+    const ag = r.agents || {};
+    const fr = r.data_freshness || {};
+    const askTxt = pr.executable_best_ask != null ? (pr.executable_best_ask * 100).toFixed(1) + 'c' : '—';
+    const feeTxt = pr.gross_api_fee != null ? '+' + (pr.gross_api_fee * 100).toFixed(1) + 'c fee' : '';
+    const bidTxt = pr.resting_bid_price != null ? (pr.resting_bid_price * 100).toFixed(1) + 'c (unfilled)' : '—';
+    const consTxt = cons.prob_selection != null ? (cons.prob_selection * 100).toFixed(1) + '%' : 'UNAVAILABLE';
+    const ev = pr.net_ev_after_gross_fees;
+    const slip = pr.slippage_adjusted_ev;
+    const evTxt = ev != null ? `${ev >= 0 ? '+' : ''}${(ev * 100).toFixed(1)}c` : '—';
+    const roiTxt = pr.net_ev_roi_pct != null ? `${pr.net_ev_roi_pct >= 0 ? '+' : ''}${pr.net_ev_roi_pct.toFixed(1)}%` : '—';
+    const slipTxt = slip != null ? `${slip >= 0 ? '+' : ''}${(slip * 100).toFixed(1)}c` : '—';
+    const evCls = ev != null && ev > 0 ? 'pos' : (ev != null && ev < 0 ? 'neg' : '');
+    const disTxt = r.model_disagreement_pp != null ? `${r.model_disagreement_pp.toFixed(1)}pp` : '—';
+    const qAge = fr.quote_age_seconds != null ? `${Math.round(fr.quote_age_seconds / 60)}m ago` : '—';
+    const clvTxt = pr.clv_cents != null ? `${pr.clv_cents >= 0 ? '+' : ''}${Number(pr.clv_cents).toFixed(1)}c` : 'Unavail';
+    const origTxt = pr.original_issued_price != null ? `Orig ${(pr.original_issued_price * 100).toFixed(1)}c` : 'Not issued';
+    const mktRec = r.historical_market_record || {};
+    const mktRecTxt = (mktRec.wins != null && (mktRec.wins + mktRec.losses) > 0)
+      ? `${mktRec.wins}-${mktRec.losses} (${mktRec.paper_roi_pct >= 0 ? '+' : ''}${Number(mktRec.paper_roi_pct || 0).toFixed(1)}%)`
+      : 'No graded sample';
+    const valBadge = r.validation_status === 'VALIDATED'
+      ? '<span class="pill live" style="font-size:10px;padding:1px 5px;">VALIDATED</span>'
+      : (r.validation_status === 'UNAVAILABLE'
+        ? '<span class="pill" style="border-color:#ff7b72;color:#ff7b72;font-size:10px;padding:1px 5px;">UNAVAILABLE</span>'
+        : '<span class="pill warn" style="font-size:10px;padding:1px 5px;">EXPERIMENTAL</span>');
+    const lnDisp = r.line != null ? ` (${r.line > 0 && r.market === 'SPREAD' ? '+' : ''}${r.line})` : '';
+    return `<tr>
+      <td><b>${_ptEsc(r.matchup)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(r.sport)} &bull; ${_ptEsc((r.scheduled_start_utc || '').slice(5, 16))}Z</div></td>
+      <td><b>${_ptEsc(r.selection)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(r.market)}${_ptEsc(lnDisp)} &bull; ${valBadge}</div></td>
+      <td class="num"><b>${askTxt}</b><div class="sub" style="font-size:10px;">${feeTxt}</div><div class="sub" style="font-size:10px;color:#8b949e;" title="Unfilled resting bid is NOT immediately executable">Bid: ${bidTxt}</div></td>
+      <td>${_opFmtAgentCell(ag.antigravity)}</td>
+      <td>${_opFmtAgentCell(ag.claude)}</td>
+      <td>${_opFmtAgentCell(ag.codex)}</td>
+      <td class="num"><b>${consTxt}</b><div class="sub" style="font-size:10px;">${cons.vote_count || 0} vote${cons.vote_count === 1 ? '' : 's'} &bull; ${_ptEsc(cons.primary_method || '')}</div><div class="sub" style="font-size:10px;">Disagree: ${disTxt}</div></td>
+      <td class="num ${evCls}"><b>${evTxt}</b> (${roiTxt})<div class="sub" style="font-size:10px;">+1c slip: ${slipTxt}</div></td>
+      <td><span class="sub" style="font-size:10.5px;"><b>${_ptEsc(r.official_play_status)}</b></span><div class="sub" style="font-size:10px;">Quote: ${qAge}${fr.quote_stale ? ' [STALE]' : ''}</div><div class="sub" style="font-size:10px;">${origTxt} &bull; CLV: ${clvTxt}</div><div class="sub" style="font-size:10px;">Mkt hist: ${mktRecTxt}</div></td>
+      <td style="text-align:center;"><button class="qbtn" onclick="addOfficialPlayToSlip('${_ptEsc(r.market_slug)}','${_ptEsc(r.side)}')">+ Bet</button></td>
+    </tr>`;
+  }).join('');
+
+  tbl.innerHTML = `<thead><tr>
+    <th>Game &amp; Start (UTC)</th>
+    <th>Selection / Market / Tier</th>
+    <th class="num">Exec BestAsk / Bid</th>
+    <th>Antigravity</th>
+    <th>Claude</th>
+    <th>Codex</th>
+    <th class="num">1-Vote Consensus</th>
+    <th class="num">Net EV (Gross Fee)</th>
+    <th>Status / Freshness / CLV</th>
+    <th>Slip</th>
+  </tr></thead><tbody>${htmlRows || '<tr><td colspan="10" class="sub">No markets match the current filters.</td></tr>'}</tbody>`;
+}
+
+function renderRegistryAndIndependence() {
+  const indEl = document.getElementById('pt-ind-audit');
+  if (indEl && OFFICIAL_PLAYS_DATA && OFFICIAL_PLAYS_DATA.independence_diagnostics) {
+    const id = OFFICIAL_PLAYS_DATA.independence_diagnostics;
+    const primPairs = (id.primary_registered_models || {}).pairs || {};
+    const legPairs = (id.legacy_comparison_archive || {}).pairs || {};
+    const legCur = (id.legacy_comparison_archive || {}).current_snapshot_overlap || {};
+    const cb = id.combiner_benchmark || {};
+    const fmt = v => v == null ? '—' : Number(v).toFixed(4);
+    const pct = v => v == null ? '—' : Number(v).toFixed(1) + '%';
+
+    const pRows = Object.entries(primPairs).map(([k, v]) =>
+      `<tr><td><b>${_ptEsc(k)}</b> (Primary)</td><td class="num">${v.n_matched_forecasts || 0}</td><td class="num">${fmt(v.raw_prob_corr)}</td><td class="num">${pct(v.within_1pp_pct)} (${v.within_1pp_count || 0})</td><td class="num">${fmt(v.market_relative_residual_corr)}</td><td class="num">${fmt(v.forecast_error_corr)}</td><td class="num">${pct(v.identical_selection_pct)}</td></tr>`
+    ).join('');
+    const lRows = Object.entries(legPairs).map(([k, v]) =>
+      `<tr style="opacity:0.8;"><td>${_ptEsc(k)} (Quarantined Legacy)</td><td class="num">${v.n_matched || 0}</td><td class="num">${fmt(v.raw_prob_corr)}</td><td class="num">${pct(v.within_1pp_pct)} (${v.within_1pp_count || 0})</td><td class="num">${fmt(v.market_relative_residual_corr)}</td><td class="num">${fmt(v.forecast_error_corr)}</td><td class="num">${pct(v.identical_selection_pct)}</td></tr>`
+    ).join('');
+
+    const cbRows = Object.entries(cb.methods || {}).map(([m, v]) =>
+      `<tr><td><b>${_ptEsc(m)}</b></td><td class="num">${v.n || 0}</td><td class="num">${v.brier != null ? Number(v.brier).toFixed(5) : '—'}</td><td class="num">${v.log_loss != null ? Number(v.log_loss).toFixed(5) : '—'}</td></tr>`
+    ).join('');
+
+    indEl.innerHTML = `
+      <div class="sub" style="margin-bottom:8px;">
+        <b>Legacy Clone Root Cause Proven:</b> Deprecated <code>/api/comparison</code> clones (<code>original</code> vs <code>codex</code>) overlapped within 1pp on <b>${legCur.within_1pp_count || 0}/${legCur.n_markets || 0} (${legCur.within_1pp_pct || 0}%)</b> live lines (r=${fmt(legCur.raw_prob_corr)}) because both executed the same legacy <code>ConfigurableEnsemble</code>. Independent registered primary models below eliminate this clone overlap.
+      </div>
+      <div class="scroll" style="margin-bottom:10px;">
+        <table style="width:100%;"><thead><tr><th>Pair</th><th class="num">Matched</th><th class="num">Raw r</th><th class="num">Within 1pp</th><th class="num">Mkt-Rel r</th><th class="num">Error r</th><th class="num">Same Side</th></tr></thead><tbody>${pRows}${lRows}</tbody></table>
+      </div>
+      <div style="font-weight:700;margin-bottom:4px;">Walk-Forward OOS Combiner Comparison (Strictly Earlier Settled Weights, n=${cb.n_multi_agent_settled_markets || 0} multi-agent markets)</div>
+      <div class="scroll">
+        <table style="width:100%;"><thead><tr><th>Combiner Method</th><th class="num">Settled N</th><th class="num">Brier (lower better)</th><th class="num">Log-Loss (lower better)</th></tr></thead><tbody>${cbRows || '<tr><td colspan="4" class="sub">Awaiting settled multi-agent primary markets.</td></tr>'}</tbody></table>
+      </div>`;
+  }
+
+  const regTbl = document.getElementById('pt-tbl-registry');
+  const regProv = document.getElementById('pt-reg-prov');
+  if (regTbl && MODEL_REGISTRY_DATA) {
+    const lp = MODEL_REGISTRY_DATA.live_provenance || {};
+    if (regProv) {
+      regProv.textContent = `Warehouse: ${lp.warehouse_release || '—'} (${(lp.warehouse_total_rows || 0).toLocaleString()} rows) • Discovery Lab: ${lp.discovery_lab_release || '—'} • KenPom PIT: ${lp.kenpom_snapshot_date || '—'}`;
+    }
+    const rRows = (MODEL_REGISTRY_DATA.models || []).map(m => {
+      const roleCls = m.model_role === 'PRIMARY_ACTIVE' ? 'live' : (m.model_role === 'UNAVAILABLE' ? '' : 'warn');
+      const roleStyle = m.model_role === 'UNAVAILABLE' ? 'border-color:#ff7b72;color:#ff7b72;' : '';
+      const rec = m.all_time_record || {};
+      const recStr = `${rec.wins || 0}-${rec.losses || 0}-${rec.pushes || 0}P`;
+      return `<tr>
+        <td><b>${_ptEsc(m.agent)}</b></td>
+        <td>${_ptEsc(m.sport)}</td>
+        <td><span class="pill ${roleCls}" style="font-size:10px;padding:1px 5px;${roleStyle}">${_ptEsc(m.model_role)}</span></td>
+        <td><b>${_ptEsc(m.model_version)}</b><div class="sub" style="font-size:10px;">hash: ${_ptEsc(m.artifact_hash || '—')} &bull; mkts: ${_ptEsc((m.markets || []).join(','))}</div></td>
+        <td class="sub" style="font-size:10.5px;">Cutoff: ${_ptEsc(m.training_cutoff || '—')}<br>WH: ${_ptEsc(m.warehouse_release || '—')}<br>KP: ${m.kenpom_usage ? _ptEsc(m.kenpom_snapshot_date || 'yes') : 'no'} &bull; DL: ${m.discovery_lab_usage ? 'yes' : 'no'}</td>
+        <td class="sub" style="font-size:10.5px;">${_ptEsc(m.eligibility || '—')}${m.unavailable_reason ? '<br><span style="color:#ff7b72;">' + _ptEsc(m.unavailable_reason) + '</span>' : ''}</td>
+        <td class="sub" style="font-size:10.5px;">${_ptEsc((m.last_successful_inference_utc || '—').slice(0, 19))}<br>Up: ${m.upcoming_games_forecast || 0}</td>
+        <td class="num">${recStr}<div class="sub" style="font-size:10px;">${_ptEsc(m.validation_status || '')}</div></td>
+      </tr>`;
+    }).join('');
+    regTbl.innerHTML = `<thead><tr><th>Agent</th><th>Sport</th><th>Role</th><th>Version / Hash</th><th>Provenance</th><th>Eligibility / Status</th><th>Last Inference</th><th class="num">All-Time / Tier</th></tr></thead><tbody>${rRows}</tbody>`;
+  }
+}
+
+setTimeout(() => { loadModelRegistry(false); loadOfficialPlays(false); }, 600);
+setInterval(() => { if (CUR_TAB === 'picks' || CUR_TAB === 'paper') loadOfficialPlays(true); }, 90000);
+
 
 // Claude board: its own read-only file and endpoint. Orders use the dashboard's normal preview and confirm steps.
 let CLAUDE = null;
@@ -4512,13 +5041,12 @@ function slateDeskPlays(mode) {
       if (!(bookSpread >= 0 && bookSpread <= 0.10000001) || (mode==='codex' && bookSpread===0)) continue; // skip dead wide-spread books (e.g. 51c/98c)
       const askN = 1.0 - bidY;
       const bidN = 1.0 - askY;
-      const feeOf = px => mode==='codex' ? Math.ceil(6.95*px*(1-px)-1e-10)/100 : 0.0695 * px * (1.0 - px);
-      const netFeeOf = px => feeOf(px) * 0.30; // 70% API rebate
+      const feeOf = px => Math.ceil(6.95 * px * (1.0 - px) - 1e-10) / 100.0; // Official gross API taker fee (no assumed Dec-31-expiring 70% rebate)
       const cands = [
         { side: 'YES', fair: pYes, ask: askY, bid: bidY, ag: pAg, cl: pCl, cx: pCx },
         { side: 'NO', fair: 1.0 - pYes, ask: askN, bid: bidN, ag: pAg != null ? 1.0 - pAg : null, cl: pCl != null ? 1.0 - pCl : null, cx: pCx != null ? 1.0 - pCx : null },
       ].map(c => {
-        const eff = c.ask + (mode==='codex' ? feeOf(c.ask) : netFeeOf(c.ask));
+        const eff = c.ask + feeOf(c.ask);
         const mkr = Math.max(0.01, c.bid);
         return { ...c, fee: feeOf(c.ask), eff, mkr, edgeBid: c.fair - mkr, edgeNow: c.fair - eff };
       });
@@ -6454,8 +6982,11 @@ function renderAccount(acct) {
   navBtn.classList.remove('hidden');
   balBtn.classList.remove('hidden');
   tradePill.classList.remove('hidden');
-  tradePill.textContent = armed ? 'LIVE' : 'DRY-RUN';
-  tradePill.className = 'pill ' + (armed ? 'live' : 'warn');
+  tradePill.textContent = armed ? 'AUTO-TRADING OFF • MANUAL TICKET' : 'AUTO-TRADING OFF • READ-ONLY';
+  tradePill.title = armed
+    ? 'Automated trading is DISABLED across all daemons, crons & research runners (0 bots). Manual owner browser ticket requires explicit preview & click.'
+    : 'Automated trading is DISABLED and browser ticket is in read-only mode.';
+  tradePill.className = 'pill ' + (armed ? 'warn' : 'live');
 
   const bp = Number(acct.buying_power || 0);
   document.getElementById('hdr-bal-val').textContent = '$' + bp.toFixed(2);
@@ -6714,7 +7245,7 @@ function renderBetSlip() {
   document.getElementById('slip-cnt').textContent = selected.length;
   document.getElementById('st-straight-cnt').textContent = selected.length;
   document.getElementById('slip-bp-note').textContent = acctOk
-    ? `$${bp.toFixed(2)} avail • ${DATA.trading_armed ? 'Live Armed' : 'Dry-Run'}`
+    ? `$${bp.toFixed(2)} avail • ${DATA.trading_armed ? 'Manual Ticket (Auto-Trade OFF)' : 'Read-Only (Auto-Trade OFF)'}`
     : 'Public preview mode';
 
   const itemsEl = document.getElementById('straight-items');
@@ -7524,7 +8055,7 @@ function openPlayModal(slug) {
   document.getElementById('m-title').textContent = `${cleanSelection(p.selection)} — ${p.matchup}`;
   document.getElementById('m-sub').textContent = `Checked ${p.snapshot_utc||''} • ${p.side==='YES'?'bestAsk (YES)':'1 − bestBid (NO)'} • ${p.market_slug}`;
   const orderBox = acctOk ? `<div class="m-box" style="border-color:rgba(34,197,94,0.4);display:grid;gap:8px;">
-    <div class="bar-row"><b class="pos">Quick Single Order</b><span class="sub">${DATA.trading_armed?'Live Armed':'Dry-Run'}</span></div>
+    <div class="bar-row"><b class="pos">Quick Single Order (Manual Click Only)</b><span class="sub">${DATA.trading_armed?'Manual Ticket (Auto-Trade OFF)':'Read-Only (Auto-Trade OFF)'}</span></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       <label style="font-size:11.5px;">Price $ <input id="so-px" type="number" step="${p.tick||0.01}" min="0.01" max="0.99" value="${(recStyle==='ioc'?askPx:mkrPx).toFixed(2)}" style="width:72px;"/></label>
       <label style="font-size:11.5px;">Qty <input id="so-qty" type="number" step="1" min="1" value="${qty}" style="width:70px;"/></label>
@@ -10147,55 +10678,6 @@ async function quoteGamedayTicketCombo() {
 """
 
 
-def load_model_integrity_payload(audit_root: Path | None = None) -> dict[str, Any]:
-    """Load Phase 9 Model Integrity & Validation audit artifacts with graceful fallback."""
-    candidates = [
-        audit_root,
-        Path("/opt/quant-v2-independent-audit/quant-v2-independent-audit"),
-        PROJECT_ROOT / "audit_reports" / "quant-v2-independent-audit",
-    ]
-    pkg = next((p for p in candidates if p is not None and p.exists()), None)
-    if pkg is None:
-        return {"ok": True, "available": False, "generated_utc": None}
-
-    def _read_json(rel: str) -> dict[str, Any]:
-        fp = pkg / rel
-        if not fp.exists():
-            return {}
-        try:
-            return json.loads(fp.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-
-    sports = ("NFL", "NBA", "NHL", "NCAAB", "NCAAF")
-    independence: dict[str, Any] = {}
-    execution_results: dict[str, Any] = {}
-    calibration: dict[str, Any] = {}
-    for sp in sports:
-        sl = sp.lower()
-        independence[sp] = {
-            "current": _read_json(f"correlation_matrices/{sl}_current_providers.json"),
-            "challengers": _read_json(f"correlation_matrices/{sl}_challengers.json"),
-        }
-        execution_results[sp] = _read_json(f"execution_results/{sl}_execution.json")
-        calibration[sp] = _read_json(f"calibration/{sl}_calibration.json")
-
-    checks = _read_json("integrity_checks.json")
-    return {
-        "ok": True,
-        "available": True,
-        "generated_utc": checks.get("generated_utc"),
-        "integrity_checks": checks,
-        "provider_availability": _read_json("provider_availability.json"),
-        "arena_forensics": _read_json("execution_results/arena_and_pm_forensics.json"),
-        "backtest_summary": _read_json("statistical_tests/corrected_backtest_summary.json"),
-        "claims_reproduction": _read_json("statistical_tests/claims_reproduction.json"),
-        "independence": independence,
-        "execution_results": execution_results,
-        "calibration": calibration,
-    }
-
-
 def make_handler(
     ledger_dir: Path = LEDGER_DIR,
     reports_dir: Path = REPORTS_DIR,
@@ -10441,6 +10923,39 @@ def make_handler(
                     self._send_json(200, payload)
                 except (OSError, ValueError):
                     self._send_json(404, {"ok": False, "error": "claude_v1 board not built yet"})
+            elif parsed.path == "/api/model-registry":
+                try:
+                    qs = parse_qs(parsed.query)
+                    force = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+                    from betting_analyst.model_registry_v2 import load_enriched_model_registry
+                    payload = _cached_integrity_payload("model_registry", 30.0, load_enriched_model_registry, force=force)
+                    self._send_json(200, payload)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/official-plays":
+                try:
+                    qs = parse_qs(parsed.query)
+                    force = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+                    from betting_analyst.official_plays_engine import build_official_plays_payload
+                    payload = _cached_integrity_payload("official_plays", 30.0, build_official_plays_payload, force=force)
+                    self._send_json(200, payload)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/paper-tracking":
+                try:
+                    pt_dir = Path(__file__).resolve().parents[2] / "data" / "paper_tracking"
+                    sb_file = pt_dir / "scoreboard_latest.json"
+                    if sb_file.exists():
+                        payload = json.loads(sb_file.read_text(encoding="utf-8"))
+                    else:
+                        from betting_analyst.paper_tracking import compute_paper_scoreboard
+                        payload = compute_paper_scoreboard(
+                            paper_dir=pt_dir,
+                            prod_data_dir=Path(__file__).resolve().parents[2] / "data",
+                        )
+                    self._send_json(200, payload)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/market/search":
                 qs = parse_qs(parsed.query)
                 q = (qs.get("q") or [""])[0]
@@ -10518,8 +11033,6 @@ def make_handler(
                 with refresh_lock:
                     st = dict(arena_scan_state)
                 self._send_json(200, {"ok": True, **st})
-            elif parsed.path == "/api/model_integrity":
-                self._send_json(200, load_model_integrity_payload())
             elif parsed.path == "/api/projections":
                 try:
                     from betting_analyst.pm_us_ws_recorder import load_fresh_ws_books

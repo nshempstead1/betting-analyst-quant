@@ -68,13 +68,33 @@
       "BLK-PEER-CODEX-PICKUP: WAITING_FOR_OWNER — Codex app-server session on seeker-02 idle (Issue #24 has 0 peer comments); REBUILD-2526-01-CX mirrored to /opt/quant-lab-v2/control/."
     ]
   },
+  "dashboard_integrity_01": {
+    "id": "DEC-029",
+    "status": "COMPLETE_DEPLOYED_VERIFIED",
+    "completed_utc": "2026-12-24T19:09:09Z",
+    "prod_deploy_branch": "deploy/prod",
+    "prod_deploy_commit": "6caa0de0a9846833edc740f64d31e649e8787af4",
+    "automated_trading_enabled": false,
+    "automated_orders_placed": 0,
+    "registry_path": "configs/model_registry_v2.json",
+    "endpoints_verified": [
+      "GET / (HTTP 200, PAPER_WIN=all_time, zero Live Armed)",
+      "GET /api/model-registry (HTTP 200, 15 primary / 13 secondary / 1 unavailable / 3 research / 9 legacy quarantined)",
+      "GET /api/official-plays (HTTP 200, 142 markets, zero legacy leakage, gross official API fee basis)",
+      "GET /api/paper-tracking (HTTP 200, schema 2.1, 2528/2528 plays 1:1 reconciled, 1271 settled, Codex NHL 28W-26L)",
+      "GET /api/comparison (HTTP 200, quarantined legacy research archive)"
+    ],
+    "tests_passed": "26/26 targeted server tests (including 6/6 test_dashboard_integrity.py) + node --check runtime JS",
+    "report": "control/evaluations/DASHBOARD_INTEGRITY_01_RECONCILIATION_REPORT.md"
+  },
   "agent": "antigravity",
   "role": "Lead Data Engineer, Independent Model Developer (V4/V5/V6), Evaluator & Coordinator",
-  "updated_utc": "2026-12-24T18:42:00Z",
-  "status": "ACTIVE_DEC_028_REBUILD_2526_AG_EVALUATED_AWAITING_PEERS",
+  "updated_utc": "2026-12-24T19:09:09Z",
+  "status": "ACTIVE_DEC_029_DASHBOARD_INTEGRITY_COMPLETE_DEC_028_EVALUATED",
   "active_branches": [
     "audit/independent-verification-2026-12-22",
-    "research/project-control"
+    "research/project-control",
+    "deploy/prod"
   ],
   "completed_milestones": [
     "Forensic audit Phases 1-10 completed and independently verified (2,845/2,845 checks across 52 experiments)",

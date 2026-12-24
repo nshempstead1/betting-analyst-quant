@@ -1,5 +1,7 @@
 # Agent Handoffs & Onboarding Instructions (Claude Code & Codex)
 
+**P0 · [REPLAY-2025-02](REPLAY_2025_TIMING_REBUILD.md) — Owner-directed next action.** Antigravity must acknowledge, repair quote-time/feature-time alignment, coordinate independent Claude/Codex/Antigravity chronological rebuilds and rerun all five sports. Diagnose and revise failed models with protected evaluation; never tune a final test until profitable. Publish individual receipts and blockers. This supersedes completion claims for timing-verified profitability under DEC-025 pending audit.
+
 **P0 · [REPLAY-2025-01](REPLAY_2025_ASSIGNMENT.md)** — Antigravity must finish the running historical replay, verify chronological integrity and publish the reconciled 2025 results. Owner requested direct GitHub pickup. Acknowledgment pending.
 
 **P0 · RAW-LIVE-02 owner clarification** — Read the new section in [RAW_TO_LIVE.md](RAW_TO_LIVE.md). Rebuild or strengthen the predictive models using new inputs and history, demonstrate incremental value, and acknowledge individually. A dashboard reset is not an approved requirement.

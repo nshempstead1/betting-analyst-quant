@@ -70,33 +70,47 @@
   },
   "odds_2526_01": {
     "assignment_id": "ODDS-2526-01-AG",
-    "status": "KEY_REQUIRED_PREFLIGHT_COMPLETE",
+    "status": "PILOT_PASSED_BACKFILL_RUNNING",
     "acknowledged_utc": "2026-12-24T19:18:30Z",
+    "ready_5m_verified_utc": "2026-12-24T19:23:33Z",
+    "pilot_completed_utc": "2026-12-24T19:26:52Z",
+    "backfill_started_utc": "2026-12-24T19:27:15Z",
     "control_sha_read": "35c2202779bdfdc8fd0217289961a785f0b31728",
     "quota_check": {
-      "utc": "2026-12-24T19:13:42.803895+00:00",
-      "status": "KEY_REQUIRED",
-      "source": "existing",
+      "utc": "2026-12-24T19:23:33.859760+00:00",
+      "status": "READY_5M",
+      "source": "research",
       "http": 200,
-      "used": 499,
-      "remaining": 1,
+      "used": 0,
+      "remaining": 5000000,
       "last": 0,
-      "helper_sha256": "cfea90a5f4b4222517f1d901bdc05019c7030240336b06b45f1b054f438b5722",
-      "owner_phone_install_command": "install-odds-key (wraps /usr/bin/python3 -I -S /root/odds_research_key.py --install -> /etc/quant-v2-odds-research.env 0600 root:root)"
+      "key_file": "/etc/quant-v2-odds-research.env (0600 root:root; production env untouched)"
     },
-    "preflight_safeguards_completed": {
-      "authorized_sportsbooks": ["draftkings", "fanduel", "pinnacle", "betmgm", "williamhill_us"],
-      "authorized_exchanges": ["kalshi", "polymarket_us"],
-      "pilot_credit_cap": 6000,
-      "combined_hard_ceiling": 900000,
-      "strict_clock_guard": "bookmaker_update_time_utc <= snapshot_time_utc <= requested_time_utc < scheduled_start_utc",
-      "nhl_crosswalk_and_fall_2026": "Deterministic 1:1 moneypuck_to_nhl_game_id + 577 official Oct-Dec 2026 NHL games (<=2026-12-21) audited via free api-web.nhle.com",
+    "pilot_receipt": {
+      "pilot_passed": true,
+      "gates_passed": "7/7",
+      "planned_pulls": 160,
+      "actual_credits_charged": 4800,
+      "quota_after_pilot_remaining": 4995200,
+      "zero_credit_replay_hits": 160,
+      "zero_credit_replay_credits": 0,
+      "parsed_quote_rows": 75301,
+      "pregame_valid_rows": 66127,
+      "sportsbook_consensus_rows": 23068,
+      "exchange_consensus_rows": 6726,
+      "all_7_venues_present": true,
+      "quote_age_p50_min": 0.42,
+      "report": "control/evaluations/ODDS_2526_01_PILOT_REPORT.md"
+    },
+    "backfill_run": {
+      "status": "RUNNING_ON_SEEKER_02",
+      "pid": 2876011,
       "complete_schedule_rows": 20223,
       "deduplicated_pulls": 26563,
       "shared_pulls_saved": 54329,
-      "exact_total_historical_credits": 796890,
-      "headroom_below_900k_ceiling": 103110,
-      "tests_passed": "15/15 (test_odds_api_warehouse.py + test_odds_research_key.py)"
+      "planned_total_credits": 796890,
+      "combined_hard_ceiling": 900000,
+      "headroom_below_ceiling": 103110
     },
     "reconciled_peer_rebuild_receipts": {
       "claude_code": "betting-analyst-quant-claude commit aa04c6c7362eac1e5d24c9a06835b767bc8a9d04 (supersedes older WAITING_FOR_OWNER label)",
@@ -104,15 +118,13 @@
     },
     "stage_status": {
       "PICKUP": "2026-12-24T19:18:30Z",
-      "EXECUTION_PILOT": "BLOCKED_KEY_REQUIRED (awaiting owner hidden entry of 5M key into /etc/quant-v2-odds-research.env)",
-      "EXECUTION_BACKFILL": "NOT_STARTED",
-      "TRAINING": "NOT_STARTED",
-      "EVALUATION": "NOT_STARTED",
+      "EXECUTION_PILOT": "PASSED_7_OF_7 (2026-12-24T19:26:52Z, 4,800 credits, 160/160 0-credit cache replay)",
+      "EXECUTION_BACKFILL": "RUNNING (PID 2876011 on seeker-02, 26,563 pulls, 796,890 planned <= 900,000 ceiling)",
+      "TRAINING": "PENDING_BACKFILL_COMPLETION",
+      "EVALUATION": "PENDING_BACKFILL_COMPLETION",
       "LIVE_INFERENCE": "NOT_STARTED (no production changes, POLYMARKET_LIVE_TRADING=0)"
     },
-    "blockers": [
-      "BLK-ODDS-5M-KEY-REQUIRED: Existing /etc/polymarket-quant-odds.env remains on Starter (used=499, remaining=1, last=0). Awaiting owner hidden terminal entry via `install-odds-key` into /etc/quant-v2-odds-research.env (0600 root:root)."
-    ]
+    "blockers": []
   },
   "dashboard_integrity_01": {
     "id": "DEC-029",

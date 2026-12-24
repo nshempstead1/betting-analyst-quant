@@ -317,3 +317,109 @@ nodes.set('slate-style',{value:'ioc'});
 
 """
         subprocess.run(["node"], input=self.board_context() + book + guard + preview + assertions, text=True, check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for dashboard runtime checks")
+    def test_eastern_game_day_and_sort(self):
+        assertions = r"""
+let now=Date.parse('2026-12-25T01:00:00Z'); // Still Dec 24 in New York
+Date.now=()=>now;
+const model={agent:'antigravity',sport:'NFL',model_version:'v6',
+  status:'ACTIVE_PROSPECTIVE',qualification_tier:'PROSPECTIVE_EXPERIMENTAL'};
+const play=(id,start,edge,status='OPEN')=>({...model,provider:model.agent,issuance_id:id,
+  selection:id,scheduled_start_utc:start,market:'ML',market_slug:'slug-'+id,side:'YES',
+  current_status:status,edge,issue_utc:'2026-12-21T20:00:00Z',settled_utc:stamp(-60),units_pnl:1});
+const p1=play('evening','2026-12-25T03:00:00Z',.05);
+const p2=play('late','2026-12-25T04:59:59Z',.17);
+const p3=play('midnight','2026-12-25T05:00:00Z',.31);
+const won=play('earlier','2026-12-24T05:00:00Z',.20,'WON');
+const lost=play('day-before','2026-12-24T04:59:59Z',.19,'LOST');
+const rows=[p1,p2,p3,won,lost];
+const show=(plays=rows,roster=[model])=>modelBoard.show({generated_utc:stamp(-1),plays,prospective_challengers:roster});
+const day=value=>dom('days').click({target:{dataset:{day:value}}});
+const pick=value=>{dom('date').value=value;dom('date').change({target:dom('date')});};
+const idsShown=()=>Array.from(list().matchAll(/data-play-id="([^"]+)"/g),m=>m[1]);
+const expect=(...ids)=>assert.deepEqual(idsShown(),ids);
+show();
+expect('midnight','late','evening');
+change('sort','day');
+expect('late','evening','midnight');
+assert.equal((list().match(/mp-day-heading/g)||[]).length,2);
+assert.match(list(),/Dec 24, 2026 ET/);
+change('window','1');
+expect();
+day('today');
+assert.equal(dom('date').value,'2026-12-24');
+assert.equal(dom('window').value,'0');
+assert.equal(dom('window').hidden,true);
+expect('late','evening');
+assert.match(stats(),/Issued<\/span><strong>3</);
+assert.match(stats(),/1–0–0–0/);
+assert.match(dom('roster').innerHTML,/1–0–0–0/);
+change('sort','start');
+expect('evening','late');
+view('graded');
+expect('earlier');
+view('all');
+expect('earlier','evening','late');
+view('upcoming');
+day('tomorrow');
+assert.equal(dom('date').value,'2026-12-25');
+expect('midnight');
+show();
+expect('midnight');
+pick('2026-12-23');
+expect('day-before');
+modelBoard.choose('antigravity');
+expect('day-before');
+pick('2026-12-27');
+expect();
+assert.match(list(),/Dec 27, 2026 ET/);
+pick('');
+assert.equal(dom('window').hidden,false);
+assert.equal(idsShown().length,5);
+view('upcoming');
+day('today');
+now=Date.parse('2026-12-25T05:00:00Z');
+show();
+assert.equal(dom('date').value,'2026-12-25');
+expect();
+pick('2026-12-24');
+now+=86400000;
+show();
+assert.equal(dom('date').value,'2026-12-24');
+expect('earlier','evening','late');
+day('today');
+show(Array.from({length:60},(_,i)=>play('p'+i, '2026-12-26T18:00:00Z',i/100)));
+assert.equal(dom('count').textContent,'50 of 60 plays');
+dom('more').onclick();
+assert.equal(dom('count').textContent,'60 of 60 plays');
+day('all');
+assert.equal(dom('count').textContent,'50 of 60 plays');
+"""
+        subprocess.run(["node"], input=self.board_context() + assertions, text=True, check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for dashboard runtime checks")
+    def test_eastern_calendar_boundaries(self):
+        assertions = r"""
+for(const [at,today,last,nextDay,first] of [
+  ['2026-03-09T03:30:00Z','2026-03-08','2026-03-09T03:59:59Z','2026-03-09','2026-03-09T04:00:00Z'],
+  ['2026-11-01T04:30:00Z','2026-11-01','2026-11-02T04:59:59Z','2026-11-02','2026-11-02T05:00:00Z'],
+  ['2027-01-01T02:00:00Z','2026-12-31','2027-01-01T04:59:59Z','2027-01-01','2027-01-01T05:00:00Z']
+]){
+  Date.now=()=>Date.parse(at);
+  const model={agent:'claude',sport:'NHL',model_version:'new',status:'ACTIVE_PROSPECTIVE',
+    qualification_tier:'PROSPECTIVE_EXPERIMENTAL'};
+  const plays=[last,first].map((t,i)=>({...model,provider:'claude',issuance_id:'key'+i,
+    scheduled_start_utc:t,current_status:'OPEN',selection:'pick'+i}));
+  modelBoard.show({generated_utc:at,plays,prospective_challengers:[model]});
+  dom('days').click({target:{dataset:{day:'today'}}});
+  assert.equal(dom('date').value,today);
+  assert.match(list(),/pick0/);
+  assert.doesNotMatch(list(),/pick1/);
+  dom('days').click({target:{dataset:{day:'tomorrow'}}});
+  assert.equal(dom('date').value,nextDay);
+  assert.match(list(),/pick1/);
+  assert.doesNotMatch(list(),/pick0/);
+}
+"""
+        subprocess.run(["node"], input=self.board_context() + assertions, text=True, check=True)

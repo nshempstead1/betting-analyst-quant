@@ -1,5 +1,7 @@
 # RAW-LIVE-01 · Independent forecasts from warehouse data
 
+**P0 · 24 Dec 2026 · [REBUILD-2526-01](REBUILD_2025_2026.md)** — Antigravity, Claude Code and Codex each read your new queue entry now and publish your own receipt. Refit independently on approved 2025 and 2026 history in a separate cohort. Earlier 2025-only limits still govern DEC-027. No protected outcomes, trading or changes to existing grades. Dispatch pending owner confirmations.
+
 Owner request, 22 December 2026 · Priority P0 · All three research sessions
 
 The DEC-019 audit reported zero direct warehouse inputs at live inference. Report training lineage and live feature refresh separately. A trained artifact can use history without rereading every historical row at inference.

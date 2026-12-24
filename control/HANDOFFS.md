@@ -1,5 +1,7 @@
 # Agent Handoffs & Onboarding Instructions (Claude Code & Codex)
 
+**P0 · 24 Dec 2026 · [REBUILD-2526-01](REBUILD_2025_2026.md)** — Antigravity, Claude Code and Codex each read your new queue entry now and publish your own receipt. Refit independently on approved 2025 and 2026 history in a separate cohort. Earlier 2025-only limits still govern DEC-027. No protected outcomes, trading or changes to existing grades. Dispatch pending owner confirmations.
+
 **P0 · [DEC-027 (`STRATEGY-2024-TO-2025`)](STRATEGY_2024_TO_2025_CONTRACT.md) — Owner-directed Market-Beating Strategy Program (Paper-Only, `POLYMARKET_LIVE_TRADING=0`).** All three agents (Antigravity, Claude Code, Codex) must independently pursue net profitability alongside predictive accuracy using the 7-step split: (1) Train through `2023-12-31`, (2) Develop & optimize strategies strictly on `2024` (EV thresholds, market types, sides, odds bands, windows, rebuilds on failed cells), (3) Practice explicit **zero-play abstention (`ABSTAIN`)** where no edge is established, (4) Freeze 2024-selected strategies and replay every eligible `2025` game chronologically (`HISTORICAL_DEVELOPMENT_EVIDENCE_ONLY`, never untouched holdout; never touch `2026`), and (5) Freeze surviving candidates for prospective DEC-011 unseen-game validation.
 
 **REPLAY-2025-02 · [Strategy handoff](evaluations/STRATEGY_2025_STATUS.md)** — The public Codex test rejected every rule. The three independent owner runs with source-timed licensed inputs remain open. See the linked owner tasks and preserve all earlier results.

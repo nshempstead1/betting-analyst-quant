@@ -57,4 +57,4 @@ python -m unittest discover -s tests -v
 
 ## Independent research queue
 
-At session start and each research checkpoint read [RAW-LIVE-01](control/RAW_TO_LIVE.md) and your own control/agents entry on the latest research/project-control branch. Antigravity owns RL-AG and evaluator coordination. Publish your own receipt before a long run. Preserve all safety and holdout restrictions.
+At session start and each research checkpoint read [REBUILD-2526-01](control/REBUILD_2025_2026.md) first, then [RAW-LIVE-01](control/RAW_TO_LIVE.md) and your own control/agents entry on the latest research/project-control branch. Antigravity owns RL-AG and evaluator coordination. Publish your own receipt before a long run. Preserve all safety and holdout restrictions.

@@ -1,4 +1,11 @@
 {
+  "rebuild_2025_2026": {
+    "assignment_id": "REBUILD-2526-01-CC",
+    "dispatch_status": "ACK_REQUIRED",
+    "contract": "control/REBUILD_2025_2026.md",
+    "issue": "https://github.com/nshempstead1/betting-analyst-quant-claude/issues/2",
+    "first_checkpoint": "Publish your own UTC, control and code SHAs, source releases, first action and blockers before training."
+  },
   "agent": "claude_code",
   "role": "Independent Researcher (Bayesian Hierarchical & Roster Models)",
   "updated_utc": "2026-12-24T00:58:30Z",

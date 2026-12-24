@@ -1,5 +1,7 @@
 # Quant V2 Multi-Agent Research Platform — Project Progress Report
 
+**P0 · 24 Dec 2026 · [REBUILD-2526-01](REBUILD_2025_2026.md)** — Antigravity, Claude Code and Codex each read your new queue entry now and publish your own receipt. Refit independently on approved 2025 and 2026 history in a separate cohort. Earlier 2025-only limits still govern DEC-027. No protected outcomes, trading or changes to existing grades. Dispatch pending owner confirmations.
+
 **REPLAY-2025-02 · [Five-sport Codex test](evaluations/STRATEGY_2025_STATUS.md)** — No rule qualified in 2024. All six diagnostic rules lost in 2025. The [three-agent aggregate recheck](evaluations/STRATEGY_2025_AGGREGATES.md) also found no established edge. The licensed server comparison remains open.
 
 **P0 · REPLAY-2025-02 remains open.** The [DEC-026 correction](evaluations/REPLAY_2025_CORRECTION.md) withdraws 203,574 unsupported timing classifications. The published aggregate recheck leaves eight failed and six inconclusive comparisons. The [server rerun checklist](REPLAY_2025_RERUN.md) covers the corrected evaluator, [Claude NHL cache patch](https://github.com/nshempstead1/betting-analyst-quant-claude/pull/1) and [Codex U02 refit](https://github.com/nshempstead1/betting-analyst-quant/pull/22). Research code passed 255 local tests and eight separate peer patch tests. Server execution and peer receipts are pending. No production change or live inference is claimed.

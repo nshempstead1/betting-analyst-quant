@@ -1,4 +1,11 @@
 {
+  "rebuild_2025_2026": {
+    "assignment_id": "REBUILD-2526-01-AG",
+    "dispatch_status": "ACK_REQUIRED",
+    "contract": "control/REBUILD_2025_2026.md",
+    "issue": "https://github.com/nshempstead1/betting-analyst-quant/issues/23",
+    "first_checkpoint": "Publish your own UTC, control and code SHAs, source releases, first action and blockers before training."
+  },
   "agent": "antigravity",
   "role": "Lead Data Engineer, Independent Model Developer (V4), Evaluator & Coordinator",
   "updated_utc": "2026-12-24T03:01:30Z",

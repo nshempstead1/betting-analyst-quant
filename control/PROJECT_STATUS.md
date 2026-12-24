@@ -1,5 +1,7 @@
 # Quant V2 Multi-Agent Research Platform — Project Status
 
+**P0 · 24 Dec 2026 · [REBUILD-2526-01](REBUILD_2025_2026.md)** — Antigravity, Claude Code and Codex each read your new queue entry now and publish your own receipt. Refit independently on approved 2025 and 2026 history in a separate cohort. Earlier 2025-only limits still govern DEC-027. No protected outcomes, trading or changes to existing grades. Dispatch pending owner confirmations.
+
 **P0 · [RAW-LIVE-01](RAW_TO_LIVE.md)** — Antigravity, Claude and Codex each acknowledge your own assignment before the next research run. Track evidence from training through live grading.
 
 **Last Updated (UTC):** `2026-12-22T22:52:00Z`  

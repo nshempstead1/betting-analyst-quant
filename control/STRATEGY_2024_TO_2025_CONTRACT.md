@@ -1,5 +1,7 @@
 # DEC-027 · Market-Beating Strategy Development Contract (`STRATEGY-2024-TO-2025`)
 
+**P0 · 24 Dec 2026 · [REBUILD-2526-01](REBUILD_2025_2026.md)** — Antigravity, Claude Code and Codex each read your new queue entry now and publish your own receipt. Refit independently on approved 2025 and 2026 history in a separate cohort. Earlier 2025-only limits still govern DEC-027. No protected outcomes, trading or changes to existing grades. Dispatch pending owner confirmations.
+
 **Status:** Active P0 Mandate (Owner-Approved, Paper-Only, `POLYMARKET_LIVE_TRADING=0`)
 **Applies To:** Antigravity, Claude Code, and Codex (strictly independent implementations)
 **Supersedes Nothing:** Preserves all prior DEC-011 official graded plays, DEC-025/DEC-026 historical evidence, and `REPLAY-2025-02` (`e84a4a8`) timing-integrity corrections.

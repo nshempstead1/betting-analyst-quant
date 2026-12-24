@@ -1,8 +1,8 @@
 {
   "agent": "antigravity",
   "role": "Lead Data Engineer, Independent Model Developer (V4), Evaluator & Coordinator",
-  "updated_utc": "2026-12-22T23:58:00Z",
-  "status": "ACTIVE_OPERATIONAL_ALL_5_SPORTS",
+  "updated_utc": "2026-12-24T00:58:30Z",
+  "status": "ACTIVE_OPERATIONAL_REPLAY_2025_02_IN_PROGRESS",
   "active_branches": [
     "audit/independent-verification-2026-12-22",
     "research/project-control"
@@ -10,11 +10,12 @@
   "completed_milestones": [
     "Forensic audit Phases 1-10 completed and independently verified (2,845/2,845 checks across 52 experiments)",
     "Codex V3.1 PR #18 reviewed; 13/13 private exports SHA-256 verified and NHL registered blind",
-    "Official KenPom PIT archive activated (188 dates, 13 retrospective fields stripped, daily 13:00 UTC cron) + 7-hypothesis exploratory follow-up published",
-    "SportsDataIO 5-sport read-only probe & Discovery Lab v2.0 hardening completed (dlab_v2_20261222T224947Z_827895, 27 datasets, 432,418 rows, 135 post-start odds quarantined, unverified PIT projections excluded)",
-    "78.0M-row centralized raw warehouse certified (raw_v2_20261222T213826Z_228356, 404 immutable datasets, 51.88M pure raw-class / ~43.73M unique primary observations)",
-    "OS-isolated Antigravity V4 (antigravity-research UID 993) trained & chronologically backtested across all 5 sports x 5 families (91,987 games, 346 files, 5.74M raw rows, 38,646 OOS games, 21 training receipts)",
-    "RAW-LIVE-01 / RL-AG executed across ALL 5 sports (NCAAB, NHL, NBA, NFL, NCAAF): executable daily_inference.py deployed & run as antigravity-research (334 pregame forecasts, 5 LIVE_INFERENCE_RECEIPT JSONs, 0 fallbacks), sealed into centralized blind holdout (334 new V4 rows, 0 quarantined, 827 total), and wired additively into DEC-011 Model Plays & Records (129 official pregame plays across 10 V4 challenger versions with live Polymarket US bestAsk/bestBid refresh, 0 timing exceptions, 0 stale quotes, 0 unpriced, 0 legacy plays modified)"
+    "Official KenPom PIT archive activated (13 retrospective fields stripped, daily 13:00 UTC cron, latest kenpom_2026-12-22.csv) + 7-hypothesis exploratory follow-up published",
+    "SportsDataIO 5-sport read-only probe & Discovery Lab v2.0 hardening completed (now dlab_v2_20261224T001533Z_899705, 32 datasets, 836,190 rows, post-start odds quarantined, unverified PIT projections excluded)",
+    "78.06M-row centralized raw warehouse certified (raw_v2_20261223T123039Z_814111, 404 immutable datasets, 78,059,625 rows, 51,888,381 eligible clean rows)",
+    "OS-isolated Antigravity V4.0 (antigravity-research UID 993) & V4.1 rebuild promoted additively across all 5 sports (DEC-021, DEC-023: 5/5 OOS sweep vs V4.0, 8 live V4.1 challengers alongside preserved V4.0 & legacy models)",
+    "DEC-022: Onboarded Claude v3.1 (5 sports, 4 live + NHL KeyError blocker logged) and Codex U02 (15 models) into centralized blind runner & DEC-011 grading",
+    "DEC-024 & DEC-025: Completed CY 2025 3-agent x 5-sport historical replay (10,343 games, 487,423 plays at >=1% EV, flat $100 stakes, 1%-10% edge curves) & complete 78,059,625-row warehouse accounting (commits 1bc11e2, 5b41d72)"
   ],
   "production_touched": false,
   "live_trading_modified": false,
@@ -43,106 +44,117 @@
       "first_action_completed": "Deployed & ran daily_inference.py across NCAAB, NHL, NBA, NFL, NCAAF (334 pregame forecasts, 5 LIVE_INFERENCE_RECEIPT JSONs), sealed all 334 rows into root-only blind holdout (0 quarantined), fixed Polymarket US nested {value,currency} book parser in paper_tracking.py, and issued 129 official DEC-011 pregame plays across 10 V4 challenger versions with 0 timing/stale/unpriced flags.",
       "operational_stage_by_sport": {
         "NCAAB": {
-          "stage": "OFFICIAL_PLAYS_ISSUED",
+          "stage": "OFFICIAL_PLAYS_GRADED",
           "models_live": [
             "ag_v4_fundamental_v4.0",
             "ag_v4_enhanced_v4.0",
-            "ag_v4_market_residual_v4.0"
-          ],
-          "blind_sealed_forecasts": 142,
-          "official_dec011_plays_issued": 22,
-          "official_dec011_plays_graded": 0,
-          "first_play_ids": [
-            "9391584b15b0",
-            "1572639df969",
-            "5ad79849f8a9"
+            "ag_v4_market_residual_v4.0",
+            "ag_v4_1_fundamental_v4.1",
+            "ag_v4_1_enhanced_v4.1"
           ],
           "inference_receipt": "/opt/quant-lab-v2/workspaces/antigravity/independent-v4/receipts/inference_ncaab_2026-12-22.json"
         },
         "NHL": {
-          "stage": "OFFICIAL_PLAYS_ISSUED",
+          "stage": "OFFICIAL_PLAYS_GRADED",
           "models_live": [
-            "ag_v4_fundamental_v4.0"
-          ],
-          "blind_sealed_forecasts": 11,
-          "official_dec011_plays_issued": 10,
-          "official_dec011_plays_graded": 0,
-          "first_play_ids": [
-            "2b0d08b934b0"
+            "ag_v4_fundamental_v4.0",
+            "ag_v4_1_fundamental_v4.1"
           ],
           "inference_receipt": "/opt/quant-lab-v2/workspaces/antigravity/independent-v4/receipts/inference_nhl_2026-12-22.json"
         },
         "NBA": {
-          "stage": "OFFICIAL_PLAYS_ISSUED",
+          "stage": "OFFICIAL_PLAYS_GRADED",
           "models_live": [
             "ag_v4_fundamental_v4.0",
-            "ag_v4_market_residual_v4.0"
-          ],
-          "blind_sealed_forecasts": 57,
-          "official_dec011_plays_issued": 24,
-          "official_dec011_plays_graded": 0,
-          "first_play_ids": [
-            "386edc745349",
-            "a535dee9f2c0"
+            "ag_v4_market_residual_v4.0",
+            "ag_v4_1_fundamental_v4.1",
+            "ag_v4_1_market_residual_v4.1"
           ],
           "inference_receipt": "/opt/quant-lab-v2/workspaces/antigravity/independent-v4/receipts/inference_nba_2026-12-22.json"
         },
         "NFL": {
-          "stage": "OFFICIAL_PLAYS_ISSUED",
+          "stage": "OFFICIAL_PLAYS_GRADED",
           "models_live": [
             "ag_v4_fundamental_v4.0",
-            "ag_v4_enhanced_v4.0"
-          ],
-          "blind_sealed_forecasts": 62,
-          "official_dec011_plays_issued": 30,
-          "official_dec011_plays_graded": 0,
-          "first_play_ids": [
-            "f75fce792a62",
-            "ea816c909d5a"
+            "ag_v4_enhanced_v4.0",
+            "ag_v4_1_fundamental_v4.1",
+            "ag_v4_1_enhanced_v4.1"
           ],
           "inference_receipt": "/opt/quant-lab-v2/workspaces/antigravity/independent-v4/receipts/inference_nfl_2026-12-22.json"
         },
         "NCAAF": {
-          "stage": "OFFICIAL_PLAYS_ISSUED",
+          "stage": "OFFICIAL_PLAYS_GRADED",
           "models_live": [
             "ag_v4_fundamental_v4.0",
-            "ag_v4_market_residual_v4.0"
-          ],
-          "blind_sealed_forecasts": 62,
-          "official_dec011_plays_issued": 43,
-          "official_dec011_plays_graded": 0,
-          "first_play_ids": [
-            "65964c09c95e",
-            "4ed364b16f1f"
+            "ag_v4_market_residual_v4.0",
+            "ag_v4_1_fundamental_v4.1"
           ],
           "inference_receipt": "/opt/quant-lab-v2/workspaces/antigravity/independent-v4/receipts/inference_ncaaf_2026-12-22.json"
         }
       },
-      "blocker": "None for issuance/tracking; OFFICIAL_PLAYS_GRADED transitions automatically via 5-minute ESPN + Polymarket settlement as tonight's 2026-12-23T00:00:00Z slate finishes."
+      "blocker": "None for live V4.0/V4.1 issuance or automatic 5-min settlement."
     }
   },
   "model_strengthening": {
     "revision": "RAW-LIVE-02",
     "priority": "P0",
-    "status": "ACK_REQUIRED",
+    "status": "ACKNOWLEDGED_V41_LIVE_V42_ITERATING",
     "brief": "control/RAW_TO_LIVE.md",
     "scope": "Independent model rebuild or enhancement using new inputs and history with matched baseline and feature contribution evidence",
-    "ack_evidence": null
+    "ack_evidence": {
+      "acknowledged_utc": "2026-12-23T21:19:00Z",
+      "control_commit_read": "2471673",
+      "completion_commit": "86d43af",
+      "warehouse_release_id": "raw_v2_20261223T123039Z_814111",
+      "report": "control/evaluations/ANTIGRAVITY_V41_VS_V40_AB_REPORT.md",
+      "summary": "Rebuilt & promoted Antigravity V4.1 (5/5 OOS sweep vs V4.0, 8 live models, 2 non-winning market-residual variants withheld/archived); iterating V4.2 under REPLAY-2025-02."
+    }
   },
   "replay_2025_assignment": {
     "id": "REPLAY-2025-01",
     "priority": "P0",
-    "status": "ACK_REQUIRED",
+    "status": "COMPLETED_SUPERSEDED_BY_REPLAY_2025_02",
     "brief": "control/REPLAY_2025_ASSIGNMENT.md",
-    "ack_evidence": null
+    "ack_evidence": {
+      "acknowledged_utc": "2026-12-23T21:41:00Z",
+      "control_commit_read": "001aa0f",
+      "completion_commits": [
+        "1bc11e2",
+        "5b41d72"
+      ],
+      "reports": [
+        "control/evaluations/FULL_2025_HISTORICAL_REPLAY_REPORT.md",
+        "control/evaluations/CONSOLIDATED_2025_APPLES_TO_APPLES_REPORT.md",
+        "control/WAREHOUSE_78M_ROW_ACCOUNTING.md"
+      ],
+      "caveat": "DEC-025 sportsbook opening timestamps were unavailable (minutes_before_start=None); formally audited & repaired under REPLAY-2025-02."
+    }
   },
   "replay_2025_timing_rebuild": {
     "id": "REPLAY-2025-02",
     "priority": "P0",
-    "status": "DISPATCHED_ACK_REQUIRED",
+    "status": "ACKNOWLEDGED_IN_PROGRESS",
     "brief": "control/REPLAY_2025_TIMING_REBUILD.md",
     "dispatch_commit": "95d0b573457bcc2063449d5f2d864dc64bb7e243",
     "scope": "Repair quote-time/feature-time alignment, coordinate all three independent chronological rebuilds, rerun matched comparison, iterate failed candidates with unused evaluation",
-    "ack_evidence": null
+    "ack_evidence": {
+      "acknowledged_utc": "2026-12-24T00:58:30Z",
+      "control_commit_read": "17c11f9bdd0f8dfd0de05cbd3a4e5a642f6ceb39",
+      "execution_os_user": "antigravity-research (training/inference) + root evaluator (pricing/grading)",
+      "warehouse_release_id": "raw_v2_20261223T123039Z_814111",
+      "discovery_lab_release_id": "dlab_v2_20261224T001533Z_899705",
+      "kenpom_pit_latest_archive": "kenpom_2026-12-22.csv",
+      "first_action": "Acknowledged REPLAY-2025-02 (commit 17c11f9), reconciled stale ACK_REQUIRED fields across agent JSONs without forging peer acks, dispatched Claude & Codex REPLAY-2025-02 subassignments in HANDOFFS.md, and started Decision-Time Contract repair + 7-failure-mode regression tests + Antigravity V4.2 iterative rebuild under nested chronological CV.",
+      "current_jobs": [
+        "polymarket-quant-dashboard (active, HTTP 200, POLYMARKET_LIVE_TRADING=0)",
+        "polymarket-quant-daemon (active, 5-min DEC-011 settlement & live forecasting)",
+        "REPLAY-2025-02 pricing-time contract repair & TIMING_AUDIT",
+        "Antigravity V4.2 diagnostic & iterative rebuild across failed sports/markets"
+      ],
+      "blockers": [
+        "BLK-PEER-CLAUDE-V32: Claude Code remote UI session on seeker-02 has been idle since 2026-12-22T23:56Z; NHL players_prospective.py:55 KeyError fix, EXP-011b overlap removal, and v3.2 chronological refits require Claude owner session (Antigravity will NOT substitute code or forge ack).",
+        "BLK-PEER-CODEX-U03: Codex app-server session on seeker-02 has been idle since 2026-12-22T23:30Z; strictly pre-2025 chronological U02/U03 refits and Jan-Apr 2025 NCAAB expansion require Codex owner session (Antigravity will NOT substitute code or forge ack; existing strictly-OOS U01 and V3.1 baselines will be re-evaluated honestly under the repaired timing contract)."
+      ]
+    }
   }
 }

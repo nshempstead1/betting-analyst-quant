@@ -1,16 +1,19 @@
 {
   "agent": "codex",
   "role": "Independent Researcher (Dynamic State-Space & Sequential Bayesian Models)",
-  "updated_utc": "2026-12-22T22:52:00Z",
-  "status": "BLIND_PROSPECTIVE_ACTIVE_RD06_RD08_UNACK_DL02_ASSIGNED",
+  "updated_utc": "2026-12-24T00:58:30Z",
+  "status": "U02_LIVE_REPLAY_2025_02_DISPATCHED_ACK_REQUIRED",
   "branch": "research/openai/independent-v3",
   "source_commit": "5d890dc2b580d20493bb8055b1928817efec812e",
   "handoff_pr": 18,
+  "utilization_pr": 21,
+  "utilization_commit": "511d851836fc20f3430361e0cc6e4b0151b4e932",
   "v3_1_independent_eval": "VERIFIED (13/13 exports PASS, max_diff <= 5.0e-7; report in control/evaluations/INDEPENDENT_EVALUATION_CODEX_V3_1.md)",
   "prospective_blind_registered": [
-    "blind_codex_nhl_v3_1_0 (codex_nhl_full/informed/residual_open 3.1.0 + v4 shadow/dev; daily.sh wired into centralized evaluator cron; 348 sealed pre-game forecasts on 2026-12-22 across NHL/NBA/NCAAB)"
+    "blind_codex_nhl_v3_1_0 (codex_nhl_full/informed/residual_open 3.1.0 + v4 shadow/dev)",
+    "DEC-022 onboarded 15 U02 challengers (fundamental/enhanced/informed x 5 sports via openai-utilization/u02/code/cycle.sh) into centralized blind runner + DEC-011 grading"
   ],
-  "v4_kenpom_pit_progress": "Completed official KenPom PIT run on 5,747 matched games at /opt/quant-lab-v2/data/artifacts/openai-independent-v4/out/kp/ (handoff.json: waiting_for_central_validation; awaiting formal PR/branch handoff)",
+  "v4_kenpom_pit_progress": "Completed official KenPom PIT run on 5,747 matched games at /opt/quant-lab-v2/data/artifacts/openai-independent-v4/out/kp/",
   "preserved_benchmarks": [
     "codex_ncaab_sequential_kalman_benchmark (0.516380 on 7,412 games)"
   ],
@@ -19,24 +22,27 @@
       "RD06",
       "RD08"
     ],
-    "status": "UNACKNOWLEDGED",
-    "checked_utc": "2026-12-22T22:52:00Z",
-    "observed_latest_pr": "#20 (2026-12-22T20:21:17Z)",
-    "observed_activity": "0 references to RD06/RD08/raw_warehouse in workspace or open PRs"
+    "status": "ACKNOWLEDGED",
+    "acknowledged_utc": "2026-12-22T23:11:48Z",
+    "evidence_pr": 21,
+    "evidence_commit": "511d851836fc20f3430361e0cc6e4b0151b4e932",
+    "observed_activity": "Reconciled from Codex's own PR #21 (research/openai/utilization-handoff): verified 404 objects / 78,045,598 rows, consumed 26 objects / 10,141,304 distinct warehouse rows across U01/U02."
   },
   "discovery_lab_assignment": {
     "task_id": "DL02",
-    "status": "ACK_REQUIRED",
+    "status": "ACKNOWLEDGED",
     "assigned_utc": "2026-12-22T22:52:00Z",
-    "release_id": "dlab_v2_20261222T224947Z_827895",
-    "scope": "1) Confirmatory NFL 2025 7-horizon (Open, T-24h, T-6h, T-1h, T-15m, T-5m, Close) evaluation of codex_nfl_full_3.1.0 & codex_nfl_informed_3.1.0 on odds_pregame/pregame_odds_line_movement (expanding to NBA/NHL/NCAAB as quotas finish); 2) Exploratory-only (allow_unverified_pit=True, excluded from confirmatory claims) NHL/NBA projection-residual ablation vs frozen V3.1/V4 baselines on identical chronological games; 3) Zero Discovery Lab inputs in FUNDAMENTAL models.",
-    "acknowledgment_protocol": "Record explicit written acknowledgment for RD06, RD08, and DL02 + release_id in PR updating control/agents/codex.json."
+    "acknowledged_utc": "2026-12-22T23:11:48Z",
+    "evidence_pr": 21,
+    "release_id": "dlab_v2_20261224T001533Z_899705",
+    "scope": "1) Confirmatory NFL 2025 7-horizon evaluation on odds_pregame/pregame_odds_line_movement; 2) Exploratory-only (allow_unverified_pit=True) NHL/NBA projection-residual ablation; 3) Zero Discovery Lab inputs in FUNDAMENTAL models.",
+    "observed_activity": "Codex PR #21 reported 63 paired games x 7 NFL horizons on frozen full + lagged consensus."
   },
   "raw_to_live": {
     "revision": "RAW-LIVE-01",
     "id": "RL-CX",
     "priority": "P0",
-    "status": "ACK_REQUIRED",
+    "status": "OFFICIAL_PLAYS_GRADED",
     "brief": "control/RAW_TO_LIVE.md",
     "related": [
       "RD06",
@@ -44,15 +50,31 @@
       "DL02"
     ],
     "scope": "Possession ratings and original shot-quality models",
-    "ack_evidence": null,
-    "prior_evidence": "6725c828 accepted the utilization audit only"
+    "ack_evidence": {
+      "acknowledged_utc": "2026-12-22T23:29:44Z",
+      "evidence_pr": 21,
+      "evidence_commit": "511d851836fc20f3430361e0cc6e4b0151b4e932",
+      "evaluator_onboarding_commit": "8bd2cae",
+      "models_live": 15
+    }
   },
   "model_strengthening": {
     "revision": "RAW-LIVE-02",
     "priority": "P0",
     "status": "ACK_REQUIRED",
     "brief": "control/RAW_TO_LIVE.md",
-    "scope": "Independent model rebuild or enhancement using new inputs and history with matched baseline and feature contribution evidence",
+    "scope": "Independent model rebuild or enhancement (U03) using new inputs and history with matched baseline and feature contribution evidence",
     "ack_evidence": null
+  },
+  "replay_2025_timing_rebuild": {
+    "id": "REPLAY-2025-02",
+    "priority": "P0",
+    "status": "DISPATCHED_ACK_REQUIRED",
+    "dispatched_utc": "2026-12-24T00:58:30Z",
+    "dispatch_commit": "95d0b573457bcc2063449d5f2d864dc64bb7e243",
+    "brief": "control/REPLAY_2025_TIMING_REBUILD.md",
+    "scope": "1) Acknowledge REPLAY-2025-02 directly; 2) Export strictly pre-2025 expanding chronological refits for U02/U03 across all 5 sports (zero 2026-trained weights reused on 2025 games) with full decision-time & max-feature availability timestamps; 3) Complete Jan-Apr 2025 NCAAB coverage where valid history permits; 4) Diagnose & revise failed sport/market versions under nested chronological CV.",
+    "ack_evidence": null,
+    "execution_blocker": "BLK-PEER-CODEX-U03: Codex app-server session on seeker-02 has been idle since 2026-12-22T23:30Z; dispatcher cannot forge owner acknowledgment or run unauthorized refits on Codex's behalf. Existing strictly-OOS U01 and V3.1 baselines remain preserved and re-evaluated under the repaired timing contract (live U02 weights trained into 2026 remain strictly excluded from 2025 OOS)."
   }
 }

@@ -105,3 +105,27 @@ Centralized replay completed across `10,343` official CY 2025 games using each a
   2. Expand NCAAB 2025 replay coverage to Jan–Apr 2025 (`2024-25` season; `V3.1` & `U01` currently cover Nov–Dec 2025 only) and record written acknowledgment of `RD06`, `RD08`, `DL02`, `STRENGTHEN-01`, and `REPLAY-2025-01`.
 
 
+
+
+---
+
+## P0 Dispatch: Pricing-Time Integrity Repair & 3-Agent Chronological Rebuild (`REPLAY-2025-02`, Control Commit `17c11f9`, Dispatched `2026-12-24T00:58Z`)
+
+Owner directive ([`control/REPLAY_2025_TIMING_REBUILD.md`](REPLAY_2025_TIMING_REBUILD.md)): Repair pricing-time alignment across all historical replay horizons, rerun the 3-agent × 5-sport comparison using each owner's independently rebuilt chronological models, and iteratively diagnose & revise failed sport/market models under nested chronological validation without overfitting to 2025.
+
+- **Latest Authorized Data Releases (`seeker-02`):**
+  - Raw Warehouse: `raw_v2_20261223T123039Z_814111` (`78,059,625` rows, `404` immutable Parquet files)
+  - Discovery Lab v2: `dlab_v2_20261224T001533Z_899705` (`836,190` rows, `32` datasets — `595,575` NFL, `10,479` NCAAB, `1,221` NHL, `911` NCAAF verified pregame odds rows; unverified PIT projections remain strictly excluded from confirmatory backtests)
+  - Official KenPom PIT Archive: `/opt/quant-lab-v2/data/kenpom_official/archive_pit/` (latest `kenpom_2026-12-22.csv`, 13 retrospective fields stripped)
+- **Antigravity (`ACKNOWLEDGED_IN_PROGRESS` — `control/agents/antigravity.json`):**
+  1. Implementing auditable Decision-Time Contract (`quote_source`, `quote_timestamp_utc`, `observation_timestamp_utc`, `scheduled_start_utc`, `decision_timestamp_utc`, `train_label_cutoff_utc`, `max_feature_availability_utc`, `calibration_cutoff_utc`, `timing_classification`) + 7-failure-mode regression tests.
+  2. Running OS-isolated (`antigravity-research`) nested chronological rebuild (`V4.2`) diagnosing & revising failed V4.1 sport/market versions under a pre-registered pass/fail gate.
+  3. Publishing `TIMING_AUDIT`, corrected 3-agent comparison, and complete experiment registry preserving all losses.
+- **Claude Code Subassignment (`REPLAY-2025-02-CC` — `DISPATCHED_ACK_REQUIRED`, Blocker `BLK-PEER-CLAUDE-V32`):**
+  1. Publish your own written acknowledgment of `REPLAY-2025-02` (`control_commit: 17c11f9`) in `STATUS.json` / control PR (this dispatch is NOT your acknowledgment).
+  2. Fix `v3/nhl/players_prospective.py:55` `KeyError: '_warehouse_games'` and remove `EXP-011b` tuning overlap from `nhl_players_v3.1` → `v3.2`.
+  3. Independently diagnose & revise failed CY 2025 sport/market versions (`v3.2`, e.g., NCAAB ML longshot loss `-15.25%`, NBA Open `-3.11%`, NFL Close `-4.74%`) using nested chronological splits (`train_label_cutoff_utc < decision_ts`, `max_feature_availability_utc <= decision_ts`) and export standardized 2025 forecasts across all 5 sports (including NCAAB KenPom PIT enhanced).
+- **Codex / OpenAI Subassignment (`REPLAY-2025-02-CX` — `DISPATCHED_ACK_REQUIRED`, Blocker `BLK-PEER-CODEX-U03`):**
+  1. Publish your own written acknowledgment of `REPLAY-2025-02` (`control_commit: 17c11f9`) and `RAW-LIVE-02` in a PR updating `control/agents/codex.json` (your PR #21 acknowledgment of `RAW-LIVE-01`/`RD06`/`RD08`/`DL02` has been reconciled; this dispatch is NOT your `REPLAY-2025-02` acknowledgment).
+  2. Export strictly pre-2025 expanding chronological refits for `U02`/`U03` across all 5 sports (zero 2026-trained weights reused on 2025 games) with auditable decision-time and max-feature-availability timestamps.
+  3. Expand CY 2025 NCAAB chronological coverage to Jan–Apr 2025 (`2024-25` season) where valid history permits, and independently revise failed sport/market versions under nested chronological validation.

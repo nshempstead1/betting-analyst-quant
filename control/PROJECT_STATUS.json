@@ -1,6 +1,6 @@
 {
   "schema_version": "2.1",
-  "updated_utc": "2026-12-22T20:35:00Z",
+  "updated_utc": "2026-12-25T00:40:00Z",
   "control_branch": "research/project-control",
   "audit_branch": "audit/independent-verification-2026-12-22",
   "audit_commit": "039a189",
@@ -130,5 +130,28 @@
     "https_url": "https://lab.corpushq.co/audit/quant-v2-independent-audit-2026-12-22.tar.gz",
     "size_mb": 12,
     "sha256": "30ae1c58149a9409dcf39c456a657edb5d0071434a88911fda2f5c479071aea5"
+  },
+  "odds_2526_01": {
+    "decision_id": "DEC-031",
+    "status": "COMPLETED",
+    "release_id": "odds_v4_2526_20261225T000451Z",
+    "pulls_completed": 26563,
+    "credits_spent": 796890,
+    "hard_ceiling": 900000,
+    "api_remaining": 4203110,
+    "credit_drift": 0,
+    "unique_events": 19356,
+    "total_quote_rows": 12461093,
+    "total_consensus_rows": 4077060,
+    "evaluated_cells": 604,
+    "survival_counts": {
+      "FAILS_COSTS": 578,
+      "NO_QUALIFYING_PLAYS": 0,
+      "POSITIVE_POINT_CI_SPANS_ZERO": 25,
+      "SURVIVES_COSTS_CI_POS": 1
+    },
+    "both_years_positive_slip1_count": 0,
+    "report_md": "control/evaluations/ODDS_2526_01_THREE_AGENT_EVALUATION_REPORT.md",
+    "report_json": "control/evaluations/ODDS_2526_01_THREE_AGENT_EVALUATION_REPORT.json"
   }
 }

@@ -90,7 +90,7 @@
   },
   "odds_2526_01": {
     "assignment_id": "ODDS-2526-01-AG",
-    "status": "PILOT_PASSED_BACKFILL_RUNNING",
+    "status": "COMPLETED_RELEASE_AND_3AGENT_EVAL",
     "acknowledged_utc": "2026-12-24T19:18:30Z",
     "ready_5m_verified_utc": "2026-12-24T19:23:33Z",
     "pilot_completed_utc": "2026-12-24T19:26:52Z",
@@ -147,7 +147,14 @@
       "EVALUATION": "PENDING_BACKFILL_COMPLETION",
       "LIVE_INFERENCE": "PROSPECTIVE_EXPERIMENTAL_ACTIVE_SEPARATE (DEC-030, POLYMARKET_LIVE_TRADING=0)"
     },
-    "blockers": []
+    "blockers": [],
+    "release_id": "odds_v4_2526_20261225T000451Z",
+    "published_utc": "2026-12-25T00:04:51Z",
+    "active_manifest_path": "/opt/quant-lab-v2/data/approved_price_exports/odds_api_v4_releases/ACTIVE_RELEASE.json",
+    "quant_lab_read_verified": true,
+    "credits_spent": 796890,
+    "hard_ceiling": 900000,
+    "evaluation_report": "control/evaluations/ODDS_2526_01_THREE_AGENT_EVALUATION_REPORT.md"
   },
   "dashboard_integrity_01": {
     "id": "DEC-029",
@@ -170,7 +177,7 @@
   },
   "agent": "antigravity",
   "role": "Lead Data Engineer, Independent Model Developer (V4/V5/V6), Evaluator & Coordinator",
-  "updated_utc": "2026-12-24T20:12:56Z",
+  "updated_utc": "2026-12-25T00:40:00Z",
   "status": "ACTIVE_DEC030_PROSPECTIVE_LIVE_AND_ODDS_5M_BACKFILL_RUNNING",
   "active_branches": [
     "audit/independent-verification-2026-12-22",
@@ -327,14 +334,34 @@
       "v42_gate_summary": {
         "recheck_commit": "e84a4a8",
         "VALIDATED_IMPROVEMENT": [],
-        "INCONCLUSIVE": ["NBA ag_v4_2_fundamental_v4.2 (reclassified from pass per e84a4a8: -5.52% close ROI is non-positive)", "NHL ag_v4_2_fundamental_v4.2 (-0.00258 LL)", "NBA ag_v4_2_market_residual_v4.2 (-0.00024 LL)", "NCAAB ag_v4_2_market_residual_v4.2 (-0.00046 LL)", "NCAAF ag_v4_2_market_residual_v4.2 (-0.00145 LL)", "NCAAF ag_v4_2_market_residual_v4.2d (-0.00124 LL)"],
-        "FAILED_PRESERVED_WITHHELD": ["NFL v4.2c/v4.2d fund/enh", "NCAAB v4.2c fund/enh", "NCAAF v4.2c/v4.2d fund", "v4.2a/v4.2b post-stack BetaCalibrator (4/4 dev_2024 degradation)"]
+        "INCONCLUSIVE": [
+          "NBA ag_v4_2_fundamental_v4.2 (reclassified from pass per e84a4a8: -5.52% close ROI is non-positive)",
+          "NHL ag_v4_2_fundamental_v4.2 (-0.00258 LL)",
+          "NBA ag_v4_2_market_residual_v4.2 (-0.00024 LL)",
+          "NCAAB ag_v4_2_market_residual_v4.2 (-0.00046 LL)",
+          "NCAAF ag_v4_2_market_residual_v4.2 (-0.00145 LL)",
+          "NCAAF ag_v4_2_market_residual_v4.2d (-0.00124 LL)"
+        ],
+        "FAILED_PRESERVED_WITHHELD": [
+          "NFL v4.2c/v4.2d fund/enh",
+          "NCAAB v4.2c fund/enh",
+          "NCAAF v4.2c/v4.2d fund",
+          "v4.2a/v4.2b post-stack BetaCalibrator (4/4 dev_2024 degradation)"
+        ]
       },
       "v42_r1_server_rerun": {
         "checklist": "control/REPLAY_2025_RERUN.md",
         "server_tests": "41/41 test_replay*.py PASS on seeker-02",
-        "completed_sports": ["NFL", "NBA", "NHL"],
-        "remaining_sports": ["NCAAB", "NCAAF", "v4.2d_r1 NFL/NCAAF"]
+        "completed_sports": [
+          "NFL",
+          "NBA",
+          "NHL"
+        ],
+        "remaining_sports": [
+          "NCAAB",
+          "NCAAF",
+          "v4.2d_r1 NFL/NCAAF"
+        ]
       },
       "current_jobs": [
         "polymarket-quant-dashboard (active, HTTP 200, POLYMARKET_LIVE_TRADING=0)",

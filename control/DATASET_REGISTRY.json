@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "updated_utc": "2026-12-22T22:31:00Z",
+  "updated_utc": "2026-12-25T00:40:00Z",
   "historical_reconstructed_datasets": {
     "NFL": {
       "path": "/opt/betting-analyst-quant/data/cache/nfl_games.csv",
@@ -148,7 +148,7 @@
       "CFB"
     ],
     "credential_file": "/etc/polymarket-quant-sportsdataio.env (0600 root:root)",
-    "isolated_data_dir": "/opt/quant-lab-v2/data/sportsdataio_trial/ (0700 root:root — DENIED to quant-lab)",
+    "isolated_data_dir": "/opt/quant-lab-v2/data/sportsdataio_trial/ (0700 root:root \u2014 DENIED to quant-lab)",
     "isolation_rule": "Trial/scrambled data strictly isolated from production, frozen historical datasets, and prospective holdout."
   },
   "sportsdataio_discovery_lab_personal": {
@@ -158,9 +158,9 @@
     "storage_mode": "CONTENT_ADDRESSED_IMMUTABLE_OBJECTS (objects/sha256/ chmod 0440 + manifests/releases/ + atomic normalized/ symlinks + rollback)",
     "physical_outcome_separation": true,
     "poststart_odds_quarantined_rows": 135,
-    "projection_pit_policy": "UNVERIFIABLE_HISTORICAL_PIT — ALL 3 historical projection tables (NFL/NBA/NHL) lack publication timestamps and NBA Started was 99.97% post-hoc (stripped); EXCLUDED from confirmatory backtests via load_discovery_lab_parquet(allow_unverified_pit=False).",
+    "projection_pit_policy": "UNVERIFIABLE_HISTORICAL_PIT \u2014 ALL 3 historical projection tables (NFL/NBA/NHL) lack publication timestamps and NBA Started was 99.97% post-hoc (stripped); EXCLUDED from confirmatory backtests via load_discovery_lab_parquet(allow_unverified_pit=False).",
     "license_scope": "Personal non-commercial free Discovery Lab tier (last completed season per sport); NO redistribution, NO public repo commits, NO web app exposure.",
-    "credential_file": "/etc/polymarket-quant-sportsdataio-discovery.env (0600 root:root — DENIED to quant-lab)",
+    "credential_file": "/etc/polymarket-quant-sportsdataio-discovery.env (0600 root:root \u2014 DENIED to quant-lab)",
     "server_path": "/opt/quant-lab-v2/data/sportsdataio_discovery/",
     "manifest_path": "/opt/quant-lab-v2/data/sportsdataio_discovery/manifests/active_manifest.json",
     "permissions": "0750 root:quant-lab (objects & release manifests 0440; 27/27 SHA-256, rows, symlinks & zero-leakage verified as quant-lab)",
@@ -209,19 +209,131 @@
     "row_sum_reconciled": true,
     "contamination_guard": "src/betting_analyst/raw_data_warehouse.py::load_fundamental_parquet() (T05 enforced; vendor_derived isolated)",
     "sports_coverage": {
-      "NFL": {"seasons": "2016-2026 (11)", "rows": 3597625, "sources": ["nflverse_pbp", "nflverse_pbp_participation", "nflverse_snap_counts", "nflverse_injuries", "nflverse_depth_charts", "nflverse_roster_weekly", "nflverse_rosters", "nflverse_stats_player_week", "nflverse_schedules"]},
-      "NHL": {"seasons": "2015-2027 (12 MP / 11 PBP / 2025-26 Shifts)", "rows": 8257486, "sources": ["moneypuck_shots (xG isolated)", "sdv_nhl_pbp", "nhl_api_shifts (2025: 1,394/1,394 games 1,061,857 rows; 2026: 328 games 248,034 rows)"]},
-      "NBA": {"seasons": "2016-2027 (12)", "rows": 14856831, "sources": ["sdv_espn_pbp", "sdv_nba_stats_pbp", "sdv_espn_player_box", "sdv_espn_team_box", "sdv_espn_schedules"]},
-      "NCAAB": {"seasons": "2016-2027 (12)", "rows": 47326303, "sources": ["sdv_espn_pbp", "sdv_espn_player_box", "sdv_espn_team_box", "sdv_espn_schedules", "cbbd_recruiting_players", "cbbd_rosters", "cbbd_teams", "cbbd_venues"]},
-      "NCAAF": {"seasons": "2016-2026 (11)", "rows": 4007353, "sources": ["sdv_espn_pbp", "sdv_espn_schedules", "cfbd_games", "cfbd_drives", "cfbd_coaches", "cfbd_recruiting_teams", "cfbd_recruiting_players", "cfbd_transfer_portal", "cfbd_returning_production", "cfbd_rosters", "cfbd_teams_fbs", "cfbd_venues"]}
+      "NFL": {
+        "seasons": "2016-2026 (11)",
+        "rows": 3597625,
+        "sources": [
+          "nflverse_pbp",
+          "nflverse_pbp_participation",
+          "nflverse_snap_counts",
+          "nflverse_injuries",
+          "nflverse_depth_charts",
+          "nflverse_roster_weekly",
+          "nflverse_rosters",
+          "nflverse_stats_player_week",
+          "nflverse_schedules"
+        ]
+      },
+      "NHL": {
+        "seasons": "2015-2027 (12 MP / 11 PBP / 2025-26 Shifts)",
+        "rows": 8257486,
+        "sources": [
+          "moneypuck_shots (xG isolated)",
+          "sdv_nhl_pbp",
+          "nhl_api_shifts (2025: 1,394/1,394 games 1,061,857 rows; 2026: 328 games 248,034 rows)"
+        ]
+      },
+      "NBA": {
+        "seasons": "2016-2027 (12)",
+        "rows": 14856831,
+        "sources": [
+          "sdv_espn_pbp",
+          "sdv_nba_stats_pbp",
+          "sdv_espn_player_box",
+          "sdv_espn_team_box",
+          "sdv_espn_schedules"
+        ]
+      },
+      "NCAAB": {
+        "seasons": "2016-2027 (12)",
+        "rows": 47326303,
+        "sources": [
+          "sdv_espn_pbp",
+          "sdv_espn_player_box",
+          "sdv_espn_team_box",
+          "sdv_espn_schedules",
+          "cbbd_recruiting_players",
+          "cbbd_rosters",
+          "cbbd_teams",
+          "cbbd_venues"
+        ]
+      },
+      "NCAAF": {
+        "seasons": "2016-2026 (11)",
+        "rows": 4007353,
+        "sources": [
+          "sdv_espn_pbp",
+          "sdv_espn_schedules",
+          "cfbd_games",
+          "cfbd_drives",
+          "cfbd_coaches",
+          "cfbd_recruiting_teams",
+          "cfbd_recruiting_players",
+          "cfbd_transfer_portal",
+          "cfbd_returning_production",
+          "cfbd_rosters",
+          "cfbd_teams_fbs",
+          "cfbd_venues"
+        ]
+      }
     },
     "reconciliation_report": "control/evaluations/RAW_DATA_INVENTORY_AND_ACQUISITION_REPORT.md"
   },
   "unavailable_historical_sources": [
-    "pinnacle_historical_timestamped",
     "circa_historical_timestamped",
     "espn_fpi_bpi_historical_timestamped",
     "kalshi_historical_orderbooks",
     "verified_live_exchange_fills"
-  ]
+  ],
+  "odds_api_v4_historical_release": {
+    "assignment_id": "ODDS-2526-01",
+    "decision_id": "DEC-031",
+    "release_id": "odds_v4_2526_20261225T000451Z",
+    "published_utc": "2026-12-25T00:04:51Z",
+    "price_only": true,
+    "protected_cutoff_utc": "2026-12-21T23:59:59Z",
+    "active_manifest_path": "/opt/quant-lab-v2/data/approved_price_exports/odds_api_v4_releases/ACTIVE_RELEASE.json",
+    "release_dir": "/opt/quant-lab-v2/data/approved_price_exports/odds_api_v4_releases/odds_v4_2526_20261225T000451Z/",
+    "permissions": "0555 dir / 0444 Parquet & MANIFEST.json (verified QUANT_LAB_READ_OK for Claude Code & Codex)",
+    "pulls_completed": 26563,
+    "credits_spent_total": 796890,
+    "hard_ceiling": 900000,
+    "api_credits_remaining": 4203110,
+    "credit_drift": 0,
+    "unique_events_total": 19356,
+    "unique_events_by_sport_year": {
+      "NBA_2025": 1340,
+      "NBA_2026": 1261,
+      "NCAAB_2025": 5851,
+      "NCAAB_2026": 5720,
+      "NCAAF_2025": 975,
+      "NCAAF_2026": 942,
+      "NFL_2025": 305,
+      "NFL_2026": 252,
+      "NHL_2025": 1437,
+      "NHL_2026": 1273
+    },
+    "quotes_2025_rows": 5680885,
+    "quotes_2026_rows": 6780208,
+    "consensus_2025_rows": 1945919,
+    "consensus_2026_rows": 2131141,
+    "excluded_protected_rows": 62631,
+    "rejected_poststart_or_clock_rows": 1779797,
+    "books_seen": {
+      "betmgm": 2207644,
+      "draftkings": 2534544,
+      "fanduel": 2621511,
+      "kalshi": 1096503,
+      "pinnacle": 1840571,
+      "polymarket_us": 72526,
+      "williamhill_us": 2087794
+    },
+    "artifact_sha256": {
+      "odds_v4_quotes_2025.parquet": "90524144ecf22d552656b66f258d0b052b9e31383245f97cd9b651c56d549a19",
+      "odds_v4_quotes_2026.parquet": "682ea4a6599d4341e2f5c6fea4ddfb19930a743cdd471977b5ebc86fe4c102ef",
+      "odds_v4_consensus_2025.parquet": "6cc1af3f1a15f14ab55f1743480697722574117807daa93fa608a3c56e2249aa",
+      "odds_v4_consensus_2026.parquet": "8c07598f524677b0647a282019a075d8996e8326a6aac66a7ef062a3b557d80e"
+    },
+    "evaluation_report": "control/evaluations/ODDS_2526_01_THREE_AGENT_EVALUATION_REPORT.md"
+  }
 }

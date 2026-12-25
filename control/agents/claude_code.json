@@ -5,7 +5,15 @@
     "dispatch_status": "ACK_REQUIRED",
     "contract": "control/ODDS_2526_01.md",
     "issue": "https://github.com/nshempstead1/betting-analyst-quant-claude/issues/2",
-    "first_action": "Prepare independent exact-line replay and report coverage. Use the shared price-only release. No vendor calls or key access."
+    "first_action": "Prepare independent exact-line replay and report coverage. Use the shared price-only release. No vendor calls or key access.",
+    "status": "RELEASE_PUBLISHED_3AGENT_EVALUATED",
+    "release_id": "odds_v4_2526_20261225T000451Z",
+    "published_utc": "2026-12-25T00:04:51Z",
+    "active_manifest_path": "/opt/quant-lab-v2/data/approved_price_exports/odds_api_v4_releases/ACTIVE_RELEASE.json",
+    "quant_lab_read_verified": true,
+    "credits_spent": 796890,
+    "hard_ceiling": 900000,
+    "evaluation_report": "control/evaluations/ODDS_2526_01_THREE_AGENT_EVALUATION_REPORT.md"
   },
   "rebuild_2025_2026": {
     "assignment_id": "REBUILD-2526-01-CC",
@@ -16,7 +24,7 @@
   },
   "agent": "claude_code",
   "role": "Independent Researcher (Bayesian Hierarchical & Roster Models)",
-  "updated_utc": "2026-12-24T00:58:30Z",
+  "updated_utc": "2026-12-25T00:40:00Z",
   "status": "LIVE_4_OF_5_SPORTS_REPLAY_2025_02_DISPATCHED_ACK_REQUIRED",
   "repo": "nshempstead1/betting-analyst-quant-claude",
   "branch": "research/claude/independent-v3",

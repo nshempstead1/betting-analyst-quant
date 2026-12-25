@@ -148,6 +148,7 @@ class TestOdds2526Evaluate(unittest.TestCase):
         self.assertTrue(ev.teams_match("VGK", "Vegas Golden Knights", "NHL"))
         self.assertTrue(ev.teams_match("LAC", "Los Angeles Clippers", "NBA"))
         self.assertTrue(ev.teams_match("UTA", "Utah Mammoth", "NHL"))
+        self.assertTrue(ev.teams_match("MTL", "Montréal Canadiens", "NHL"))
         self.assertFalse(ev.teams_match("KC", "Buffalo Bills", "NFL"))
 
     def test_settlement_push_and_slippage_payouts(self) -> None:

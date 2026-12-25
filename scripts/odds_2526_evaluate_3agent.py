@@ -129,8 +129,11 @@ def sha256_file(path: Path) -> str:
 
 
 def norm_team(name: Any, sport: str | None = None) -> str:
-    """Normalize team name/abbreviation to lowercase alphanumeric key."""
-    s = str(name or "").strip().lower()
+    """Normalize team name/abbreviation to lowercase alphanumeric ASCII key."""
+    import unicodedata
+
+    raw = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii")
+    s = raw.strip().lower()
     s = s.replace("&", " and ")
     s = re.sub(r"[^a-z0-9\s]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
@@ -497,9 +500,10 @@ def build_best_sportsbook_surface(quotes_df: pd.DataFrame, cons_df: pd.DataFrame
         classify_horizon(str(rq), str(st))
         for rq, st in zip(q["requested_time_utc"], q["scheduled_start_utc"])
     ]
+    stale_flag = q["is_stale"].fillna(False).astype(bool) if "is_stale" in q.columns else pd.Series(False, index=q.index)
     valid_mask = (
         (q["is_pregame_valid"] == True)  # noqa: E712
-        & (q["is_stale"] == False)  # noqa: E712
+        & (~stale_flag)
         & q["bookmaker_key"].isin(sb_set)
         & q["mkt"].notna()
         & q["horizon"].notna()
@@ -554,7 +558,6 @@ def build_best_sportsbook_surface(quotes_df: pd.DataFrame, cons_df: pd.DataFrame
         agg["novig_a"] = np.nan
         agg["novig_b"] = np.nan
 
-    # Fallback no-vig from median vig-removed best_dec ONLY where consensus row missing? NO: keep missing explicitly NaN!
     # Attach T-5m closing sportsbook no-vig consensus for valid CLV (never substitute missing as 0!)
     c5 = agg.loc[agg["horizon"] == "5m", ["sport", "event_id", "mkt", "line_key", "novig_a", "novig_b"]].rename(
         columns={"novig_a": "close_5m_novig_a", "novig_b": "close_5m_novig_b"}
@@ -563,6 +566,74 @@ def build_best_sportsbook_surface(quotes_df: pd.DataFrame, cons_df: pd.DataFrame
     agg["eval_year"] = pd.to_datetime(agg["scheduled_start_utc"], utc=True).dt.year
     agg["game_date"] = pd.to_datetime(agg["scheduled_start_utc"], utc=True).dt.strftime("%Y-%m-%d")
     return agg
+
+
+def build_surface_from_consensus(cons_df: pd.DataFrame) -> pd.DataFrame:
+    """Fast, low-RAM primary-line sportsbook surface directly from pre-verified consensus Parquet.
+
+    Selects strictly sportsbook-only rows (`sportsbook_n_books > 0`, zero exchange mixing) and keeps
+    the single primary consensus line (highest `sportsbook_n_books`, latest pregame snapshot) per
+    `(sport, event_id, market, horizon)` so alternate lines never inflate independent bet counts.
+    """
+    if cons_df.empty:
+        return pd.DataFrame()
+    c = cons_df.copy()
+    c["mkt"] = c["market"].map(market_code)
+    st_ts = pd.to_datetime(c["scheduled_start_utc"], utc=True, errors="coerce")
+    rq_ts = pd.to_datetime(c["requested_time_utc"], utc=True, errors="coerce")
+    lead_min = (st_ts - rq_ts).dt.total_seconds() / 60.0
+    hz = pd.Series(pd.NA, index=c.index, dtype="object")
+    hz.loc[(lead_min > 0.0) & (lead_min <= 20.0)] = "5m"
+    hz.loc[(lead_min >= 25.0) & (lead_min <= 120.0)] = "60m"
+    hz.loc[(lead_min >= 180.0) & (lead_min <= 600.0)] = "6h"
+    hz.loc[(lead_min >= 1080.0) & (lead_min <= 1800.0)] = "24h"
+    c["horizon"] = hz
+
+    valid = (
+        c["mkt"].notna()
+        & c["horizon"].notna()
+        & (pd.to_numeric(c["sportsbook_n_books"], errors="coerce").fillna(0) > 0)
+        & pd.to_numeric(c["best_side_a_decimal"], errors="coerce").gt(1.0)
+        & pd.to_numeric(c["best_side_b_decimal"], errors="coerce").gt(1.0)
+        & pd.to_numeric(c["sportsbook_consensus_side_a_novig_prob"], errors="coerce").notna()
+    )
+    cv = c.loc[valid].copy()
+    if cv.empty:
+        return pd.DataFrame()
+    cv["line_key"] = cv["line"].apply(lambda x: None if pd.isna(x) else round(float(x), 3))
+    cv["novig_a"] = pd.to_numeric(cv["sportsbook_consensus_side_a_novig_prob"], errors="coerce")
+    cv["novig_b"] = pd.to_numeric(cv["sportsbook_consensus_side_b_novig_prob"], errors="coerce")
+    cv["best_dec_a"] = pd.to_numeric(cv["best_side_a_decimal"], errors="coerce")
+    cv["best_dec_b"] = pd.to_numeric(cv["best_side_b_decimal"], errors="coerce")
+    cv["n_sportsbooks"] = pd.to_numeric(cv["sportsbook_n_books"], errors="coerce").astype(int)
+
+    # Select single primary line per (sport, event_id, mkt, horizon): most sportsbooks, then closest to 50/50, then latest snapshot
+    cv["_bal"] = (cv["novig_a"] - 0.5).abs()
+    cv = cv.sort_values(
+        ["sport", "event_id", "mkt", "horizon", "n_sportsbooks", "_bal", "requested_time_utc"],
+        ascending=[True, True, True, True, False, True, False],
+    )
+    prim = cv.drop_duplicates(subset=["sport", "event_id", "mkt", "horizon"], keep="first").copy()
+
+    # Exact-line T-5m closing sportsbook no-vig consensus for valid CLV (join on exact line_key!)
+    c5 = (
+        cv.loc[cv["horizon"] == "5m"]
+        .drop_duplicates(subset=["sport", "event_id", "mkt", "line_key"], keep="first")[
+            ["sport", "event_id", "mkt", "line_key", "novig_a", "novig_b"]
+        ]
+        .rename(columns={"novig_a": "close_5m_novig_a", "novig_b": "close_5m_novig_b"})
+    )
+    prim = prim.merge(c5, on=["sport", "event_id", "mkt", "line_key"], how="left")
+    prim["eval_year"] = pd.to_datetime(prim["scheduled_start_utc"], utc=True).dt.year
+    prim["game_date"] = pd.to_datetime(prim["scheduled_start_utc"], utc=True).dt.strftime("%Y-%m-%d")
+    return prim[
+        [
+            "sport", "event_id", "home_team", "away_team", "scheduled_start_utc",
+            "mkt", "line_key", "horizon", "best_dec_a", "best_dec_b", "n_sportsbooks",
+            "requested_time_utc", "novig_a", "novig_b", "close_5m_novig_a", "close_5m_novig_b",
+            "eval_year", "game_date",
+        ]
+    ]
 
 
 def evaluate_predictions_on_surface(
@@ -704,13 +775,20 @@ def evaluate_predictions_on_surface(
             pnl_s1 = payout_units(pick_res, pick_dec, 0.01) if (pick_side and pick_res and pick_dec) else np.nan
             pnl_s2 = payout_units(pick_res, pick_dec, 0.02) if (pick_side and pick_res and pick_dec) else np.nan
 
+            ev_yr = int(sr["eval_year"])
+            coh = str(pr["cohort"])
+            if coh.endswith("_WF"):
+                coh = f"{ev_yr}_WF"
+            elif coh == "2026_FIXED_END2025" and ev_yr != 2026:
+                continue
+
             matched_rows.append(
                 {
                     "agent": pr["agent"],
                     "model_version": pr["model_version"],
-                    "cohort": pr["cohort"],
+                    "cohort": coh,
                     "sport": sp,
-                    "eval_year": int(sr["eval_year"]),
+                    "eval_year": ev_yr,
                     "market": mkt,
                     "horizon": sr["horizon"],
                     "game_id": str(pr["game_id"]),
@@ -957,16 +1035,28 @@ def compute_three_agent_independence(mdf: pd.DataFrame) -> dict[str, Any]:
     return {"pairs": pairs, "heldout_incremental_ll": heldout}
 
 
-def load_antigravity_v6_exports(v6_root: Path) -> pd.DataFrame:
+def load_antigravity_v6_exports(v6_root: Path, nhl_schedule_path: Path | None = None) -> pd.DataFrame:
     """Load Antigravity V6 walk-forward (2025/2026) and fixed-end-2025 (2026) predictions."""
     frames: list[pd.DataFrame] = []
     default_sm = {"NFL": 13.5, "NBA": 12.0, "NHL": 2.4, "NCAAB": 11.5, "NCAAF": 15.0}
     default_st = {"NFL": 13.5, "NBA": 18.0, "NHL": 2.5, "NCAAB": 16.5, "NCAAF": 16.0}
+    nhl_day_map: dict[str, str] = {}
+    if nhl_schedule_path is not None and nhl_schedule_path.exists():
+        nh = pd.read_parquet(nhl_schedule_path, columns=["game_id", "day"])
+        nhl_day_map = dict(zip(nh["game_id"].astype(str), nh["day"].astype(str).str.slice(0, 10)))
+
     for sp in SPORTS_ALL:
         p = v6_root / sp.lower() / f"v6_predictions_{sp.lower()}.parquet"
         if not p.exists():
             continue
         df = pd.read_parquet(p)
+        if sp == "NHL" and nhl_day_map:
+            # Resolve documented V6 NHL MoneyPuck synthetic date offset via exact NHL game_id (YYYY_20xxx -> YYYY020xxx)
+            def _true_nhl_date(gid: Any, fallback_dt: Any) -> str:
+                s = str(gid)
+                canon = f"{s.split('_')[0]}0{s.split('_')[1]}" if "_" in s else s
+                return nhl_day_map.get(canon, str(fallback_dt)[:10])
+            df["game_date"] = [_true_nhl_date(g, d) for g, d in zip(df["game_id"], df["game_date"])]
         df = df.loc[(df["game_date"] >= "2025-01-01") & (df["game_date"] <= "2026-12-21")].copy()
         if df.empty:
             continue
@@ -1453,7 +1543,9 @@ def main() -> int:
 
     manifest = verify_release_checksums(args.release_manifest)
 
-    ag_preds = load_antigravity_v6_exports(args.ag_v6_root)
+    ag_preds = load_antigravity_v6_exports(
+        args.ag_v6_root, nhl_schedule_path=args.codex_root / "NHL" / "history.parquet"
+    )
     if not ag_preds.empty:
         ag_preds["is_primary_agent_model"] = ag_preds["model_version"] == "ag_v6_fundamental_v6.0"
     cc_preds, cc_missing = load_claude_rebuild_exports(args.claude_root)
@@ -1475,10 +1567,40 @@ def main() -> int:
     cells: list[dict[str, Any]] = []
     prim_parts: list[pd.DataFrame] = []
     indep_by_sport: dict[str, Any] = {}
+    cons_cols = [
+        "sport", "event_id", "home_team", "away_team", "scheduled_start_utc",
+        "requested_time_utc", "market", "line", "sportsbook_n_books",
+        "sportsbook_books", "exchange_books", "best_side_a_decimal", "best_side_b_decimal",
+        "sportsbook_consensus_side_a_novig_prob", "sportsbook_consensus_side_b_novig_prob",
+    ]
+    exch_set = set(AUTHORIZED_EXCHANGES)
+    books_set = set(AUTHORIZED_SPORTSBOOKS)
+    arts = manifest.get("artifacts") or {}
+    c25_p = Path(arts["odds_v4_consensus_2025.parquet"]["path"])
+    c26_p = Path(arts["odds_v4_consensus_2026.parquet"]["path"])
+
     for sp in SPORTS_ALL:
-        _, q_sp, c_sp = verify_and_load_release(args.release_manifest, sport_filter=sp, verify_sha=False)
-        surf_sp = build_best_sportsbook_surface(q_sp, c_sp)
-        del q_sp, c_sp
+        flt = [("sport", "==", sp)]
+        c_sp = pd.concat(
+            [
+                pd.read_parquet(c25_p, columns=cons_cols, filters=flt),
+                pd.read_parquet(c26_p, columns=cons_cols, filters=flt),
+            ],
+            ignore_index=True,
+        )
+        if not c_sp.empty:
+            st_parsed = pd.to_datetime(c_sp["scheduled_start_utc"], utc=True, errors="coerce")
+            if (st_parsed > pd.Timestamp(PROTECTED_CUTOFF_UTC)).any():
+                raise ValueError(f"Protected holdout date (>= 2026-12-22) detected in {sp} consensus!")
+            for sb_list in c_sp["sportsbook_books"].dropna():
+                if any(b in exch_set for b in list(sb_list)):
+                    raise ValueError(f"Exchange venue leaked into {sp} sportsbook consensus!")
+            for ex_list in c_sp["exchange_books"].dropna():
+                if any(b in books_set for b in list(ex_list)):
+                    raise ValueError(f"Sportsbook venue leaked into {sp} exchange consensus!")
+
+        surf_sp = build_surface_from_consensus(c_sp)
+        del c_sp
         preds_sp = all_preds.loc[all_preds["sport"] == sp] if not all_preds.empty else pd.DataFrame()
         sp_cells, mdf_sp = evaluate_predictions_on_surface(
             preds_sp, surf_sp, edge_min=args.edge_min, n_boot=args.bootstrap

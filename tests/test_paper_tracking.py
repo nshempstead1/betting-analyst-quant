@@ -385,6 +385,99 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             sb = compute_paper_scoreboard(paper_dir=pdir, prod_data_dir=pdir, as_of_utc="2026-12-22T22:16:00Z")
             self.assertAlmostEqual(sb["windows"]["all_time"]["totals"]["avg_clv_cents"], 5.0, places=2)
 
+    def test_espn_team_aliases_and_date_matching(self) -> None:
+        from betting_analyst.paper_tracking import _match_espn_game, grade_play_from_scores
+
+        # NBA GSW vs ESPN GS + rematch date guard
+        espn_nba = [
+            {"sport": "NBA", "espn_event_id": "1", "date": "20261223", "home_abbr": "GS", "away_abbr": "DAL", "home_score": 110, "away_score": 100, "status": "FINAL"},
+            {"sport": "NBA", "espn_event_id": "2", "date": "20261225", "home_abbr": "GS", "away_abbr": "DEN", "home_score": 120, "away_score": 115, "status": "FINAL"},
+            {"sport": "NBA", "espn_event_id": "3", "date": "20261225", "home_abbr": "NY", "away_abbr": "SA", "home_score": 105, "away_score": 102, "status": "FINAL"},
+            {"sport": "NBA", "espn_event_id": "4", "date": "20261224", "home_abbr": "WSH", "away_abbr": "CLE", "home_score": 98, "away_score": 112, "status": "FINAL"},
+        ]
+        g1 = _match_espn_game({"sport": "NBA", "home_team": "GSW", "away_team": "DEN", "scheduled_start_utc": "2026-12-26T03:00:00Z"}, espn_nba)
+        self.assertIsNotNone(g1)
+        self.assertEqual(g1["espn_event_id"], "2")
+
+        g2 = _match_espn_game({"sport": "NBA", "home_team": "NYK", "away_team": "SAS", "scheduled_start_utc": "2026-12-25T17:00:00Z"}, espn_nba)
+        self.assertIsNotNone(g2)
+        self.assertEqual(g2["espn_event_id"], "3")
+
+        g3 = _match_espn_game({"sport": "NBA", "home_team": "WAS", "away_team": "CLE", "scheduled_start_utc": "2026-12-24T23:00:00Z"}, espn_nba)
+        self.assertIsNotNone(g3)
+        self.assertEqual(g3["espn_event_id"], "4")
+
+        # NHL SJS/LAK/TBL -> ESPN SJ/LA/TB
+        espn_nhl = [
+            {"sport": "NHL", "espn_event_id": "10", "date": "20261223", "home_abbr": "SEA", "away_abbr": "SJ", "home_score": 4, "away_score": 2, "status": "FINAL"},
+            {"sport": "NHL", "espn_event_id": "11", "date": "20261223", "home_abbr": "TB", "away_abbr": "STL", "home_score": 3, "away_score": 1, "status": "FINAL"},
+        ]
+        self.assertEqual(_match_espn_game({"sport": "NHL", "home_team": "SEA", "away_team": "SJS", "scheduled_start_utc": "2026-12-24T03:00:00Z"}, espn_nhl)["espn_event_id"], "10")
+        self.assertEqual(_match_espn_game({"sport": "NHL", "home_team": "TBL", "away_team": "STL", "scheduled_start_utc": "2026-12-24T00:00:00Z"}, espn_nhl)["espn_event_id"], "11")
+
+        # NFL LA <-> LAR + ML score grading
+        espn_nfl = [
+            {"sport": "NFL", "espn_event_id": "20", "date": "20261225", "home_abbr": "SEA", "away_abbr": "LAR", "home_score": 17, "away_score": 24, "status": "FINAL"},
+        ]
+        nfl_play = {"sport": "NFL", "home_team": "SEA", "away_team": "LA", "matchup": "LA @ SEA", "scheduled_start_utc": "2026-12-26T01:15:00Z", "market": "ML", "selection": "LA ML (YES)", "side": "YES"}
+        gn = _match_espn_game(nfl_play, espn_nfl)
+        self.assertIsNotNone(gn)
+        self.assertEqual(gn["espn_event_id"], "20")
+        self.assertEqual(grade_play_from_scores(nfl_play, home_score=17, away_score=24, game_status="FINAL"), "WON")
+
+        # College St. -> State and UL @ JVST
+        espn_cbb = [
+            {"sport": "NCAAB", "espn_event_id": "30", "date": "20261223", "home_abbr": "UNM", "home_short": "New Mexico", "away_abbr": "BOIS", "away_short": "Boise State", "home_score": 70, "away_score": 75, "status": "FINAL"},
+        ]
+        self.assertEqual(_match_espn_game({"sport": "NCAAB", "matchup": "Boise St. @ New Mexico", "scheduled_start_utc": "2026-12-23T20:30:00Z"}, espn_cbb)["espn_event_id"], "30")
+        espn_cfb = [
+            {"sport": "NCAAF", "espn_event_id": "31", "date": "20261223", "home_abbr": "JXST", "away_abbr": "ULL", "home_score": 21, "away_score": 28, "status": "FINAL"},
+        ]
+        self.assertEqual(_match_espn_game({"sport": "NCAAF", "matchup": "UL @ JVST", "scheduled_start_utc": "2026-12-23T19:00:00Z"}, espn_cfb)["espn_event_id"], "31")
+
+    def test_nfl_props_espn_boxscore_grading(self) -> None:
+        from betting_analyst.paper_tracking import _parse_espn_nfl_boxscore_players, grade_nfl_prop_from_boxscore
+
+        summary = {
+            "boxscore": {
+                "players": [
+                    {
+                        "team": {"abbreviation": "HOU"},
+                        "statistics": [
+                            {"name": "passing", "labels": ["C/ATT", "YDS", "TD", "INT"], "athletes": [{"athlete": {"displayName": "C.J. Stroud"}, "stats": ["16/28", "114", "2", "0"]}]},
+                            {"name": "receiving", "labels": ["REC", "YDS", "TD"], "athletes": [{"athlete": {"displayName": "Marvin Harrison Jr."}, "stats": ["6", "66", "1"]}]},
+                        ],
+                    },
+                    {
+                        "team": {"abbreviation": "PHI"},
+                        "statistics": [
+                            {"name": "rushing", "labels": ["CAR", "YDS", "TD"], "athletes": [{"athlete": {"displayName": "Tank Bigsby"}, "stats": ["12", "69", "1"]}]},
+                        ],
+                    },
+                ]
+            }
+        }
+        box = _parse_espn_nfl_boxscore_players(summary)
+        # Marvin Harrison Jr. ANYTIME_TD >= 1 (YES) -> WON (actual 1.0)
+        r1, v1 = grade_nfl_prop_from_boxscore({"market": "ANYTIME_TD", "selection": "Marvin Harrison Jr. ANYTIME_TD >=1 (YES)", "side": "YES", "line": 1.0}, box)
+        self.assertEqual((r1, v1), ("WON", 1.0))
+        # C.J. Stroud PASS_YDS >= 275 (YES) -> LOST (actual 114.0)
+        r2, v2 = grade_nfl_prop_from_boxscore({"market": "PASS_YDS", "selection": "C.J. Stroud PASS_YDS >=275 (YES)", "side": "YES", "line": 275.0}, box)
+        self.assertEqual((r2, v2), ("LOST", 114.0))
+        # C.J. Stroud PASS_ATT < 36 (NO) -> WON (actual 28.0)
+        r3, v3 = grade_nfl_prop_from_boxscore({"market": "PASS_ATT", "selection": "C.J. Stroud PASS_ATT <36 (NO)", "side": "NO", "line": 36.0}, box)
+        self.assertEqual((r3, v3), ("WON", 28.0))
+        # Tank Bigsby RUSH_YDS < 30 (NO) -> LOST (actual 69.0)
+        r4, v4 = grade_nfl_prop_from_boxscore({"market": "RUSH_YDS", "selection": "Tank Bigsby RUSH_YDS <30 (NO)", "side": "NO", "line": 30.0}, box)
+        self.assertEqual((r4, v4), ("LOST", 69.0))
+        # Inactive Tank Dell REC >= 4 (YES) -> LOST under Polymarket binary boxscore settlement (actual 0.0)
+        r5, v5 = grade_nfl_prop_from_boxscore({"market": "REC", "selection": "Tank Dell REC >=4 (YES)", "side": "YES", "line": 4.0}, box)
+        self.assertEqual((r5, v5), ("LOST", 0.0))
+        # Empty boxscore guard -> must NOT grade as 0.0!
+        self.assertEqual(grade_nfl_prop_from_boxscore({"market": "REC", "selection": "Tank Dell REC >=4 (YES)", "side": "YES", "line": 4.0}, {}), (None, None))
+        # Postponed game -> VOID
+        self.assertEqual(grade_nfl_prop_from_boxscore({"market": "REC", "selection": "Tank Dell REC >=4 (YES)", "side": "YES", "line": 4.0}, box, game_status="POSTPONED"), ("VOID", None))
+
     def test_refuses_live_trading_env(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             pdir = pathlib.Path(td)

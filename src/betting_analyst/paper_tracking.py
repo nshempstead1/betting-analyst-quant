@@ -692,8 +692,83 @@ def _compute_settlement_pnl(
     return 0.0, 0.0
 
 
+_ESPN_TEAM_ALIASES: Dict[str, Dict[str, str]] = {
+    "NBA": {
+        "gsw": "gs", "gs": "gs",
+        "nyk": "ny", "ny": "ny",
+        "was": "wsh", "wsh": "wsh",
+        "sas": "sa", "sa": "sa",
+        "nop": "no", "no": "no",
+        "uta": "utah", "utah": "utah",
+        "pho": "phx", "phx": "phx",
+        "brk": "bkn", "bkn": "bkn",
+        "cho": "cha", "cha": "cha",
+    },
+    "NHL": {
+        "sjs": "sj", "sj": "sj",
+        "lak": "la", "la": "la",
+        "tbl": "tb", "tb": "tb",
+        "njd": "nj", "nj": "nj",
+        "uta": "utah", "utah": "utah", "ari": "utah",
+        "was": "wsh", "wsh": "wsh",
+        "veg": "vgk", "vgk": "vgk",
+        "mtl": "mtl", "mon": "mtl",
+    },
+    "NFL": {
+        "la": "lar", "lar": "lar",
+        "was": "wsh", "wsh": "wsh",
+        "jax": "jac", "jac": "jac",
+        "lvr": "lv", "lv": "lv", "oak": "lv",
+        "gnb": "gb", "gb": "gb",
+        "kcc": "kc", "kc": "kc",
+        "nwe": "ne", "ne": "ne",
+        "nor": "no", "no": "no",
+        "sfo": "sf", "sf": "sf",
+        "tam": "tb", "tb": "tb",
+    },
+    "NCAAF": {
+        "ul": "ull", "ull": "ull", "loulaf": "ull", "louisiana": "ull",
+        "jvst": "jxst", "jxst": "jxst", "jaxst": "jxst", "jacksonvillestate": "jxst",
+    },
+    "NCAAB": {
+        "ewash": "easternwashington",
+        "washst": "washingtonstate",
+        "boise": "boisestate",
+        "nmx": "newmexico",
+    },
+}
+
+_NFL_PROP_MARKETS = {
+    "PASS_YDS", "PASS_ATT", "COMP", "PASS_COMP", "PASS_TD", "INT",
+    "RUSH_YDS", "RUSH_ATT", "REC", "REC_YDS", "SCRIM_YDS", "ANYTIME_TD",
+}
+
+
 def _norm_team_token(s: Optional[str]) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
+
+
+def _canonical_team_token(s: Optional[str], sport: Optional[str] = None) -> str:
+    raw = str(s or "").strip().lower()
+    sp = str(sport or "").upper()
+    if sp == "NFL_PROPS":
+        sp = "NFL"
+    if sp in ("NCAAB", "NCAAF"):
+        # Expand "St." / trailing "St" -> "State" so "Boise St." matches "Boise State"
+        raw = re.sub(r"\bst\.?(?=\s|$)", "state", raw)
+    tok = _norm_team_token(raw)
+    if sp and tok:
+        aliases = _ESPN_TEAM_ALIASES.get(sp)
+        if aliases and tok in aliases:
+            return aliases[tok]
+    return tok
+
+
+def _norm_player_name(name: Optional[str], *, strip_suffix: bool = False) -> str:
+    s = str(name or "").strip().lower()
+    if strip_suffix:
+        s = re.sub(r"\b(jr|sr|ii|iii|iv|v)\.?\b", "", s)
+    return re.sub(r"[^a-z0-9]+", "", s)
 
 
 def grade_play_from_scores(
@@ -706,7 +781,7 @@ def grade_play_from_scores(
     """Grade a single ML, SPREAD, or TOTAL play strictly from official final scores & original terms.
 
     Handles overtime (full-game scores include OT/SO), exact pushes (`PUSH`), and postponements/cancellations (`VOID`).
-    Returns None if play cannot be deterministically graded from scores (e.g. PROP -> requires exchange resolution).
+    Returns None if play cannot be deterministically graded from scores (e.g. PROP -> requires boxscore/exchange resolution).
     """
     st = str(game_status or "").upper()
     if any(k in st for k in ("CANCEL", "POSTPON", "ABANDON", "FORFEIT", "VOID")):
@@ -716,6 +791,7 @@ def grade_play_from_scores(
     if home_score is None or away_score is None:
         return None
 
+    sp = str(play.get("sport") or "").upper()
     market = _normalize_market_type(play.get("market"))
     side = str(play.get("side") or "").strip().upper()
     selection = str(play.get("selection") or "").strip()
@@ -743,14 +819,14 @@ def grade_play_from_scores(
             return "PUSH"
         home_won = hs > aws
         # Identify picked team from selection first, then Polymarket convention (YES=away, NO=home)
-        h_tok = _norm_team_token(play.get("home_team"))
-        a_tok = _norm_team_token(play.get("away_team"))
+        h_tok = _canonical_team_token(play.get("home_team"), sp)
+        a_tok = _canonical_team_token(play.get("away_team"), sp)
         sel_clean = re.sub(r"\b(ML|YES|NO)\b", "", sel_upper)
-        s_tok = _norm_team_token(sel_clean)
+        s_tok = _canonical_team_token(sel_clean, sp)
         picked_home: Optional[bool] = None
-        if h_tok and s_tok and (h_tok in s_tok or s_tok in h_tok):
+        if h_tok and s_tok and (h_tok == s_tok or (len(s_tok) >= 4 and (h_tok in s_tok or s_tok in h_tok))):
             picked_home = True
-        elif a_tok and s_tok and (a_tok in s_tok or s_tok in a_tok):
+        elif a_tok and s_tok and (a_tok == s_tok or (len(s_tok) >= 4 and (a_tok in s_tok or s_tok in a_tok))):
             picked_home = False
         elif side == "NO":
             picked_home = True
@@ -763,15 +839,15 @@ def grade_play_from_scores(
     if market == "SPREAD":
         # Parse explicit signed line from selection (e.g. "UCF -3.5 (NO)" or "TOL +10.5 (YES)") first!
         sel_line_match = re.search(r"([+-]\s*[0-9]+(?:\.[0-9]+)?)", selection)
-        h_tok = _norm_team_token(play.get("home_team"))
-        a_tok = _norm_team_token(play.get("away_team"))
+        h_tok = _canonical_team_token(play.get("home_team"), sp)
+        a_tok = _canonical_team_token(play.get("away_team"), sp)
         sel_team_part = re.sub(r"[+-]\s*[0-9]+(?:\.[0-9]+)?|\((YES|NO)\)", "", selection, flags=re.I)
-        s_tok = _norm_team_token(sel_team_part)
+        s_tok = _canonical_team_token(sel_team_part, sp)
 
         picked_home: Optional[bool] = None
-        if h_tok and s_tok and (h_tok in s_tok or s_tok in h_tok):
+        if h_tok and s_tok and (h_tok == s_tok or (len(s_tok) >= 4 and (h_tok in s_tok or s_tok in h_tok))):
             picked_home = True
-        elif a_tok and s_tok and (a_tok in s_tok or s_tok in a_tok):
+        elif a_tok and s_tok and (a_tok == s_tok or (len(s_tok) >= 4 and (a_tok in s_tok or s_tok in a_tok))):
             picked_home = False
         elif side == "NO":
             picked_home = True
@@ -799,6 +875,158 @@ def grade_play_from_scores(
         return "WON" if adj > 0 else "LOST"
 
     return None
+
+
+def _parse_espn_nfl_boxscore_players(summary_obj: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
+    """Extract normalized per-player NFL game stats from ESPN public game summary JSON."""
+    box_teams = ((summary_obj.get("boxscore") or {}).get("players")) or []
+    stats_by_player: Dict[str, Dict[str, float]] = {}
+
+    def _add(p_keys: Sequence[str], stat_key: str, val: float) -> None:
+        for pk in p_keys:
+            if not pk:
+                continue
+            d = stats_by_player.setdefault(pk, {})
+            d[stat_key] = float(d.get(stat_key, 0.0)) + float(val)
+
+    for tm in box_teams:
+        for grp in tm.get("statistics") or []:
+            gname = str(grp.get("name") or "").lower()
+            labels = [str(lb).upper() for lb in (grp.get("labels") or [])]
+            lidx = {lb: i for i, lb in enumerate(labels)}
+            for ath in grp.get("athletes") or []:
+                disp = str(((ath.get("athlete") or {}).get("displayName")) or "")
+                if not disp:
+                    continue
+                keys = list(dict.fromkeys([
+                    _norm_player_name(disp, strip_suffix=False),
+                    _norm_player_name(disp, strip_suffix=True),
+                ]))
+                vals = ath.get("stats") or []
+
+                def _get_f(label_name: str) -> float:
+                    idx = lidx.get(label_name)
+                    if idx is None or idx >= len(vals):
+                        return 0.0
+                    raw = str(vals[idx] or "").strip()
+                    if "/" in raw:
+                        return 0.0
+                    try:
+                        return float(raw)
+                    except ValueError:
+                        return 0.0
+
+                if gname == "passing":
+                    c_idx = lidx.get("C/ATT")
+                    if c_idx is not None and c_idx < len(vals) and "/" in str(vals[c_idx]):
+                        parts = str(vals[c_idx]).split("/", 1)
+                        try:
+                            _add(keys, "COMP", float(parts[0]))
+                            _add(keys, "PASS_COMP", float(parts[0]))
+                            _add(keys, "PASS_ATT", float(parts[1]))
+                        except ValueError:
+                            pass
+                    _add(keys, "PASS_YDS", _get_f("YDS"))
+                    _add(keys, "PASS_TD", _get_f("TD"))
+                    _add(keys, "INT", _get_f("INT"))
+                elif gname == "rushing":
+                    ry = _get_f("YDS")
+                    rtd = _get_f("TD")
+                    _add(keys, "RUSH_ATT", _get_f("CAR"))
+                    _add(keys, "RUSH_YDS", ry)
+                    _add(keys, "SCRIM_YDS", ry)
+                    _add(keys, "ANYTIME_TD", rtd)
+                elif gname == "receiving":
+                    rec_y = _get_f("YDS")
+                    rec_td = _get_f("TD")
+                    _add(keys, "REC", _get_f("REC"))
+                    _add(keys, "REC_YDS", rec_y)
+                    _add(keys, "SCRIM_YDS", rec_y)
+                    _add(keys, "ANYTIME_TD", rec_td)
+                elif gname in ("kickreturns", "puntreturns", "defensive", "interceptions", "fumbles"):
+                    td_v = _get_f("TD")
+                    if td_v > 0:
+                        _add(keys, "ANYTIME_TD", td_v)
+
+    return stats_by_player
+
+
+def _fetch_espn_nfl_player_boxscore(
+    espn_event_id: str,
+    *,
+    cache: Optional[Dict[str, Dict[str, Dict[str, float]]]] = None,
+) -> Dict[str, Dict[str, float]]:
+    """Fetch and cache free ESPN NFL game summary player boxscore by event ID."""
+    eid = str(espn_event_id or "").strip()
+    if not eid:
+        return {}
+    if cache is not None and eid in cache:
+        return cache[eid]
+    url = f"https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event={eid}"
+    req = urllib.request.Request(url, headers={"User-Agent": "quant-v2-paper-grader/1.0"})
+    parsed: Dict[str, Dict[str, float]] = {}
+    try:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                parsed = _parse_espn_nfl_boxscore_players(data)
+    except Exception:
+        parsed = {}
+    if cache is not None:
+        cache[eid] = parsed
+    return parsed
+
+
+def grade_nfl_prop_from_boxscore(
+    play: Dict[str, Any],
+    boxscore_by_player: Dict[str, Dict[str, float]],
+    *,
+    game_status: str = "FINAL",
+) -> Tuple[Optional[str], Optional[float]]:
+    """Grade an NFL player-prop play from official completed ESPN boxscore stats.
+
+    Follows Polymarket US binary box-score settlement (`>= line` YES vs `< line` NO):
+    in a completed FINAL game with valid non-empty player boxscores, an inactive or zero-stat
+    player records `0.0` (so YES loses / NO wins). Returns `(None, None)` if game is not FINAL,
+    boxscore is empty, or selection/line/market cannot be parsed.
+    """
+    st = str(game_status or "").upper()
+    if any(k in st for k in ("CANCEL", "POSTPON", "ABANDON", "FORFEIT", "VOID")):
+        return "VOID", None
+    if "FINAL" not in st and st not in ("COMPLETED", "CLOSED", "F/OT"):
+        return None, None
+    if not boxscore_by_player:
+        return None, None
+
+    mkt = str(play.get("market") or "").strip().upper()
+    if mkt not in _NFL_PROP_MARKETS:
+        return None, None
+    side = str(play.get("side") or "").strip().upper()
+    if side not in ("YES", "NO"):
+        return None, None
+    line = _float_or_none(play.get("line"))
+    selection = str(play.get("selection") or "").strip()
+    if line is None:
+        m_num = re.search(r"(?:>=|>|<=|<)\s*([0-9]+(?:\.[0-9]+)?)", selection)
+        if m_num:
+            line = float(m_num.group(1))
+    if line is None:
+        return None, None
+
+    # Extract player name preceding the market token (e.g. "James Cook III RUSH_YDS >=100 (YES)")
+    m_p = re.match(rf"^(.+?)\s+{re.escape(mkt)}\b", selection, flags=re.I)
+    player_raw = m_p.group(1).strip() if m_p else str(play.get("player_name") or "").strip()
+    if not player_raw:
+        return None, None
+
+    pk_full = _norm_player_name(player_raw, strip_suffix=False)
+    pk_base = _norm_player_name(player_raw, strip_suffix=True)
+    pstats = boxscore_by_player.get(pk_full) or boxscore_by_player.get(pk_base)
+    actual_val = float(pstats.get(mkt, 0.0)) if pstats is not None else 0.0
+
+    yes_hit = actual_val >= (float(line) - 1e-9)
+    won = yes_hit if side == "YES" else (not yes_hit)
+    return ("WON" if won else "LOST"), round(actual_val, 2)
 
 
 def grade_play_from_pm_market(play: Dict[str, Any], market_obj: Dict[str, Any]) -> Optional[str]:
@@ -906,26 +1134,45 @@ def _match_espn_game(play: Dict[str, Any], espn_games: Sequence[Dict[str, Any]])
             if g["espn_event_id"] == eid:
                 return g
 
-    # Match by home & away team tokens (abbreviation, short name, or display name)
-    p_home = _norm_team_token(play.get("home_team"))
-    p_away = _norm_team_token(play.get("away_team"))
+    sp = str(play.get("sport") or "").upper()
+    if sp == "NFL_PROPS":
+        sp = "NFL"
+
+    # Match by canonical home & away team tokens (abbreviation alias, short name, or display name)
+    p_home = _canonical_team_token(play.get("home_team"), sp)
+    p_away = _canonical_team_token(play.get("away_team"), sp)
     if (not p_home or not p_away) and " @ " in str(play.get("matchup") or ""):
         a_s, h_s = str(play["matchup"]).split(" @ ", 1)
-        p_away = p_away or _norm_team_token(a_s)
-        p_home = p_home or _norm_team_token(h_s)
+        p_away = p_away or _canonical_team_token(a_s, sp)
+        p_home = p_home or _canonical_team_token(h_s, sp)
     if not p_home or not p_away:
         return None
 
+    # Allowed ESPN scoreboard dates (±1 day around scheduled_start_utc / US Eastern date)
+    allowed_dates: set[str] = set()
+    sdt = parse_utc(play.get("scheduled_start_utc"))
+    if sdt is not None:
+        for delta_h in (-24, -5, 0, 24):
+            allowed_dates.add((sdt + timedelta(hours=delta_h)).strftime("%Y%m%d"))
+
     def _matches(tok: str, cand: Dict[str, Any], side_prefix: str) -> bool:
+        c_sp = str(cand.get("sport") or sp).upper()
         cands = [
-            _norm_team_token(cand.get(f"{side_prefix}_abbr")),
-            _norm_team_token(cand.get(f"{side_prefix}_short")),
-            _norm_team_token(cand.get(f"{side_prefix}_name")),
+            _canonical_team_token(cand.get(f"{side_prefix}_abbr"), c_sp),
+            _canonical_team_token(cand.get(f"{side_prefix}_short"), c_sp),
+            _canonical_team_token(cand.get(f"{side_prefix}_name"), c_sp),
         ]
         return any(c and (tok == c or (len(tok) >= 4 and (tok in c or c in tok))) for c in cands)
 
+    # First pass: require date proximity if scheduled_start_utc is known (prevents rematch collisions)
     for g in espn_games:
+        if allowed_dates and g.get("date") and str(g["date"]) not in allowed_dates:
+            continue
         if _matches(p_home, g, "home") and _matches(p_away, g, "away"):
+            return g
+    # Second pass: fallback only if ESPN record had no date field
+    for g in espn_games:
+        if not g.get("date") and _matches(p_home, g, "home") and _matches(p_away, g, "away"):
             return g
     return None
 
@@ -1156,17 +1403,20 @@ def capture_clv_and_settle(
 
     # Fetch ESPN scoreboards per sport for relevant dates
     espn_by_sport: Dict[str, List[Dict[str, Any]]] = {}
+    nfl_box_cache: Dict[str, Dict[str, Dict[str, float]]] = {}
     if enable_network and eligible_to_grade:
         dates_by_sport: Dict[str, set] = defaultdict(set)
         for r in eligible_to_grade:
             sp = str(r.get("sport") or "").upper()
+            espn_sp = "NFL" if sp == "NFL_PROPS" else sp
             sdt = parse_utc(r.get("scheduled_start_utc"))
-            if sp in ESPN_SCOREBOARD_URLS and sdt:
-                # Check both UTC date and US Eastern date (-5h)
-                dates_by_sport[sp].add(sdt.strftime("%Y%m%d"))
-                dates_by_sport[sp].add((sdt - timedelta(hours=5)).strftime("%Y%m%d"))
-        for sp, dset in dates_by_sport.items():
-            espn_by_sport[sp] = _fetch_espn_final_scores(sp, dset)
+            if espn_sp in ESPN_SCOREBOARD_URLS and sdt:
+                # Check UTC date, US Eastern (-5h), and US Pacific (-8h)
+                dates_by_sport[espn_sp].add(sdt.strftime("%Y%m%d"))
+                dates_by_sport[espn_sp].add((sdt - timedelta(hours=5)).strftime("%Y%m%d"))
+                dates_by_sport[espn_sp].add((sdt - timedelta(hours=8)).strftime("%Y%m%d"))
+        for sp_k, dset in dates_by_sport.items():
+            espn_by_sport[sp_k] = _fetch_espn_final_scores(sp_k, dset)
 
     settled_now = 0
     unresolved_retries = 0
@@ -1186,8 +1436,28 @@ def capture_clv_and_settle(
                 if result:
                     source_used = "polymarket_us_official_resolution"
 
-        # Secondary: Free ESPN public scoreboard official final scores
-        if result is None and sp in espn_by_sport:
+        # Secondary: Free ESPN public scoreboard official final scores (+ ESPN player boxscore for NFL_PROPS)
+        if result is None and sp == "NFL_PROPS" and "NFL" in espn_by_sport:
+            g = _match_espn_game(r, espn_by_sport["NFL"])
+            if g:
+                g_status = str(g.get("status") or "FINAL")
+                box_players = (
+                    _fetch_espn_nfl_player_boxscore(str(g.get("espn_event_id") or ""), cache=nfl_box_cache)
+                    if enable_network
+                    else {}
+                )
+                prop_res, actual_stat = grade_nfl_prop_from_boxscore(r, box_players, game_status=g_status)
+                if prop_res:
+                    result = prop_res
+                    source_used = "espn_nfl_boxscore_final"
+                    score_meta = {
+                        "espn_event_id": g.get("espn_event_id"),
+                        "actual_stat": actual_stat,
+                        "home_score": g.get("home_score"),
+                        "away_score": g.get("away_score"),
+                        "game_status": g.get("status"),
+                    }
+        elif result is None and sp in espn_by_sport:
             g = _match_espn_game(r, espn_by_sport[sp])
             if g:
                 result = grade_play_from_scores(

@@ -1,20 +1,20 @@
 {
   "status": "IDLE_WAITING",
-  "last_heartbeat_utc": "2026-12-26T03:31:26Z",
+  "last_heartbeat_utc": "2026-12-26T19:02:35Z",
   "active_jobs": [],
   "last_results": {
     "health_report": "C:\\Users\\NickHempstead\\Downloads\\betting-analyst-starter\\betting-analyst-starter\\data\\reports\\daily_health_2026-12-14.json",
     "morning_grade": {
       "graded_counts": {
         "NFL": 0,
-        "NBA": 0,
+        "NBA": 11,
         "NHL": 0,
         "NCAAB": 0,
-        "NFL_PROPS": 5,
-        "MODEL_ARENA": 12
+        "NFL_PROPS": 10,
+        "MODEL_ARENA": 93
       },
       "errors": [],
-      "health_report": "/home/runner/work/betting-analyst-quant/betting-analyst-quant/data/reports/daily_health_2026-12-25.json"
+      "health_report": "/home/runner/work/betting-analyst-quant/betting-analyst-quant/data/reports/daily_health_2026-12-26.json"
     },
     "clv_capture": {
       "updated": {
@@ -47,7 +47,7 @@
       "model_arena_consensus": 325
     }
   },
-  "last_morning_grade_date": "2026-12-25",
+  "last_morning_grade_date": "2026-12-26",
   "last_clv_epoch": 1798255729.222377,
   "completed_snap_slots": [
     "2026-12-16_manual",

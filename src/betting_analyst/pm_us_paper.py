@@ -2415,6 +2415,7 @@ def capture_closing_prices(ledger_path: Path = DEFAULT_LEDGER_DIR / "ncaab_paper
             r["clv_cents"] = round(clv_cents, 2)
             r["maker_clv_cents"] = round(maker_clv_cents, 2)
             r["closing_captured_utc"] = now_utc
+            r["closing_phase"] = "PRE_START"
             updated += 1
         except Exception:
             continue

@@ -1,0 +1,455 @@
+{
+  "NBA claude_v2": {
+    "same_picks_at_midpoint_no_fee": {
+      "n": 471,
+      "won": 196,
+      "roi_pct": -6.04,
+      "ci95_pct": [
+        -13.06,
+        1.45
+      ],
+      "profit_usd_per_100_contracts": -1260.0,
+      "weeks": 30
+    },
+    "maker_no_model": {
+      "all": {
+        "n": 2628,
+        "won": 1314,
+        "roi_pct": 2.04,
+        "ci95_pct": [
+          2.04,
+          2.04
+        ],
+        "profit_usd_per_100_contracts": 2628.0,
+        "weeks": 31
+      },
+      "filled": {
+        "n": 727,
+        "won": 351,
+        "roi_pct": -3.64,
+        "ci95_pct": [
+          -11.02,
+          4.47
+        ],
+        "profit_usd_per_100_contracts": -1327.0,
+        "weeks": 30
+      },
+      "touched": {
+        "n": 1576,
+        "won": 779,
+        "roi_pct": 2.03,
+        "ci95_pct": [
+          -1.45,
+          5.32
+        ],
+        "profit_usd_per_100_contracts": 1553.0,
+        "weeks": 30
+      }
+    },
+    "maker_model_dislikes": {
+      "n": 329,
+      "won": 176,
+      "roi_pct": 1.35,
+      "ci95_pct": [
+        -8.98,
+        11.89
+      ],
+      "profit_usd_per_100_contracts": 234.0,
+      "weeks": 28
+    }
+  },
+  "NFL claude_v1": {
+    "same_picks_at_midpoint_no_fee": {
+      "n": 104,
+      "won": 41,
+      "roi_pct": 5.26,
+      "ci95_pct": [
+        -21.14,
+        29.17
+      ],
+      "profit_usd_per_100_contracts": 205.0,
+      "weeks": 25
+    },
+    "maker_no_model": {
+      "all": {
+        "n": 628,
+        "won": 314,
+        "roi_pct": 2.04,
+        "ci95_pct": [
+          2.04,
+          2.04
+        ],
+        "profit_usd_per_100_contracts": 628.0,
+        "weeks": 27
+      },
+      "filled": {
+        "n": 149,
+        "won": 69,
+        "roi_pct": -4.91,
+        "ci95_pct": [
+          -19.61,
+          9.01
+        ],
+        "profit_usd_per_100_contracts": -356.0,
+        "weeks": 25
+      },
+      "touched": {
+        "n": 203,
+        "won": 96,
+        "roi_pct": -3.93,
+        "ci95_pct": [
+          -13.44,
+          6.0
+        ],
+        "profit_usd_per_100_contracts": -393.0,
+        "weeks": 25
+      }
+    },
+    "maker_model_dislikes": {
+      "n": 67,
+      "won": 33,
+      "roi_pct": -13.21,
+      "ci95_pct": [
+        -29.97,
+        1.66
+      ],
+      "profit_usd_per_100_contracts": -502.0,
+      "weeks": 21
+    }
+  },
+  "NHL claude_v1": {
+    "same_picks_at_midpoint_no_fee": {
+      "n": 247,
+      "won": 125,
+      "roi_pct": 7.06,
+      "ci95_pct": [
+        -4.01,
+        18.76
+      ],
+      "profit_usd_per_100_contracts": 824.0,
+      "weeks": 29
+    },
+    "maker_no_model": {
+      "all": {
+        "n": 2426,
+        "won": 1213,
+        "roi_pct": 2.04,
+        "ci95_pct": [
+          2.04,
+          2.04
+        ],
+        "profit_usd_per_100_contracts": 2426.0,
+        "weeks": 29
+      },
+      "filled": {
+        "n": 433,
+        "won": 220,
+        "roi_pct": 2.17,
+        "ci95_pct": [
+          -6.63,
+          11.02
+        ],
+        "profit_usd_per_100_contracts": 468.0,
+        "weeks": 29
+      },
+      "touched": {
+        "n": 1376,
+        "won": 703,
+        "roi_pct": 1.87,
+        "ci95_pct": [
+          -1.56,
+          4.96
+        ],
+        "profit_usd_per_100_contracts": 1290.0,
+        "weeks": 29
+      }
+    },
+    "maker_model_dislikes": {
+      "n": 230,
+      "won": 118,
+      "roi_pct": 2.33,
+      "ci95_pct": [
+        -13.35,
+        16.25
+      ],
+      "profit_usd_per_100_contracts": 268.0,
+      "weeks": 29
+    }
+  },
+  "NHL claude_v2": {
+    "same_picks_at_midpoint_no_fee": {
+      "n": 84,
+      "won": 53,
+      "roi_pct": 34.49,
+      "ci95_pct": [
+        20.96,
+        48.35
+      ],
+      "profit_usd_per_100_contracts": 1359.0,
+      "weeks": 25
+    },
+    "maker_no_model": {
+      "all": {
+        "n": 2426,
+        "won": 1213,
+        "roi_pct": 2.04,
+        "ci95_pct": [
+          2.04,
+          2.04
+        ],
+        "profit_usd_per_100_contracts": 2426.0,
+        "weeks": 29
+      },
+      "filled": {
+        "n": 433,
+        "won": 220,
+        "roi_pct": 2.17,
+        "ci95_pct": [
+          -6.63,
+          11.02
+        ],
+        "profit_usd_per_100_contracts": 468.0,
+        "weeks": 29
+      },
+      "touched": {
+        "n": 1376,
+        "won": 703,
+        "roi_pct": 1.87,
+        "ci95_pct": [
+          -1.56,
+          4.96
+        ],
+        "profit_usd_per_100_contracts": 1290.0,
+        "weeks": 29
+      }
+    },
+    "maker_model_dislikes": {
+      "n": 195,
+      "won": 102,
+      "roi_pct": 3.94,
+      "ci95_pct": [
+        -11.71,
+        17.67
+      ],
+      "profit_usd_per_100_contracts": 386.0,
+      "weeks": 29
+    }
+  },
+  "NCAAB claude_v2": {
+    "same_picks_at_midpoint_no_fee": {
+      "n": 863,
+      "won": 417,
+      "roi_pct": -6.24,
+      "ci95_pct": [
+        -12.59,
+        -0.17
+      ],
+      "profit_usd_per_100_contracts": -2774.0,
+      "weeks": 24
+    },
+    "maker_no_model": {
+      "all": {
+        "n": 8534,
+        "won": 4267,
+        "roi_pct": 2.04,
+        "ci95_pct": [
+          2.04,
+          2.04
+        ],
+        "profit_usd_per_100_contracts": 8534.0,
+        "weeks": 26
+      },
+      "filled": {
+        "n": 2078,
+        "won": 1057,
+        "roi_pct": 2.62,
+        "ci95_pct": [
+          0.29,
+          4.83
+        ],
+        "profit_usd_per_100_contracts": 2695.0,
+        "weeks": 24
+      },
+      "touched": {
+        "n": 4546,
+        "won": 2241,
+        "roi_pct": 2.04,
+        "ci95_pct": [
+          0.52,
+          3.52
+        ],
+        "profit_usd_per_100_contracts": 4481.0,
+        "weeks": 26
+      }
+    },
+    "maker_model_dislikes": {
+      "n": 965,
+      "won": 453,
+      "roi_pct": 2.92,
+      "ci95_pct": [
+        -1.65,
+        8.62
+      ],
+      "profit_usd_per_100_contracts": 1283.0,
+      "weeks": 24
+    }
+  },
+  "NHL claude_v2 taker": {
+    "by_month": {
+      "2025-12": [
+        7,
+        30.6
+      ],
+      "2026-01": [
+        13,
+        37.8
+      ],
+      "2026-02": [
+        2,
+        86.4
+      ],
+      "2026-03": [
+        12,
+        31.3
+      ],
+      "2026-04": [
+        20,
+        26.0
+      ],
+      "2026-09": [
+        3,
+        -35.6
+      ],
+      "2026-10": [
+        12,
+        30.3
+      ],
+      "2026-11": [
+        11,
+        17.4
+      ],
+      "2026-12": [
+        4,
+        13.1
+      ]
+    },
+    "by_min_edge": {
+      "0.01": {
+        "n": 264,
+        "won": 133,
+        "roi_pct": 0.83,
+        "ci95_pct": [
+          -10.19,
+          11.7
+        ],
+        "profit_usd_per_100_contracts": 110.0,
+        "weeks": 27
+      },
+      "0.02": {
+        "n": 150,
+        "won": 78,
+        "roi_pct": 4.78,
+        "ci95_pct": [
+          -9.57,
+          16.73
+        ],
+        "profit_usd_per_100_contracts": 356.0,
+        "weeks": 27
+      },
+      "0.03": {
+        "n": 84,
+        "won": 53,
+        "roi_pct": 27.48,
+        "ci95_pct": [
+          14.7,
+          40.57
+        ],
+        "profit_usd_per_100_contracts": 1143.0,
+        "weeks": 25
+      },
+      "0.04": {
+        "n": 51,
+        "won": 34,
+        "roi_pct": 32.65,
+        "ci95_pct": [
+          10.13,
+          54.1
+        ],
+        "profit_usd_per_100_contracts": 837.0,
+        "weeks": 21
+      },
+      "0.05": {
+        "n": 37,
+        "won": 24,
+        "roi_pct": 35.4,
+        "ci95_pct": [
+          7.79,
+          69.29
+        ],
+        "profit_usd_per_100_contracts": 628.0,
+        "weeks": 14
+      }
+    },
+    "underdogs": {
+      "n": 51,
+      "won": 30,
+      "roi_pct": 33.83,
+      "ci95_pct": [
+        13.58,
+        52.03
+      ],
+      "profit_usd_per_100_contracts": 758.0,
+      "weeks": 21
+    },
+    "favourites": {
+      "n": 33,
+      "won": 23,
+      "roi_pct": 20.06,
+      "ci95_pct": [
+        -0.51,
+        43.81
+      ],
+      "profit_usd_per_100_contracts": 384.0,
+      "weeks": 18
+    }
+  },
+  "NHL claude_v2 without goalies": {
+    "games": 1213,
+    "log_loss": {
+      "model": 0.66305,
+      "polymarket": 0.6622
+    },
+    "model_minus_polymarket": {
+      "n": 1213,
+      "clusters": 29,
+      "delta": 0.000849,
+      "ci95": [
+        -0.002355,
+        0.003749
+      ],
+      "p_better": 0.2755
+    },
+    "taker_3c": {
+      "n": 85,
+      "won": 44,
+      "roi_pct": 4.33,
+      "ci95_pct": [
+        -15.05,
+        18.82
+      ],
+      "profit_usd_per_100_contracts": 183.0,
+      "weeks": 24
+    },
+    "taker_any_edge": {
+      "n": 434,
+      "won": 213,
+      "roi_pct": -1.81,
+      "ci95_pct": [
+        -9.39,
+        6.27
+      ],
+      "profit_usd_per_100_contracts": -393.0,
+      "weeks": 27
+    }
+  }
+}

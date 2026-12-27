@@ -1,6 +1,6 @@
 {
   "status": "IDLE_WAITING",
-  "last_heartbeat_utc": "2026-12-26T21:03:07Z",
+  "last_heartbeat_utc": "2026-12-27T01:05:15Z",
   "active_jobs": [],
   "last_results": {
     "health_report": "C:\\Users\\NickHempstead\\Downloads\\betting-analyst-starter\\betting-analyst-starter\\data\\reports\\daily_health_2026-12-14.json",
@@ -28,23 +28,23 @@
       "errors": []
     },
     "snapshot": {
-      "logged": {},
-      "errors": [
-        "snap_NFL: 403 Client Error: Forbidden for url: https://gateway.polymarket.us/v1/events?series_id=2&active=true&closed=false&limit=100&offset=0",
-        "snap_NBA: 403 Client Error: Forbidden for url: https://gateway.polymarket.us/v1/events?series_id=4&active=true&closed=false&limit=100&offset=0",
-        "snap_NHL: 403 Client Error: Forbidden for url: https://gateway.polymarket.us/v1/events?series_id=6&active=true&closed=false&limit=100&offset=0",
-        "snap_NCAAB: 403 Client Error: Forbidden for url: https://gateway.polymarket.us/v1/events?series_id=7&active=true&closed=false&limit=100&offset=0",
-        "snap_NFL_PROPS: 403 Client Error: Forbidden for url: https://gateway.polymarket.us/v1/events?series_id=2&active=true&closed=false&limit=100&offset=0"
-      ],
-      "book_edge_plays": 0,
+      "logged": {
+        "NFL": 0,
+        "NBA": 4,
+        "NHL": 6,
+        "NCAAB": 0,
+        "NFL_PROPS": 12
+      },
+      "errors": [],
+      "book_edge_plays": 27,
       "model_arena_added": {
         "ensemble_3llm": 0,
         "claude": 0,
         "openai": 0,
         "gemini": 0,
-        "incumbent": 0
+        "incumbent": 68
       },
-      "model_arena_consensus": 307
+      "model_arena_consensus": 290
     }
   },
   "last_morning_grade_date": "2026-12-26",

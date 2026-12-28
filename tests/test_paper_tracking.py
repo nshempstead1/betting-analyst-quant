@@ -613,9 +613,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
         )
 
         # Strictly 5 clean winning models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
-        for mv in ("ncaab_v8", "nba_v8", "nhl_v8", "nfl_v7", "ncaaf_v7"):
+        for mv in ("ncaab_v8", "nba_v9", "nhl_v9", "nfl_v7", "ncaaf_v7"):
             self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
-        for old_mv in ("nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
+        for old_mv in ("nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
             self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
 
         # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
@@ -812,10 +812,10 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(nba_meta["v8_nba_cache_status"], "ok")
             self.assertEqual(len(nba_fcs), 1)
-            self.assertEqual(nba_fcs[0]["model_version"], "nba_v8")
+            self.assertEqual(nba_fcs[0]["model_version"], "nba_v9")
             self.assertEqual({p["market_slug"] for p in nba_plays}, {"aec-nba-cle-bos-2026-12-28", "asc-nba-cle-bos-pos-3pt5"})
             for p in nba_plays:
-                self.assertEqual(p["model_version"], "nba_v8")
+                self.assertEqual(p["model_version"], "nba_v9")
                 self.assertGreaterEqual(p["edge"], 0.03)
 
             nhl_plays, nhl_fcs, nhl_meta = _collect_antigravity_v8_nhl(
@@ -824,10 +824,10 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(nhl_meta["v8_nhl_cache_status"], "ok")
             self.assertEqual(len(nhl_fcs), 1)
-            self.assertEqual(nhl_fcs[0]["model_version"], "nhl_v8")
+            self.assertEqual(nhl_fcs[0]["model_version"], "nhl_v9")
             self.assertEqual({p["market_slug"] for p in nhl_plays}, {"aec-nhl-tb-car-2026-12-28", "asc-nhl-tb-car-pos-1pt5"})
             for p in nhl_plays:
-                self.assertEqual(p["model_version"], "nhl_v8")
+                self.assertEqual(p["model_version"], "nhl_v9")
                 self.assertGreaterEqual(p["edge"], 0.03)
 
 

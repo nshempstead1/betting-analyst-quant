@@ -47,11 +47,11 @@
       "notes": "Frozen from 2025 DEV and blind-validated on 2026 (PM-US >=3% 0-fee +9.46% ROI, Kalshi 6h PM-fee +10.78% ROI). Enforces 20c-80c price bounds, >=1.5% net edge after taker fee, max 1 play per game/market."
     },
     {
-      "model_id": "antigravity:NBA:nba_v8",
+      "model_id": "antigravity:NBA:nba_v9",
       "agent": "antigravity",
       "sport": "NBA",
-      "model_version": "nba_v8",
-      "display_name": "NBA V8",
+      "model_version": "nba_v9",
+      "display_name": "NBA V9",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
       "family": "raw_warehouse_shrink50",
       "markets": ["SPREAD", "ML"],
@@ -65,11 +65,11 @@
       "notes": "Beat sportsbooks and Polymarket taker fees in BOTH 2025 and 2026 (DK 24h >=3%: +8.89% flat p=0.042 / +11.01% tier p=0.021; FD 24h >=3%: +9.97% flat / +11.74% tier p=0.020; DK PMFee >=3%: +7.85% flat / +14.06% tier; Real 2026 Kalshi PMFee: +6.86%). Spreads + ML only; Totals excluded."
     },
     {
-      "model_id": "antigravity:NHL:nhl_v8",
+      "model_id": "antigravity:NHL:nhl_v9",
       "agent": "antigravity",
       "sport": "NHL",
-      "model_version": "nhl_v8",
-      "display_name": "NHL V8",
+      "model_version": "nhl_v9",
+      "display_name": "NHL V9",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
       "family": "raw_warehouse_shrink25",
       "markets": ["SPREAD", "ML"],

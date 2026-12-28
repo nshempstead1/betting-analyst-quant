@@ -2035,15 +2035,15 @@ def collect_claude_live_records(
 _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 
-_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v8", "nba_v8", "nhl_v8", "nfl_v7", "ncaaf_v7"})
+_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v8", "nba_v9", "nhl_v9", "nfl_v7", "ncaaf_v7"})
 
 
 def classify_qualification_tier(provider: Optional[str], model_version: Optional[str]) -> str:
     """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
 
     Only the 5 active historically validated winning models (strictly 1 per sport: `ncaab_v8`,
-    `nba_v8`, `nhl_v8`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
-    All retired older versions remain preserved immutably under LEGACY_PRESERVED (Earlier versions).
+    `nba_v9`, `nhl_v9`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
+    All retired older versions (including Dec 22 legacy `nba_v8` / `nhl_v8`) remain preserved immutably under LEGACY_PRESERVED.
     """
     global _QUAL_TIER_ROLE_CACHE
     mv = str(model_version or "").strip()
@@ -2068,7 +2068,7 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
     if role == "LEGACY_ARCHIVE":
         return "LEGACY_PRESERVED"
     if (
-        mvl in ("nba_v7", "nhl_v7")
+        mvl in ("nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
         or mvl.startswith("ag_v8_")
         or mvl.startswith("ag_v7_")
         or mvl.startswith("ag_v6_")
@@ -3847,7 +3847,7 @@ def _collect_antigravity_v8_nba(
     Strict live gates: Spread & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
     max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
     """
-    mv = "nba_v8"
+    mv = "nba_v9"
     meta: Dict[str, Any] = {"v8_nba_forecasts": 0, "v8_nba_matched_markets": 0, "v8_nba_issued_candidates": 0, "v8_nba_cache_status": "missing"}
     cache_path = prod_data_dir / "cache" / "nba_v8_predictions.json"
     if not cache_path.exists():
@@ -4105,7 +4105,7 @@ def _collect_antigravity_v8_nhl(
     Strict live gates: Spread (Puckline) & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
     max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
     """
-    mv = "nhl_v8"
+    mv = "nhl_v9"
     meta: Dict[str, Any] = {"v8_nhl_forecasts": 0, "v8_nhl_matched_markets": 0, "v8_nhl_issued_candidates": 0, "v8_nhl_cache_status": "missing"}
     cache_path = prod_data_dir / "cache" / "nhl_v8_predictions.json"
     if not cache_path.exists():
@@ -4879,9 +4879,11 @@ def compute_paper_scoreboard(
             note = "ACTIVE" if active else "UNAVAILABLE (no live writer configured yet)"
             if prov in ("claude", "codex") and active:
                 note = "RETIRED (Historical records preserved in Earlier versions)"
-            elif prov == "antigravity" and f"{sp.lower()}_v8" in vers:
+            elif prov == "antigravity" and f"{sp.lower()}_v9" in vers:
+                note = f"ACTIVE ({sp} V9 — Historically Validated Winning Model)"
+            elif prov == "antigravity" and f"{sp.lower()}_v8" in vers and f"{sp.lower()}_v8" in _ACTIVE_WINNING_MODEL_VERSIONS:
                 note = f"ACTIVE ({sp} V8 — Historically Validated Winning Model)"
-            elif prov == "antigravity" and f"{sp.lower()}_v7" in vers:
+            elif prov == "antigravity" and f"{sp.lower()}_v7" in vers and f"{sp.lower()}_v7" in _ACTIVE_WINNING_MODEL_VERSIONS:
                 note = f"ACTIVE ({sp} V7 — Historically Validated Winning Model)"
             elif prov == "antigravity" and active:
                 note = "RETIRED (Historical records preserved in Earlier versions)"

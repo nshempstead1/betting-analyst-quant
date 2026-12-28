@@ -35,7 +35,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v17", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v18", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly(self) -> None:
@@ -201,9 +201,9 @@ class TestSingleModelDashboard(unittest.TestCase):
                 self.assertNotIn(k, nba_ml_probs)
                 self.assertNotIn(k, nba_tot_probs)
 
-            # NHL inside <=6h window: ML populated, puckline withheld (ML-only <=6h)
+            # NHL is consistently ML-only across all timeframes
             self.assertEqual(nhl_g["model_version"], "nhl_v11")
-            self.assertIn("ML-only", nhl_g["context"])
+            self.assertIn("ML only", nhl_g["context"])
             self.assertIn("winning", nhl_g["markets"][0]["probabilities"])
             self.assertEqual(nhl_g["markets"][1]["probabilities"], {})
 

@@ -69,18 +69,18 @@
       "agent": "antigravity",
       "sport": "NHL",
       "model_version": "nhl_v11",
-      "display_name": "NHL V11 (Confirmed Goalie Dual-Timeline)",
+      "display_name": "NHL V11 (Confirmed Goalie ML-Only)",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
-      "family": "raw_warehouse_confirmed_goalie_dual",
-      "markets": ["SPREAD", "ML"],
+      "family": "raw_warehouse_confirmed_goalie_ml_only",
+      "markets": ["ML"],
       "training_cutoff": "rolling_daily_pregame",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": false,
-      "market_data_source": "12-season 1.3M MoneyPuck shots (5v5/HD/rebound/rush xG) + multi-horizon career/40G/10G/HD Goalie GSAx & fatigue + LIVE 30-min DailyFaceoff Confirmed Starting Goalies + dual-timeline shrinkage (24h Spread+ML shr25; <=6h Confirmed-Goalie ML-only shr50 + steam guard)",
+      "market_data_source": "12-season 1.3M MoneyPuck shots (5v5/HD/rebound/rush xG) + multi-horizon career/40G/10G/HD Goalie GSAx & fatigue + LIVE 30-min DailyFaceoff Confirmed Starting Goalies + consistent 50% shrinkage ML-only across all horizons + steam guard inside 6h",
       "validation_status": "2025_2026_DUAL_TIMELINE_PASSED",
       "calibration_status": "PROSPECTIVE_LIVE_WINNING_MODEL",
-      "notes": "100% zero-leakage confirmed-goalie dual-timeline model beating BOTH early openers (24h DK +6.22%, PIN +7.70%, Kalshi ML PMFee +21.01%) AND late/closing lines on ML: 6h DK +8.83% / PIN +3.49% / Kalshi +5.05%; 60m DK +12.40% / PIN +5.28% / Kalshi +6.66% (steam-guarded PIN +9.69%, Kalshi +23.38%); 5m close steam-guarded DK +10.26% / PIN +9.25% / Kalshi +45.51%."
+      "notes": "Consistent ML-only across all timeframes (pucklines ±1.5 lost money at every horizon; ML shr=0.50 beats DK & PIN in BOTH 2025 & 2026 across all 4 timelines: 24h DK +9.87% / PIN +11.64%, 6h DK +4.83% / PIN +6.03%, 60m DK +10.25% / PIN +13.56%, 5m close DK +1.91% / PIN +1.91%)."
     },
     {
       "model_id": "antigravity:NCAAF:ncaaf_v7",

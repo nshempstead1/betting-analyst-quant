@@ -101,8 +101,7 @@ def _format_nhl_context(g: Dict[str, Any], is_late: bool) -> str:
         parts.append(f"Goalies: {a_lbl} @ {h_lbl}")
     else:
         parts.append("Goalies pending")
-    if is_late:
-        parts.append("ML-only ≤6h")
+    parts.append("ML only")
     return " · ".join(parts)
 
 
@@ -333,29 +332,10 @@ def build_winning_games_board(
                                 p_yes = raw_ov
                 elif sport == "NHL":
                     v8_ml = _float_or_none(matched.get("v8_ml_prob"))
-                    v8_margin = _float_or_none(matched.get("v8_margin")) or 0.0
-                    v8_sigma = _float_or_none(matched.get("v8_sigma_m")) or 2.47
-                    v8_pl_m15 = _float_or_none(matched.get("v8_pl_h_m15"))
-                    v8_pl_p15 = _float_or_none(matched.get("v8_pl_h_p15"))
-                    shr_w = 0.50 if is_late_6h else 0.25
                     if mtype == "ML" and v8_ml is not None and 0.0 < v8_ml < 1.0:
                         p_yes_raw = 1.0 - v8_ml
                         if p_mkt_no is not None:
-                            p_no = _v8_sigmoid((1.0 - shr_w) * _v8_logit(v8_ml) + shr_w * _v8_logit(p_mkt_no))
-                            p_yes = 1.0 - max(0.02, min(0.98, p_no))
-                        else:
-                            p_yes = p_yes_raw
-                    elif mtype == "SPREAD" and line is not None and not is_late_6h:
-                        home_spread = -float(line)
-                        if abs(home_spread - (-1.5)) < 0.05 and v8_pl_m15 is not None:
-                            raw_no = v8_pl_m15
-                        elif abs(home_spread - 1.5) < 0.05 and v8_pl_p15 is not None:
-                            raw_no = v8_pl_p15
-                        else:
-                            raw_no = _norm_cdf((v8_margin + home_spread) / max(v8_sigma, 2.0))
-                        p_yes_raw = 1.0 - raw_no
-                        if p_mkt_no is not None:
-                            p_no = _v8_sigmoid((1.0 - shr_w) * _v8_logit(raw_no) + shr_w * _v8_logit(p_mkt_no))
+                            p_no = _v8_sigmoid(0.50 * _v8_logit(v8_ml) + 0.50 * _v8_logit(p_mkt_no))
                             p_yes = 1.0 - max(0.02, min(0.98, p_no))
                         else:
                             p_yes = p_yes_raw

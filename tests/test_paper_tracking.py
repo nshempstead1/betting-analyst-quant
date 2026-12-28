@@ -835,13 +835,12 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             self.assertEqual(nhl_meta["v8_nhl_cache_status"], "ok")
             self.assertEqual(len(nhl_fcs), 1)
             self.assertEqual(nhl_fcs[0]["model_version"], "nhl_v11")
-            # At >6h (early window), NHL V11 allows both ML and Puckline Spread
-            self.assertEqual({p["market_slug"] for p in nhl_plays}, {"aec-nhl-tb-car-2026-12-28", "asc-nhl-tb-car-pos-1pt5"})
+            # NHL V11 is consistently ML-only across all horizons (excludes pucklines & totals both early and late)
+            self.assertEqual({p["market_slug"] for p in nhl_plays}, {"aec-nhl-tb-car-2026-12-28"})
             for p in nhl_plays:
                 self.assertEqual(p["model_version"], "nhl_v11")
-                self.assertGreaterEqual(p["edge"], 0.03)
+                self.assertGreaterEqual(p["edge"], 0.025)
 
-            # At <=6h (late window), NHL V11 enforces ML-only (drops high-vig late puckline)
             late_now = "2026-12-28T23:00:00Z"  # 2h before 2026-12-29T01:00:00Z start
             nhl_late_plays, _, _ = _collect_antigravity_v8_nhl(
                 prod_data_dir=prod, arena_items=arena_items, gen_utc=late_now, now_str=late_now,

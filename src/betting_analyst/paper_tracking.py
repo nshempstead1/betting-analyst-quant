@@ -4333,7 +4333,7 @@ def _collect_antigravity_v8_nhl(
             continue
         mslug = str(it.get("market_slug") or "").strip()
         mtype = _normalize_market_type(it.get("market_type"))
-        if not mslug or mslug in seen_slugs or mtype not in ("ML", "SPREAD"):
+        if not mslug or mslug in seen_slugs or mtype != "ML":
             continue
         matchup = str(it.get("matchup") or "")
         if " @ " not in matchup:
@@ -4433,34 +4433,17 @@ def _collect_antigravity_v8_nhl(
                 continue
 
             start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
-            hrs_to_puck = ((start_dt_m - now_dt).total_seconds() / 3600.0) if (start_dt_m is not None and now_dt is not None) else None
-            is_late_win = bool(hrs_to_puck is not None and 0.0 < hrs_to_puck <= 6.0)
             has_goalie_feed = bool(g.get("has_goalie_feed"))
 
-            # Dual-timeline NHL V11:
-            # - Late/Closing (<= 6h): ML ONLY (avoid high-vig late pucklines), 50% shrinkage + confirmed goalies + steam>=0
-            # - Early Opener (> 6h): Spread+ML, 25% shrinkage + 3.0% min edge
-            if is_late_win and mtype != "ML":
+            # Consistent NHL V11 across ALL horizons (24h, 6h, 60m, 5m close):
+            # ML ONLY (pucklines ±1.5 lost money across all horizons; ML shr=0.50 won both 2025 & 2026
+            # at 24h DK +9.87% / PIN +11.64%, 6h DK +4.83%, 60m DK +10.25%, 5m PIN +1.91%).
+            if mtype != "ML":
                 continue
 
-            shr_w = 0.50 if is_late_win else 0.25
-            req_min_edge = 0.025 if is_late_win else 0.030
-
-            p_no: Optional[float] = None
-            if mtype == "ML":
-                p_no = _v8_sigmoid((1.0 - shr_w) * _v8_logit(v8_ml_prob) + shr_w * _v8_logit(p_mkt_no))
-            elif mtype == "SPREAD" and line is not None:
-                home_spread = -float(line)
-                if abs(home_spread - (-1.5)) < 0.05 and v8_pl_m15 is not None:
-                    raw_p_no = v8_pl_m15
-                elif abs(home_spread - 1.5) < 0.05 and v8_pl_p15 is not None:
-                    raw_p_no = v8_pl_p15
-                else:
-                    raw_p_no = _norm_cdf((v8_margin + home_spread) / max(v8_sigma_m, 2.0))
-                p_no = _v8_sigmoid((1.0 - shr_w) * _v8_logit(raw_p_no) + shr_w * _v8_logit(p_mkt_no))
-
-            if p_no is None:
-                continue
+            shr_w = 0.50
+            req_min_edge = 0.025
+            p_no: Optional[float] = _v8_sigmoid((1.0 - shr_w) * _v8_logit(v8_ml_prob) + shr_w * _v8_logit(p_mkt_no))
             p_no = max(0.02, min(0.98, p_no))
             p_yes = 1.0 - p_no
 

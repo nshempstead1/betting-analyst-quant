@@ -43,29 +43,25 @@ class TestDashboardIntegrity01(unittest.TestCase):
         keys = {(m["agent"], m["sport"]) for m in primaries}
         self.assertEqual(len(keys), 15)
 
-        # Promoted PROSPECTIVE_EXPERIMENTAL challengers (Claude v3.2 + Antigravity V6 + Antigravity V7 Sharp Power)
+        # Active winning PROSPECTIVE_EXPERIMENTAL models ONLY (Antigravity V8 NCAAB + 5x Antigravity V7 Sharp Power)
         exp_models = [m for m in models if m["model_role"] == "PROSPECTIVE_EXPERIMENTAL"]
-        self.assertEqual(len(exp_models), 14, "Expected 3 Claude v3.2 + 6 Antigravity V6 + 5 Antigravity V7 PROSPECTIVE_EXPERIMENTAL models")
+        self.assertEqual(len(exp_models), 6, "Expected 1 Antigravity V8 NCAAB + 5 Antigravity V7 Sharp Power active winning models")
         exp_versions = {(m["agent"], m["sport"], m["model_version"]) for m in exp_models}
-        self.assertTrue(
+        self.assertEqual(
+            exp_versions,
             {
-                ("claude", "NCAAB", "ncaab_roster_v3.2"),
-                ("claude", "NCAAB", "ncaab_kenpom_v3.2"),
-                ("claude", "NHL", "nhl_players_v3.2"),
-                ("antigravity", "NCAAB", "ag_v6_fundamental_v6.0"),
-                ("antigravity", "NCAAB", "ag_v6_enhanced_v6.0"),
-                ("antigravity", "NHL", "ag_v6_fundamental_v6.0"),
-                ("antigravity", "NBA", "ag_v6_fundamental_v6.0"),
-                ("antigravity", "NFL", "ag_v6_fundamental_v6.0"),
-                ("antigravity", "NCAAF", "ag_v6_fundamental_v6.0"),
+                ("antigravity", "NCAAB", "ag_v8_ncaab"),
                 ("antigravity", "NFL", "ag_v7_sharp_power"),
                 ("antigravity", "NBA", "ag_v7_sharp_power"),
                 ("antigravity", "NHL", "ag_v7_sharp_power"),
                 ("antigravity", "NCAAB", "ag_v7_sharp_power"),
                 ("antigravity", "NCAAF", "ag_v7_sharp_power"),
-            }.issubset(exp_versions)
+            },
         )
-        # Codex U03 remains ready in RESEARCH_OFFLINE pending live runner submission
+        # Older unproven/losing models must be cleanly retired to LEGACY_ARCHIVE (not active on live board)
+        retired_versions = {m["model_version"] for m in models if m["model_role"] == "LEGACY_ARCHIVE"}
+        self.assertTrue({"ag_v6_fundamental_v6.0", "ag_v6_enhanced_v6.0", "ncaab_roster_v3.2", "nhl_players_v3.2"}.issubset(retired_versions))
+        # Codex U03 remains offline in RESEARCH_OFFLINE
         offline_versions = {m["model_version"] for m in models if m["model_role"] == "RESEARCH_OFFLINE"}
         self.assertIn("codex_U03", offline_versions)
 
@@ -280,7 +276,7 @@ class TestDashboardIntegrity01(unittest.TestCase):
                 scoreboard={},
             )
             self.assertEqual(reg["summary"]["primary_active_count"], 15)
-            self.assertEqual(reg["summary"]["prospective_experimental_count"], 14)
+            self.assertEqual(reg["summary"]["prospective_experimental_count"], 6)
             self.assertEqual(reg["summary"]["unavailable_count"], 1)
             self.assertEqual(reg["summary"]["research_offline_count"], 3)
 
@@ -291,11 +287,11 @@ class TestDashboardIntegrity01(unittest.TestCase):
             self.skipTest("_compute_unique_consensus_record not present in this checkout")
 
         # 3 Antigravity variants (1 PRIMARY + 2 SECONDARY/LEGACY) + 2 Codex variants (1 PRIMARY + 1 SECONDARY)
-        # + 1 PROSPECTIVE_EXPERIMENTAL (ag_v6_fundamental_v6.0) on the exact same NFL ML market
+        # + 1 PROSPECTIVE_EXPERIMENTAL (ag_v7_sharp_power) on the exact same NFL ML market
         # MUST yield strictly ONE unique 2-agent consensus decision (experimental excluded!).
         rows = [
             {"provider": "antigravity", "sport": "NFL", "model_version": "ag_v4_1_enhanced_v4.1", "market_slug": "aec-nfl-test", "line": None, "side": "YES", "pregame_valid": True, "issue_utc": "2026-12-24T12:00:00Z", "displayed_price": 0.50, "current_status": "WON", "units_pnl": 1.0, "paper_stake": 10.0, "paper_pnl": 10.0, "flags": []},
-            {"provider": "antigravity", "sport": "NFL", "model_version": "ag_v6_fundamental_v6.0", "market_slug": "aec-nfl-test", "line": None, "side": "NO", "pregame_valid": True, "issue_utc": "2026-12-24T12:00:30Z", "displayed_price": 0.50, "current_status": "LOST", "units_pnl": -1.0, "paper_stake": 10.0, "paper_pnl": -10.0, "flags": []},
+            {"provider": "antigravity", "sport": "NFL", "model_version": "ag_v7_sharp_power", "market_slug": "aec-nfl-test", "line": None, "side": "NO", "pregame_valid": True, "issue_utc": "2026-12-24T12:00:30Z", "displayed_price": 0.50, "current_status": "LOST", "units_pnl": -1.0, "paper_stake": 10.0, "paper_pnl": -10.0, "flags": []},
             {"provider": "antigravity", "sport": "NFL", "model_version": "ag_v4_1_fundamental_v4.1", "market_slug": "aec-nfl-test", "line": None, "side": "YES", "pregame_valid": True, "issue_utc": "2026-12-24T12:01:00Z", "displayed_price": 0.50, "current_status": "WON", "units_pnl": 1.0, "paper_stake": 10.0, "paper_pnl": 10.0, "flags": []},
             {"provider": "antigravity", "sport": "NFL", "model_version": "nfl_v6", "market_slug": "aec-nfl-test", "line": None, "side": "YES", "pregame_valid": True, "issue_utc": "2026-12-24T12:02:00Z", "displayed_price": 0.50, "current_status": "WON", "units_pnl": 1.0, "paper_stake": 10.0, "paper_pnl": 10.0, "flags": []},
             {"provider": "codex", "sport": "NFL", "model_version": "codex_nfl_fundamental_U02_1", "market_slug": "aec-nfl-test", "line": None, "side": "YES", "pregame_valid": True, "issue_utc": "2026-12-24T12:05:00Z", "displayed_price": 0.52, "current_status": "WON", "units_pnl": 0.923, "paper_stake": 10.0, "paper_pnl": 9.23, "flags": []},
@@ -310,12 +306,14 @@ class TestDashboardIntegrity01(unittest.TestCase):
     def test_prospective_experimental_tier_separation(self) -> None:
         from betting_analyst.paper_tracking import classify_qualification_tier
 
-        self.assertEqual(classify_qualification_tier("claude", "ncaab_roster_v3.2"), "PROSPECTIVE_EXPERIMENTAL")
-        self.assertEqual(classify_qualification_tier("claude", "ncaab_kenpom_v3.2"), "PROSPECTIVE_EXPERIMENTAL")
-        self.assertEqual(classify_qualification_tier("claude", "nhl_players_v3.2"), "PROSPECTIVE_EXPERIMENTAL")
-        self.assertEqual(classify_qualification_tier("antigravity", "ag_v6_fundamental_v6.0"), "PROSPECTIVE_EXPERIMENTAL")
-        self.assertEqual(classify_qualification_tier("antigravity", "ag_v6_enhanced_v6.0"), "PROSPECTIVE_EXPERIMENTAL")
-        self.assertEqual(classify_qualification_tier("codex", "codex_nba_U03_1"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "ag_v8_ncaab"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "ag_v7_sharp_power"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("claude", "ncaab_roster_v3.2"), "LEGACY_PRESERVED")
+        self.assertEqual(classify_qualification_tier("claude", "ncaab_kenpom_v3.2"), "LEGACY_PRESERVED")
+        self.assertEqual(classify_qualification_tier("claude", "nhl_players_v3.2"), "LEGACY_PRESERVED")
+        self.assertEqual(classify_qualification_tier("antigravity", "ag_v6_fundamental_v6.0"), "LEGACY_PRESERVED")
+        self.assertEqual(classify_qualification_tier("antigravity", "ag_v6_enhanced_v6.0"), "LEGACY_PRESERVED")
+        self.assertEqual(classify_qualification_tier("codex", "codex_nba_U03_1"), "LEGACY_PRESERVED")
         self.assertEqual(classify_qualification_tier("antigravity", "ag_v4_1_enhanced_v4.1"), "QUALIFIED_OFFICIAL")
         self.assertEqual(classify_qualification_tier("claude", "ncaab_fundamental_v3.1"), "QUALIFIED_OFFICIAL")
         self.assertEqual(classify_qualification_tier("codex", "codex_nhl_U02_1"), "QUALIFIED_OFFICIAL")

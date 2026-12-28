@@ -1,11 +1,13 @@
 {
   "schema_version": "2.0",
-  "description": "Single-source-of-truth declarative model registry shared by Official Plays, Model Records, and 1-Agent-1-Vote Consensus. Adding future Antigravity V6, Claude v3.2, or Codex U03 models requires only registering an entry here—zero dashboard code changes.",
+  "description": "Single-source-of-truth declarative model registry shared by Official Plays, Model Records, and 1-Agent-1-Vote Consensus. Adding future Antigravity V6, Claude v3.2, or Codex U03 models requires only registering an entry here\u2014zero dashboard code changes.",
   "tracking_start_utc": "2026-12-22T20:22:33Z",
   "tracking_start_label": "Dec 22, 2026",
   "vote_policy": {
     "one_agent_one_vote": true,
-    "eligible_vote_roles": ["PRIMARY_ACTIVE"],
+    "eligible_vote_roles": [
+      "PRIMARY_ACTIVE"
+    ],
     "allow_legacy_fallback": false,
     "description": "Strictly one PRIMARY_ACTIVE model per (agent, sport) casts a vote per (event, market, exact line, side, horizon). SECONDARY_VARIANT and LEGACY_ARCHIVE models never vote or inflate consensus counts."
   },
@@ -14,7 +16,7 @@
     "official_api_gross_rate": 0.0695,
     "mobile_app_small_account_rate": 0.11,
     "maker_passive_fee_rate": 0.0,
-    "promo_api_rebate_pct": 0.70,
+    "promo_api_rebate_pct": 0.7,
     "promo_api_rebate_expires_utc": "2026-12-31T23:59:59Z",
     "promo_api_rebate_eligible_execution": "API taker fills only (NOT mobile app, NOT passive maker bids). Excluded from default Net EV.",
     "default_slippage_stress_cents": 1.0
@@ -28,7 +30,11 @@
       "display_name": "Antigravity V4.1 Enhanced (NFL)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "enhanced",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -46,7 +52,11 @@
       "display_name": "Antigravity V4.1 Fundamental (NBA)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -64,7 +74,11 @@
       "display_name": "Antigravity V4.1 Fundamental (NHL)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -82,7 +96,11 @@
       "display_name": "Antigravity V4.1 Enhanced + KenPom PIT (NCAAB)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "enhanced",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
@@ -100,7 +118,11 @@
       "display_name": "Antigravity V4.1 Fundamental (NCAAF)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -110,7 +132,6 @@
       "calibration_status": "WALK_FORWARD_PROSPECTIVE_MONITORING",
       "notes": "Raw-warehouse CFBD PBP/drives/rosters; primary NCAAF vote."
     },
-
     {
       "model_id": "claude:NFL:nfl_fundamental_v3.1",
       "agent": "claude",
@@ -119,7 +140,11 @@
       "display_name": "Claude v3.1 Fundamental (NFL)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -137,7 +162,11 @@
       "display_name": "Claude v3.1 Player-Impact (NBA)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -155,7 +184,11 @@
       "display_name": "Claude v3.0 Fundamental (NHL)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -173,7 +206,11 @@
       "display_name": "Claude v3.1 Player-Impact (NHL)",
       "model_role": "UNAVAILABLE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -182,7 +219,7 @@
       "validation_status": "UNAVAILABLE",
       "calibration_status": "BLOCKED",
       "unavailable_reason": "Runtime KeyError: '_warehouse_games' in Claude NHL v3.1 runner (active rebuild in Claude workspace).",
-      "notes": "Explicitly marked UNAVAILABLE—no silent fallback to legacy claude_v1."
+      "notes": "Explicitly marked UNAVAILABLE\u2014no silent fallback to legacy claude_v1."
     },
     {
       "model_id": "claude:NCAAB:ncaab_fundamental_v3.1",
@@ -192,7 +229,11 @@
       "display_name": "Claude v3.1 Fundamental (NCAAB)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -210,7 +251,11 @@
       "display_name": "Claude v3.1 Fundamental (NCAAF)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -220,7 +265,6 @@
       "calibration_status": "PROSPECTIVE_MONITORING",
       "notes": "Claude independent raw-warehouse NCAAF fundamental model; primary NCAAF vote."
     },
-
     {
       "model_id": "codex:NFL:codex_nfl_fundamental_U02_1",
       "agent": "codex",
@@ -229,7 +273,9 @@
       "display_name": "Codex U02.1 Fundamental (NFL)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -247,7 +293,9 @@
       "display_name": "Codex U02.1 Fundamental (NBA)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -265,7 +313,9 @@
       "display_name": "Codex U02.1 Fundamental (NHL)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -283,7 +333,9 @@
       "display_name": "Codex U02.1 Fundamental (NCAAB)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -301,7 +353,9 @@
       "display_name": "Codex U02.1 Fundamental (NCAAF)",
       "model_role": "PRIMARY_ACTIVE",
       "family": "fundamental",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -311,7 +365,6 @@
       "calibration_status": "PROSPECTIVE_MONITORING",
       "notes": "Codex independent U02.1 NCAAF fundamental model; primary NCAAF vote."
     },
-
     {
       "model_id": "antigravity:NFL:ag_v4_1_fundamental_v4.1",
       "agent": "antigravity",
@@ -320,7 +373,11 @@
       "display_name": "Antigravity V4.1 Fundamental Variant (NFL)",
       "model_role": "SECONDARY_VARIANT",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -338,7 +395,11 @@
       "display_name": "Antigravity V4.1 Market-Residual Variant (NBA)",
       "model_role": "SECONDARY_VARIANT",
       "family": "market_informed",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -356,7 +417,11 @@
       "display_name": "Antigravity V4.1 Fundamental Variant (NCAAB)",
       "model_role": "SECONDARY_VARIANT",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -374,7 +439,9 @@
       "display_name": "Codex U02.1 Enhanced Variant (NFL)",
       "model_role": "SECONDARY_VARIANT",
       "family": "enhanced",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -392,7 +459,9 @@
       "display_name": "Codex U02.1 Market-Informed Variant (NFL)",
       "model_role": "SECONDARY_VARIANT",
       "family": "market_informed",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -410,7 +479,9 @@
       "display_name": "Codex U02.1 Enhanced Variant (NBA)",
       "model_role": "SECONDARY_VARIANT",
       "family": "enhanced",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -428,7 +499,9 @@
       "display_name": "Codex U02.1 Market-Informed Variant (NBA)",
       "model_role": "SECONDARY_VARIANT",
       "family": "market_informed",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -446,7 +519,9 @@
       "display_name": "Codex U02.1 Enhanced Variant (NHL)",
       "model_role": "SECONDARY_VARIANT",
       "family": "enhanced",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -464,7 +539,9 @@
       "display_name": "Codex U02.1 Market-Informed Variant (NHL)",
       "model_role": "SECONDARY_VARIANT",
       "family": "market_informed",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -482,7 +559,9 @@
       "display_name": "Codex U02.1 Enhanced Variant (NCAAB)",
       "model_role": "SECONDARY_VARIANT",
       "family": "enhanced",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
@@ -500,7 +579,9 @@
       "display_name": "Codex U02.1 Market-Informed Variant (NCAAB)",
       "model_role": "SECONDARY_VARIANT",
       "family": "market_informed",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
@@ -518,7 +599,9 @@
       "display_name": "Codex U02.1 Enhanced Variant (NCAAF)",
       "model_role": "SECONDARY_VARIANT",
       "family": "enhanced",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -536,7 +619,9 @@
       "display_name": "Codex U02.1 Market-Informed Variant (NCAAF)",
       "model_role": "SECONDARY_VARIANT",
       "family": "market_informed",
-      "markets": ["ML"],
+      "markets": [
+        "ML"
+      ],
       "training_cutoff": "2024-12-31",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
@@ -546,24 +631,27 @@
       "calibration_status": "PROSPECTIVE_MONITORING",
       "notes": "Secondary Codex variant; excluded from consensus voting."
     },
-
     {
       "model_id": "claude:NCAAB:ncaab_roster_v3.2",
       "agent": "claude",
       "sport": "NCAAB",
       "model_version": "ncaab_roster_v3.2",
       "display_name": "Claude v3.2 Roster-Matchup Fundamental (NCAAB)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-23",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO (evaluated pregame; fundamental roster+matchup model)",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "Registered via REGISTRATION_REQUEST_v3.2.json (sha256 ef06f30d...86c7). Tracked separately from qualified official plays; preserves v3.1 baseline."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
     {
       "model_id": "claude:NCAAB:ncaab_kenpom_v3.2",
@@ -571,17 +659,21 @@
       "sport": "NCAAB",
       "model_version": "ncaab_kenpom_v3.2",
       "display_name": "Claude v3.2 Enhanced + KenPom PIT (NCAAB)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "enhanced",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-23",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO + Official KenPom PIT prior-day archive (<=7d staleness guard)",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "Registered via REGISTRATION_REQUEST_v3.2.json (sha256 2a9d9563...614f). Tracked separately from qualified official plays; preserves v3.1 baseline."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
     {
       "model_id": "claude:NHL:nhl_players_v3.2",
@@ -589,36 +681,43 @@
       "sport": "NHL",
       "model_version": "nhl_players_v3.2",
       "display_name": "Claude v3.2 Player-Stint Fundamental (NHL)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-22",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO (warehouse shifts + player stints; no API backfill)",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "Registered via REGISTRATION_REQUEST_v3.2.json (sha256 932ae5d3...704f). Resolves v3.1 KeyError; tracked separately from v3.0 primary."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
-
     {
       "model_id": "antigravity:NFL:ag_v6_fundamental_v6.0",
       "agent": "antigravity",
       "sport": "NFL",
       "model_version": "ag_v6_fundamental_v6.0",
       "display_name": "Antigravity V6.0 Fundamental (NFL)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-21",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO (raw warehouse + V6 fatigue/SOS/matchup stack)",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "OS-isolated antigravity-research V6 runner. Tracked separately from V4.1 qualified official plays."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
     {
       "model_id": "antigravity:NBA:ag_v6_fundamental_v6.0",
@@ -626,17 +725,21 @@
       "sport": "NBA",
       "model_version": "ag_v6_fundamental_v6.0",
       "display_name": "Antigravity V6.0 Fundamental (NBA)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-21",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO (raw warehouse + player box + V6 schedule/SOS stack)",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "OS-isolated antigravity-research V6 runner. Tracked separately from V4.1 qualified official plays."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
     {
       "model_id": "antigravity:NHL:ag_v6_fundamental_v6.0",
@@ -644,17 +747,21 @@
       "sport": "NHL",
       "model_version": "ag_v6_fundamental_v6.0",
       "display_name": "Antigravity V6.0 Fundamental (NHL)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-21",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO (MoneyPuck + NHL PBP + V6 density/SOS stack)",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "OS-isolated antigravity-research V6 runner. Tracked separately from V4.1 qualified official plays."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
     {
       "model_id": "antigravity:NCAAB:ag_v6_fundamental_v6.0",
@@ -662,17 +769,21 @@
       "sport": "NCAAB",
       "model_version": "ag_v6_fundamental_v6.0",
       "display_name": "Antigravity V6.0 Fundamental (NCAAB)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-21",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO (raw-only NCAAB V6 baseline without KenPom)",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "OS-isolated antigravity-research V6 raw-only baseline. Tracked separately from V4.1 & V6 KenPom enhanced."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
     {
       "model_id": "antigravity:NCAAB:ag_v6_enhanced_v6.0",
@@ -680,17 +791,21 @@
       "sport": "NCAAB",
       "model_version": "ag_v6_enhanced_v6.0",
       "display_name": "Antigravity V6.0 Enhanced + KenPom PIT (NCAAB)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "enhanced",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-21",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO + Official KenPom PIT prior-day archive",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "OS-isolated antigravity-research V6 + Official KenPom PIT. Tracked separately from V4.1 qualified official plays."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
     {
       "model_id": "antigravity:NCAAF:ag_v6_fundamental_v6.0",
@@ -698,19 +813,22 @@
       "sport": "NCAAF",
       "model_version": "ag_v6_fundamental_v6.0",
       "display_name": "Antigravity V6.0 Fundamental (NCAAF)",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "model_role": "LEGACY_ARCHIVE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-21",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": false,
       "market_data_source": "Polymarket US live BBO (raw warehouse + V6 SOS/fatigue stack)",
-      "validation_status": "PROSPECTIVE_EXPERIMENTAL",
-      "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
-      "notes": "OS-isolated antigravity-research V6 runner. Tracked separately from V4.1 qualified official plays."
+      "validation_status": "RETIRED_HISTORICAL_NEGATIVE_ROI",
+      "calibration_status": "RETIRED_FROM_LIVE_DASHBOARD",
+      "notes": "Retired from live dashboard on 2026-12-28 after 2025-2026 historical replay showed negative ROI; all prior graded plays remain preserved in Earlier versions archive."
     },
-
     {
       "model_id": "antigravity:ALL:antigravity_v6.0",
       "agent": "antigravity",
@@ -719,7 +837,11 @@
       "display_name": "Antigravity V6.0 Program Umbrella (5-Sport Active)",
       "model_role": "RESEARCH_OFFLINE",
       "family": "enhanced",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-21",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
@@ -738,7 +860,11 @@
       "display_name": "Claude v3.2 Program Umbrella (NCAAB/NHL Active; NFL/NBA/NCAAF Pending)",
       "model_role": "RESEARCH_OFFLINE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-23",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
@@ -754,10 +880,14 @@
       "agent": "codex",
       "sport": "ALL",
       "model_version": "codex_U03",
-      "display_name": "Codex U03.1 (Awaiting Prospective Runner Registration — Issue #24)",
+      "display_name": "Codex U03.1 (Awaiting Prospective Runner Registration \u2014 Issue #24)",
       "model_role": "RESEARCH_OFFLINE",
       "family": "fundamental",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2026-12-21",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
@@ -768,7 +898,6 @@
       "unavailable_reason": "Codex U03.1 offline rebuild evaluated (PR #25); awaiting Codex prospective runner / REGISTRATION_REQUEST_U03.json (dispatched on Issue #24). Codex U02_1 continues live uninterrupted.",
       "notes": "Zero forged peer runs; activates automatically via registry & u03/out/live hook once Codex submits."
     },
-
     {
       "model_id": "antigravity:NFL:nfl_v6",
       "agent": "antigravity",
@@ -777,7 +906,11 @@
       "display_name": "Legacy Antigravity NFL v6 (Deprecated)",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_cache",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_espn_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -795,7 +928,11 @@
       "display_name": "Legacy Antigravity NBA v8 (Deprecated)",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_cache",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_espn_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -813,7 +950,11 @@
       "display_name": "Legacy Antigravity NHL v8 (Deprecated)",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_cache",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_espn_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -831,7 +972,11 @@
       "display_name": "Legacy Antigravity NCAAB v12 (Deprecated)",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_cache",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_espn_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -849,7 +994,11 @@
       "display_name": "Legacy Antigravity NCAAF v4 (Deprecated)",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_cache",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_espn_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -867,7 +1016,11 @@
       "display_name": "Legacy Claude Desk v1 (NFL/NHL)",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_desk",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -885,7 +1038,11 @@
       "display_name": "Legacy Claude Desk v2 (NBA/NCAAB)",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_desk",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -903,7 +1060,11 @@
       "display_name": "Legacy Claude CFB v1",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_desk",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -921,7 +1082,11 @@
       "display_name": "Legacy OpenAI Challenger v2 Clones (Deprecated)",
       "model_role": "LEGACY_ARCHIVE",
       "family": "legacy_clone",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "legacy_espn_cache",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -939,7 +1104,11 @@
       "display_name": "Antigravity V7 Sharp Power (NFL)",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
       "family": "market_informed",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2025-12-31",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -957,7 +1126,11 @@
       "display_name": "Antigravity V7 Sharp Power (NBA)",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
       "family": "market_informed",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2025-12-31",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -975,7 +1148,11 @@
       "display_name": "Antigravity V7 Sharp Power (NHL)",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
       "family": "market_informed",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2025-12-31",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -993,7 +1170,11 @@
       "display_name": "Antigravity V7 Sharp Power (NCAAB)",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
       "family": "market_informed",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2025-12-31",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -1011,7 +1192,11 @@
       "display_name": "Antigravity V7 Sharp Power (NCAAF)",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
       "family": "market_informed",
-      "markets": ["ML", "SPREAD", "TOTAL"],
+      "markets": [
+        "ML",
+        "SPREAD",
+        "TOTAL"
+      ],
       "training_cutoff": "2025-12-31",
       "uses_raw_warehouse": false,
       "kenpom_usage": false,
@@ -1020,6 +1205,27 @@
       "validation_status": "BLIND_2026_PASSED",
       "calibration_status": "PROSPECTIVE_BLIND_TRACKING",
       "notes": "Frozen from 2025 DEV and blind-validated on 2026 (Kalshi 6h PM-fee +23.00% ROI). Enforces 20c-80c price bounds, >=1.5% net edge after taker fee, max 1 play per game/market."
+    },
+    {
+      "model_id": "antigravity:NCAAB:ag_v8_ncaab",
+      "agent": "antigravity",
+      "sport": "NCAAB",
+      "model_version": "ag_v8_ncaab",
+      "display_name": "Antigravity V8 NCAAB (Spreads + ML, 12yr Raw + Player-Box + KenPom PIT)",
+      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "family": "enhanced_shrink50",
+      "markets": [
+        "SPREAD",
+        "ML"
+      ],
+      "training_cutoff": "rolling_daily_pregame",
+      "uses_raw_warehouse": true,
+      "kenpom_usage": true,
+      "discovery_lab_usage": false,
+      "market_data_source": "12-season ESPN team_box + player_box + daily Opponent-Adjusted Ridge + Official KenPom PIT + 50% live market shrinkage (Spreads & ML only; Totals excluded; 20c-80c bounds; >=5% net taker-fee edge; 1u/2u/3u tiers)",
+      "validation_status": "2025_2026_PASSED",
+      "calibration_status": "PROSPECTIVE_LIVE_WINNING_MODEL",
+      "notes": "Beat sportsbooks and Polymarket taker fees in BOTH 2025 and 2026 (382-280-1, +9.27% flat / +11.23% tier-scaled, p=0.002; +8.69% after full PM taker fee). Spreads + ML only; Totals excluded."
     }
   ]
 }

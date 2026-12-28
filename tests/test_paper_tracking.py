@@ -613,6 +613,124 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                 self.assertTrue(0.20 <= p["best_ask"] <= 0.80)
                 self.assertGreaterEqual(p["edge"], 0.015)
 
+    def test_antigravity_v8_ncaab_collection_and_retired_models_excluded(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_v8_ncaab,
+            _v8_recommended_units,
+            classify_qualification_tier,
+        )
+
+        # Winning models are PROSPECTIVE_EXPERIMENTAL; retired losing models are LEGACY_PRESERVED
+        self.assertEqual(classify_qualification_tier("antigravity", "ag_v8_ncaab"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "ag_v7_sharp_power"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "ag_v6_fundamental_v6.0"), "LEGACY_PRESERVED")
+        self.assertEqual(classify_qualification_tier("claude", "ncaab_roster_v3.2"), "LEGACY_PRESERVED")
+
+        # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
+        self.assertEqual(_v8_recommended_units(0.055), 1.0)
+        self.assertEqual(_v8_recommended_units(0.082), 2.0)
+        self.assertEqual(_v8_recommended_units(0.115), 3.0)
+
+        with tempfile.TemporaryDirectory() as td:
+            prod = pathlib.Path(td)
+            cdir = prod / "cache"
+            cdir.mkdir(parents=True)
+            now_str = "2026-12-28T16:00:00Z"
+            start_str = "2026-12-29T01:00:00Z"
+
+            # Fresh V8 prediction cache: Home (Duke) favored by +12.0 pts, ML 0.85, sigma 11.5
+            (cdir / "ag_v8_ncaab_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "ag_v8_ncaab",
+                        "model_sha256": "deadbeef1234",
+                        "generated_utc": "2026-12-28T13:15:00Z",
+                        "config": {"kenpom_snapshot_date": "2026-12-27", "data_cutoff_date": "2026-12-27"},
+                        "games": [
+                            {
+                                "game_id": "401900001",
+                                "game_date": "2026-12-28",
+                                "scheduled_start_utc": start_str,
+                                "home_team": "Duke Blue Devils",
+                                "away_team": "Cornell Big Red",
+                                "home_location": "Duke",
+                                "away_location": "Cornell",
+                                "has_kenpom": True,
+                                "v8_margin": 12.0,
+                                "v8_ml_prob": 0.85,
+                                "v8_sigma_m": 11.5,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            arena_items = [
+                # Spread #1: away +4.5 -> home_spread = -4.5. V8_Shrink50: 0.5*(12 - 4.5)/11.5 = +0.326 -> P(NO/Home) ~ 0.628
+                # NO ask = 0.50, fee = 0.02 -> net edge ~ +0.108 (>= 10% -> 3u!)
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-cbb-cornel-duke-pos-4pt5", "market_type": "SPREAD",
+                    "line": 4.5, "matchup": "Cornell @ Duke", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": now_str,
+                },
+                # Alt Spread #2 on SAME game -> lower edge, MUST BE DROPPED by anti-alt-line-stacking!
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-cbb-cornel-duke-pos-6pt5", "market_type": "SPREAD",
+                    "line": 6.5, "matchup": "Cornell @ Duke", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": now_str,
+                },
+                # TOTAL market -> MUST BE EXCLUDED (Totals excluded from V8!)
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "atc-cbb-cornel-duke-145pt5", "market_type": "TOTAL",
+                    "line": 145.5, "matchup": "Cornell @ Duke", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
+                    "live_quote_utc": now_str,
+                },
+                # ML market: market mid ~0.60, V8 ML 0.85 -> Shrink50 logit ~0.745, NO ask = 0.60, fee = 0.02 -> net edge ~ +0.125 (3u!)
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-cbb-cornel-duke-2026-12-28", "market_type": "ML",
+                    "line": None, "matchup": "Cornell @ Duke", "side": "NO", "price_paid": 0.60, "maker_bid_price": 0.59,
+                    "live_quote_utc": now_str,
+                },
+            ]
+
+            plays, fcs, meta = _collect_antigravity_v8_ncaab(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc=now_str,
+                now_str=now_str,
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(meta["v8_cache_status"], "ok")
+            self.assertEqual(len(fcs), 1)
+            self.assertEqual(fcs[0]["model_version"], "ag_v8_ncaab")
+            slugs = {p["market_slug"] for p in plays}
+            self.assertEqual(slugs, {"asc-cbb-cornel-duke-pos-4pt5", "aec-cbb-cornel-duke-2026-12-28"})
+            for p in plays:
+                self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
+                self.assertGreaterEqual(p["edge"], 0.05)
+                self.assertIn(p["recommended_units"], (1.0, 2.0, 3.0))
+
+            # Stale cache (> 40h old) must be rejected cleanly
+            stale_plays, stale_fcs, stale_meta = _collect_antigravity_v8_ncaab(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc=now_str,
+                now_str="2026-12-30T16:00:00Z",
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(len(stale_plays), 0)
+            self.assertEqual(len(stale_fcs), 0)
+            self.assertTrue(stale_meta["v8_cache_status"].startswith("stale_cache:"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -385,12 +385,514 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             sb = compute_paper_scoreboard(paper_dir=pdir, prod_data_dir=pdir, as_of_utc="2026-12-22T22:16:00Z")
             self.assertAlmostEqual(sb["windows"]["all_time"]["totals"]["avg_clv_cents"], 5.0, places=2)
 
+    def test_espn_team_aliases_and_date_matching(self) -> None:
+        from betting_analyst.paper_tracking import _match_espn_game, grade_play_from_scores
+
+        # NBA GSW vs ESPN GS + rematch date guard
+        espn_nba = [
+            {"sport": "NBA", "espn_event_id": "1", "date": "20261223", "home_abbr": "GS", "away_abbr": "DAL", "home_score": 110, "away_score": 100, "status": "FINAL"},
+            {"sport": "NBA", "espn_event_id": "2", "date": "20261225", "home_abbr": "GS", "away_abbr": "DEN", "home_score": 120, "away_score": 115, "status": "FINAL"},
+            {"sport": "NBA", "espn_event_id": "3", "date": "20261225", "home_abbr": "NY", "away_abbr": "SA", "home_score": 105, "away_score": 102, "status": "FINAL"},
+            {"sport": "NBA", "espn_event_id": "4", "date": "20261224", "home_abbr": "WSH", "away_abbr": "CLE", "home_score": 98, "away_score": 112, "status": "FINAL"},
+        ]
+        g1 = _match_espn_game({"sport": "NBA", "home_team": "GSW", "away_team": "DEN", "scheduled_start_utc": "2026-12-26T03:00:00Z"}, espn_nba)
+        self.assertIsNotNone(g1)
+        self.assertEqual(g1["espn_event_id"], "2")
+
+        g2 = _match_espn_game({"sport": "NBA", "home_team": "NYK", "away_team": "SAS", "scheduled_start_utc": "2026-12-25T17:00:00Z"}, espn_nba)
+        self.assertIsNotNone(g2)
+        self.assertEqual(g2["espn_event_id"], "3")
+
+        g3 = _match_espn_game({"sport": "NBA", "home_team": "WAS", "away_team": "CLE", "scheduled_start_utc": "2026-12-24T23:00:00Z"}, espn_nba)
+        self.assertIsNotNone(g3)
+        self.assertEqual(g3["espn_event_id"], "4")
+
+        # NHL SJS/LAK/TBL -> ESPN SJ/LA/TB
+        espn_nhl = [
+            {"sport": "NHL", "espn_event_id": "10", "date": "20261223", "home_abbr": "SEA", "away_abbr": "SJ", "home_score": 4, "away_score": 2, "status": "FINAL"},
+            {"sport": "NHL", "espn_event_id": "11", "date": "20261223", "home_abbr": "TB", "away_abbr": "STL", "home_score": 3, "away_score": 1, "status": "FINAL"},
+        ]
+        self.assertEqual(_match_espn_game({"sport": "NHL", "home_team": "SEA", "away_team": "SJS", "scheduled_start_utc": "2026-12-24T03:00:00Z"}, espn_nhl)["espn_event_id"], "10")
+        self.assertEqual(_match_espn_game({"sport": "NHL", "home_team": "TBL", "away_team": "STL", "scheduled_start_utc": "2026-12-24T00:00:00Z"}, espn_nhl)["espn_event_id"], "11")
+
+        # NFL LA <-> LAR + ML score grading
+        espn_nfl = [
+            {"sport": "NFL", "espn_event_id": "20", "date": "20261225", "home_abbr": "SEA", "away_abbr": "LAR", "home_score": 17, "away_score": 24, "status": "FINAL"},
+        ]
+        nfl_play = {"sport": "NFL", "home_team": "SEA", "away_team": "LA", "matchup": "LA @ SEA", "scheduled_start_utc": "2026-12-26T01:15:00Z", "market": "ML", "selection": "LA ML (YES)", "side": "YES"}
+        gn = _match_espn_game(nfl_play, espn_nfl)
+        self.assertIsNotNone(gn)
+        self.assertEqual(gn["espn_event_id"], "20")
+        self.assertEqual(grade_play_from_scores(nfl_play, home_score=17, away_score=24, game_status="FINAL"), "WON")
+
+        # College St. -> State and UL @ JVST
+        espn_cbb = [
+            {"sport": "NCAAB", "espn_event_id": "30", "date": "20261223", "home_abbr": "UNM", "home_short": "New Mexico", "away_abbr": "BOIS", "away_short": "Boise State", "home_score": 70, "away_score": 75, "status": "FINAL"},
+        ]
+        self.assertEqual(_match_espn_game({"sport": "NCAAB", "matchup": "Boise St. @ New Mexico", "scheduled_start_utc": "2026-12-23T20:30:00Z"}, espn_cbb)["espn_event_id"], "30")
+        espn_cfb = [
+            {"sport": "NCAAF", "espn_event_id": "31", "date": "20261223", "home_abbr": "JXST", "away_abbr": "ULL", "home_score": 21, "away_score": 28, "status": "FINAL"},
+        ]
+        self.assertEqual(_match_espn_game({"sport": "NCAAF", "matchup": "UL @ JVST", "scheduled_start_utc": "2026-12-23T19:00:00Z"}, espn_cfb)["espn_event_id"], "31")
+
+    def test_nfl_props_espn_boxscore_grading(self) -> None:
+        from betting_analyst.paper_tracking import _parse_espn_nfl_boxscore_players, grade_nfl_prop_from_boxscore
+
+        summary = {
+            "boxscore": {
+                "players": [
+                    {
+                        "team": {"abbreviation": "HOU"},
+                        "statistics": [
+                            {"name": "passing", "labels": ["C/ATT", "YDS", "TD", "INT"], "athletes": [{"athlete": {"displayName": "C.J. Stroud"}, "stats": ["16/28", "114", "2", "0"]}]},
+                            {"name": "receiving", "labels": ["REC", "YDS", "TD"], "athletes": [{"athlete": {"displayName": "Marvin Harrison Jr."}, "stats": ["6", "66", "1"]}]},
+                        ],
+                    },
+                    {
+                        "team": {"abbreviation": "PHI"},
+                        "statistics": [
+                            {"name": "rushing", "labels": ["CAR", "YDS", "TD"], "athletes": [{"athlete": {"displayName": "Tank Bigsby"}, "stats": ["12", "69", "1"]}]},
+                        ],
+                    },
+                ]
+            }
+        }
+        box = _parse_espn_nfl_boxscore_players(summary)
+        # Marvin Harrison Jr. ANYTIME_TD >= 1 (YES) -> WON (actual 1.0)
+        r1, v1 = grade_nfl_prop_from_boxscore({"market": "ANYTIME_TD", "selection": "Marvin Harrison Jr. ANYTIME_TD >=1 (YES)", "side": "YES", "line": 1.0}, box)
+        self.assertEqual((r1, v1), ("WON", 1.0))
+        # C.J. Stroud PASS_YDS >= 275 (YES) -> LOST (actual 114.0)
+        r2, v2 = grade_nfl_prop_from_boxscore({"market": "PASS_YDS", "selection": "C.J. Stroud PASS_YDS >=275 (YES)", "side": "YES", "line": 275.0}, box)
+        self.assertEqual((r2, v2), ("LOST", 114.0))
+        # C.J. Stroud PASS_ATT < 36 (NO) -> WON (actual 28.0)
+        r3, v3 = grade_nfl_prop_from_boxscore({"market": "PASS_ATT", "selection": "C.J. Stroud PASS_ATT <36 (NO)", "side": "NO", "line": 36.0}, box)
+        self.assertEqual((r3, v3), ("WON", 28.0))
+        # Tank Bigsby RUSH_YDS < 30 (NO) -> LOST (actual 69.0)
+        r4, v4 = grade_nfl_prop_from_boxscore({"market": "RUSH_YDS", "selection": "Tank Bigsby RUSH_YDS <30 (NO)", "side": "NO", "line": 30.0}, box)
+        self.assertEqual((r4, v4), ("LOST", 69.0))
+        # Inactive Tank Dell REC >= 4 (YES) -> LOST under Polymarket binary boxscore settlement (actual 0.0)
+        r5, v5 = grade_nfl_prop_from_boxscore({"market": "REC", "selection": "Tank Dell REC >=4 (YES)", "side": "YES", "line": 4.0}, box)
+        self.assertEqual((r5, v5), ("LOST", 0.0))
+        # Empty boxscore guard -> must NOT grade as 0.0!
+        self.assertEqual(grade_nfl_prop_from_boxscore({"market": "REC", "selection": "Tank Dell REC >=4 (YES)", "side": "YES", "line": 4.0}, {}), (None, None))
+        # Postponed game -> VOID
+        self.assertEqual(grade_nfl_prop_from_boxscore({"market": "REC", "selection": "Tank Dell REC >=4 (YES)", "side": "YES", "line": 4.0}, box, game_status="POSTPONED"), ("VOID", None))
+
     def test_refuses_live_trading_env(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             pdir = pathlib.Path(td)
             with patch.dict(os.environ, {"POLYMARKET_LIVE_TRADING": "1"}):
                 with self.assertRaises(RuntimeError):
                     run_paper_tracking_tick(paper_dir=pdir, prod_data_dir=pdir, invoke_codex_tick=False)
+
+    def test_antigravity_v7_sharp_power_collection_rules(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_v7_sharp_power,
+            _v7_nhl_total_prob_from_pinnacle,
+            classify_qualification_tier,
+        )
+
+        self.assertEqual(classify_qualification_tier("antigravity", "nfl_v7"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "ncaaf_v7"), "PROSPECTIVE_EXPERIMENTAL")
+        # NHL discrete 2025 push mass helper remains intact for reference
+        p_o55 = _v7_nhl_total_prob_from_pinnacle({6.0: {"over_prob": 0.50}}, 5.5)
+        self.assertIsNotNone(p_o55)
+        self.assertAlmostEqual(p_o55, 0.56565, places=4)
+
+        with tempfile.TemporaryDirectory() as td:
+            prod = pathlib.Path(td)
+            cdir = prod / "cache"
+            cdir.mkdir(parents=True)
+            now_str = "2026-12-28T16:00:00Z"
+            start_str = "2026-12-28T23:00:00Z"
+
+            # Fresh NFL Pinnacle cache with ML (-150/+135), Spread (home -3.5, home -6.5), and Total 45.5 (Over -120/Under +105)
+            nfl_pin = {
+                "sport": "NFL",
+                "fetched_utc": "2026-12-28T15:55:00Z",
+                "matchups": [
+                    {
+                        "id": 9001,
+                        "type": "matchup",
+                        "parentId": None,
+                        "isLive": False,
+                        "startTime": start_str,
+                        "participants": [
+                            {"alignment": "home", "name": "Buffalo Bills"},
+                            {"alignment": "away", "name": "Miami Dolphins"},
+                        ],
+                    }
+                ],
+                "markets": [
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "moneyline", "isAlternate": False, "prices": [{"designation": "home", "price": -150}, {"designation": "away", "price": 135}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "spread", "isAlternate": False, "prices": [{"designation": "home", "points": -3.5, "price": 120}, {"designation": "away", "points": 3.5, "price": -135}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "spread", "isAlternate": True, "prices": [{"designation": "home", "points": -6.5, "price": 220}, {"designation": "away", "points": 6.5, "price": -260}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "total", "isAlternate": False, "prices": [{"designation": "over", "points": 45.5, "price": -140}, {"designation": "under", "points": 45.5, "price": 125}]},
+                ],
+            }
+            (cdir / "pinnacle_direct_nfl.json").write_text(json.dumps(nfl_pin), encoding="utf-8")
+
+            # Stale NCAAF Pinnacle cache (> 30 min old) must be skipped cleanly
+            ncaaf_pin = {
+                "sport": "NCAAF",
+                "fetched_utc": "2026-12-28T14:00:00Z",
+                "matchups": [],
+                "markets": [],
+            }
+            (cdir / "pinnacle_direct_ncaaf.json").write_text(json.dumps(ncaaf_pin), encoding="utf-8")
+
+            arena_items = [
+                {
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-nfl-mia-buf-2026-12-28", "market_type": "ML",
+                    "line": None, "matchup": "MIA @ BUF", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-nfl-mia-buf-pos-3pt5", "market_type": "SPREAD",
+                    "line": 3.5, "matchup": "MIA @ BUF", "side": "YES", "price_paid": 0.48, "maker_bid_price": 0.47,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-nfl-mia-buf-pos-6pt5", "market_type": "SPREAD",
+                    "line": 6.5, "matchup": "MIA @ BUF", "side": "YES", "price_paid": 0.65, "maker_bid_price": 0.64,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "atc-nfl-mia-buf-45pt5", "market_type": "TOTAL",
+                    "line": 45.5, "matchup": "MIA @ BUF", "side": "YES", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28-ls", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-nfl-mia-buf-ls", "market_type": "ML",
+                    "line": None, "matchup": "MIA @ BUF", "side": "YES", "price_paid": 0.15, "maker_bid_price": 0.14,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NCAAF", "event_slug": "cfb-duke-arz-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-cfb-duke-arz", "market_type": "ML",
+                    "line": None, "matchup": "DUKE @ ARIZ", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
+                    "live_quote_utc": now_str,
+                },
+            ]
+
+            plays, fcs, meta = _collect_antigravity_v7_sharp_power(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc=now_str,
+                now_str=now_str,
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertTrue(any(x.startswith("NCAAF:") for x in meta["v7_stale_sports_skipped"]))
+            self.assertGreaterEqual(len(fcs), 1)
+            self.assertEqual(fcs[0]["model_version"], "nfl_v7")
+            slugs = {p["market_slug"] for p in plays}
+            self.assertIn("aec-nfl-mia-buf-2026-12-28", slugs)
+            self.assertIn("asc-nfl-mia-buf-pos-3pt5", slugs)
+            self.assertNotIn("asc-nfl-mia-buf-pos-6pt5", slugs)  # Anti-alt-line-stacking enforced!
+            self.assertIn("atc-nfl-mia-buf-45pt5", slugs)
+            self.assertNotIn("aec-nfl-mia-buf-ls", slugs)  # <20c longshot rejected!
+            self.assertEqual(len(plays), 3)
+            for p in plays:
+                self.assertEqual(p["model_version"], "nfl_v7")
+                self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
+                self.assertTrue(0.20 <= p["best_ask"] <= 0.80)
+                self.assertGreaterEqual(p["edge"], 0.015)
+
+    def test_antigravity_v8_ncaab_collection_and_retired_models_excluded(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_v8_ncaab,
+            _v8_recommended_units,
+            classify_qualification_tier,
+        )
+
+        # Strictly 5 clean winning models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
+        for mv in ("ncaab_v9", "nba_v11", "nhl_v11", "nfl_v7", "ncaaf_v7"):
+            self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
+        for old_mv in ("ncaab_v8", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
+            self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
+
+        # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
+        self.assertEqual(_v8_recommended_units(0.055), 1.0)
+        self.assertEqual(_v8_recommended_units(0.082), 2.0)
+        self.assertEqual(_v8_recommended_units(0.115), 3.0)
+
+        with tempfile.TemporaryDirectory() as td:
+            prod = pathlib.Path(td)
+            cdir = prod / "cache"
+            cdir.mkdir(parents=True)
+            now_str = "2026-12-28T16:00:00Z"
+            start_str = "2026-12-29T01:00:00Z"
+
+            # Fresh V9 prediction cache: Home (Duke) favored by +12.0 pts, ML 0.85, sigma 11.5
+            (cdir / "ag_v8_ncaab_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "ncaab_v9",
+                        "model_sha256": "deadbeef1234",
+                        "generated_utc": "2026-12-28T13:15:00Z",
+                        "config": {"kenpom_snapshot_date": "2026-12-27", "data_cutoff_date": "2026-12-27"},
+                        "games": [
+                            {
+                                "game_id": "401900001",
+                                "game_date": "2026-12-28",
+                                "scheduled_start_utc": start_str,
+                                "home_team": "Duke Blue Devils",
+                                "away_team": "Cornell Big Red",
+                                "home_location": "Duke",
+                                "away_location": "Cornell",
+                                "has_kenpom": True,
+                                "v8_margin": 12.0,
+                                "v8_ml_prob": 0.85,
+                                "v8_sigma_m": 11.5,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            arena_items = [
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-cbb-cornel-duke-pos-4pt5", "market_type": "SPREAD",
+                    "line": 4.5, "matchup": "Cornell @ Duke", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-cbb-cornel-duke-pos-6pt5", "market_type": "SPREAD",
+                    "line": 6.5, "matchup": "Cornell @ Duke", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "atc-cbb-cornel-duke-145pt5", "market_type": "TOTAL",
+                    "line": 145.5, "matchup": "Cornell @ Duke", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-cbb-cornel-duke-2026-12-28", "market_type": "ML",
+                    "line": None, "matchup": "Cornell @ Duke", "side": "NO", "price_paid": 0.60, "maker_bid_price": 0.59,
+                    "live_quote_utc": now_str,
+                },
+            ]
+
+            plays, fcs, meta = _collect_antigravity_v8_ncaab(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc=now_str,
+                now_str=now_str,
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(meta["v8_cache_status"], "ok")
+            self.assertEqual(len(fcs), 1)
+            self.assertEqual(fcs[0]["model_version"], "ncaab_v9")
+            slugs = {p["market_slug"] for p in plays}
+            self.assertEqual(slugs, {"asc-cbb-cornel-duke-pos-4pt5", "aec-cbb-cornel-duke-2026-12-28"})
+            for p in plays:
+                self.assertEqual(p["model_version"], "ncaab_v9")
+                self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
+                self.assertGreaterEqual(p["edge"], 0.05)
+                self.assertIn(p["recommended_units"], (1.0, 2.0, 3.0))
+
+            # Stale cache (> 40h old) must be rejected cleanly
+            stale_plays, stale_fcs, stale_meta = _collect_antigravity_v8_ncaab(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc=now_str,
+                now_str="2026-12-30T16:00:00Z",
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(len(stale_plays), 0)
+            self.assertEqual(len(stale_fcs), 0)
+            self.assertTrue(stale_meta["v8_cache_status"].startswith("stale_cache:"))
+
+    def test_antigravity_v8_nba_and_nhl_collection_rules(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_v8_nba,
+            _collect_antigravity_v8_nhl,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            prod = pathlib.Path(td)
+            cdir = prod / "cache"
+            cdir.mkdir(parents=True)
+            now_str = "2026-12-28T16:00:00Z"
+            start_str = "2026-12-29T01:00:00Z"
+
+            (cdir / "nba_v8_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "nba_v8",
+                        "model_sha256": "nba8sha",
+                        "generated_utc": now_str,
+                        "config": {"data_cutoff_date": "2026-12-27"},
+                        "games": [
+                            {
+                                "game_id": "401900001",
+                                "game_date": "2026-12-28",
+                                "scheduled_start_utc": start_str,
+                                "home_team": "Boston Celtics",
+                                "away_team": "Cleveland Cavaliers",
+                                "v8_margin": 11.0,
+                                "v8_ml_prob": 0.84,
+                                "v8_sigma_m": 12.2,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (cdir / "nhl_v8_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "nhl_v8",
+                        "model_sha256": "nhl8sha",
+                        "generated_utc": now_str,
+                        "config": {"data_cutoff_date": "2026-12-27"},
+                        "games": [
+                            {
+                                "game_id": "2026020600",
+                                "game_date": "2026-12-28",
+                                "scheduled_start_utc": start_str,
+                                "home_code": "CAR",
+                                "away_code": "TBL",
+                                "home_team": "Carolina Hurricanes",
+                                "away_team": "Tampa Bay Lightning",
+                                "v8_ml_prob": 0.68,
+                                "v8_pl_h_m15": 0.50,
+                                "v8_pl_h_p15": 0.85,
+                                "v8_margin": 1.1,
+                                "v8_sigma_m": 2.4,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            arena_items = [
+                # NBA ML + Spread (qualify) + Total (MUST be excluded)
+                {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "aec-nba-cle-bos-2026-12-28", "market_type": "ML", "line": None, "matchup": "CLE @ BOS",
+                 "side": "NO", "price_paid": 0.56, "maker_bid_price": 0.55, "live_quote_utc": now_str},
+                {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "asc-nba-cle-bos-pos-3pt5", "market_type": "SPREAD", "line": 3.5, "matchup": "CLE @ BOS",
+                 "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49, "live_quote_utc": now_str},
+                {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "atc-nba-cle-bos-225pt5", "market_type": "TOTAL", "line": 225.5, "matchup": "CLE @ BOS",
+                 "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44, "live_quote_utc": now_str},
+                # NHL ML + Puckline -1.5 (qualify) + Total (MUST be excluded)
+                {"sport": "NHL", "event_slug": "nhl-tb-car-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "aec-nhl-tb-car-2026-12-28", "market_type": "ML", "line": None, "matchup": "TB @ CAR",
+                 "side": "NO", "price_paid": 0.54, "maker_bid_price": 0.53, "live_quote_utc": now_str},
+                {"sport": "NHL", "event_slug": "nhl-tb-car-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "asc-nhl-tb-car-pos-1pt5", "market_type": "SPREAD", "line": 1.5, "matchup": "TB @ CAR",
+                 "side": "NO", "price_paid": 0.40, "maker_bid_price": 0.39, "live_quote_utc": now_str},
+                {"sport": "NHL", "event_slug": "nhl-tb-car-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "atc-nhl-tb-car-6pt5", "market_type": "TOTAL", "line": 6.5, "matchup": "TB @ CAR",
+                 "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44, "live_quote_utc": now_str},
+            ]
+
+            nba_plays, nba_fcs, nba_meta = _collect_antigravity_v8_nba(
+                prod_data_dir=prod, arena_items=arena_items, gen_utc=now_str, now_str=now_str,
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(nba_meta["v8_nba_cache_status"], "ok")
+            self.assertEqual(len(nba_fcs), 1)
+            self.assertEqual(nba_fcs[0]["model_version"], "nba_v11")
+            self.assertEqual({p["market_slug"] for p in nba_plays}, {"aec-nba-cle-bos-2026-12-28", "asc-nba-cle-bos-pos-3pt5"})
+            for p in nba_plays:
+                self.assertEqual(p["model_version"], "nba_v11")
+                self.assertGreaterEqual(p["edge"], 0.02)
+
+            nhl_plays, nhl_fcs, nhl_meta = _collect_antigravity_v8_nhl(
+                prod_data_dir=prod, arena_items=arena_items, gen_utc=now_str, now_str=now_str,
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(nhl_meta["v8_nhl_cache_status"], "ok")
+            self.assertEqual(len(nhl_fcs), 1)
+            self.assertEqual(nhl_fcs[0]["model_version"], "nhl_v11")
+            # At >6h (early window), NHL V11 allows both ML and Puckline Spread
+            self.assertEqual({p["market_slug"] for p in nhl_plays}, {"aec-nhl-tb-car-2026-12-28", "asc-nhl-tb-car-pos-1pt5"})
+            for p in nhl_plays:
+                self.assertEqual(p["model_version"], "nhl_v11")
+                self.assertGreaterEqual(p["edge"], 0.03)
+
+            # At <=6h (late window), NHL V11 enforces ML-only (drops high-vig late puckline)
+            late_now = "2026-12-28T23:00:00Z"  # 2h before 2026-12-29T01:00:00Z start
+            nhl_late_plays, _, _ = _collect_antigravity_v8_nhl(
+                prod_data_dir=prod, arena_items=arena_items, gen_utc=late_now, now_str=late_now,
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual({p["market_slug"] for p in nhl_late_plays}, {"aec-nhl-tb-car-2026-12-28"})
+
+    def test_steam_circuit_breaker_ml_and_spread(self) -> None:
+        from betting_analyst.paper_tracking import _evaluate_steam_circuit_breaker, parse_utc
+
+        ledger: dict = {}
+        start_dt = parse_utc("2026-12-29T00:00:00Z")
+        t_open = parse_utc("2026-12-28T00:00:00Z")  # 24h before start
+        t_late = parse_utc("2026-12-28T23:00:00Z")  # 1h before start
+
+        # Record opening ML quote at 24h (Home NO = 0.55)
+        ok_open, stm_open, hrs_open = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NCAAB", event_slug="ev-1", market_type="ML", side="NO",
+            p_mkt_no=0.55, line=None, now_str="2026-12-28T00:00:00Z", now_dt=t_open, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertTrue(ok_open)
+        self.assertAlmostEqual(stm_open, 0.0)
+        self.assertAlmostEqual(hrs_open, 24.0)
+
+        # At 1h before start, Home NO drops 0.55 -> 0.51 (adverse steam -0.04 against NO!) -> MUST BLOCK NO, ALLOW YES
+        ok_no, stm_no, _ = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NCAAB", event_slug="ev-1", market_type="ML", side="NO",
+            p_mkt_no=0.51, line=None, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertFalse(ok_no)
+        self.assertAlmostEqual(stm_no, -0.04)
+
+        ok_yes, stm_yes, _ = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NCAAB", event_slug="ev-1", market_type="ML", side="YES",
+            p_mkt_no=0.51, line=None, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertTrue(ok_yes)
+        self.assertAlmostEqual(stm_yes, +0.04)
+
+        # Spread test: away line moves +4.5 -> +5.5 (Home becomes 1pt bigger favorite -> +3% steam FOR NO!)
+        _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NBA", event_slug="ev-2", market_type="SPREAD", side="NO",
+            p_mkt_no=0.50, line=4.5, now_str="2026-12-28T00:00:00Z", now_dt=t_open, start_dt=start_dt,
+        )
+        ok_sp_no, stm_sp_no, _ = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NBA", event_slug="ev-2", market_type="SPREAD", side="NO",
+            p_mkt_no=0.50, line=5.5, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertTrue(ok_sp_no)
+        self.assertAlmostEqual(stm_sp_no, +0.03)
+        ok_sp_yes, stm_sp_yes, _ = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NBA", event_slug="ev-2", market_type="SPREAD", side="YES",
+            p_mkt_no=0.50, line=5.5, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertFalse(ok_sp_yes)
+        self.assertAlmostEqual(stm_sp_yes, -0.03)
 
 
 if __name__ == "__main__":

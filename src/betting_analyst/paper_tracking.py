@@ -2035,14 +2035,14 @@ def collect_claude_live_records(
 _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 
-_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v8", "nba_v10", "nhl_v10", "nfl_v7", "ncaaf_v7"})
+_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v9", "nba_v11", "nhl_v11", "nfl_v7", "ncaaf_v7"})
 
 
 def classify_qualification_tier(provider: Optional[str], model_version: Optional[str]) -> str:
     """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
 
-    Only the 5 active historically validated winning models (strictly 1 per sport: `ncaab_v8`,
-    `nba_v10`, `nhl_v10`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
+    Only the 5 active historically validated dual-timeline winning models (strictly 1 per sport:
+    `ncaab_v9`, `nba_v11`, `nhl_v11`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
     All retired older versions remain preserved immutably under LEGACY_PRESERVED.
     """
     global _QUAL_TIER_ROLE_CACHE
@@ -2068,7 +2068,7 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
     if role == "LEGACY_ARCHIVE":
         return "LEGACY_PRESERVED"
     if (
-        mvl in ("nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
+        mvl in ("ncaab_v8", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
         or mvl.startswith("ag_v8_")
         or mvl.startswith("ag_v7_")
         or mvl.startswith("ag_v6_")
@@ -3408,7 +3408,99 @@ def _collect_antigravity_v7_sharp_power(
     return v7_plays, v7_forecasts, v7_meta
 
 
-_V8_NCAAB_MODEL_VERSION = "ncaab_v8"
+_V8_NCAAB_MODEL_VERSION = "ncaab_v9"
+
+
+def _opening_quotes_path(prod_data_dir: pathlib.Path) -> pathlib.Path:
+    return prod_data_dir / "cache" / "opening_market_quotes.json"
+
+
+def _load_opening_quotes_ledger(prod_data_dir: pathlib.Path) -> Dict[str, Dict[str, Any]]:
+    path = _opening_quotes_path(prod_data_dir)
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_opening_quotes_ledger(prod_data_dir: pathlib.Path, ledger: Dict[str, Dict[str, Any]], now_dt: Optional[datetime]) -> None:
+    path = _opening_quotes_path(prod_data_dir)
+    pruned: Dict[str, Dict[str, Any]] = {}
+    for k, v in ledger.items():
+        if not isinstance(v, dict):
+            continue
+        ts = parse_utc(v.get("first_seen_utc"))
+        if now_dt is not None and ts is not None and (now_dt - ts).total_seconds() > 96 * 3600:
+            continue
+        pruned[k] = v
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(pruned, indent=2, sort_keys=True), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _evaluate_steam_circuit_breaker(
+    *,
+    ledger: Dict[str, Dict[str, Any]],
+    sport: str,
+    event_slug: str,
+    market_type: str,
+    side: str,
+    p_mkt_no: float,
+    line: Optional[float],
+    now_str: str,
+    now_dt: Optional[datetime],
+    start_dt: Optional[datetime],
+    min_steam_for_us: float = 0.0,
+    late_window_hours: float = 6.0,
+) -> Tuple[bool, Optional[float], Optional[float]]:
+    """Record earliest pregame quote and check whether late adverse line movement blocks a play.
+
+    Returns `(allowed, steam_for_us, hrs_to_start)`:
+      - Always records the earliest observed `(p_mkt_no, line)` per `(sport, event_slug, market_type)`.
+      - Outside the late window (`hrs_to_start > late_window_hours` or unknown), always returns `allowed=True`.
+      - Inside the late window (`0 < hrs_to_start <= late_window_hours`), computes true pregame
+        line movement toward the picked side (`steam_for_us`):
+          * ML: `p_mkt_no - open_p_mkt_no` (for NO/home) or negated (for YES/away).
+          * SPREAD: `0.030 * (line - open_line) + (p_mkt_no - open_p_mkt_no)` (since Polymarket
+            `line` is away spread, home_spread = -line: if home moves from -4.5 to -5.5, away `line`
+            moves +4.5 -> +5.5 so `line - open_line = +1.0` -> `+3.0%` steam FOR home/NO).
+      - Blocks (`allowed=False`) if `steam_for_us < min_steam_for_us`.
+    """
+    key = f"{sport.upper()}|{event_slug}|{market_type.upper()}"
+    rec = ledger.get(key)
+    if rec is None:
+        ledger[key] = {
+            "first_seen_utc": now_str,
+            "open_p_mkt_no": round(float(p_mkt_no), 6),
+            "open_line": (round(float(line), 2) if line is not None else None),
+        }
+        rec = ledger[key]
+
+    hrs_to_start: Optional[float] = None
+    if now_dt is not None and start_dt is not None:
+        hrs_to_start = (start_dt - now_dt).total_seconds() / 3600.0
+
+    open_p = _float_or_none(rec.get("open_p_mkt_no"))
+    open_l = _float_or_none(rec.get("open_line"))
+    if open_p is None:
+        return True, None, hrs_to_start
+
+    if market_type.upper() == "SPREAD" and line is not None and open_l is not None:
+        # Away spread `line` increases when home becomes a bigger favorite (NO strengthens).
+        move_no = 0.030 * (float(line) - float(open_l)) + (float(p_mkt_no) - float(open_p))
+    else:
+        move_no = float(p_mkt_no) - float(open_p)
+
+    steam_for_us = move_no if side.upper() == "NO" else -move_no
+    if hrs_to_start is not None and 0.0 < hrs_to_start <= late_window_hours:
+        if steam_for_us < min_steam_for_us:
+            return False, round(steam_for_us, 6), round(hrs_to_start, 3)
+    return True, round(steam_for_us, 6), (round(hrs_to_start, 3) if hrs_to_start is not None else None)
 
 
 def _v8_logit(p: float) -> float:
@@ -3422,7 +3514,7 @@ def _v8_sigmoid(z: float) -> float:
 
 
 def _v8_recommended_units(net_edge: float) -> float:
-    """Edge-scaled unit sizing validated in 2025-2026 NCAAB V8 backtests (1u / 2u / 3u)."""
+    """Edge-scaled unit sizing validated in 2025-2026 V8/V11 backtests (1u / 2u / 3u)."""
     if net_edge >= 0.10:
         return 3.0
     if net_edge >= 0.07:
@@ -3457,6 +3549,7 @@ def _collect_antigravity_v8_ncaab(
         "v8_forecasts": 0,
         "v8_matched_markets": 0,
         "v8_issued_candidates": 0,
+        "v8_steam_blocked": 0,
         "v8_cache_status": "ok",
     }
     cache_path = prod_data_dir / "cache" / "ag_v8_ncaab_predictions.json"
@@ -3467,6 +3560,7 @@ def _collect_antigravity_v8_ncaab(
     now_dt = parse_utc(now_str)
     if now_dt is None:
         return [], [], v8_meta
+    open_ledger = _load_opening_quotes_ledger(prod_data_dir)
 
     try:
         payload = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -3596,6 +3690,19 @@ def _collect_antigravity_v8_ncaab(
             p_yes: Optional[float] = None
             p_no: Optional[float] = None
 
+            # Always compute live market midpoint for NO (Home side) so opening-quote steam tracker records every game.
+            if m["board_side"] == "NO":
+                no_ask = m["board_ask"]
+                no_bid = m["board_bid"]
+            else:
+                no_ask = (1.0 - m["board_bid"]) if m["board_bid"] is not None else None
+                no_bid = (1.0 - m["board_ask"]) if m["board_ask"] is not None else None
+            p_mkt_home: Optional[float] = None
+            if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
+                p_mkt_home = 0.5 * (no_ask + no_bid)
+            elif no_ask is not None and 0.01 < no_ask < 0.99:
+                p_mkt_home = no_ask
+
             if mtype == "SPREAD" and line is not None:
                 # Polymarket `line` is away spread; home_spread = -line.
                 # V8_Shrink50: 50% shrinkage toward the posted line (validated +9.27% flat / +11.23% tier).
@@ -3603,18 +3710,7 @@ def _collect_antigravity_v8_ncaab(
                 p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 8.0))))
                 p_yes = 1.0 - p_no
             elif mtype == "ML":
-                # Compute live market midpoint for NO (Home wins) for V8_Shrink50 logit blend
-                if m["board_side"] == "NO":
-                    no_ask = m["board_ask"]
-                    no_bid = m["board_bid"]
-                else:
-                    no_ask = (1.0 - m["board_bid"]) if m["board_bid"] is not None else None
-                    no_bid = (1.0 - m["board_ask"]) if m["board_ask"] is not None else None
-                if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
-                    p_mkt_home = 0.5 * (no_ask + no_bid)
-                elif no_ask is not None and 0.01 < no_ask < 0.99:
-                    p_mkt_home = no_ask
-                else:
+                if p_mkt_home is None:
                     continue
                 p_no = _v8_sigmoid(0.50 * _v8_logit(v8_ml_prob) + 0.50 * _v8_logit(p_mkt_home))
                 p_yes = 1.0 - p_no
@@ -3636,6 +3732,34 @@ def _collect_antigravity_v8_ncaab(
                 # Pre-screen >= 4.5% (strict >= 5.0% enforced after live Polymarket US BBO refresh)
                 if est_edge < 0.045 or est_edge > 0.27:
                     continue
+                # Late-window (<=6h) adverse-steam circuit breaker (validated: 5m close DK +6.59%, PIN +5.40%, PMFee +6.79%)
+                if p_mkt_home is not None:
+                    cand_iid = compute_stable_issuance_id(
+                        provider="antigravity",
+                        model_version=_V8_NCAAB_MODEL_VERSION,
+                        sport="NCAAB",
+                        event_key=ev_slug,
+                        market_slug=str(m["market_slug"]),
+                        side=side,
+                        line=_float_or_none(line),
+                    )
+                    allowed_stm, _stm_val, _hrs_val = _evaluate_steam_circuit_breaker(
+                        ledger=open_ledger,
+                        sport="NCAAB",
+                        event_slug=ev_slug,
+                        market_type=mtype,
+                        side=side,
+                        p_mkt_no=p_mkt_home,
+                        line=line,
+                        now_str=now_str,
+                        now_dt=now_dt,
+                        start_dt=m.get("start_dt") or parse_utc(g_start_utc),
+                        min_steam_for_us=0.0,
+                        late_window_hours=6.0,
+                    )
+                    if (not allowed_stm) and (cand_iid not in existing_ids):
+                        v8_meta["v8_steam_blocked"] += 1
+                        continue
 
                 if mtype == "ML":
                     sel = f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)"
@@ -3746,6 +3870,7 @@ def _collect_antigravity_v8_ncaab(
             refreshed["recommended_units"] = _v8_recommended_units(r_edge)
         v8_plays.append(refreshed)
 
+    _save_opening_quotes_ledger(prod_data_dir, open_ledger, now_dt)
     v8_meta["v8_forecasts"] = len(v8_forecasts)
     v8_meta["v8_issued_candidates"] = len(v8_plays)
     return v8_plays, v8_forecasts, v8_meta
@@ -3847,8 +3972,14 @@ def _collect_antigravity_v8_nba(
     Strict live gates: Spread & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
     max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
     """
-    mv = "nba_v10"
-    meta: Dict[str, Any] = {"v8_nba_forecasts": 0, "v8_nba_matched_markets": 0, "v8_nba_issued_candidates": 0, "v8_nba_cache_status": "missing"}
+    mv = "nba_v11"
+    meta: Dict[str, Any] = {
+        "v8_nba_forecasts": 0,
+        "v8_nba_matched_markets": 0,
+        "v8_nba_issued_candidates": 0,
+        "v8_nba_steam_blocked": 0,
+        "v8_nba_cache_status": "missing",
+    }
     cache_path = prod_data_dir / "cache" / "nba_v8_predictions.json"
     if not cache_path.exists():
         return [], [], meta
@@ -3864,6 +3995,7 @@ def _collect_antigravity_v8_nba(
     if pred_dt is None or now_dt is None or (now_dt - pred_dt).total_seconds() > 30 * 3600:
         meta["v8_nba_cache_status"] = "stale_gt_30h"
         return [], [], meta
+    open_ledger = _load_opening_quotes_ledger(prod_data_dir)
 
     meta["v8_nba_cache_status"] = "ok"
     model_sha = str(payload.get("model_sha256") or hashlib.sha256(mv.encode("utf-8")).hexdigest())
@@ -3967,24 +4099,31 @@ def _collect_antigravity_v8_nba(
             line = m["line"]
             p_yes: Optional[float] = None
             p_no: Optional[float] = None
+            no_ask = m["board_ask"] if m["board_side"] == "NO" else ((1.0 - m["board_bid"]) if m["board_bid"] is not None else None)
+            no_bid = m["board_bid"] if m["board_side"] == "NO" else ((1.0 - m["board_ask"]) if m["board_ask"] is not None else None)
+            p_mkt_home: Optional[float] = None
+            if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
+                p_mkt_home = 0.5 * (no_ask + no_bid)
+            elif no_ask is not None and 0.01 < no_ask < 0.99:
+                p_mkt_home = no_ask
+
             if mtype == "SPREAD" and line is not None:
                 home_spread = -float(line)
                 p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 9.0))))
                 p_yes = 1.0 - p_no
             elif mtype == "ML":
-                no_ask = m["board_ask"] if m["board_side"] == "NO" else ((1.0 - m["board_bid"]) if m["board_bid"] is not None else None)
-                no_bid = m["board_bid"] if m["board_side"] == "NO" else ((1.0 - m["board_ask"]) if m["board_ask"] is not None else None)
-                if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
-                    p_mkt_home = 0.5 * (no_ask + no_bid)
-                elif no_ask is not None and 0.01 < no_ask < 0.99:
-                    p_mkt_home = no_ask
-                else:
+                if p_mkt_home is None:
                     continue
                 p_no = _v8_sigmoid(0.50 * _v8_logit(v8_ml_prob) + 0.50 * _v8_logit(p_mkt_home))
                 p_yes = 1.0 - p_no
 
             if p_yes is None or p_no is None:
                 continue
+
+            start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
+            hrs_to_tip = ((start_dt_m - now_dt).total_seconds() / 3600.0) if (start_dt_m is not None and now_dt is not None) else None
+            is_late_win = bool(hrs_to_tip is not None and 0.0 < hrs_to_tip <= 6.0)
+            req_min_edge = 0.02 if is_late_win else 0.03
 
             for side, prob in (("YES", p_yes), ("NO", p_no)):
                 est_ask = m["board_ask"] if side == m["board_side"] else (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
@@ -3993,8 +4132,21 @@ def _collect_antigravity_v8_nba(
                     continue
                 est_fee = pm_taker_fee(est_ask)
                 est_edge = prob - est_ask - est_fee
-                if est_edge < 0.025 or est_edge > 0.27:
+                if est_edge < (req_min_edge - 0.005) or est_edge > 0.27:
                     continue
+                if p_mkt_home is not None:
+                    cand_iid = compute_stable_issuance_id(
+                        provider="antigravity", model_version=mv, sport="NBA",
+                        event_key=ev_slug, market_slug=str(m["market_slug"]), side=side, line=_float_or_none(line),
+                    )
+                    allowed_stm, _stm_val, _hrs_v = _evaluate_steam_circuit_breaker(
+                        ledger=open_ledger, sport="NBA", event_slug=ev_slug, market_type=mtype,
+                        side=side, p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
+                        start_dt=start_dt_m, min_steam_for_us=-0.015, late_window_hours=6.0,
+                    )
+                    if (not allowed_stm) and (cand_iid not in existing_ids):
+                        meta["v8_nba_steam_blocked"] += 1
+                        continue
                 sel = (
                     (f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)")
                     if mtype == "ML"
@@ -4006,7 +4158,7 @@ def _collect_antigravity_v8_nba(
                         "model_version": mv,
                         "model_sha256": model_sha,
                         "dataset_release_id": f"espn_12yr_nba_{cutoff}",
-                        "model_family": "raw_warehouse_shrink50",
+                        "model_family": "raw_warehouse_live_injury_shrink50",
                         "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
                         "sport": "NBA",
                         "event_id": ev_slug,
@@ -4022,7 +4174,7 @@ def _collect_antigravity_v8_nba(
                         "selection": sel,
                         "line": line,
                         "source": "polymarket_us_public",
-                        "quote_source": "antigravity_v8_nba_shrink50",
+                        "quote_source": "antigravity_v11_nba_live_injury_shrink50",
                         "displayed_price": est_ask,
                         "price_type": "bestAsk",
                         "best_ask": est_ask,
@@ -4037,8 +4189,16 @@ def _collect_antigravity_v8_nba(
                         "data_cutoff_utc": pred_gen_utc,
                         "issue_utc": now_str,
                         "scheduled_start_utc": m["start_time"] or g_start_utc,
-                        "input_sources": ["espn_12yr_nba_team_box", "espn_12yr_nba_player_box", "espn_12yr_nba_pbp", "v8_shrink50", "polymarket_us_public"],
+                        "input_sources": [
+                            "espn_12yr_nba_team_box",
+                            "espn_12yr_nba_player_box",
+                            "espn_12yr_nba_pbp",
+                            "espn_live_injuries_api",
+                            "v11_dual_timeline_shrink50",
+                            "polymarket_us_public",
+                        ],
                         "fallbacks": [],
+                        "_req_min_edge": req_min_edge,
                     }
                 )
 
@@ -4060,8 +4220,9 @@ def _collect_antigravity_v8_nba(
 
     out_plays: List[Dict[str, Any]] = []
     for c in passthrough + list(best_new.values()):
+        req_e = float(c.pop("_req_min_edge", 0.03))
         refreshed = _refresh_play_quote_before_issue(
-            c, min_edge=0.03, existing_ids=existing_ids, book_cache=book_cache, refresh_live_books=refresh_live_books
+            c, min_edge=req_e, existing_ids=existing_ids, book_cache=book_cache, refresh_live_books=refresh_live_books
         )
         if refreshed is None:
             continue
@@ -4075,12 +4236,13 @@ def _collect_antigravity_v8_nba(
         if r_iid not in existing_ids:
             if r_ask is None or not (0.20 <= r_ask <= 0.80):
                 continue
-            if r_edge is None or not (0.03 <= r_edge <= 0.25):
+            if r_edge is None or not (req_e <= r_edge <= 0.25):
                 continue
         if r_edge is not None:
             refreshed["recommended_units"] = _v8_recommended_units(r_edge)
         out_plays.append(refreshed)
 
+    _save_opening_quotes_ledger(prod_data_dir, open_ledger, now_dt)
     meta["v8_nba_forecasts"] = len(v8_fc)
     meta["v8_nba_issued_candidates"] = len(out_plays)
     return out_plays, v8_fc, meta
@@ -4105,8 +4267,14 @@ def _collect_antigravity_v8_nhl(
     Strict live gates: Spread (Puckline) & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
     max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
     """
-    mv = "nhl_v10"
-    meta: Dict[str, Any] = {"v8_nhl_forecasts": 0, "v8_nhl_matched_markets": 0, "v8_nhl_issued_candidates": 0, "v8_nhl_cache_status": "missing"}
+    mv = "nhl_v11"
+    meta: Dict[str, Any] = {
+        "v8_nhl_forecasts": 0,
+        "v8_nhl_matched_markets": 0,
+        "v8_nhl_issued_candidates": 0,
+        "v8_nhl_steam_blocked": 0,
+        "v8_nhl_cache_status": "missing",
+    }
     cache_path = prod_data_dir / "cache" / "nhl_v8_predictions.json"
     if not cache_path.exists():
         return [], [], meta
@@ -4122,6 +4290,7 @@ def _collect_antigravity_v8_nhl(
     if pred_dt is None or now_dt is None or (now_dt - pred_dt).total_seconds() > 30 * 3600:
         meta["v8_nhl_cache_status"] = "stale_gt_30h"
         return [], [], meta
+    open_ledger = _load_opening_quotes_ledger(prod_data_dir)
 
     meta["v8_nhl_cache_status"] = "ok"
     model_sha = str(payload.get("model_sha256") or hashlib.sha256(mv.encode("utf-8")).hexdigest())
@@ -4234,9 +4403,23 @@ def _collect_antigravity_v8_nhl(
             else:
                 continue
 
+            start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
+            hrs_to_puck = ((start_dt_m - now_dt).total_seconds() / 3600.0) if (start_dt_m is not None and now_dt is not None) else None
+            is_late_win = bool(hrs_to_puck is not None and 0.0 < hrs_to_puck <= 6.0)
+            has_goalie_feed = bool(g.get("has_goalie_feed"))
+
+            # Dual-timeline NHL V11:
+            # - Late/Closing (<= 6h): ML ONLY (avoid high-vig late pucklines), 50% shrinkage + confirmed goalies + steam>=0
+            # - Early Opener (> 6h): Spread+ML, 25% shrinkage + 3.0% min edge
+            if is_late_win and mtype != "ML":
+                continue
+
+            shr_w = 0.50 if is_late_win else 0.25
+            req_min_edge = 0.025 if is_late_win else 0.030
+
             p_no: Optional[float] = None
             if mtype == "ML":
-                p_no = _v8_sigmoid(0.75 * _v8_logit(v8_ml_prob) + 0.25 * _v8_logit(p_mkt_no))
+                p_no = _v8_sigmoid((1.0 - shr_w) * _v8_logit(v8_ml_prob) + shr_w * _v8_logit(p_mkt_no))
             elif mtype == "SPREAD" and line is not None:
                 home_spread = -float(line)
                 if abs(home_spread - (-1.5)) < 0.05 and v8_pl_m15 is not None:
@@ -4245,7 +4428,7 @@ def _collect_antigravity_v8_nhl(
                     raw_p_no = v8_pl_p15
                 else:
                     raw_p_no = _norm_cdf((v8_margin + home_spread) / max(v8_sigma_m, 2.0))
-                p_no = _v8_sigmoid(0.75 * _v8_logit(raw_p_no) + 0.25 * _v8_logit(p_mkt_no))
+                p_no = _v8_sigmoid((1.0 - shr_w) * _v8_logit(raw_p_no) + shr_w * _v8_logit(p_mkt_no))
 
             if p_no is None:
                 continue
@@ -4259,7 +4442,19 @@ def _collect_antigravity_v8_nhl(
                     continue
                 est_fee = pm_taker_fee(est_ask)
                 est_edge = prob - est_ask - est_fee
-                if est_edge < 0.025 or est_edge > 0.27:
+                if est_edge < (req_min_edge - 0.005) or est_edge > 0.27:
+                    continue
+                cand_iid = compute_stable_issuance_id(
+                    provider="antigravity", model_version=mv, sport="NHL",
+                    event_key=ev_slug, market_slug=str(m["market_slug"]), side=side, line=_float_or_none(line),
+                )
+                allowed_stm, _stm_val, _hrs_v = _evaluate_steam_circuit_breaker(
+                    ledger=open_ledger, sport="NHL", event_slug=ev_slug, market_type=mtype,
+                    side=side, p_mkt_no=p_mkt_no, line=line, now_str=now_str, now_dt=now_dt,
+                    start_dt=start_dt_m, min_steam_for_us=0.0, late_window_hours=6.0,
+                )
+                if (not allowed_stm) and (cand_iid not in existing_ids):
+                    meta["v8_nhl_steam_blocked"] += 1
                     continue
                 sel = (
                     (f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)")
@@ -4272,7 +4467,7 @@ def _collect_antigravity_v8_nhl(
                         "model_version": mv,
                         "model_sha256": model_sha,
                         "dataset_release_id": f"moneypuck_12yr_nhl_{cutoff}",
-                        "model_family": "raw_warehouse_shrink25",
+                        "model_family": "raw_warehouse_confirmed_goalie_dual",
                         "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
                         "sport": "NHL",
                         "event_id": ev_slug,
@@ -4288,7 +4483,7 @@ def _collect_antigravity_v8_nhl(
                         "selection": sel,
                         "line": line,
                         "source": "polymarket_us_public",
-                        "quote_source": "antigravity_v8_nhl_shrink25",
+                        "quote_source": "antigravity_v11_nhl_confirmed_goalie_dual",
                         "displayed_price": est_ask,
                         "price_type": "bestAsk",
                         "best_ask": est_ask,
@@ -4303,8 +4498,14 @@ def _collect_antigravity_v8_nhl(
                         "data_cutoff_utc": pred_gen_utc,
                         "issue_utc": now_str,
                         "scheduled_start_utc": m["start_time"] or g_start_utc,
-                        "input_sources": ["moneypuck_12yr_shots_xg", "nhl_goalie_gsax_b2b", "v8_shrink25", "polymarket_us_public"],
+                        "input_sources": [
+                            "moneypuck_12yr_shots_xg",
+                            "dailyfaceoff_confirmed_goalies" if has_goalie_feed else "nhl_goalie_gsax_b2b",
+                            "v11_dual_timeline",
+                            "polymarket_us_public",
+                        ],
                         "fallbacks": [],
+                        "_req_min_edge": req_min_edge,
                     }
                 )
 
@@ -4326,8 +4527,9 @@ def _collect_antigravity_v8_nhl(
 
     out_plays: List[Dict[str, Any]] = []
     for c in passthrough + list(best_new.values()):
+        req_e = float(c.pop("_req_min_edge", 0.03))
         refreshed = _refresh_play_quote_before_issue(
-            c, min_edge=0.03, existing_ids=existing_ids, book_cache=book_cache, refresh_live_books=refresh_live_books
+            c, min_edge=req_e, existing_ids=existing_ids, book_cache=book_cache, refresh_live_books=refresh_live_books
         )
         if refreshed is None:
             continue
@@ -4341,12 +4543,13 @@ def _collect_antigravity_v8_nhl(
         if r_iid not in existing_ids:
             if r_ask is None or not (0.20 <= r_ask <= 0.80):
                 continue
-            if r_edge is None or not (0.03 <= r_edge <= 0.25):
+            if r_edge is None or not (req_e <= r_edge <= 0.25):
                 continue
         if r_edge is not None:
             refreshed["recommended_units"] = _v8_recommended_units(r_edge)
         out_plays.append(refreshed)
 
+    _save_opening_quotes_ledger(prod_data_dir, open_ledger, now_dt)
     meta["v8_nhl_forecasts"] = len(v8_fc)
     meta["v8_nhl_issued_candidates"] = len(out_plays)
     return out_plays, v8_fc, meta

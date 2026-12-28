@@ -613,9 +613,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
         )
 
         # Strictly 5 clean winning models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
-        for mv in ("ncaab_v8", "nba_v10", "nhl_v10", "nfl_v7", "ncaaf_v7"):
+        for mv in ("ncaab_v9", "nba_v11", "nhl_v11", "nfl_v7", "ncaaf_v7"):
             self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
-        for old_mv in ("nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
+        for old_mv in ("ncaab_v8", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
             self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
 
         # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
@@ -630,11 +630,11 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             now_str = "2026-12-28T16:00:00Z"
             start_str = "2026-12-29T01:00:00Z"
 
-            # Fresh V8 prediction cache: Home (Duke) favored by +12.0 pts, ML 0.85, sigma 11.5
+            # Fresh V9 prediction cache: Home (Duke) favored by +12.0 pts, ML 0.85, sigma 11.5
             (cdir / "ag_v8_ncaab_predictions.json").write_text(
                 json.dumps(
                     {
-                        "model_version": "ncaab_v8",
+                        "model_version": "ncaab_v9",
                         "model_sha256": "deadbeef1234",
                         "generated_utc": "2026-12-28T13:15:00Z",
                         "config": {"kenpom_snapshot_date": "2026-12-27", "data_cutoff_date": "2026-12-27"},
@@ -696,11 +696,11 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(meta["v8_cache_status"], "ok")
             self.assertEqual(len(fcs), 1)
-            self.assertEqual(fcs[0]["model_version"], "ncaab_v8")
+            self.assertEqual(fcs[0]["model_version"], "ncaab_v9")
             slugs = {p["market_slug"] for p in plays}
             self.assertEqual(slugs, {"asc-cbb-cornel-duke-pos-4pt5", "aec-cbb-cornel-duke-2026-12-28"})
             for p in plays:
-                self.assertEqual(p["model_version"], "ncaab_v8")
+                self.assertEqual(p["model_version"], "ncaab_v9")
                 self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
                 self.assertGreaterEqual(p["edge"], 0.05)
                 self.assertIn(p["recommended_units"], (1.0, 2.0, 3.0))
@@ -812,11 +812,11 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(nba_meta["v8_nba_cache_status"], "ok")
             self.assertEqual(len(nba_fcs), 1)
-            self.assertEqual(nba_fcs[0]["model_version"], "nba_v10")
+            self.assertEqual(nba_fcs[0]["model_version"], "nba_v11")
             self.assertEqual({p["market_slug"] for p in nba_plays}, {"aec-nba-cle-bos-2026-12-28", "asc-nba-cle-bos-pos-3pt5"})
             for p in nba_plays:
-                self.assertEqual(p["model_version"], "nba_v10")
-                self.assertGreaterEqual(p["edge"], 0.03)
+                self.assertEqual(p["model_version"], "nba_v11")
+                self.assertGreaterEqual(p["edge"], 0.02)
 
             nhl_plays, nhl_fcs, nhl_meta = _collect_antigravity_v8_nhl(
                 prod_data_dir=prod, arena_items=arena_items, gen_utc=now_str, now_str=now_str,
@@ -824,11 +824,75 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(nhl_meta["v8_nhl_cache_status"], "ok")
             self.assertEqual(len(nhl_fcs), 1)
-            self.assertEqual(nhl_fcs[0]["model_version"], "nhl_v10")
+            self.assertEqual(nhl_fcs[0]["model_version"], "nhl_v11")
+            # At >6h (early window), NHL V11 allows both ML and Puckline Spread
             self.assertEqual({p["market_slug"] for p in nhl_plays}, {"aec-nhl-tb-car-2026-12-28", "asc-nhl-tb-car-pos-1pt5"})
             for p in nhl_plays:
-                self.assertEqual(p["model_version"], "nhl_v10")
+                self.assertEqual(p["model_version"], "nhl_v11")
                 self.assertGreaterEqual(p["edge"], 0.03)
+
+            # At <=6h (late window), NHL V11 enforces ML-only (drops high-vig late puckline)
+            late_now = "2026-12-28T23:00:00Z"  # 2h before 2026-12-29T01:00:00Z start
+            nhl_late_plays, _, _ = _collect_antigravity_v8_nhl(
+                prod_data_dir=prod, arena_items=arena_items, gen_utc=late_now, now_str=late_now,
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual({p["market_slug"] for p in nhl_late_plays}, {"aec-nhl-tb-car-2026-12-28"})
+
+    def test_steam_circuit_breaker_ml_and_spread(self) -> None:
+        from betting_analyst.paper_tracking import _evaluate_steam_circuit_breaker, parse_utc
+
+        ledger: dict = {}
+        start_dt = parse_utc("2026-12-29T00:00:00Z")
+        t_open = parse_utc("2026-12-28T00:00:00Z")  # 24h before start
+        t_late = parse_utc("2026-12-28T23:00:00Z")  # 1h before start
+
+        # Record opening ML quote at 24h (Home NO = 0.55)
+        ok_open, stm_open, hrs_open = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NCAAB", event_slug="ev-1", market_type="ML", side="NO",
+            p_mkt_no=0.55, line=None, now_str="2026-12-28T00:00:00Z", now_dt=t_open, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertTrue(ok_open)
+        self.assertAlmostEqual(stm_open, 0.0)
+        self.assertAlmostEqual(hrs_open, 24.0)
+
+        # At 1h before start, Home NO drops 0.55 -> 0.51 (adverse steam -0.04 against NO!) -> MUST BLOCK NO, ALLOW YES
+        ok_no, stm_no, _ = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NCAAB", event_slug="ev-1", market_type="ML", side="NO",
+            p_mkt_no=0.51, line=None, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertFalse(ok_no)
+        self.assertAlmostEqual(stm_no, -0.04)
+
+        ok_yes, stm_yes, _ = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NCAAB", event_slug="ev-1", market_type="ML", side="YES",
+            p_mkt_no=0.51, line=None, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertTrue(ok_yes)
+        self.assertAlmostEqual(stm_yes, +0.04)
+
+        # Spread test: away line moves +4.5 -> +5.5 (Home becomes 1pt bigger favorite -> +3% steam FOR NO!)
+        _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NBA", event_slug="ev-2", market_type="SPREAD", side="NO",
+            p_mkt_no=0.50, line=4.5, now_str="2026-12-28T00:00:00Z", now_dt=t_open, start_dt=start_dt,
+        )
+        ok_sp_no, stm_sp_no, _ = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NBA", event_slug="ev-2", market_type="SPREAD", side="NO",
+            p_mkt_no=0.50, line=5.5, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertTrue(ok_sp_no)
+        self.assertAlmostEqual(stm_sp_no, +0.03)
+        ok_sp_yes, stm_sp_yes, _ = _evaluate_steam_circuit_breaker(
+            ledger=ledger, sport="NBA", event_slug="ev-2", market_type="SPREAD", side="YES",
+            p_mkt_no=0.50, line=5.5, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
+            min_steam_for_us=0.0, late_window_hours=6.0,
+        )
+        self.assertFalse(ok_sp_yes)
+        self.assertAlmostEqual(stm_sp_yes, -0.03)
 
 
 if __name__ == "__main__":

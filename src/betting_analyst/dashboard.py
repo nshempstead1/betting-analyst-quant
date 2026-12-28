@@ -875,6 +875,19 @@ def start_live_quote_poller() -> bool:
     return True
 
 
+_INTEGRITY_CACHE: Dict[str, Tuple[float, Any]] = {}
+
+
+def _cached_integrity_payload(key: str, ttl_sec: float, builder, force: bool = False) -> Any:
+    now_m = time.monotonic()
+    hit = _INTEGRITY_CACHE.get(key)
+    if not force and hit and (now_m - hit[0]) < ttl_sec:
+        return hit[1]
+    val = builder()
+    _INTEGRITY_CACHE[key] = (now_m, val)
+    return val
+
+
 def is_live_trading_armed(include_account: bool) -> bool:
     """True ONLY when server runs with --with-account AND human explicitly set POLYMARKET_LIVE_TRADING=1."""
     return bool(include_account and os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1")
@@ -1860,7 +1873,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v13';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v15';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2156,9 +2169,61 @@ DASHBOARD_HTML = """<!doctype html>
   .sp-btn.active, .seg-btn.active, .slip-tab.active {background:var(--mint);border-color:var(--mint);color:#0c2822;font-weight:700}
   .qbtn.active {background:rgba(99,230,192,0.16);border-color:rgba(99,230,192,0.55);color:var(--mint);font-weight:700}
   .slip-panel {top:76px;max-height:calc(100vh - 92px)}
-  #tab-picks .ctrl-row {gap:6px}
-  #tab-picks .ctrl-row select, #tab-picks .ctrl-row input[type=text] {padding:5px 8px;font-size:12px}
-  #tab-picks #bv-search {width:128px !important}
+  #tab-picks {min-width:0; font-variant-numeric:tabular-nums}
+  #tab-picks [hidden] {display:none!important}
+  #tab-picks .mp-top,.mp-controls,.mp-switch {display:flex;align-items:center;gap:8px}
+  #tab-picks .mp-top {justify-content:space-between;flex-wrap:wrap}
+  #mp-content:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:16px}
+  #tab-picks .mp-muted,#mp-models summary {color:var(--soft);font-size:13px;line-height:1.5}
+  #mp-notice {padding:10px 12px;margin-top:12px;border:1px solid #926c31;background:#30271a;color:#ffdf9e;border-radius:10px}
+  .mp-controls {flex-wrap:wrap}
+  .mp-controls select {min-width:0;flex:1 1 118px;font-size:14px}
+  .mp-controls #mp-version {flex:2 1 226px}
+  .mp-controls select,#tab-picks button {min-height:42px}
+  #tab-picks button {font-weight:600;border-radius:9px}
+  .mp-switch {background:var(--sheet);border:1px solid var(--rule);padding:3px;gap:2px;border-radius:11px}
+  .mp-switch button {font-size:14px;background:transparent;color:var(--soft);border:0;padding:0 14px}
+  .mp-switch button[aria-pressed=true] {color:#06281f;background:var(--mint)}
+  .mp-stats,#mp-list,#mp-roster {border:1px solid var(--rule);border-radius:14px;overflow:hidden;background:var(--sheet)}
+  .mp-stats {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:15px 0;gap:14px 0}
+  .mp-stats>div {padding:0 16px;border-left:1px solid var(--rule)}
+  .mp-stats>div:first-child {border:0}
+  .mp-stats strong {display:block;overflow-wrap:anywhere;font-size:21px;letter-spacing:-.5px;margin-top:3px}
+  #mp-roster {margin-top:10px}
+  #mp-models summary {font-weight:650}
+  .mp-row, .mp-detail {padding:14px 16px;display:grid;align-items:center;gap:10px 15px;grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) minmax(0,.65fr) minmax(0,.6fr) minmax(0,.7fr)}
+  #mp-list details+details,#mp-roster .mp-row+.mp-row {border-top:1px solid var(--rule)}
+  #mp-list summary {list-style:none;cursor:pointer}
+  #mp-list summary::-webkit-details-marker {display:none}
+  #mp-list summary:hover,#mp-list details[open] summary {background:#19293b}
+  .mp-row>* {min-width:0;overflow-wrap:anywhere}
+  .mp-row b {font-size:15px;line-height:1.4}
+  #tab-picks .mp-row small,#tab-picks .mp-detail small {display:block;color:var(--soft);font-size:12px;line-height:1.5}
+  .mp-detail {background:#0d1726;font-size:13px;overflow-wrap:anywhere}
+  .mp-state {text-align:right;font-size:13px;font-weight:700}
+  .mp-good {color:var(--mint)}.mp-bad {color:#ff9d98}.mp-alert {color:#ffda94;font-size:12px}
+  .mp-empty {padding:32px 15px;text-align:center;color:var(--soft)}
+  #mp-roster .mp-row {grid-template-columns:minmax(0,2fr) 1fr 1fr 1fr; font-size:13px}
+  @media(max-width:820px){
+    .mp-stats {grid-template-columns:repeat(3,minmax(0,1fr))}
+    .mp-stats>div {padding:0 10px}
+    .mp-stats>div:nth-child(4) {border:0}
+    .mp-stats strong {font-size:18px}
+    #tab-picks .mp-stats .mp-muted {font-size:12px}
+    #tab-picks .mp-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    #tab-picks .mp-controls select {width:100%;font-size:14px;padding:6px}
+    #mp-list .mp-row,#mp-roster .mp-row,.mp-detail {grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);padding:12px;gap:9px}
+    #mp-list .mp-model {grid-column:1/-1;grid-row:2;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+    #mp-list .mp-model b {font-size:13px;margin-right:4px}
+    .mp-state {grid-column:2;grid-row:1}
+    #mp-list .mp-value + .mp-value {text-align:right}
+    .mp-switch button {padding:0 10px;font-size:13px}
+    #mp-count {font-size:12px}
+  }
+  @media(max-width:440px){.mp-stats strong {font-size:15px}.mp-controls select {text-overflow:ellipsis}.mp-switch button {padding:0 8px}}
+  #tab-desk .ctrl-row {gap:6px}
+  #tab-desk .ctrl-row select, #tab-desk .ctrl-row input[type=text] {padding:5px 8px;font-size:12px}
+  #tab-desk #bv-search {width:128px !important}
   #edge-menu {position:relative}
   #edge-menu summary {list-style:none;color:#c6d6e8;display:grid;place-items:center;width:36px;height:36px;border-radius:8px;border:1px solid transparent}
   #edge-menu summary::-webkit-details-marker {display:none}
@@ -2189,7 +2254,7 @@ DASHBOARD_HTML = """<!doctype html>
   .mx-crown {font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(99,230,192,0.18);color:var(--mint);border:1px solid rgba(99,230,192,0.45)}
   .wrap {grid-template-columns:minmax(0,1fr);padding-top:18px}
   .wrap>*,.desk-grid>*,.two-col>*,.ctrl-row,.bar>* {min-width:0}
-  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-paper,#tab-results,#tab-positions,#tab-gamenight {grid-template-columns:minmax(0,1fr)}
+  #tab-proj,#tab-trade,#tab-mm,#tab-account,#tab-record,#tab-results,#tab-positions,#tab-gamenight {grid-template-columns:minmax(0,1fr)}
   #tab-gamenight {display:grid;gap:14px}
   .gn-top {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:linear-gradient(135deg,rgba(20,34,54,0.96),rgba(14,24,38,0.98));border:1px solid #2b4263;border-radius:14px;padding:12px 14px}
   .gn-games {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -2242,8 +2307,8 @@ DASHBOARD_HTML = """<!doctype html>
   .gm-switch button {min-height:32px;border-radius:6px;color:var(--soft)}
   .gm-switch button[aria-pressed=true] {background:#2c405b;color:#fff}
   #gm-message:not(:empty) {padding:12px 0;color:#f8cc80}
-  #gm-board {background:var(--sheet);border-radius:13px;border:1px solid var(--rule);--columns:minmax(102px,1.16fr) .72fr .85fr 1.05fr .86fr 1.1fr .84fr 76px}
-  .gm-columns,.gm-row {display:grid;grid-template-columns:minmax(248px,25%) minmax(0,1fr)}
+  #gm-board {background:var(--sheet);border-radius:13px;border:1px solid var(--rule);--columns:minmax(130px,1.5fr) .9fr 1fr 1fr 84px}
+  .gm-columns,.gm-row {display:grid;grid-template-columns:minmax(270px,34%) minmax(0,1fr)}
   .gm-columns,.gm-head {background:#192638;font-size:13px;color:#b6c6d9;font-weight:600}
   .gm-columns,.gm-single>.gm-head {position:sticky;top:var(--navh);z-index:4;border-radius:12px 12px 0 0}
   .gm-columns>span {padding:12px 18px}
@@ -2255,7 +2320,9 @@ DASHBOARD_HTML = """<!doctype html>
   .gm-row:hover {background:#152337}
   .gm-open {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;border:0;border-right:1px solid var(--rule);background:none;padding:11px 16px;color:white}
   .gm-open:hover,.gm-line:hover {background:#1a2a40}
-  .gm-meta,.gm-bottom {font-size:12px;color:var(--soft);display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .gm-meta,.gm-bottom {font-size:12px;color:var(--soft);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .gm-mv {font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:#1c2d42;color:#93c5fd;border:1px solid #2b4260}
+  .gm-ctx {font-size:11.5px;color:#a5f3fc;line-height:1.35}
   .league {color:#79c6ff;font-size:12px;letter-spacing:.5px}
   .l-NFL {color:#b9a5ff}.l-NHL {color:#68ddde}.l-NCAAB {color:#ffbd84}
   .gm-team {font-size:15px;line-height:1.35}
@@ -2274,15 +2341,15 @@ DASHBOARD_HTML = """<!doctype html>
   .gm-note,.gm-empty {color:var(--soft);font-size:14px;padding:18px 0;max-width:850px}
   .gm-empty {padding:24px}
   .gm-back {padding:0;background:none;border:0;min-height:38px;margin:0 0 8px;font-size:15px;font-weight:600}
-  .gm-single {--columns:2.1fr .75fr .9fr 1fr .9fr 1.1fr .84fr 85px}
+  .gm-single {--columns:2fr .95fr 1.05fr 1.05fr 92px}
   @media(max-width:1120px){
     .nav-tabs .ntab {font-size:13px;padding:3px 7px 0}
     .topbar-in,.top-right {gap:9px}
     .gm-head,.gm-line {padding-right:8px}
     .gm-line {font-size:14px}.gm-head {font-size:12px}
-    #gm-board {--columns:95px .78fr .85fr 1.18fr .9fr 1.15fr .88fr 66px}
+    #gm-board {--columns:minmax(108px,1.4fr) .9fr 1fr 1fr 72px}
     .gm-open {padding:10px}
-    .gm-columns,.gm-row {grid-template-columns:22% minmax(0,1fr)}
+    .gm-columns,.gm-row {grid-template-columns:30% minmax(0,1fr)}
     .gm-line>span:first-child,.gm-head>span:first-child {padding-left:10px}
   }
   @media(max-width:960px){#hdr-bal-btn {display:none}}
@@ -2313,21 +2380,16 @@ DASHBOARD_HTML = """<!doctype html>
     .gm-bottom b {font-size:14px}
     .gm-lines {display:block}
     .gm-head,.gm-lines .gm-head {display:none}
-    .gm-line {display:grid;grid-template-columns:.92fr 1.21fr 1fr 1.18fr .85fr;grid-template-rows:auto auto;gap:8px 2px;padding:9px 12px 13px;border-top:1px solid var(--rule);text-align:center;font-size:14px}
-    .gm-line>span:first-child {grid-column:1/3;padding:0;font-size:15px;overflow-wrap:anywhere}
-    .gm-price {grid-column:3/5;text-align:right;padding-right:8px}
+    .gm-line {display:grid;grid-template-columns:1.2fr 1fr 1fr 80px;grid-template-rows:auto auto;gap:6px 4px;padding:10px 12px 12px;border-top:1px solid var(--rule);text-align:right;font-size:14px}
+    .gm-line>span:first-child {grid-column:1/3;padding:0;font-size:15px;overflow-wrap:anywhere;text-align:left}
+    .gm-price {grid-column:3;text-align:right}
     .gm-price:before {content:'Ask ';color:var(--soft);font-size:12px}
-    .gm-action {grid-column:5;grid-row:1;text-align:right}
-    .gm-book {min-height:38px;padding:0 9px}
-    .gm-line>:nth-child(3),.gm-line>:nth-child(4),.gm-line>:nth-child(5),.gm-avg,.gm-gap {grid-row:2}
-    .gm-line>:nth-child(3):before {content:'Codex'}
-    .gm-line>:nth-child(4):before {content:'Antigravity'}
-    .gm-line>:nth-child(5):before {content:'Claude'}
-    .gm-avg:before {content:'Combined'}
-    .gm-gap:before {content:'Edge pp'}
-    .gm-line>:nth-child(n+3):before {display:block;font-weight:500;color:#adbed2;font-size:12px;margin-bottom:3px}
-    .gm-line>:nth-child(3) {text-align:left}
-    .gm-gap {text-align:right}
+    .gm-action {grid-column:4;grid-row:1/3;display:flex;align-items:center;justify-content:flex-end}
+    .gm-book {min-height:38px;padding:0 10px}
+    .gm-avg {grid-column:1/3;grid-row:2;text-align:left}
+    .gm-avg:before {content:'Model ';font-weight:500;color:#adbed2;font-size:12px}
+    .gm-gap {grid-column:3;grid-row:2;text-align:right}
+    .gm-gap:before {content:'Net ';font-weight:500;color:#adbed2;font-size:12px}
     .gm-types {width:100%}
     #gm-detail .gm-switch {width:100%}
     #gm-detail .gm-switch button {flex:1}
@@ -2349,6 +2411,63 @@ DASHBOARD_HTML = """<!doctype html>
     #mob-nav .mn-btn {font-size:10px}
   }
 
+  /* Keep the model list and the original manual slip on one desk. */
+  #mp-desk .mp-controls {flex-wrap:wrap}
+  #mp-filters {display:none}
+  #mp-desk #model-slip:focus:not(:focus-visible) {outline:none}
+  #mp-desk .mp-actions {display:flex;gap:6px;align-items:center}
+  #mp-tabs {display:flex;gap:4px;flex-wrap:wrap}
+  #mp-tabs button {flex:1 1 auto;min-width:0;padding:0 10px}
+  #mp-tabs button:first-child {flex:0 1 68px}
+  #mp-desk [onclick^="quickPickTop"],#mp-desk #lad-m-prop,#mp-slip-open,#mp-slip-close {display:none}
+  #mp-desk #mp-feedback {position:sticky;top:70px;z-index:4;color:#ffe2aa;background:#31281d;border:1px solid #735b37;border-radius:10px;padding:12px}
+  #mp-list .mp-bet {background:var(--mint);color:#06281f;min-width:78px;border:0;padding:6px 10px}
+  #mp-list .mp-bet:disabled {opacity:.55}
+  #mp-list .mp-state {display:grid;justify-items:end;gap:3px}
+  #mp-days {display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  #mp-days button {min-height:34px;padding:0 11px;border-radius:999px;border:1px solid var(--rule);background:transparent;color:var(--soft);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+  #mp-days button[aria-pressed="true"] {background:var(--mint);color:#06281f;border-color:var(--mint)}
+  #mp-days button:hover:not([aria-pressed="true"]) {background:#1e2e44;color:#fff}
+  #mp-list .mp-day-hdr {display:flex;justify-content:space-between;align-items:center;padding:8px 14px;background:#132033;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#93c5fd}
+  #mp-list .mp-day-hdr:first-child {border-top:0}
+  #mp-list .mp-day-hdr small {color:var(--soft);font-weight:600;text-transform:none;letter-spacing:0}
+  #mp-desk .slip-panel {scrollbar-gutter:stable;overscroll-behavior:contain}
+  #mp-desk .slip-panel .bar-row {flex-wrap:wrap}
+  #mp-desk .slip-item {overflow-wrap:anywhere}
+  #mp-desk .slip-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #mp-desk .slip-tab {min-height:36px}
+  @media(min-width:821px){
+    #mp-list .mp-row {grid-template-columns:minmax(0,1.6fr) minmax(0,1.6fr) minmax(76px,1fr) minmax(72px,.8fr) minmax(84px,.8fr);gap:10px}
+  }
+  @media(min-width:1081px) and (max-width:1320px){
+    #mp-desk {grid-template-columns:minmax(0,1fr) 356px;gap:12px}
+    #mp-desk .mp-stats {grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @media(max-width:1080px){
+    #mp-desk {padding-bottom:76px}
+    #mp-desk #model-slip {display:none}
+    #mp-desk #model-slip.mp-open {display:grid;position:fixed;z-index:58;bottom:0;top:auto;left:0;right:0;
+      margin:auto;max-width:580px;max-height:88vh;max-height:88dvh;box-shadow:0 -12px 46px #0009;
+      border-radius:18px 18px 0 0;padding:0 14px calc(16px + env(safe-area-inset-bottom))}
+    #mp-desk #model-slip>.bar-row:first-child {position:sticky;top:0;z-index:2;padding:12px 0;background:var(--surface)}
+    #mp-desk #mp-slip-close {display:block;min-height:40px}
+    #mp-slip-open {display:block;color:#06281f;background:var(--mint);border:0;font-size:14px;padding:0 14px}
+    #mp-filters {display:block}
+    #mp-desk .mp-controls:not(.mp-expanded) {display:none}
+    #mp-desk .mp-actions {margin-left:auto}
+    .top-right {min-width:0;flex:1;justify-content:flex-end}
+    #trade-mode-pill {white-space:normal!important;min-width:0;line-height:1.15;font-size:10px;text-align:center}
+  }
+  @media(max-width:520px){
+    #btn-refresh-scan {display:none!important}
+    #mp-tabs {display:grid;grid-template-columns:48px repeat(2,minmax(0,1fr))}
+    #mp-tabs button:first-child {grid-row:span 2}
+    #mp-desk .mp-actions {display:grid;grid-template-columns:1fr .9fr 1.25fr;width:100%}
+    #mp-desk .mp-actions button {padding:0 4px;font-size:13px}
+    #mp-desk #mp-content {gap:10px;margin-top:10px}
+    #mp-desk .mp-stats {padding:10px 0;gap:8px 0}
+    #mp-desk input,#mp-desk .slip-panel select {font-size:16px!important}
+  }
 </style>
 </head>
 <body>
@@ -2358,13 +2477,12 @@ DASHBOARD_HTML = """<!doctype html>
   <div class="topbar-in">
     <button class="brand" onclick="showTab('picks')" aria-label="Edge home"><svg width="26" height="26" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><path d="M6 3h21l-4 6H2zm-2 9h17l-4 5H1zm1 8h20l-4 6H1z"/></svg>Edge</button>
     <nav class="nav-tabs" aria-label="Main">
-      <button id="nt-picks" class="ntab active" onclick="showTab('picks')"><span>Plays</span><span id="bv-cnt" class="ntab-cnt">0</span></button>
+      <button id="nt-picks" class="ntab active" onclick="showTab('picks')"><span>Plays</span><span id="mp-nav-count" class="ntab-cnt" title="Upcoming model plays">—</span></button>
       <button id="nt-games" class="ntab" onclick="showTab('games')"><span>Games</span></button>
       <button id="nt-gamenight" class="ntab" onclick="showTab('gamenight')"><span>Props &amp; SGP</span></button>
       <button id="nt-proj" class="ntab" onclick="showTab('proj')"><span>Projections</span><span id="pr-cnt" class="ntab-cnt">0</span></button>
       <button id="nt-trade" class="ntab" onclick="showTab('trade')"><span>Trade</span></button>
-      <button id="nt-paper" class="ntab" onclick="showTab('paper')"><span>Model Records</span><span id="pt-cnt" class="ntab-cnt">0</span></button>
-      <button id="nt-record" class="ntab" onclick="showTab('record')"><span>Tracking</span></button>
+      <button id="nt-record" class="ntab" onclick="showTab('record')"><span>Archive</span></button>
       <button id="nt-account" class="ntab" onclick="showTab('account')"><span>Account</span><span id="acct-pos-cnt" class="ntab-cnt">0</span></button>
     </nav>
     <div class="top-right">
@@ -2382,8 +2500,8 @@ DASHBOARD_HTML = """<!doctype html>
           <button id="menu-claude" onclick="showTab('claude')">Claude (<span id="cv-cnt">0</span>)</button>
           <button id="nt-mm" onclick="showTab('mm')">Market Maker (<span id="mm-cnt">0</span>)</button>
           <small>Research &amp; App</small>
-          <button onclick="showTab('paper')">Model Plays &amp; Records</button>
-          <button onclick="showTab('record')">Model Tracking &amp; Results</button>
+          <button onclick="showTab('paper')">Model plays</button>
+          <button onclick="showTab('record')">Model archive &amp; Results</button>
           <button id="nt-arena" onclick="showTab('arena')">Model Arena / Research Archive (<span id="ar-cnt">0</span>)</button>
           <button id="btn-install-pwa" class="hidden" onclick="installPwaApp()">Install Edge App</button>
           <span id="updated-pill" class="pill">Live</span>
@@ -2412,9 +2530,9 @@ DASHBOARD_HTML = """<!doctype html>
   <div id="gm-message" role="status">Loading games…</div>
   <div id="gm-board"></div>
   <details class="gm-note"><summary>How prices and forecasts work</summary>
-    <p>Codex, Antigravity and standalone Claude each forecast the same lines before filtering plays. The combined forecast is their simple average. New runs can differ from saved forecasts. A missing model leaves the average blank.</p>
-    <p>Price is the snapshot ask. Edge is the combined probability minus that ask, in percentage points before fees. A dash means unavailable. The book shows current prices before preview. An asterisk marks the spread or total priced closest to even when the feed has no main-line label.</p>
-    <p>Times use your device’s time zone. The board refreshes about every 10 minutes. Spreads and totals exclude pushes.</p>
+    <p>Each sport runs strictly one historically validated model: <b>ncaab_v9</b> (KenPom PIT + 12-yr box scores), <b>nba_v11</b> (live 30-min ESPN injuries + player impact), <b>nhl_v11</b> (live 30-min confirmed starting goalies + MoneyPuck xG, ML-only inside 6h), <b>nfl_v7</b> &amp; <b>ncaaf_v7</b> (Sharp Power).</p>
+    <p>Ask is the live executable ask price (<code>bestAsk</code> for Away/Over, <code>1 - bestBid</code> for Home/Under). Net Edge is <b>Model − Ask − Polymarket taker fee</b> in percentage points — matching the Plays tab. Markets a winning model does not trade (such as basketball/hockey Totals or late NHL pucklines) show a dash.</p>
+    <p>Times use your device’s time zone. Live injury/goalie forecasts refresh every 30 minutes and quotes every 10 minutes.</p>
   </details>
 </section>
 <section id="tab-results" class="hidden">
@@ -2424,7 +2542,7 @@ DASHBOARD_HTML = """<!doctype html>
       <span class="pill">Matched Forecast Brier</span>
     </div>
     <div class="sub-pills">
-      <button onclick="showTab('record')">Model Tracking</button>
+      <button onclick="showTab('record')">Model archive</button>
       <button class="active" onclick="showTab('results')">3-Model Results</button>
       <button onclick="showTab('arena')">Model Arena</button>
     </div>
@@ -2435,16 +2553,76 @@ DASHBOARD_HTML = """<!doctype html>
     <p class="gm-note" style="padding:10px 0 0;">The Brier score measures probability error (lower is better). Only the last complete pregame forecast counts. Ties and pushes are excluded.</p>
   </div>
 </section>
-<nav id="desk-links" aria-label="Trading desks">
-  <button id="dl-combined" onclick="showTab('combined')">Combined (3 Models)</button>
-  <button id="dl-picks" class="active" onclick="showTab('picks')">Antigravity</button>
-  <button id="dl-claude" onclick="showTab('claude')">Claude</button>
-  <button id="dl-codex" onclick="showTab('codex')">Codex</button>
+<nav id="desk-links" class="hidden" aria-label="Trading desks">
+  <button id="dl-combined" onclick="showTab('combined')">Combined</button>
+  <button id="dl-picks" onclick="showTab('picks')">Model plays</button>
+  <button id="dl-claude" onclick="showTab('claude')">Claude desk</button>
+  <button id="dl-codex" onclick="showTab('codex')">Codex desk</button>
   <button id="dl-mm" onclick="showTab('mm')">Market Maker</button>
 </nav>
 
-  <!-- TAB 1: TRADING DESK (UNIFIED MODEL PLAYS / CLAUDE / PINNACLE EDGE + SHARED BET SLIP) -->
+  <div id="mp-desk" class="desk-grid">
   <section id="tab-picks">
+    <header class="mp-top">
+      <div>
+        <h1 id="mp-title">Model plays</h1>
+        <div class="mp-muted" id="mp-time" aria-live="polite">Loading the play ledger…</div>
+      </div>
+      <div class="mp-actions">
+        <button type="button" id="mp-refresh" class="qbtn" onclick="loadPaperTracking(true)">↻ Refresh</button>
+        <button type="button" id="mp-filters" class="qbtn" aria-controls="mp-controls" aria-expanded="false">Filters</button>
+        <button type="button" id="mp-slip-open" aria-controls="model-slip" aria-expanded="false">Bet slip · <span id="mp-slip-count">0</span></button>
+      </div>
+    </header>
+    <div id="mp-notice" role="status" hidden></div>
+    <div id="mp-content" hidden>
+      <div id="mp-tabs" class="mp-switch" role="group" aria-label="Model">
+        <button type="button" data-agent="" aria-pressed="true">All</button>
+        <button type="button" data-agent="antigravity" aria-pressed="false">Antigravity</button>
+        <button type="button" data-agent="claude" aria-pressed="false">Claude</button>
+        <button type="button" data-agent="codex" aria-pressed="false">Codex</button>
+        <button type="button" data-agent="combined" aria-pressed="false">Combined</button>
+      </div>
+      <div class="mp-muted" id="mp-method" hidden></div>
+      <div id="mp-controls" class="mp-controls">
+        <select aria-label="Model group" id="mp-group">
+          <option value="current">Current models</option><option value="history">Earlier versions</option>
+        </select>
+        <select aria-label="Time window" id="mp-window">
+          <option value="0">All dates</option><option value="1">Last 24 hours</option>
+          <option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+        </select>
+        <select aria-label="Agent" id="mp-agent"><option value="">All agents</option></select>
+        <select aria-label="Sport" id="mp-sport"><option value="">All sports</option></select>
+        <select aria-label="Market" id="mp-market"><option value="">All markets</option></select>
+        <select aria-label="Model version" id="mp-version"><option value="">All versions</option></select>
+        <select aria-label="Sort plays" id="mp-sort"><option value="day_edge">By day (highest edge)</option><option value="start">Game time</option><option value="edge">Highest edge (all days)</option></select>
+      </div>
+      <div class="mp-stats" id="mp-stats" aria-label="Record for selected filters"></div>
+      <details id="mp-models">
+        <summary>Model versions and records</summary>
+        <div id="mp-roster"></div>
+      </details>
+      <div class="mp-top">
+        <div class="mp-switch" id="mp-switch" role="group" aria-label="Show plays">
+          <button data-view="upcoming" aria-pressed="true">Upcoming</button>
+          <button data-view="graded" aria-pressed="false">Graded</button>
+          <button data-view="all" aria-pressed="false">All plays</button>
+        </div>
+        <span id="mp-count" class="mp-muted" aria-live="polite"></span>
+      </div>
+      <div id="mp-days" role="group" aria-label="Filter by game day"></div>
+      <div id="mp-feedback" role="alert" hidden></div>
+      <div id="mp-list"></div>
+      <button id="mp-more" class="qbtn" hidden>Show more</button>
+      <div class="mp-muted">Every issued play counts, even if you never bet. Records include withdrawals and flags.
+        Returns use one simulated unit per decided play. Times are Eastern.</div>
+    </div>
+  </section>
+
+  </div>
+  <!-- Specialist desks and manual tickets -->
+  <section id="tab-desk" class="hidden">
     <section id="cx-paper" hidden>
       <style>
         #cx-paper{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;margin:0 0 18px;font-variant-numeric:tabular-nums}
@@ -2473,7 +2651,7 @@ DASHBOARD_HTML = """<!doctype html>
       <p class="sub">Original prices and estimated edge after fees · $10 paper stake per play · All times UTC. All records includes flagged plays. Choose Verified pregame for the strict scorecard. Withdrawals remain tracked through settlement. No real orders.</p>
     </section>
 
-    <div class="desk-grid">
+    <div class="desk-grid" id="other-desk">
       <!-- LEFT: CLEAN RANKED PLAYS -->
       <div class="desk-left">
         <section id="cx-focus" hidden style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px">
@@ -2518,6 +2696,11 @@ DASHBOARD_HTML = """<!doctype html>
             Lower Brier scores mean better probabilities. Each game uses the last matched pregame forecast and the midpoint of its two-sided quote. ROI assumes one contract at the ask plus the rounded gross API fee when the estimated gap is at least two percentage points. No rebates or guaranteed fills. Ties, pushes and unusable quotes are excluded. Early results can change quickly.
           </details>
         </section>
+        <details id="legacy-desk-drawer" style="margin-top:6px;">
+          <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:var(--muted);padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:8px;">
+            Legacy Comparison Desk &amp; Historical Archive (Deprecated Clones &mdash; Not Used for Official Plays)
+          </summary>
+          <div style="margin-top:8px;display:grid;gap:8px;">
         <div id="mode-banner" class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:12px;">
           <span id="mode-banner-txt"><b>Model Plays</b> &mdash; Edge = Model Win % &minus; Price you pay. Click any column header to sort or any row for full math.</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -2577,18 +2760,21 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
 
         <div class="bar" style="font-size:11.5px;color:var(--dim);">
-          <span>Live Polymarket US BBO (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO). Official taker fee: <code>0.0695 &times; p &times; (1&minus;p)</code>; Maker bids: $0 fee. Informational analytics only.</span>
+          <span>Legacy desk reference only. Live Polymarket US BBO (<code>bestAsk</code> YES / <code>1 &minus; bestBid</code> NO). Official gross API taker fee: <code>ceil(6.95 &times; p &times; (1&minus;p))/100</code>; Maker bids: $0 fee only when passively filled (not immediately executable).</span>
         </div>
+          </div>
+        </details>
       </div>
 
       <!-- RIGHT: STICKY INTERACTIVE BET SLIP -->
-      <aside class="slip-panel">
+      <aside class="slip-panel" id="model-slip" tabindex="-1" aria-label="Bet slip">
         <div class="bar-row">
           <div>
             <div style="font-size:15px;font-weight:800;">Bet Slip</div>
             <div id="slip-bp-note" class="sub" style="font-size:11.5px;">Click + Bet on plays to build tickets</div>
           </div>
           <div class="qbtns">
+            <button type="button" class="qbtn" id="mp-slip-close">Back to plays</button>
             <button class="qbtn" onclick="quickPickTop(4)">Top 4</button>
             <button class="qbtn" onclick="clearSlip()">Clear (<span id="slip-cnt">0</span>)</button>
           </div>
@@ -2637,7 +2823,7 @@ DASHBOARD_HTML = """<!doctype html>
             <select id="slate-style" style="width:100%;" onchange="setPriceMode(this.value==='ioc'?'now':'bid', true)">
               <option value="split">Split 50/50 (50% IOC + 50% $0 Maker)</option>
               <option value="maker" selected>At my bid — Maker Limit (GTC &bull; $0 Fee)</option>
-              <option value="ioc">Fill now — Instant Fill (IOC &bull; 70% API Rebate)</option>
+              <option value="ioc">Fill now — IOC</option>
             </select>
           </div>
           <div id="straight-items" style="display:grid;gap:7px;"></div>
@@ -3023,11 +3209,11 @@ DASHBOARD_HTML = """<!doctype html>
   <section id="tab-arena" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:15px;">Model Arena &amp; Research Archive</b>
+        <b style="font-size:15px;">Model Arena &mdash; Legacy Research Archive (Deprecated Clones, Excluded from Official Plays)</b>
         <span id="ar-meta-pill" class="pill live">4-Way Live</span>
       </div>
       <div class="sub-pills">
-        <button onclick="showTab('record')">Model Tracking</button>
+        <button onclick="showTab('record')">Model archive</button>
         <button onclick="showTab('results')">3-Model Results</button>
         <button class="active" onclick="showTab('arena')">Model Arena</button>
       </div>
@@ -3325,125 +3511,15 @@ DASHBOARD_HTML = """<!doctype html>
   </section>
 
   <!-- TAB TRACKING: MODEL TRACKING, CALIBRATION & RESULTS -->
-  <section id="tab-paper" class="hidden" style="display:grid;gap:14px;">
-    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:15px;">Model Plays &amp; Records</b>
-        <span class="pill live">OFFICIAL GRADED MODEL RECORDS &bull; MANUAL EXECUTION ONLY</span>
-        <span id="pt-cutover-pill" class="pill">Cutover: 2026-12-22T20:22:33Z</span>
-        <span id="pt-updated-pill" class="sub" style="font-size:11.5px;"></span>
-      </div>
-      <div class="sub-pills">
-        <button class="active" onclick="showTab('paper')">Model Plays &amp; Records</button>
-        <button onclick="showTab('record')">Model Tracking</button>
-        <button onclick="showTab('results')">3-Model Results</button>
-        <button onclick="showTab('arena')">Model Arena</button>
-      </div>
-    </div>
-
-    <div class="sub" style="background:rgba(20,34,54,0.65);border:1px solid #2b4263;border-radius:10px;padding:8px 12px;font-size:12px;">
-      <b>Calculated Model Performance vs Actual Personal Returns:</b> Every official model play issued since DEC-011 is permanently recorded and automatically graded on its original terms (1.00u hypothetical risk unit per play), regardless of whether you personally place a wager. Actual personal wagers and account P/L remain separate on the <b>Account</b> tab. No automated order placement is authorized.
-    </div>
-
-    <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px 14px;">
-      <div class="sub-pills" id="pt-window-pills">
-        <button id="pt-win-daily" class="active" onclick="setPaperWindow('daily')">Daily (24h)</button>
-        <button id="pt-win-weekly" onclick="setPaperWindow('weekly')">Weekly (7d)</button>
-        <button id="pt-win-monthly" onclick="setPaperWindow('monthly')">Monthly (30d)</button>
-        <button id="pt-win-all_time" onclick="setPaperWindow('all_time')">All-Time (DEC-011)</button>
-      </div>
-      <div class="ctrl-row">
-        <select id="pt-view" onchange="renderPaperTracking()">
-          <option value="ALL">All Official Plays</option>
-          <option value="TODAY">Today's Official Plays</option>
-          <option value="UPCOMING">Upcoming Plays</option>
-          <option value="GRADED">Recently Graded Plays</option>
-          <option value="WITHDRAWN">Withdrawn (Still Graded)</option>
-          <option value="FLAGGED">Flagged Exceptions</option>
-        </select>
-        <select id="pt-agent" onchange="renderPaperTracking()">
-          <option value="ALL">All Agents</option>
-          <option value="antigravity">Antigravity</option>
-          <option value="claude">Claude</option>
-          <option value="codex">Codex</option>
-        </select>
-        <select id="pt-sport" onchange="renderPaperTracking()">
-          <option value="ALL">All Sports</option>
-          <option value="NFL">NFL</option>
-          <option value="NBA">NBA</option>
-          <option value="NHL">NHL</option>
-          <option value="NCAAB">NCAAB</option>
-          <option value="NCAAF">NCAAF</option>
-          <option value="NFL_PROPS">NFL Props</option>
-        </select>
-        <select id="pt-market" onchange="renderPaperTracking()">
-          <option value="ALL">All Markets</option>
-          <option value="ML">Moneyline</option>
-          <option value="SPREAD">Spread</option>
-          <option value="TOTAL">Total</option>
-          <option value="PROP">Prop</option>
-        </select>
-        <button class="qbtn" onclick="loadPaperTracking(true)">&#8635; Refresh</button>
-      </div>
-    </div>
-
-    <div id="pt-kpi-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;"></div>
-
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;">
-      <div class="card" style="padding:12px 14px;">
-        <h3 style="margin:0 0 8px 0;">Performance by Agent</h3>
-        <div class="scroll"><table id="pt-tbl-agent"></table></div>
-      </div>
-      <div class="card" style="padding:12px 14px;">
-        <h3 style="margin:0 0 8px 0;">Performance by Sport</h3>
-        <div class="scroll"><table id="pt-tbl-sport"></table></div>
-      </div>
-      <div class="card" style="padding:12px 14px;">
-        <h3 style="margin:0 0 8px 0;">Performance by Market</h3>
-        <div class="scroll"><table id="pt-tbl-market"></table></div>
-      </div>
-      <div class="card" style="padding:12px 14px;">
-        <h3 style="margin:0 0 8px 0;">Consensus &amp; Disagreement Performance</h3>
-        <div class="scroll"><table id="pt-tbl-consensus"></table></div>
-      </div>
-    </div>
-
-    <div class="card" style="padding:12px 14px;">
-      <h3 style="margin:0 0 8px 0;">Performance by Model Version</h3>
-      <div class="scroll"><table id="pt-tbl-model"></table></div>
-    </div>
-
-    <div class="card" style="padding:12px 14px;">
-      <div class="bar-row" style="margin-bottom:6px;">
-        <h3 style="margin:0;">Available Model Versions &amp; Last Successful Refresh</h3>
-        <span class="sub" style="font-size:11.5px;">Unavailable models explicitly flagged &bull; Forecasts tracked separately from official plays</span>
-      </div>
-      <div class="scroll"><table id="pt-tbl-avail"></table></div>
-    </div>
-
-    <div class="card" style="padding:12px 14px;">
-      <div class="bar-row" style="margin-bottom:6px;">
-        <h3 style="margin:0;">Official Model Plays Ledger (<span id="pt-plays-shown">0</span>)</h3>
-        <span class="sub" style="font-size:11.5px;">Original issued odds vs current &amp; closing odds &bull; Withdrawn &amp; losing plays permanently graded on original terms</span>
-      </div>
-      <div class="scroll"><table id="pt-tbl-plays"></table></div>
-    </div>
-
-    <div class="card" style="padding:12px 14px;">
-      <h3 style="margin:0 0 6px 0;">Preserved Pre-Cutover Archive (Before 2026-12-22T20:22:33Z)</h3>
-      <div id="pt-precutover" class="sub" style="font-size:12px;">Loading...</div>
-    </div>
-  </section>
-
   <section id="tab-record" class="hidden" style="display:grid;gap:14px;">
     <div class="bar" style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 14px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <b style="font-size:15px;">Model Tracking</b>
-        <span id="tr-scope-badge" class="pill">Current Production</span>
+        <b style="font-size:15px;">Model archive</b>
+        <span id="tr-scope-badge" class="pill">Archive</span>
       </div>
       <div class="sub-pills">
-        <button onclick="showTab('paper')">Model Plays &amp; Records</button>
-        <button class="active" onclick="showTab('record')">Model Tracking</button>
+        <button onclick="showTab('paper')">Model plays</button>
+        <button class="active" onclick="showTab('record')">Model archive</button>
         <button onclick="showTab('results')">3-Model Results</button>
         <button onclick="showTab('arena')">Model Arena</button>
       </div>
@@ -3467,7 +3543,7 @@ DASHBOARD_HTML = """<!doctype html>
         </select>
         <select id="tr-btype" onchange="renderModelTracking()"><option value="ALL">All Bet Types</option><option value="ML">Moneyline (ML)</option><option value="SPREAD">Spread</option><option value="TOTAL">Total (O/U)</option><option value="PROPS">Player Props</option></select>
         <select id="tr-tier" onchange="renderModelTracking()"><option value="ALL">All Graded</option><option value="CLEAN">Standard Plays (A+/A/B)</option><option value="CHECK_INJURY">Flagged Outliers Only</option></select>
-        <select id="tr-date" onchange="renderModelTracking()"><option value="CURRENT">Current Models</option><option value="ALL">All History</option><option value="LATEST">Latest Day</option></select>
+        <select id="tr-date" onchange="renderModelTracking()"><option value="CURRENT">Archive baselines</option><option value="ALL">All History</option><option value="LATEST">Latest Day</option></select>
         <select id="tr-arena-scope" onchange="renderModelTracking()" title="Compare AI models on identical settled markets (Matched H2H) or full logged coverage">
           <option value="MATCHED" selected>Matched H2H (Fair)</option>
           <option value="ALL">All Logged Coverage</option>
@@ -3595,7 +3671,7 @@ DASHBOARD_HTML = """<!doctype html>
 
     <!-- Compact How Edge Works & Calculator Drawer -->
     <details class="hood">
-      <summary>How Edge Is Calculated &amp; Active Models <span style="font-size:11.5px;color:var(--blue);">Expand &darr;</span></summary>
+      <summary>Historical edge calculation and models <span style="font-size:11.5px;color:var(--blue);">Expand &darr;</span></summary>
       <div style="display:grid;gap:14px;">
         <div class="steps4">
           <div class="step-box"><b>1. Model Plays (Pure Model)</b>Uses ONLY our calibrated prediction model win % vs. Polymarket US Ask + official taker fee <code>0.0695 &times; p &times; (1&minus;p)</code> (or Maker bid at $0 fee). Zero sportsbook blend.</div>
@@ -3612,7 +3688,7 @@ DASHBOARD_HTML = """<!doctype html>
             <div id="c-res" style="margin-top:8px;font-size:12px;color:var(--muted);"></div>
           </div>
           <div class="m-box">
-            <div style="font-weight:700;margin-bottom:8px;">Live Sizing Simulator &amp; Active Models</div>
+            <div style="font-weight:700;margin-bottom:8px;">Sizing simulator and archived models</div>
             <div class="bar-row" style="margin-bottom:8px;font-size:12px;">
               <label style="color:var(--muted);">Bankroll $ <input id="inp-bal" type="number" value="500" step="50" style="width:84px;" oninput="renderBestValue()"/></label>
               <label style="color:var(--muted);">1.0u = % <input id="inp-upct" type="number" value="2.0" step="0.5" style="width:62px;" oninput="renderBestValue()"/></label>
@@ -3683,7 +3759,7 @@ function _loadPrefs() {
   try { return JSON.parse(localStorage.getItem(_PREFS_KEY) || '{}') || {}; } catch (e) { return {}; }
 }
 const _INIT_PREFS = _loadPrefs();
-let PRICE_MODE = (_INIT_PREFS.priceMode === 'now') ? 'now' : 'bid'; // 'bid' (At my bid) | 'now' (Fill now)
+let PRICE_MODE = (_INIT_PREFS.priceMode === 'bid') ? 'bid' : 'now'; // default 'now' (Executable Best Ask + Full Gross Official Fee)
 let SORT_COL = _INIT_PREFS.sortCol || 'edge';
 let SORT_DIR = (_INIT_PREFS.sortDir === 'asc') ? 'asc' : 'desc';
 let GROUP_BY = ['none', 'sport', 'day'].includes(_INIT_PREFS.groupBy) ? _INIT_PREFS.groupBy : 'none';
@@ -3792,6 +3868,9 @@ const sigPill = p => {
 };
 
 function showTab(t) {
+  const openCombined = t === 'combined';
+  if (openCombined) t = 'picks';
+  if (t === 'paper') t = 'picks';  // Old links open the same ledger.
   if (t === 'positions') t = 'account';
   const em = document.getElementById('edge-menu');
   if (em) em.open = false;
@@ -3802,28 +3881,29 @@ function showTab(t) {
   if (t === 'games') drawGames();
   if (t === 'results') drawResults();
   const isDeskGroup = ['combined', 'picks', 'books', 'claude', 'codex', 'mm'].includes(t);
-  document.getElementById('desk-links')?.classList.toggle('hidden', !isDeskGroup);
+  document.getElementById('desk-links')?.classList.toggle('hidden', !isDeskGroup || t === 'picks');
   ['combined', 'picks', 'claude', 'codex', 'mm'].forEach(k => {
     document.getElementById('dl-' + k)?.classList.toggle('active', k === t);
   });
-  const isDesk = (t === 'picks' || t === 'books' || t === 'claude' || t === 'combined' || t === 'codex');
+  const isDesk = (t === 'books' || t === 'claude' || t === 'combined' || t === 'codex');
   if (isDesk) {
     CUR_DESK_MODE = (t === 'books') ? 'books' : (t === 'claude' ? 'claude' : (t === 'combined' ? 'combined' : (t === 'codex' ? 'codex' : 'model')));
     BEST_ONLY = false;
     document.getElementById('btn-best-only')?.classList.remove('active');
   }
-  document.getElementById('tab-picks')?.classList.toggle('hidden', !isDesk);
+  document.getElementById('tab-desk')?.classList.toggle('hidden', !isDesk);
   document.getElementById('tab-gamenight')?.classList.toggle('hidden', t !== 'gamenight');
   document.getElementById('tab-proj')?.classList.toggle('hidden', t !== 'proj');
   document.getElementById('tab-mm')?.classList.toggle('hidden', t !== 'mm');
   document.getElementById('tab-claude')?.classList.toggle('hidden', t !== 'claude');
   document.getElementById('tab-trade')?.classList.toggle('hidden', t !== 'trade');
   document.getElementById('tab-account')?.classList.toggle('hidden', t !== 'account');
-  document.getElementById('tab-paper')?.classList.toggle('hidden', t !== 'paper');
+  document.getElementById('tab-picks').classList.toggle('hidden', t !== 'picks');
+  mountModelSlip(t);
   document.getElementById('tab-record')?.classList.toggle('hidden', t !== 'record');
   document.getElementById('tab-arena')?.classList.toggle('hidden', t !== 'arena');
   const topActive = isDeskGroup ? 'picks' : (['record', 'results', 'arena'].includes(t) ? 'record' : t);
-  ['picks', 'games', 'gamenight', 'proj', 'trade', 'paper', 'record', 'account'].forEach(k => {
+  ['picks', 'games', 'gamenight', 'proj', 'trade', 'record', 'account'].forEach(k => {
     document.getElementById('nt-' + k)?.classList.toggle('active', k === topActive);
     document.getElementById('mn-' + k)?.classList.toggle('active', k === topActive);
   });
@@ -3834,40 +3914,15 @@ function showTab(t) {
   if (t === 'claude') renderClaude();
   if (t === 'arena') renderArena();
   document.getElementById('cx-paper').hidden = t !== 'codex';
-  if (t === 'codex' || t === 'paper') loadPaperTracking(true);
+  if (t === 'picks') modelBoard.home();
+  if (openCombined) modelBoard.choose('combined');
+  if (t === 'codex' || t === 'picks') loadPaperTracking(true);
   window.scrollTo(0, 0);
   if (t === 'trade') initTradeTab();
   else stopResetWatchTimers();
 }
 
 let PAPER_DATA = null;
-let PAPER_WIN = 'daily';
-
-function setPaperWindow(w) {
-  PAPER_WIN = w;
-  ['daily', 'weekly', 'monthly', 'all_time'].forEach(k => {
-    document.getElementById('pt-win-' + k)?.classList.toggle('active', k === w);
-  });
-  renderPaperTracking();
-}
-
-async function loadPaperTracking(force = false) {
-  try {
-    if (!PAPER_DATA || force) {
-      const r = await fetch('/api/paper-tracking' + (force ? '?_=' + Date.now() : ''), { cache: 'no-store' });
-      if (r.ok) PAPER_DATA = await r.json();
-    }
-    if (PAPER_DATA && PAPER_DATA.counts) {
-      const cntEl = document.getElementById('pt-cnt');
-      if (cntEl) cntEl.textContent = String(PAPER_DATA.counts.total_dec011_plays || 0);
-    }
-    if (CUR_TAB === 'paper') renderPaperTracking();
-    if (CUR_TAB === 'codex') drawCxPaper();
-  } catch (e) {
-    console.warn('model plays load error', e);
-  }
-}
-
 function drawCxPaper(){
   if(!PAPER_DATA)return;
   const d=PAPER_DATA, get=id=>document.getElementById('cx-'+id), esc=_ptEsc;
@@ -3897,122 +3952,568 @@ function drawCxPaper(){
       cell(label,(x.was_withdrawn?'Withdrawn':'Issued '+stamp(x.issue_utc))+(x.pregame_valid?'':' · '+(x.flags||[]).join(', ').replaceAll('_',' ').toLowerCase()))+'</article>';
   }).join('')||'<p>No plays match these filters.</p>';
 }
-setInterval(()=>{if(CUR_TAB==='codex'||CUR_TAB==='paper')loadPaperTracking(true)},60000);
-
 function _ptEsc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-function _ptRenderBreakdownTable(elId, labelHeader, groupMap) {
-  const el = document.getElementById(elId);
-  if (!el) return;
-  const entries = Object.entries(groupMap || {});
-  if (!entries.length) {
-    el.innerHTML = '<tr><td class="sub">No official plays in this window yet.</td></tr>';
-    return;
-  }
-  const rows = entries.map(([k, v]) => {
-    const wr = v.win_rate_pct == null ? '—' : v.win_rate_pct.toFixed(1) + '%';
-    const roi = v.paper_roi_pct == null ? '—' : (v.paper_roi_pct >= 0 ? '+' : '') + v.paper_roi_pct.toFixed(1) + '%';
-    const uVal = Number(v.units_pnl || 0);
-    const uCls = uVal > 0 ? 'pos' : (uVal < 0 ? 'neg' : '');
-    const units = (uVal >= 0 ? '+' : '-') + Math.abs(uVal).toFixed(2) + 'u';
-    const clv = v.avg_clv_cents == null ? '—' : ((v.avg_clv_cents >= 0 ? '+' : '') + v.avg_clv_cents.toFixed(2) + 'c (' + v.clv_n + ')');
-    const rec = `${v.wins}-${v.losses}-${v.pushes || 0}P` + (v.voids ? `/${v.voids}V` : '');
-    return `<tr><td><b>${_ptEsc(k)}</b></td><td class="num">${v.issued_plays}</td><td class="num">${v.unique_exposures}</td><td class="num">${v.open_plays}</td><td class="num">${rec}</td><td class="num">${wr}</td><td class="num ${uCls}">${units}</td><td class="num ${uCls}">${roi}</td><td class="num">${clv}</td></tr>`;
-  }).join('');
-  el.innerHTML = `<thead><tr><th>${labelHeader}</th><th class="num">Plays</th><th class="num">Uniq</th><th class="num">Open</th><th class="num">W-L-P</th><th class="num">Win%</th><th class="num">Units</th><th class="num">ROI</th><th class="num">CLV</th></tr></thead><tbody>${rows}</tbody>`;
-}
-
-function renderPaperTracking() {
-  if (!PAPER_DATA) return;
-  const d = PAPER_DATA;
-  const win = (d.windows || {})[PAPER_WIN] || {};
-  const tot = win.totals || {};
-  const cnts = d.counts || {};
-  const upd = document.getElementById('pt-updated-pill');
-  if (upd) upd.textContent = `Updated ${d.generated_utc || ''} • Forecasts: ${cnts.total_forecasts_recorded || 0} • Today: ${cnts.today_plays || 0} • Upcoming: ${cnts.upcoming_plays || 0} • Graded: ${cnts.settled_plays || 0}`;
-
-  const kpiEl = document.getElementById('pt-kpi-row');
-  if (kpiEl) {
-    const wr = tot.win_rate_pct == null ? '—' : tot.win_rate_pct.toFixed(1) + '%';
-    const roi = tot.paper_roi_pct == null ? '—' : (tot.paper_roi_pct >= 0 ? '+' : '') + tot.paper_roi_pct.toFixed(1) + '%';
-    const uVal = Number(tot.units_pnl || 0);
-    const units = (uVal >= 0 ? '+' : '-') + Math.abs(uVal).toFixed(2) + 'u';
-    const clv = tot.avg_clv_cents == null ? '— (0)' : ((tot.avg_clv_cents >= 0 ? '+' : '') + tot.avg_clv_cents.toFixed(2) + 'c (' + tot.clv_n + ')');
-    const card = (lbl, val, sub) => `<div class="card" style="padding:10px 12px;"><div class="sub" style="font-size:11px;">${lbl}</div><div style="font-size:19px;font-weight:800;margin-top:2px;">${val}</div><div class="sub" style="font-size:11px;margin-top:2px;">${sub}</div></div>`;
-    kpiEl.innerHTML =
-      card('Official Plays', tot.issued_plays || 0, `Pregame Valid: ${(win.pregame_valid_totals || {}).issued_plays || 0}`) +
-      card('Unique Exposures', tot.unique_exposures || 0, 'Deduped (sport+market+side)') +
-      card('Open / Upcoming', tot.open_plays || 0, `Withdrawn (still graded): ${tot.withdrawn_plays || 0}`) +
-      card('Graded Record', `${tot.wins || 0}-${tot.losses || 0}-${tot.pushes || 0}P`, `Win Rate: ${wr} • Voids: ${tot.voids || 0}`) +
-      card('Model Units & ROI', units, `ROI: ${roi} (calculated model)`) +
-      card('Avg CLV & Flags', clv, `Stale: ${tot.stale_quote_flags || 0} • Late: ${tot.late_exceptions || 0}`);
-  }
-
-  _ptRenderBreakdownTable('pt-tbl-agent', 'Agent', win.by_agent);
-  _ptRenderBreakdownTable('pt-tbl-sport', 'Sport', win.by_sport);
-  _ptRenderBreakdownTable('pt-tbl-market', 'Market', win.by_market);
-  _ptRenderBreakdownTable('pt-tbl-consensus', 'Agreement Bucket', win.consensus_disagreement);
-  _ptRenderBreakdownTable('pt-tbl-model', 'Model Version', win.by_model_version);
-
-  const avEl = document.getElementById('pt-tbl-avail');
-  if (avEl) {
-    const arows = (d.availability || []).map(a => {
-      const badge = a.status === 'ACTIVE' ? '<span class="pill live">ACTIVE</span>' : '<span class="pill" style="border-color:#ff7b72;color:#ff7b72;">UNAVAILABLE</span>';
-      return `<tr><td><b>${_ptEsc(a.provider)}</b></td><td>${_ptEsc(a.sport)}</td><td>${badge}</td><td>${_ptEsc((a.model_versions || []).join(', ') || '—')}</td><td class="num">${a.forecasts_recorded || 0}</td><td class="num">${a.issued_plays_dec011 || 0}</td><td class="sub">${_ptEsc(a.last_write_utc || '—')}</td><td class="sub">${_ptEsc(a.note || '')}</td></tr>`;
-    }).join('');
-    avEl.innerHTML = `<thead><tr><th>Agent</th><th>Sport</th><th>Status</th><th>Model Version(s)</th><th class="num">Forecasts</th><th class="num">Official Plays</th><th>Last Refresh (UTC)</th><th>Notes</th></tr></thead><tbody>${arows}</tbody>`;
-  }
-
-  const fView = document.getElementById('pt-view')?.value || 'ALL';
-  const fAg = document.getElementById('pt-agent')?.value || 'ALL';
-  const fSp = document.getElementById('pt-sport')?.value || 'ALL';
-  const fMk = document.getElementById('pt-market')?.value || 'ALL';
-  const srcList = (fView === 'GRADED' && d.recently_graded) ? d.recently_graded : (d.plays || []);
-  const plays = srcList.filter(p => {
-    if (fAg !== 'ALL' && p.provider !== fAg) return false;
-    if (fSp !== 'ALL' && p.sport !== fSp) return false;
-    if (fMk !== 'ALL' && p.market !== fMk) return false;
-    const st = String(p.current_status || 'OPEN').toUpperCase();
-    if (fView === 'TODAY' && !p.is_today) return false;
-    if (fView === 'UPCOMING' && !p.is_upcoming) return false;
-    if (fView === 'GRADED' && !['WON', 'LOST', 'PUSH', 'VOID'].includes(st)) return false;
-    if (fView === 'WITHDRAWN' && !p.was_withdrawn) return false;
-    if (fView === 'FLAGGED' && (!p.flags || !p.flags.length)) return false;
-    return true;
+// The play ledger is authoritative. A price, a forecast or a consensus vote cannot create a play here.
+const modelBoard = (() => {
+  const el = id => document.getElementById('mp-' + id);
+  const esc = _ptEsc;
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/New_York', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'
   });
-  const shownEl = document.getElementById('pt-plays-shown');
-  if (shownEl) shownEl.textContent = String(plays.length);
-  const plEl = document.getElementById('pt-tbl-plays');
-  if (plEl) {
-    const fmtPx = x => x == null ? '—' : (Number(x) * 100).toFixed(1) + 'c';
-    const prows = plays.slice(0, 250).map(p => {
-      const origPx = fmtPx(p.displayed_price);
-      const curPx = fmtPx(p.current_price);
-      const clsPx = fmtPx(p.closing_price);
-      const clv = p.clv_cents == null ? '—' : ((p.clv_cents >= 0 ? '+' : '') + Number(p.clv_cents).toFixed(1) + 'c');
-      const prob = p.probability == null ? '—' : (p.probability * 100).toFixed(1) + '%';
-      const uTxt = ['WON', 'LOST', 'PUSH', 'VOID'].includes(String(p.current_status || '').toUpperCase())
-        ? ((p.units_pnl >= 0 ? '+' : '-') + Math.abs(p.units_pnl || 0).toFixed(2) + 'u')
-        : '—';
-      const flg = (p.flags && p.flags.length) ? ' [' + p.flags.join(',') + ']' : '';
-      return `<tr><td><b>${_ptEsc(p.provider)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.model_version)}</div></td><td>${_ptEsc(p.sport)}</td><td>${_ptEsc(p.market)}</td><td><b>${_ptEsc(p.selection)}</b><div class="sub" style="font-size:10.5px;">${_ptEsc(p.matchup)}</div></td><td class="num">${origPx}</td><td class="num">${curPx}</td><td class="num">${clsPx}</td><td class="num">${clv}</td><td class="num">${prob}</td><td class="num">${uTxt}</td><td>${_ptEsc(p.current_status || 'OPEN')}<div class="sub" style="font-size:10px;">${_ptEsc(flg)}</div></td><td class="sub" style="font-size:10.5px;">${_ptEsc((p.issue_utc || '').slice(5, 16))}<br>${_ptEsc((p.scheduled_start_utc || '').slice(5, 16))}</td></tr>`;
-    }).join('');
-    plEl.innerHTML = `<thead><tr><th>Agent / Model</th><th>Sport</th><th>Mkt</th><th>Selection / Matchup</th><th class="num">Orig</th><th class="num">Curr</th><th class="num">Close</th><th class="num">CLV</th><th class="num">Prob</th><th class="num">Units</th><th>Status / Flags</th><th>Issued / Start (UTC)</th></tr></thead><tbody>${prows || '<tr><td colspan="12" class="sub">No matching plays.</td></tr>'}</tbody>`;
+  const etIsoFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit'
+  });
+  const etDayLabelFmt = new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/New_York', weekday:'short', month:'short', day:'numeric'
+  });
+  const dayKeyOf = t => Number.isFinite(Date.parse(t)) ? etIsoFmt.format(Date.parse(t)) : '';
+  const playDayKey = p => dayKeyOf(p.scheduled_start_utc) || String(p.game_date || '').slice(0, 10) || 'unknown';
+  const dayLabel = (dk, todayKey, tomorrowKey) => {
+    if (!dk || dk === 'unknown') return 'Date TBD';
+    const ts = Date.parse(dk + 'T17:00:00Z');
+    const pretty = Number.isFinite(ts) ? etDayLabelFmt.format(ts) : dk;
+    if (dk === todayKey) return 'Today · ' + pretty;
+    if (dk === tomorrowKey) return 'Tomorrow · ' + pretty;
+    return pretty;
+  };
+  const dayShort = (dk, todayKey, tomorrowKey) => {
+    if (dk === todayKey) return 'Today';
+    if (dk === tomorrowKey) return 'Tomorrow';
+    const ts = Date.parse(dk + 'T17:00:00Z');
+    return Number.isFinite(ts) ? etDayLabelFmt.format(ts) : dk;
+  };
+  const when = t => Number.isFinite(Date.parse(t)) ? clock.format(Date.parse(t)) + ' ET' : '—';
+  const agent = v => ({antigravity:'Antigravity',claude:'Claude',codex:'Codex',combined:'Combined'})[v] || v;
+  const identity = p => JSON.stringify([p.provider || p.agent, p.sport, p.model_version]);
+  const graded = p => ['WON','LOST','PUSH','VOID'].includes(p.current_status);
+  const upcoming = (p,now) => !p.was_withdrawn && ['OPEN','ISSUED','REVISED'].includes(p.current_status)
+    && Date.parse(p.scheduled_start_utc) > now;
+  const fmt = (n,factor,suffix,places=1) => n == null || n === '' || !Number.isFinite(Number(n))
+    ? '—' : (n*factor).toFixed(places) + suffix;
+  const cents = n => fmt(n,100,'¢');
+  const pct = n => fmt(n,100,'%');
+  const units = n => fmt(n,1,'u',2);
+  const field = (label,value) => '<div><small>'+label+'</small>'+esc(value)+'</div>';
+  const pageSize = 50;
+  let view = 'upcoming', selectedDay = '', limit = pageSize, data, failed = false;
+
+  const providers = ['antigravity','claude','codex'];
+  const validSlug = s => typeof s==='string' && /^[a-z0-9][a-z0-9_.-]{3,199}$/i.test(s)
+    && !Object.prototype.hasOwnProperty.call(Object.prototype,s);
+  const validPrice = x => Number.isFinite(x) && x>0 && x<1;
+  const age = (t,now) => now-Date.parse(t);
+  const recent = (t,now,maxMs) => age(t,now)>=0 && age(t,now)<=maxMs;
+  // Gross taker cost in dollars per contract, rounded up to a cent as in the play engine.
+  const takerFee = price => Math.ceil(6.95*price*(1-price)-1e-10)/100;
+  const net = (prob,price) => prob-price-takerFee(price);
+  const clean = (p,now) => upcoming(p,now) && p.pregame_valid===true && !(p.flags || []).length
+    && (!p.source || p.source==='polymarket_us_public')
+    && validSlug(p.market_slug) && ['YES','NO'].includes(p.side)
+    && /^[A-Z0-9_]+$/.test(p.sport) && Number.isFinite(p.probability)
+    && p.probability>=0 && p.probability<=1 && Date.parse(p.issue_utc)<=now
+    && Date.parse(p.quote_utc)<=Date.parse(p.issue_utc)
+    && (p.market==='ML' || (['SPREAD','TOTAL'].includes(p.market) && Number.isFinite(p.line)));
+  function priceRow(p,now) {
+    const latest = upcoming(p,now) && validPrice(p.current_price)
+      && Number.isFinite(p.probability) && recent(p.current_quote_utc,now,300000)
+      && Date.parse(p.current_quote_utc)>=Date.parse(p.quote_utc);
+    return {...p,latest,price:latest?p.current_price:p.displayed_price,
+      priceTime:latest?p.current_quote_utc:p.quote_utc,
+      rankEdge:latest?net(p.probability,p.current_price):p.edge};
+  }
+  const highestEdge = (a,b) => (Number.isFinite(b.rankEdge)?b.rankEdge:-Infinity)
+    -(Number.isFinite(a.rankEdge)?a.rankEdge:-Infinity)
+    || Date.parse(a.scheduled_start_utc)-Date.parse(b.scheduled_start_utc)
+    || String(a.issuance_id).localeCompare(String(b.issuance_id));
+
+  // Only issued, active selections contribute. Never infer a missing agent from the market.
+  function combine(rows,now) {
+    const groups = new Map();
+    for (const p of rows) {
+      if (!providers.includes(p.provider) || !clean(p,now)) continue;
+      const key = JSON.stringify([p.sport,p.market_slug,p.market,p.line??null,
+        Date.parse(p.scheduled_start_utc),p.horizon??null]);
+      if (!groups.has(key)) groups.set(key,new Map());
+      const versions = groups.get(key);
+      const previous = versions.get(identity(p));
+      if (!previous || Date.parse(previous.issue_utc)<Date.parse(p.issue_utc)) versions.set(identity(p),p);
+    }
+    const result = [];
+    for (const versions of groups.values()) {
+      const inputs = [...versions.values()];
+      const members = providers.map(name=>inputs.filter(p=>p.provider===name));
+      if (members.some(m=>!m.length)) continue;
+      // A NO probability is already on the selected side. Align to YES exactly once.
+      const yes = members.map(m=>m.reduce((sum,p)=>sum+(p.side==='YES'?p.probability:1-p.probability),0)/m.length);
+      const mean = (yes[0]+yes[1]+yes[2])/3;
+      const refs = inputs.map(p=>priceRow(p,now)).filter(p=>validPrice(p.price))
+        .sort((a,b)=>Date.parse(b.priceTime)-Date.parse(a.priceTime));
+      if (!refs.length) continue;
+      // Compare only sides actually quoted at the same latest snapshot. Never synthesize an ask.
+      const sameTime = refs.filter(p=>Date.parse(p.priceTime)===Date.parse(refs[0].priceTime));
+      const candidates = sameTime.map(p=>{
+        const probability = p.side==='YES'?mean:1-mean;
+        return {...p,provider:'combined',model_version:'Equal thirds',probability,
+          rankEdge:net(probability,p.price),inputs,components:yes.map(v=>p.side==='YES'?v:1-v),
+          issuance_id:'blend-'+p.market_slug+'-'+p.side+'-'+inputs.map(i=>i.issuance_id).sort().join('.')};
+      });
+      result.push(candidates.sort(highestEdge)[0]);
+    }
+    return result;
   }
 
-  const preEl = document.getElementById('pt-precutover');
-  if (preEl && d.pre_cutover_preserved) {
-    const pre = d.pre_cutover_preserved;
-    const items = Object.entries(pre.ledgers || {}).map(([name, info]) =>
-      `${name}: ${info.rows} rows (${info.wins}W-${info.losses}L, ${info.pending} pending, ${info.first_utc || '?'} .. ${info.last_utc || '?'})`
-    ).join(' &bull; ');
-    preEl.innerHTML = `${_ptEsc(pre.note)} Total preserved legacy rows: <b>${pre.total_legacy_rows || 0}</b>.<br>${items}`;
+  let visible = new Map(), slipGeneration = 0;
+  const pending = new Set();
+  const ready = now => data && !window.__STATIC_OVERVIEW__ && !failed && recent(data.generated_utc,now,900000);
+  const canAdd = (p,now) => ready(now) && p.qualification_tier==='PROSPECTIVE_EXPERIMENTAL'
+    && (p.inputs || [p]).every(i=>clean(i,now));
+  function sync() {
+    el('slip-count').textContent=SELECTED_SLUGS.size;
+    for (const button of el('list').querySelectorAll('[data-bet]')) {
+      const p=visible.get(button.dataset.bet);
+      if (!p) continue;
+      const busy=pending.has(p.market_slug);
+      const inSlip=SELECTED_SLUGS.has(p.market_slug) && CUSTOM_PLAYS[p.market_slug]?.side===p.side;
+      button.disabled=busy || !canAdd(p,Date.now());
+      button.textContent=busy?'Checking…':inSlip?'In slip':'+ Bet';
+    }
+  }
+
+  function makeTicket(p,book,now) {
+    const slug=p.market_slug, side=p.side.toLowerCase();
+    if (!book?.ok || !book.book_ok || book.market_slug!==slug || book.status!=='MARKET_STATUS_OPEN'
+        || !recent(book.checked_utc,now,30000)) throw Error('Fresh open market unavailable. Please retry.');
+    // The endpoint already converts bestBid to the NO ask.
+    const ask=book[side+'_ask'], bid=book[side+'_bid'], tick=book.tick;
+    const top=book[side+'_asks']?.[0];
+    if (!validPrice(ask) || !validPrice(bid) || !validPrice(tick) || bid>=ask
+        || !top || !(top.contracts>0) || !Number.isFinite(top.price) || Math.abs(top.price-ask)>1e-7
+        || Math.abs(ask/tick-Math.round(ask/tick))>1e-6 || Math.abs(bid/tick-Math.round(bid/tick))>1e-6)
+      throw Error('No matching two-sided quote. Refresh and try again.');
+    const maker=bid+tick<ask-1e-7 ? Number((bid+tick).toFixed(6)) : bid;
+    const description=String(p.selection||p.market).replace(/ *[(](YES|NO)[)] *$/i,'');
+    return {source:'model_board',market_slug:slug,side:p.side,sport:p.sport,matchup:p.matchup,
+      selection:description+' · '+p.side,event_slug:validSlug(book.event_slug)?book.event_slug:slug,
+      scheduled_start_utc:p.scheduled_start_utc,market:p.market,line:p.line,model_version:p.model_version,
+      playId:p.issuance_id,agentName:agent(p.provider),checked_utc:book.checked_utc,
+      price_paid:ask,maker_bid_price:maker,effective_cost:ask+takerFee(ask),tick,
+      raw_model_prob:p.probability,combined_prob:p.probability,edge:net(p.probability,ask),
+      signal_rank:1,rec_units:1};
+  }
+
+  function validSlip() {
+    const items=[...SELECTED_SLUGS].map(k=>CUSTOM_PLAYS[k]).filter(p=>p?.source==='model_board');
+    if (!items.length) return true;
+    const now=Date.now();
+    if (!ready(now)) return false;
+    const rows=ledger(data,false);
+    const active=new Map([...rows,...combine(rows,now)].map(p=>[p.issuance_id,p]));
+    return items.every(item=>{
+      const p=active.get(item.playId);
+      return p && canAdd(p,now) && p.market_slug===item.market_slug && p.side===item.side
+        && p.probability===item.raw_model_prob && p.scheduled_start_utc===item.scheduled_start_utc;
+    });
+  }
+
+  async function add(event) {
+    const button=event.target.closest('[data-bet]');
+    if (!button) return;
+    event.preventDefault();
+    const id=button.dataset.bet, p=visible.get(id);
+    const tell=msg=>{
+      el('feedback').textContent=msg;
+      el('feedback').hidden=!msg;
+      if (msg) el('feedback').scrollIntoView?.({block:'nearest'});
+    };
+    if (!p || !canAdd(p,Date.now())) return tell('Play unavailable. Refresh the board.');
+    const slug=p.market_slug;
+    if (pending.has(slug)) return;
+    tell('');
+    if (SELECTED_SLUGS.has(slug)) {
+      if (CUSTOM_PLAYS[slug]?.side!==p.side) return tell('Remove the other selection for this market first.');
+      showModelSlip(true);
+      return;
+    }
+    if (!DATA) return tell('The slip is still loading. Try again shortly.');
+    const started=slipGeneration;
+    pending.add(slug);
+    sync();
+    try {
+      const book=await readModelBook(slug);
+      if (started!==slipGeneration || CUR_TAB!=='picks') return;
+      if (SELECTED_SLUGS.has(slug) || p!==visible.get(id) || !canAdd(p,Date.now()))
+        return tell('Board changed. Review the play and try again.');
+      const ticket=makeTicket(p,book,Date.now());
+      CUSTOM_PLAYS[slug]=ticket;
+      SELECTED_SLUGS.add(slug);
+      CUSTOM_STAKES[slug]=_defaultStakeForNewPick();
+      switchSlipTab('straight');
+      showModelSlip(true);
+    } catch (error) {
+      tell(error.message || 'Unable to check this market. Try again.');
+    } finally {
+      pending.delete(slug);
+      sync();
+    }
+  }
+
+  function summary(rows) {
+    const count = status => rows.filter(p => p.current_status === status).length;
+    const w = count('WON'), l = count('LOST'), decisions = w+l;
+    const pnl = rows.filter(p => ['WON','LOST'].includes(p.current_status))
+      .reduce((n,p) => n + (p.units_pnl == null ? NaN : Number(p.units_pnl)),0);
+    const clv = rows.map(p => p.clv_cents).filter(Number.isFinite);
+    const unique = new Set(rows.map(p => JSON.stringify([p.sport,p.market_slug || p.issuance_id,p.side])));
+    return {
+      record:[w,l,count('PUSH'),count('VOID')].join('–'),
+      unique:unique.size, pnl:decisions ? units(pnl) : '—', roi:decisions ? pct(pnl/decisions) : '—',
+      clv:clv.length ? fmt(clv.reduce((a,b)=>a+b,0)/clv.length,1,'¢',2) : '—'
+    };
+  }
+
+  function ledger(d,history) {
+    const models = d.prospective_challengers.filter(m => m.sport !== 'ALL'
+      && m.qualification_tier === 'PROSPECTIVE_EXPERIMENTAL' && m.status === 'ACTIVE_PROSPECTIVE');
+    const current = new Set(models.map(identity));
+    const seen = new Set();
+    return d.plays.filter(p => {
+      if (!p.issuance_id || !p.provider || !p.sport || !p.model_version || seen.has(p.issuance_id)) return false;
+      const match = history
+        ? ['QUALIFIED_OFFICIAL','LEGACY_PRESERVED'].includes(p.qualification_tier)
+        : p.qualification_tier === 'PROSPECTIVE_EXPERIMENTAL' && current.has(identity(p));
+      if (match) seen.add(p.issuance_id);
+      return match;
+    });
+  }
+
+  function options(id,label,values,format=x=>x) {
+    const select = el(id), value = select.value;
+    const keys = [...new Set(values.filter(Boolean))].sort();
+    // Never broaden a narrow selection on refresh if its model becomes unavailable.
+    if (value && !keys.includes(value)) keys.push(value);
+    select.replaceChildren(new Option(label,''), ...keys.map(k => new Option(format(k),k)));
+    if (keys.includes(value)) select.value = value;
+  }
+
+  function componentFields(p) {
+    return p.components.map((value,i)=>field(agent(providers[i])+' · '+p.side,pct(value))).join('')
+      + field('Reference ask',when(p.priceTime)) + field('Market · side',p.market+' · '+p.side)
+      + field('Inputs',p.inputs.map(i=>i.model_version).join(' · '));
+  }
+  function renderPlay(p,expanded) {
+    const status = p.current_status || 'Unknown';
+    const color = status === 'WON' ? 'mp-good' : status === 'LOST' ? 'mp-bad' : '';
+    const flags = [...(p.flags || [])];
+    if (p.was_withdrawn) flags.push('Withdrawn');
+    if (p.pregame_valid === false && !flags.length) flags.push('Check timing');
+    if (!p.inputs && p.qualification_tier==='PROSPECTIVE_EXPERIMENTAL'
+        && upcoming(p,Date.now()) && !flags.length && !clean(p,Date.now())) flags.push('Check market details');
+    const who = agent(p.provider) + ' · ' + p.sport;
+    const selectedLine = p.market==='SPREAD' && p.side==='NO' ? -p.line : p.line;
+    const side = [p.market,p.side,p.line == null ? '' : 'Line '+selectedLine].filter(Boolean).join(' · ');
+    const evaluator = p.provider==='claude' && p.qualification_tier==='PROSPECTIVE_EXPERIMENTAL' && p.model_version.endsWith('_v3.2');
+    const source = evaluator ? 'Evaluator selection using a Claude forecast' : 'Issued selection';
+    return `<details data-play-id="${esc(p.issuance_id)}" ${expanded ? 'open' : ''}>
+      <summary class="mp-row">
+        <div><b>${esc(p.selection)}</b><small>${esc(p.matchup)}</small>
+          <small>${when(p.scheduled_start_utc)}</small></div>
+        <div class="mp-model"><b>${esc(who)}${evaluator ? ' · Evaluator pick' : ''}</b><small>${esc(p.model_version)}</small>
+          ${flags.length ? '<span class="mp-alert">'+esc(flags.join(' · '))+'</span>' : ''}</div>
+        <div class="mp-value"><small>${p.latest?'Ask':p.inputs?'Reference':'Issued'} · model</small>${cents(p.price)} · ${pct(p.probability)}</div>
+        <div class="mp-value"><small>${p.latest?'Net edge':p.inputs?'Reference edge':'Net edge at issue'}</small>
+          <b class="${p.rankEdge>0?'mp-good':p.rankEdge<0?'mp-bad':''}">${cents(p.rankEdge)}</b></div>
+        <div class="mp-state ${color}">
+          ${canAdd(p,Date.now()) ? '<button type="button" class="mp-bet" data-bet="'+esc(p.issuance_id)+'" aria-label="Bet on '+esc(p.selection)+' '+esc(p.side)+'">+ Bet</button>' : esc(p.inputs?'Reference':status)}
+          <small>${graded(p) ? units(p.units_pnl) : esc([p.market,p.side].join(' · '))} ⌄</small>
+        </div>
+      </summary>
+      <div class="mp-detail">
+        ${p.inputs ? componentFields(p) : `${field(source,when(p.issue_utc))}${field('Quote at issue',when(p.quote_utc))}
+        ${field('Market · side',side)}${field('Issued ask',cents(p.displayed_price))}
+        ${field('Net edge at issue',cents(p.edge))}
+        ${field('Fee at issue',cents(p.fee))}${field('Closing value',fmt(p.clv_cents,1,'¢',2))}
+        ${field('Last price',cents(p.current_price))}${field('Last price time',when(p.current_quote_utc))}
+        ${field('Closing price',cents(p.closing_price))}${field('Settled',when(p.settled_utc))}
+        ${field('Model hash',p.model_sha256 || '—')}`}
+      </div>
+    </details>`;
+  }
+
+  function renderRoster(models,rows,history) {
+    const groups = new Map();
+    for (const m of models) groups.set(identity(m),{m,plays:[]});
+    for (const p of rows) {
+      const k = identity(p);
+      if (!groups.has(k)) groups.set(k,{m:p,plays:[]});
+      groups.get(k).plays.push(p);
+    }
+    const entries = [...groups.values()].map(({m,plays}) => {
+      const stats = summary(plays);
+      let status = history ? 'Earlier version' : m.status === 'PENDING_CODEX_SUBMISSION'
+        ? 'Awaiting registration' : m.last_inference_utc ? 'Last forecast · '+when(m.last_inference_utc) : 'Awaiting forecast';
+      if (!history && m.agent === 'claude' && m.model_version.endsWith('_v3.2')) status += ' · Claude forecasts only. The evaluator selects plays.';
+      if (!history && m.status==='ACTIVE_PROSPECTIVE') status += ' · '+(m.forecasts_recorded ?? '—')+' forecasts';
+      return `<div class="mp-row">
+        <div><b>${esc(agent(m.agent || m.provider))} · ${esc(m.sport)}</b>
+        <small>${esc(m.model_version)}</small><small>${esc(status)}</small></div>
+        ${field('Plays',plays.length)}${field('W–L–P–V',stats.record)}${field('Units · ROI',stats.pnl+' · '+stats.roi)}
+      </div>`;
+    });
+    el('roster').innerHTML = entries.join('') || '<div class="mp-empty">No models match these filters.</div>';
+  }
+
+  function render() {
+    if (!data) return;
+    const history = el('group').value === 'history';
+    const now = Date.now(), days = Number(el('window').value);
+    const issued = ledger(data,history);
+    const combined = !history && el('agent').value==='combined';
+    const group = combined ? combine(issued,now) : issued.map(p=>priceRow(p,now));
+    el('tabs').hidden=history;
+    el('agent').hidden=!history;
+    el('sort').hidden=view==='graded';
+    for (const key of ['stats','models','switch','version','window']) el(key).hidden=combined;
+    for (const b of el('tabs').querySelectorAll('[data-agent]'))
+      b.setAttribute('aria-pressed',String(b.dataset.agent===el('agent').value));
+    const models = history ? [] : data.prospective_challengers;
+    const choices = [...issued,...models];
+    const absent=providers.filter(k=>!models.some(m=>m.agent===k && m.status==='ACTIVE_PROSPECTIVE' && m.qualification_tier==='PROSPECTIVE_EXPERIMENTAL' && m.sport!=='ALL'
+      && (!el('sport').value || m.sport===el('sport').value)));
+    const missing=absent.map(k=>k==='codex'?'Codex U03':agent(k));
+    el('method').hidden=history || (!combined && !absent.includes(el('agent').value));
+    el('method').textContent=combined
+      ? '⅓ Antigravity + ⅓ Claude + ⅓ Codex. Each agent’s versions share its third. Only matching current plays for the same line are included. This calculation has no separate grade.'
+        +(missing.length?' Waiting for '+missing.join(', ')+'.':'')
+      : 'Waiting for '+(el('agent').value==='codex'?'Codex U03':agent(el('agent').value))+' registration for this scope.';
+    options('agent','All agents',history?choices.map(p=>p.provider):[...providers,'combined'],agent);
+    options('sport','All sports',choices.map(p=>p.sport).filter(s=>s!=='ALL'));
+    options('market','All markets',issued.map(p=>p.market));
+    const match = p => (!el('agent').value || (p.provider || p.agent) === el('agent').value)
+      && (!el('sport').value || p.sport === el('sport').value);
+    options('version','All versions',choices.filter(match).map(p=>p.model_version));
+    const selected = p => match(p) && (!el('version').value || p.model_version === el('version').value);
+    const rows = group.filter(p => selected(p) && (!el('market').value || el('market').value === p.market)
+      && (combined || !days || Date.parse(p.issue_utc) >= now - days*86400000));
+    const stats = summary(rows);
+    const metrics = [['Issued',rows.length],['Exposures',stats.unique],['W–L–P–V',stats.record],
+      ['Units',stats.pnl],['ROI',stats.roi],['Avg. CLV',stats.clv]];
+    el('stats').innerHTML = metrics.map(([k,v]) => `<div><span class="mp-muted">${k}</span><strong>${v}</strong></div>`).join('');
+    renderRoster(models.filter(selected),rows,history);
+    const baseDisplay = rows.filter(p => view === 'all' || (view === 'graded' ? graded(p) : upcoming(p,now)));
+    const todayKey = etIsoFmt.format(now);
+    const tomorrowKey = etIsoFmt.format(now + 86400000);
+    const dayCounts = new Map();
+    for (const p of baseDisplay) {
+      const dk = playDayKey(p);
+      dayCounts.set(dk, (dayCounts.get(dk) || 0) + 1);
+    }
+    const orderedDays = [...dayCounts.keys()].sort((a,b) => view === 'graded' ? b.localeCompare(a) : a.localeCompare(b));
+    if (view !== 'graded' && !dayCounts.has(todayKey)) orderedDays.unshift(todayKey);
+    if (selectedDay && !orderedDays.includes(selectedDay)) selectedDay = '';
+    const pills = [
+      `<button type="button" data-day="" aria-pressed="${!selectedDay}">All days (${baseDisplay.length})</button>`,
+      ...orderedDays.slice(0, 7).map(dk => {
+        const cnt = dayCounts.get(dk) || 0;
+        return `<button type="button" data-day="${esc(dk)}" aria-pressed="${selectedDay===dk}">${esc(dayShort(dk, todayKey, tomorrowKey))} (${cnt})</button>`;
+      }),
+    ];
+    el('days').innerHTML = pills.join('');
+
+    const display = selectedDay ? baseDisplay.filter(p => playDayKey(p) === selectedDay) : baseDisplay.slice();
+    const sortMode = el('sort').value;
+    if (view !== 'graded') {
+      if (sortMode === 'start') {
+        display.sort((a,b)=>Date.parse(a.scheduled_start_utc)-Date.parse(b.scheduled_start_utc) || highestEdge(a,b));
+      } else if (sortMode === 'day_edge') {
+        display.sort((a,b)=>playDayKey(a).localeCompare(playDayKey(b)) || highestEdge(a,b));
+      } else {
+        display.sort(highestEdge);
+      }
+    } else {
+      display.sort((a,b)=>Date.parse(b.settled_utc)-Date.parse(a.settled_utc));
+    }
+    const opened = new Set([...el('list').querySelectorAll('details[open]')].map(d=>d.dataset.playId));
+    const shown = display.slice(0,limit);
+    visible = new Map(shown.map(p=>[p.issuance_id,p]));
+    const groupByDay = !selectedDay && (view === 'graded' || sortMode === 'day_edge' || sortMode === 'start');
+    let listHtml = '';
+    if (shown.length) {
+      if (groupByDay) {
+        let lastDk = null;
+        for (const p of shown) {
+          const dk = playDayKey(p);
+          if (dk !== lastDk) {
+            const cnt = dayCounts.get(dk) || 0;
+            listHtml += `<div class="mp-day-hdr"><span>${esc(dayLabel(dk, todayKey, tomorrowKey))}</span><small>${cnt} ${cnt===1?'play':'plays'}</small></div>`;
+            lastDk = dk;
+          }
+          listHtml += renderPlay(p, opened.has(p.issuance_id));
+        }
+      } else {
+        listHtml = shown.map(p=>renderPlay(p,opened.has(p.issuance_id))).join('');
+      }
+    }
+    el('list').innerHTML = listHtml
+      || (combined ? '<div class="mp-empty">No matching three-agent markets yet.</div>'
+        : '<div class="mp-empty">No '+(view==='all'?'':view+' ')+(selectedDay?dayShort(selectedDay,todayKey,tomorrowKey).toLowerCase()+' ':'')+'plays match these filters.</div>');
+    sync();
+    el('more').hidden = shown.length >= display.length;
+    el('count').textContent = shown.length + ' of ' + display.length + (combined?' matches':' plays');
+    for (const b of el('switch').querySelectorAll('button')) b.setAttribute('aria-pressed',String(b.dataset.view===view));
+    const warnings = [];
+    if (failed) warnings.push('Refresh failed. Showing the last available snapshot. Bet slip additions are paused.');
+    else if (!recent(data.generated_utc,now,900000))
+      warnings.push('The ledger may be out of date. Refresh before adding a play.');
+    if (data.reconciliation_audit?.plays_payload_truncated || data.counts?.total_dec011_plays > data.plays.length)
+      warnings.push('Partial history. Counts, returns and Combined use only the loaded records.');
+    el('notice').hidden = !warnings.length;
+    el('notice').textContent = warnings.join(' ');
+    el('time').textContent = 'Updated '+when(data.generated_utc)+' · '+(history?'Earlier versions':'Current models');
+    const activeFilters=['sport','market','version','agent'].filter(k=>el(k).value && (history || k!=='agent')).length
+      + Number(!combined && days>0) + Number(history);
+    el('filters').textContent = activeFilters ? 'Filters ('+activeFilters+')' : 'Filters';
+    el('content').hidden = false;
+    el('nav-count').textContent = String(ledger(data,false).filter(p=>upcoming(p,now)).length);
+  }
+
+  function choose(name) {
+    if (![...providers,'combined',''].includes(name)) return;
+    el('group').value='current';
+    options('agent','All agents',[...providers,'combined'],agent);
+    el('agent').value=name;
+    el('version').value='';
+    el('feedback').hidden=true;
+    view='upcoming';
+    selectedDay='';
+    limit=pageSize;
+    render();
+  }
+  el('tabs').addEventListener('click',e=>{
+    if (e.target.dataset.agent!==undefined) choose(e.target.dataset.agent);
+  });
+  el('days').addEventListener('click',e=>{
+    const b = e.target.closest('button[data-day]');
+    if (!b) return;
+    selectedDay = b.dataset.day;
+    limit = pageSize;
+    render();
+  });
+  el('list').addEventListener('click',add);
+  el('controls').addEventListener('change',e=>{
+    el('feedback').hidden=true;
+    if (e.target.id==='mp-group') {
+      view = e.target.value==='history' ? 'all' : 'upcoming';
+      selectedDay = '';
+      for (const key of ['agent','sport','version','market']) el(key).value='';
+    }
+    if (['mp-sport','mp-agent'].includes(e.target.id)) el('version').value='';
+    limit=pageSize;
+    render();
+  });
+  el('switch').addEventListener('click',e=>{
+    if (!e.target.dataset.view) return;
+    view=e.target.dataset.view;
+    selectedDay='';
+    limit=pageSize;
+    render();
+  });
+  el('more').onclick = () => { limit+=pageSize; render(); };
+  return {
+    sync, choose, validSlip, cancelPending(){slipGeneration++;},
+    show(d) {
+      data=d;
+      failed=false;
+      render();
+    },
+    error() {
+      failed=true;
+      if (data) render();
+      else el('time').textContent='Play ledger unavailable. Refresh to retry.';
+    },
+    home() {
+      if (el('group').value==='history') {
+        el('group').value='current';
+        for (const key of ['agent','sport','version','market']) el(key).value='';
+        view='upcoming';
+        limit=pageSize;
+      }
+      render();
+    }
+  };
+})();
+
+let playRequest = 0;
+// The same ticket, stake inputs and confirmation flow are shared by the two desks.
+async function readModelBook(slug) {
+  const response=await fetch('/api/market/book?slug='+encodeURIComponent(slug),
+    {cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if (!response.ok) throw Error('Quote unavailable. Refresh and try again.');
+  return response.json();
+}
+function showModelSlip(open) {
+  const slip=document.getElementById('model-slip');
+  const toggle=document.getElementById('mp-slip-open');
+  slip.classList.toggle('mp-open',open);
+  toggle.setAttribute('aria-expanded',String(open));
+  if (open) {
+    slip.scrollTop=0;
+    slip.focus({preventScroll:true});
+  } else if (CUR_TAB==='picks') toggle.focus({preventScroll:true});
+}
+function mountModelSlip(tab) {
+  modelBoard.cancelPending();
+  const home=tab==='picks', slip=document.getElementById('model-slip');
+  document.getElementById('mp-desk').classList.toggle('hidden',!home);
+  document.getElementById(home?'mp-desk':'other-desk').appendChild(slip);
+  slip.classList.remove('mp-open');
+  document.getElementById('mp-slip-open').setAttribute('aria-expanded','false');
+  if (home && LADDER_MODE==='prop') setLadderMode('price');
+  if (home && DATA) renderBetSlip();
+}
+function modelSelectionConflict(slug,side) {
+  const existing=CUSTOM_PLAYS[slug];
+  if (existing?.source!=='model_board' || existing.side===side) return false;
+  alert('Remove the model selection from your slip before switching this market.');
+  return true;
+}
+function checkModelSlip() {
+  if (modelBoard.validSlip()) return true;
+  alert('A model selection changed, started or is unavailable. Refresh Plays and remove the affected selection before previewing.');
+  return false;
+}
+document.getElementById('mp-filters').onclick=event=>{
+  const expanded=document.getElementById('mp-controls').classList.toggle('mp-expanded');
+  event.currentTarget.setAttribute('aria-expanded',String(expanded));
+};
+document.getElementById('mp-slip-open').onclick=()=>showModelSlip(true);
+document.getElementById('mp-slip-close').onclick=()=>showModelSlip(false);
+document.addEventListener('keydown',e=>{
+  if (e.key==='Escape' && CUR_TAB==='picks' && document.getElementById('model-slip').classList.contains('mp-open'))
+    showModelSlip(false);
+});
+mountModelSlip(CUR_TAB);
+_syncBoardControlsFromPrefs();
+
+async function loadPaperTracking(force = false) {
+  const request = ++playRequest;
+  try {
+    const r = await fetch('/api/paper-tracking'+(force?'?_='+Date.now():''), {cache:'no-store'});
+    if (!r.ok) throw new Error('Ledger unavailable');
+    const next = await r.json();
+    if (request !== playRequest) return;
+    if (!Array.isArray(next.plays) || !Array.isArray(next.prospective_challengers)) throw new Error('Missing model metadata');
+    PAPER_DATA=next;
+    modelBoard.show(next);
+    if (CUR_TAB==='codex') drawCxPaper();
+  } catch {
+    if (request===playRequest) modelBoard.error();
   }
 }
-
-setTimeout(() => loadPaperTracking(false), 1200);
+loadPaperTracking();
+setInterval(()=>{if(CUR_TAB==='picks'||CUR_TAB==='codex')loadPaperTracking(true)},60000);
 
 // Claude board: its own read-only file and endpoint. Orders use the dashboard's normal preview and confirm steps.
 let CLAUDE = null;
@@ -4158,6 +4659,7 @@ function cvFind(slug, side) {
 
 function claudeToSlip(slug, side, ev) {
   if (ev) ev.stopPropagation();
+  if (side && modelSelectionConflict(slug,side)) return;
   const p = cvDeskPlays(CV_OWN).find(x => x.market_slug === slug && x.side === side);
   if (!p) return;
   if (_slipHasSide(slug, side)) { SELECTED_SLUGS.delete(slug); delete CUSTOM_PLAYS[slug]; }
@@ -4606,14 +5108,7 @@ async function loadSlate() {
     slateLoading=false;
     if (CUR_TAB==='games') drawGames();
     if (CUR_TAB==='results') drawResults();
-    if (CUR_TAB==='picks' || CUR_TAB==='combined' || CUR_TAB==='codex') renderBestValue();
-    else if (DATA && fullSlate && Array.isArray(fullSlate.games)) {
-      const bvEl = document.getElementById('bv-cnt');
-      if (bvEl) {
-        const agEv = slateDeskPlays('model').filter(p => (p.raw_model_prob - (PRICE_MODE === 'bid' ? p.maker_bid_price : p.effective_cost)) >= 0.02).length;
-        bvEl.textContent = agEv;
-      }
-    }
+    if (CUR_TAB==='combined' || CUR_TAB==='codex') renderBestValue();
   }
 }
 
@@ -4660,13 +5155,12 @@ function slateDeskPlays(mode) {
       if (!(bookSpread >= 0 && bookSpread <= 0.10000001) || (mode==='codex' && bookSpread===0)) continue; // skip dead wide-spread books (e.g. 51c/98c)
       const askN = 1.0 - bidY;
       const bidN = 1.0 - askY;
-      const feeOf = px => mode==='codex' ? Math.ceil(6.95*px*(1-px)-1e-10)/100 : 0.0695 * px * (1.0 - px);
-      const netFeeOf = px => feeOf(px) * 0.30; // 70% API rebate
+      const feeOf = px => Math.ceil(6.95 * px * (1.0 - px) - 1e-10) / 100.0; // Official gross API taker fee (no assumed Dec-31-expiring 70% rebate)
       const cands = [
         { side: 'YES', fair: pYes, ask: askY, bid: bidY, ag: pAg, cl: pCl, cx: pCx },
         { side: 'NO', fair: 1.0 - pYes, ask: askN, bid: bidN, ag: pAg != null ? 1.0 - pAg : null, cl: pCl != null ? 1.0 - pCl : null, cx: pCx != null ? 1.0 - pCx : null },
       ].map(c => {
-        const eff = c.ask + (mode==='codex' ? feeOf(c.ask) : netFeeOf(c.ask));
+        const eff = c.ask + feeOf(c.ask);
         const mkr = Math.max(0.01, c.bid);
         return { ...c, fee: feeOf(c.ask), eff, mkr, edgeBid: c.fair - mkr, edgeNow: c.fair - eff };
       });
@@ -4751,6 +5245,7 @@ function _sportCheckBadge(p, compact) {
 
 function slateToSlip(slug, side, mode, ev) {
   if (ev) ev.stopPropagation();
+  if (side && modelSelectionConflict(slug,side)) return;
   const p = slateDeskPlays(mode).find(x => x.market_slug === slug && x.side === side);
   if (!p) return;
   if (_slipHasSide(slug, side)) {
@@ -4780,16 +5275,23 @@ function gmBook(slug,side){
   showTab('trade');
   loadTradeBook(slug,side);
 }
+function gmTakerFee(p){
+  const c=Math.max(0,Math.min(1,p));
+  return Math.round(0.0695*c*(1-c)*10000)/10000;
+}
 function gmPrice(m){
   const yes=slateSide===1;
-  const ps=['codex','original','claude'].map(k=>m.probabilities[k]).map(p=>Number.isFinite(p)?(yes?p:1-p):null);
-  const avg=ps.includes(null)?null:ps.reduce((a,b)=>a+b,0)/3;
+  const rawWin=m.probabilities?.winning;
+  const p=Number.isFinite(rawWin)?(yes?rawWin:1-rawWin):null;
+  const rawBase=m.probabilities?.raw;
+  const pRaw=Number.isFinite(rawBase)?(yes?rawBase:1-rawBase):null;
   const ask=m.ask==null||m.bid==null?null:yes?m.ask:1-m.bid;
-  const edge=ask==null||avg==null?null:Math.round((avg-ask)*1000)/10;
-  return {ps,avg,ask,edge};
+  const fee=ask==null?null:gmTakerFee(ask);
+  const edge=ask==null||p==null?null:Math.round((p-ask-fee)*1000)/10;
+  return {p,pRaw,ask,fee,edge};
 }
 function gmLine(g,m,detail){
-  const {ps,avg,ask,edge}=gmPrice(m);
+  const {p,pRaw,ask,edge}=gmPrice(m);
   const total=m.market_type==='TOTAL', ml=m.market_type==='ML', yes=slateSide===1;
   const value=m.line*slateSide;
   const line=ml?'Moneyline':total?(yes?'Over ':'Under ')+m.line:(value>0?'+':'')+value;
@@ -4797,19 +5299,19 @@ function gmLine(g,m,detail){
   const side=yes?'YES':'NO';
   const team=total?'':yes?g.away:g.home;
   const accessible=escHtml((team+' '+label).trim());
-  const pct=p=>p==null?'—':(p*100).toFixed(1)+'%';
+  const pct=v=>v==null?'—':(v*100).toFixed(1)+'%';
+  const rawTip=pRaw!=null?` title="Raw unshrunk model: ${(pRaw*100).toFixed(1)}%"`:'';
   const button=agValid(m.slug)&&!window.__STATIC_OVERVIEW__?
     `<button class="gm-book" aria-label="Open order book for ${accessible}" onclick="gmBook('${m.slug}','${side}')">Book</button>`:'';
   return `<div class="gm-line">
     <span class="gm-market">${detail&&!total?escHtml(team)+' ':''}${escHtml(label)}</span>
     <span class="gm-price">${ask==null?'—':(ask*100).toFixed(1)+'¢'}</span>
-    ${ps.map(p=>'<span>'+pct(p)+'</span>').join('')}
-    <strong class="gm-avg">${pct(avg)}</strong>
+    <strong class="gm-avg"${rawTip}>${pct(p)}</strong>
     <strong class="gm-gap ${edge>0?'up':edge<0?'down':''}">${edge==null?'—':(edge>0?'+':'')+edge.toFixed(1)}</strong>
     <span class="gm-action">${button}</span></div>`;
 }
 function gmHeader(){
-  return '<div class="gm-head"><span>Market</span><span>Ask</span><span>Codex</span><span>Antigravity</span><span>Claude</span><span>Combined</span><span>Edge <small>pp</small></span><span></span></div>';
+  return '<div class="gm-head"><span>Market</span><span>Ask</span><span>Model</span><span>Net Edge <small>pp</small></span><span></span></div>';
 }
 function gmAge(g){
   const age=Math.max(0,Math.floor((Date.now()-Date.parse(g.checked))/60000));
@@ -4819,10 +5321,13 @@ function gmMain(g){return ['ML','SPREAD','TOTAL'].map(t=>g.markets.find(m=>m.mar
 function gmRow(g){
   const yes=slateSide===1;
   const lines=gmMain(g);
+  const mv=g.model_version?`<span class="gm-mv">${escHtml(g.model_version)}</span>`:'';
+  const ctx=g.context?`<span class="gm-ctx">${escHtml(g.context)}</span>`:'';
   return `<article class="gm-row">
     <button class="gm-open" onclick="gmOpen('${g.slug}')" aria-label="All lines for ${escHtml(g.away+' at '+g.home)}">
-      <span class="gm-meta"><b class="league l-${escHtml(g.sport)}">${escHtml(g.sport)}</b> ${gmDay(g.start)} · ${gmTime(g.start)}</span>
+      <span class="gm-meta"><b class="league l-${escHtml(g.sport)}">${escHtml(g.sport)}</b> ${mv} ${gmDay(g.start)} · ${gmTime(g.start)}</span>
       <span class="gm-team"><b>${escHtml(yes?g.away:g.home)}</b> <span>${yes?'@':'vs'} ${escHtml(yes?g.home:g.away)}</span></span>
+      ${ctx}
       <span class="gm-bottom">${gmAge(g)} <b>All lines ›</b></span>
     </button>
     <div class="gm-lines">${gmHeader()}${lines.map(m=>gmLine(g,m,false)).join('')||'<div class="gm-empty">No main line</div>'}</div></article>`;
@@ -4835,9 +5340,11 @@ function gmShowDetail(g){
   const types=[['main','Main lines'],['spread','Spreads'],['total','Totals']];
   const lines=kind==='main'?gmMain(g):g.markets.filter(m=>m.market_type===kind.toUpperCase())
     .sort((a,b)=>Number(!!b.main)-Number(!!a.main)||(a.line-b.line)*(kind==='total'?1:slateSide));
+  const mv=g.model_version?`<span class="gm-mv">${escHtml(g.model_version)}</span>`:'';
+  const ctx=g.context?`<div class="gm-ctx" style="margin-top:4px">${escHtml(g.context)}</div>`:'';
   gm('detail').innerHTML=`<button class="gm-back" onclick="gmOpen('')">‹ All games</button>
     <div class="gm-title"><h1>${escHtml(g.away)} @ ${escHtml(g.home)}</h1>
-      <span class="gm-meta">${escHtml(g.sport)} · ${gmDay(g.start)} · ${gmTime(g.start)} · ${gmAge(g)}</span></div>
+      <span class="gm-meta">${escHtml(g.sport)} ${mv} · ${gmDay(g.start)} · ${gmTime(g.start)} · ${gmAge(g)}</span></div>${ctx}
     <div class="gm-controls"><div class="gm-types">${types.map(([k,label])=>`<button aria-pressed="${k===kind}" onclick="gmKind='${k}';drawGames();window.scrollTo(0,0)">${label}</button>`).join('')}</div>${gmSwitch(kind==='total')}</div>`;
   gm('board').innerHTML=`<div class="gm-single">${gmHeader()}${lines.map(m=>gmLine(g,m,true)).join('')||'<div class="gm-empty">No lines available for this market.</div>'}</div>`;
 }
@@ -6519,7 +7026,7 @@ async function searchLiveMarkets() {
 
 function addCustomMarketToSlip(idx, side) {
   const m = LAST_SEARCH_RESULTS[idx];
-  if (!m) return;
+  if (!m || modelSelectionConflict(m.market_slug)) return;
   const isYes = side === 'YES';
   const ask = isYes ? Number(m.yes_ask || m.yes_bid || 0.5) : Number(m.no_ask || m.no_bid || 0.5);
   const bid = isYes ? Number(m.yes_bid || Math.max(0.01, ask - 0.02)) : Number(m.no_bid || Math.max(0.01, ask - 0.02));
@@ -6602,8 +7109,11 @@ function renderAccount(acct) {
   navBtn.classList.remove('hidden');
   balBtn.classList.remove('hidden');
   tradePill.classList.remove('hidden');
-  tradePill.textContent = armed ? 'LIVE' : 'DRY-RUN';
-  tradePill.className = 'pill ' + (armed ? 'live' : 'warn');
+  tradePill.textContent = armed ? 'AUTO-TRADING OFF • MANUAL TICKET' : 'AUTO-TRADING OFF • READ-ONLY';
+  tradePill.title = armed
+    ? 'Automated trading is DISABLED across all daemons, crons & research runners (0 bots). Manual owner browser ticket requires explicit preview & click.'
+    : 'Automated trading is DISABLED and browser ticket is in read-only mode.';
+  tradePill.className = 'pill ' + (armed ? 'warn' : 'live');
 
   const bp = Number(acct.buying_power || 0);
   document.getElementById('hdr-bal-val').textContent = '$' + bp.toFixed(2);
@@ -6730,6 +7240,7 @@ function setAllStakes(amt) {
 const _slipHasSide = (slug, side) => SELECTED_SLUGS.has(slug) && (!CUSTOM_PLAYS[slug] || CUSTOM_PLAYS[slug].side === side);
 function toggleSlip(slug, ev, side) {
   if (ev) ev.stopPropagation();
+  if (side && modelSelectionConflict(slug,side)) return;
   if (side && SELECTED_SLUGS.has(slug) && !_slipHasSide(slug, side)) delete CUSTOM_PLAYS[slug]; // swap to the board's side
   else if (SELECTED_SLUGS.has(slug)) { SELECTED_SLUGS.delete(slug); delete CUSTOM_PLAYS[slug]; }
   else {
@@ -6746,6 +7257,7 @@ function _priceIsOld(p) { const a = _pinAgeMin(p); return p.source === 'book_edg
 function _execTag(p) { return !p.exec_tag ? '' : _priceIsOld(p) ? 'OLD PRICE' : p.exec_tag; }
 function _execWhy(p) { const a = _pinAgeMin(p); return _priceIsOld(p) ? 'The Pinnacle price behind this edge is ' + (a >= 90 ? (a / 60).toFixed(1) + ' hours' : Math.round(a) + ' minutes') + ' old. Click Scan Pinnacle before acting.' : (p.exec_reason || ''); }
 function quickPickTop(n) {
+  if (CUR_TAB==='picks') return;
   if (CUR_DESK_MODE === 'codex') return;
   const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p));
   SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {};
@@ -6754,7 +7266,7 @@ function quickPickTop(n) {
   renderBestValue();
 }
 
-function clearSlip() { SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {}; renderBestValue(); }
+function clearSlip() { modelBoard.cancelPending(); SELECTED_SLUGS.clear(); CUSTOM_PLAYS = {}; renderBestValue(); }
 function setCustomStake(slug, val) { CUSTOM_STAKES[slug] = Math.max(0, parseFloat(val) || 0); renderStraightSummaryOnly(); }
 
 function autoSplitCustomStakes(mode = 'ev', rerender = true) {
@@ -6830,12 +7342,18 @@ function renderStraightSummaryOnly() {
   });
   const sumEl = document.getElementById('straight-summary');
   const btn = document.getElementById('btn-preview-straight');
+  if (!selected.length && CUR_TAB==='picks') {
+    sumEl.textContent='Use + Bet to check the price and add a play. Review your stake before confirming.';
+    btn.disabled=true;
+    btn.textContent='Select a play';
+    return;
+  }
   if (selected.length) {
     const totalProfit = Math.max(0, totalPayout - totalActual);
     const overBp = acctOk && (totalActual > bp + 0.01 || totalTarget > bp + 0.01);
     const overBudget = !acctOk && (totalActual > avail + 0.01 || totalTarget > avail + 0.01);
     const over = overBp || overBudget;
-    sumEl.innerHTML = `<div class="bar-row"><span>Exact Cost (${selected.length} bet${selected.length>1?'s':''}, ${totalQty} qty)</span><b class="${over?'neg':'pos'}">$${totalActual.toFixed(2)}</b></div>
+    sumEl.innerHTML = `<div class="bar-row"><span>Estimated cost (${selected.length} bet${selected.length>1?'s':''}, ${totalQty} qty)</span><b class="${over?'neg':'pos'}">$${totalActual.toFixed(2)}</b></div>
       <div class="bar-row" style="color:var(--muted);margin-top:3px;"><span>Potential Return</span><b>Pays $${totalPayout.toFixed(2)} (+$${totalProfit.toFixed(2)} profit)</b></div>
       ${overBp ? `<div class="neg" style="font-size:11px;margin-top:4px;font-weight:700;">Exceeds $${bp.toFixed(2)} buying power — lower stake or click EV Split / Equal.</div>` : (overBudget ? `<div class="neg" style="font-size:11px;margin-top:4px;">Over $${avail.toFixed(2)} budget — hit EV Split or Equal.</div>` : '')}`;
     btn.disabled = !acctOk || totalQty < 1 || totalActual < 0.01 || overBp;
@@ -6843,7 +7361,7 @@ function renderStraightSummaryOnly() {
       ? 'Connect Account to Place Bets'
       : (overBp
           ? `Exceeds $${bp.toFixed(2)} Buying Power`
-          : `Preview & Place ${selected.length} Bet${selected.length>1?'s':''} ($${totalActual.toFixed(2)}) →`);
+          : `Preview ${selected.length} Bet${selected.length>1?'s':''} ($${totalActual.toFixed(2)}) →`);
   } else {
     const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p));
     const autoAmt = Math.min(avail, maxAllowed);
@@ -6855,6 +7373,7 @@ function renderStraightSummaryOnly() {
 
 function renderBetSlip() {
   if (!DATA) return;
+  modelBoard.sync();
   const selected = _getSelectedPlays();
   const acctOk = Boolean(DATA.account && DATA.account.connected);
   const bp = acctOk ? Number(DATA.account.buying_power || 0) : 0;
@@ -6862,7 +7381,7 @@ function renderBetSlip() {
   document.getElementById('slip-cnt').textContent = selected.length;
   document.getElementById('st-straight-cnt').textContent = selected.length;
   document.getElementById('slip-bp-note').textContent = acctOk
-    ? `$${bp.toFixed(2)} avail • ${DATA.trading_armed ? 'Live Armed' : 'Dry-Run'}`
+    ? `$${bp.toFixed(2)} avail • ${DATA.trading_armed ? 'Manual Ticket (Auto-Trade OFF)' : 'Read-Only (Auto-Trade OFF)'}`
     : 'Public preview mode';
 
   const itemsEl = document.getElementById('straight-items');
@@ -6880,6 +7399,8 @@ function renderBetSlip() {
         <div style="min-width:0;">
           <div style="font-weight:700;font-size:13px;">${escHtml(cleanSelection(p.selection))}</div>
           <div style="font-size:11px;color:var(--muted);">${p.sport} &bull; ${escHtml(p.matchup)}</div>
+          ${p.source==='model_board' ? `<div class="sub">${escHtml(p.agentName)} · Ask ${(p.price_paid*100).toFixed(1)}¢ · Net edge ${(p.edge*100).toFixed(1)}¢
+            <br>Checked ${escHtml(new Date(p.checked_utc).toISOString().slice(11,19))} UTC · Preview to reprice</div>` : ''}
         </div>
         <button class="slip-rm" onclick="toggleSlip('${p.market_slug}', event)">&times;</button>
       </div>
@@ -6902,7 +7423,7 @@ function renderBetSlip() {
     : Number(l.raw_model_prob || l.model_prob || l.combined_prob || 0.5);
   document.getElementById('parlay-legs-list').innerHTML = pLegs.length
     ? pLegs.map((l, i) => `<div class="slip-item" style="padding:7px 9px;"><div class="slip-item-top"><div style="font-size:12px;"><b>${i+1}. ${escHtml(cleanSelection(l.selection))}</b><div style="font-size:10.5px;color:var(--muted);">${l.sport} &bull; ${l.source==='book_edge'?'Pin':'Model'} ${(_legFair(l)*100).toFixed(1)}%</div></div><button class="slip-rm" onclick="toggleSlip('${l.market_slug}', event)">&times;</button></div></div>`).join('')
-    : `<div class="m-box" style="color:var(--muted);">Click <b>+ Bet</b> on 2&ndash;6 picks (or <b>Top 2 / 3 / 4</b> above) to quote a live Polymarket US Parlay.</div>`;
+    : `<div class="m-box" style="color:var(--muted);">Click <b>+ Bet</b> on 2&ndash;6 picks to quote a live Polymarket US Parlay.</div>`;
 
   const pMet = document.getElementById('parlay-metrics');
   const pWarn = document.getElementById('parlay-corr-warn');
@@ -7014,7 +7535,7 @@ function renderLadderTool() {
   if (!DATA) return;
   const acctOk = Boolean(DATA.account && DATA.account.connected);
   const selected = _getSelectedPlays();
-  const pool = [...selected, ...LAST_VISIBLE.filter(p => p.signal_rank > 0 && !SELECTED_SLUGS.has(p.market_slug))];
+  const pool = CUR_TAB==='picks' ? selected : [...selected, ...LAST_VISIBLE.filter(p => p.signal_rank > 0 && !SELECTED_SLUGS.has(p.market_slug))];
   const selEl = document.getElementById('lad-play');
   if (selEl) {
     const prev = selEl.value;
@@ -7051,7 +7572,7 @@ function renderLadderTool() {
     btnP.disabled = true;
   }
 
-  PROP_LADDER_GROUPS = _buildPropLadderGroups();
+  PROP_LADDER_GROUPS = CUR_TAB==='picks' ? [] : _buildPropLadderGroups();
   const pgSel = document.getElementById('lad-prop-group');
   if (pgSel) {
     const prevG = pgSel.value;
@@ -7089,6 +7610,7 @@ function renderPropLadderPane() {
 
 function renderBestValue() {
   if (!DATA) return;
+  if (CUR_TAB==='picks') { renderBetSlip(); return; }
   const trackedList = DATA.best_value_bets || DATA.model_plays || [];
   const pureList = DATA.model_plays || trackedList.filter(p => Boolean(p.is_pure_model_ev));
   const goldCount = trackedList.filter(p => p.signal_rank === 3).length;
@@ -7117,10 +7639,6 @@ function renderBestValue() {
   const cxReview = isCodex ? slateAll.filter(p => codexReview(p, reviewTime)) : [];
   const slateEvCnt = slateAll.filter(p => slateEdgeVal(p) >= 0.02).length;
   const slate3Cnt = slateAll.filter(p => p.agree_count === 3 && slateEdgeVal(p) >= 0.02).length;
-  const agNavCnt = hasLiveSlate
-    ? (isAntigravity ? slateEvCnt : slateDeskPlays('model').filter(p => slateEdgeVal(p) >= 0.02).length)
-    : trackedList.length;
-  document.getElementById('bv-cnt').textContent = agNavCnt;
   const beCnt = document.getElementById('be-cnt');
   if (beCnt) beCnt.textContent = pinCount;
   const scopeEl = document.getElementById('bv-scope');
@@ -7672,7 +8190,7 @@ function openPlayModal(slug) {
   document.getElementById('m-title').textContent = `${cleanSelection(p.selection)} — ${p.matchup}`;
   document.getElementById('m-sub').textContent = `Checked ${p.snapshot_utc||''} • ${p.side==='YES'?'bestAsk (YES)':'1 − bestBid (NO)'} • ${p.market_slug}`;
   const orderBox = acctOk ? `<div class="m-box" style="border-color:rgba(34,197,94,0.4);display:grid;gap:8px;">
-    <div class="bar-row"><b class="pos">Quick Single Order</b><span class="sub">${DATA.trading_armed?'Live Armed':'Dry-Run'}</span></div>
+    <div class="bar-row"><b class="pos">Quick Single Order (Manual Click Only)</b><span class="sub">${DATA.trading_armed?'Manual Ticket (Auto-Trade OFF)':'Read-Only (Auto-Trade OFF)'}</span></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       <label style="font-size:11.5px;">Price $ <input id="so-px" type="number" step="${p.tick||0.01}" min="0.01" max="0.99" value="${(recStyle==='ioc'?askPx:mkrPx).toFixed(2)}" style="width:72px;"/></label>
       <label style="font-size:11.5px;">Qty <input id="so-qty" type="number" step="1" min="1" value="${qty}" style="width:70px;"/></label>
@@ -7743,6 +8261,7 @@ async function _postCustomOrdersPreview(items, orderStyle, heading, btnEl, sweep
 }
 
 async function previewStraightSlip() {
+  if (!checkModelSlip()) return;
   const selected = _getSelectedPlays();
   const style = document.getElementById('slate-style')?.value || 'maker';
   const btn = document.getElementById('btn-preview-straight');
@@ -7752,6 +8271,7 @@ async function previewStraightSlip() {
     await _postCustomOrdersPreview(items, style, `Bet Slip Preview (${items.length} Bets${style==='split'?' • Split 50/50':''})`, btn);
     return;
   }
+  if (CUR_TAB==='picks') return;
   const cleanVis = LAST_VISIBLE.filter(p => p.signal_rank > 0 && !_priceIsOld(p)).slice(0, BOARD_LIMIT);
   if (!cleanVis.length) return;
   if (style === 'split' || CUR_DESK_MODE === 'claude') {
@@ -7779,6 +8299,7 @@ async function previewStraightSlip() {
 }
 
 async function previewParlayAsStraight() {
+  if (!checkModelSlip()) return;
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 2) return;
   const stake = Math.max(2, parseFloat(document.getElementById('parlay-stake')?.value) || 50);
   const each = Math.round((stake / legs.length) * 100) / 100;
@@ -7786,6 +8307,7 @@ async function previewParlayAsStraight() {
 }
 
 async function previewRRAsStraight() {
+  if (!checkModelSlip()) return;
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 3) return;
   const tot = _getRRCombos(legs).length * Math.max(1, parseFloat(document.getElementById('rr-stake')?.value) || 25);
   const each = Math.round((tot / legs.length) * 100) / 100;
@@ -7793,7 +8315,9 @@ async function previewRRAsStraight() {
 }
 
 async function previewPriceLadder() {
+  if (!checkModelSlip()) return;
   const ladSlug = document.getElementById('lad-play')?.value || '';
+  if (CUR_TAB==='picks' && !SELECTED_SLUGS.has(ladSlug)) return;
   const p = (SELECTED_SLUGS.has(ladSlug) && CUSTOM_PLAYS[ladSlug]) || (CUR_DESK_MODE === 'claude' ? LAST_VISIBLE.find(x => x.market_slug === ladSlug && x.signal_rank > 0) : null) || _getPlayBySlug(ladSlug); if (!p) return;
   const btn = document.getElementById('btn-lad-price');
   const rungs = parseInt(document.getElementById('lad-rungs')?.value || '4', 10);
@@ -7836,12 +8360,14 @@ async function _requestComboQuotes(tickets, heading, btnEl) {
 }
 
 async function requestParlayQuote() {
+  if (!checkModelSlip()) return;
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 2) return;
   const stake = Math.max(1, parseFloat(document.getElementById('parlay-stake')?.value) || 50);
   await _requestComboQuotes([{ label:`${legs.length}-Leg Parlay: ` + legs.map(l=>cleanSelection(l.selection)).join(' + '), legs:legs.map(l=>({ market_slug:l.market_slug, side:l.side, selection:cleanSelection(l.selection) })), stake_usd:stake }], `Live ${legs.length}-Leg Parlay Quote`, document.getElementById('btn-parlay-rfq'));
 }
 
 async function requestRoundRobinQuotes() {
+  if (!checkModelSlip()) return;
   const legs = _getSelectedPlays().slice(0, 6); if (legs.length < 3) return;
   const combos = _getRRCombos(legs); if (!combos.length || combos.length > 20) return;
   const stk = Math.max(1, parseFloat(document.getElementById('rr-stake')?.value) || 25);
@@ -8059,7 +8585,7 @@ function renderRecord(d) {
     const latestDate = dates[0] || '';
     const activeCnt = all.filter(t => t.is_active_model || activeSet.has(String(t.model_version || '').trim())).length;
     dtSel.classList.toggle('hidden', all.length === 0);
-    dtSel.innerHTML = `<option value="CURRENT">Current Models (${activeCnt})</option>` +
+    dtSel.innerHTML = `<option value="CURRENT">Archive baselines (${activeCnt})</option>` +
       `<option value="ALL">All History (${all.length})</option>` +
       `<option value="LATEST">Latest Day${latestDate ? ' (' + latestDate + ')' : ''}</option>` +
       dates.map(dt => `<option value="${dt}">${dt}</option>`).join('');
@@ -8483,7 +9009,7 @@ function renderModelTracking() {
     arScope === 'MATCHED' ? 'Matched H2H' : 'All Coverage',
     btF !== 'ALL' ? btF : null,
     tiF === 'CLEAN' ? 'Standard Plays' : (tiF === 'CHECK_INJURY' ? 'Flagged Outliers' : null),
-    dtF === 'CURRENT' ? 'Current Models' : (dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : 'All History')),
+    dtF === 'CURRENT' ? 'Archive baselines' : (dtF === 'LATEST' ? (latestDate || 'Latest') : (dtF !== 'ALL' ? dtF : 'All History')),
   ].filter(Boolean);
   const scopeBadge = document.getElementById('tr-scope-badge');
 
@@ -9346,7 +9872,7 @@ function _syncMobNav(t) {
 const _origShowTab = showTab;
 showTab = function(t) {
   _origShowTab(t);
-  _syncMobNav(t);
+  _syncMobNav(CUR_TAB);
 
 };
 _syncMobNav(CUR_TAB || 'picks');
@@ -10524,8 +11050,17 @@ def make_handler(
                     self._send_json(200, rows)
             elif parsed.path == "/api/comparison":
                 try:
-                    snapshot = json.loads(Path("/var/lib/edge-comparison/latest.json").read_text())
-                except (OSError, ValueError):
+                    from betting_analyst.winning_games_board import build_winning_games_board
+                    cache_dir = Path(__file__).resolve().parents[2] / "data" / "cache"
+                    snapshot = _cached_integrity_payload(
+                        "winning_games_board",
+                        15.0,
+                        lambda: build_winning_games_board(
+                            comparison_path=Path("/var/lib/edge-comparison/latest.json"),
+                            cache_dir=cache_dir,
+                        ),
+                    )
+                except Exception:
                     self._send_json(503, {"ok": False})
                 else:
                     self._send_json(200, snapshot)
@@ -10540,6 +11075,24 @@ def make_handler(
                     self._send_json(200, payload)
                 except (OSError, ValueError):
                     self._send_json(404, {"ok": False, "error": "claude_v1 board not built yet"})
+            elif parsed.path == "/api/model-registry":
+                try:
+                    qs = parse_qs(parsed.query)
+                    force = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+                    from betting_analyst.model_registry_v2 import load_enriched_model_registry
+                    payload = _cached_integrity_payload("model_registry", 30.0, load_enriched_model_registry, force=force)
+                    self._send_json(200, payload)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/official-plays":
+                try:
+                    qs = parse_qs(parsed.query)
+                    force = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+                    from betting_analyst.official_plays_engine import build_official_plays_payload
+                    payload = _cached_integrity_payload("official_plays", 30.0, build_official_plays_payload, force=force)
+                    self._send_json(200, payload)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/paper-tracking":
                 try:
                     pt_dir = Path(__file__).resolve().parents[2] / "data" / "paper_tracking"

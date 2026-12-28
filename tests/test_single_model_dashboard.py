@@ -1,0 +1,192 @@
+"""Regression tests for the rebuilt single-model-per-sport dashboard."""
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime, timezone
+
+from betting_analyst.dashboard import DASHBOARD_HTML, PWA_SERVICE_WORKER_JS
+from betting_analyst.winning_games_board import (
+    ACTIVE_WINNING_MODEL_BY_SPORT,
+    build_winning_games_board,
+)
+
+
+class TestSingleModelDashboard(unittest.TestCase):
+    def test_one_active_model_per_sport_and_zero_legacy_tabs(self) -> None:
+        self.assertEqual(
+            ACTIVE_WINNING_MODEL_BY_SPORT,
+            {
+                "NCAAB": "ncaab_v9",
+                "NBA": "nba_v11",
+                "NHL": "nhl_v11",
+                "NFL": "nfl_v7",
+                "NCAAF": "ncaaf_v7",
+            },
+        )
+        for mv in ("nba_v11", "nhl_v11", "ncaab_v9", "nfl_v7", "ncaaf_v7"):
+            self.assertIn(mv, DASHBOARD_HTML)
+        for legacy in ("Codex", "Claude", "Combined", "Market Maker", "Model Arena", "Pinnacle Edge"):
+            self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
+        for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
+            self.assertIn(tab_id, DASHBOARD_HTML)
+        self.assertIn("edge-pwa-v16", PWA_SERVICE_WORKER_JS)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
+    def test_inline_javascript_parses_cleanly(self) -> None:
+        scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)
+        self.assertEqual(len(scripts), 1)
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as tf:
+            tf.write(scripts[0])
+            js_path = tf.name
+        try:
+            proc = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+        finally:
+            pathlib.Path(js_path).unlink(missing_ok=True)
+
+    def test_winning_games_board_strips_legacy_keys_and_computes_nba_nhl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            td = pathlib.Path(tmp)
+            comp_path = td / "latest.json"
+            cache_dir = td / "cache"
+            cache_dir.mkdir()
+
+            comp_path.write_text(
+                json.dumps(
+                    {
+                        "generated": "2026-12-28T21:00:00Z",
+                        "errors": [["NBA", "codex", "LegacyErr"]],
+                        "games": [
+                            {
+                                "sport": "NBA",
+                                "slug": "nba-no-tor-2026-12-28",
+                                "start": "2026-12-29T00:30:00Z",
+                                "date": "2026-12-28",
+                                "away": "NO Pelicans",
+                                "home": "TOR Raptors",
+                                "teams": ["NOP", "TOR"],
+                                "checked": "2026-12-28T21:00:00Z",
+                                "versions": {"codex": "old_codex", "original": "old_nba", "claude": "old_claude"},
+                                "markets": [
+                                    {
+                                        "market_type": "ML",
+                                        "slug": "aec-nba-no-tor-2026-12-28",
+                                        "line": None,
+                                        "bid": 0.37,
+                                        "ask": 0.38,
+                                        "main": "posted",
+                                        "probabilities": {"codex": 0.5, "original": 0.5, "claude": 0.5},
+                                    }
+                                ],
+                            },
+                            {
+                                "sport": "NHL",
+                                "slug": "nhl-nas-fla-2026-12-28",
+                                "start": "2026-12-29T00:00:00Z",
+                                "date": "2026-12-28",
+                                "away": "NSH Predators",
+                                "home": "FLA Panthers",
+                                "teams": ["NSH", "FLA"],
+                                "checked": "2026-12-28T21:00:00Z",
+                                "markets": [
+                                    {
+                                        "market_type": "ML",
+                                        "slug": "aec-nhl-nas-fla-2026-12-28",
+                                        "line": None,
+                                        "bid": 0.38,
+                                        "ask": 0.39,
+                                        "main": "posted",
+                                        "probabilities": {"codex": 0.504, "original": 0.506, "claude": 0.457},
+                                    },
+                                    {
+                                        "market_type": "SPREAD",
+                                        "slug": "asc-nhl-nas-fla-2026-12-28-pos-1pt5",
+                                        "line": 1.5,
+                                        "bid": 0.60,
+                                        "ask": 0.62,
+                                        "main": "posted",
+                                        "probabilities": {"codex": 0.68, "original": 0.68, "claude": 0.67},
+                                    },
+                                ],
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (cache_dir / "nba_v8_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "nba_v11",
+                        "generated_utc": "2026-12-28T21:30:00Z",
+                        "games": [
+                            {
+                                "home_team": "Toronto Raptors",
+                                "away_team": "New Orleans Pelicans",
+                                "scheduled_start_utc": "2026-12-29T00:30:00Z",
+                                "v8_margin": 0.18,
+                                "v8_ml_prob": 0.495,
+                                "v8_sigma_m": 12.89,
+                                "injury_adj_margin_delta": -2.6,
+                                "home_injuries_applied": [{"player": "Scottie Barnes", "status": "Out", "impact_pts": 4.4}],
+                                "away_injuries_applied": [],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (cache_dir / "nhl_v8_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "nhl_v11",
+                        "generated_utc": "2026-12-28T21:30:00Z",
+                        "games": [
+                            {
+                                "home_code": "FLA",
+                                "away_code": "NSH",
+                                "scheduled_start_utc": "2026-12-29T00:00:00Z",
+                                "v8_ml_prob": 0.601,
+                                "v8_margin": 0.54,
+                                "v8_sigma_m": 2.47,
+                                "home_goalie_name": "Akira Schmid",
+                                "home_goalie_status": "Confirmed",
+                                "away_goalie_name": "Juuse Saros",
+                                "away_goalie_status": "Expected",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            out = build_winning_games_board(
+                comparison_path=comp_path,
+                cache_dir=cache_dir,
+                now_dt=datetime(2026, 12, 28, 21, 30, 0, tzinfo=timezone.utc),
+            )
+            self.assertEqual(out["errors"], [])
+            self.assertEqual(len(out["games"]), 2)
+            nba_g, nhl_g = out["games"]
+            self.assertEqual(nba_g["model_version"], "nba_v11")
+            self.assertIn("Scottie Barnes", nba_g["context"])
+            nba_probs = nba_g["markets"][0]["probabilities"]
+            self.assertIn("winning", nba_probs)
+            for k in ("codex", "original", "claude"):
+                self.assertNotIn(k, nba_probs)
+
+            # NHL inside <=6h window: ML populated, puckline withheld (ML-only <=6h)
+            self.assertEqual(nhl_g["model_version"], "nhl_v11")
+            self.assertIn("ML-only", nhl_g["context"])
+            self.assertIn("winning", nhl_g["markets"][0]["probabilities"])
+            self.assertEqual(nhl_g["markets"][1]["probabilities"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()

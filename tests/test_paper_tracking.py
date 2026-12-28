@@ -485,6 +485,134 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     run_paper_tracking_tick(paper_dir=pdir, prod_data_dir=pdir, invoke_codex_tick=False)
 
+    def test_antigravity_v7_sharp_power_collection_rules(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_v7_sharp_power,
+            _v7_nhl_total_prob_from_pinnacle,
+            classify_qualification_tier,
+        )
+
+        self.assertEqual(classify_qualification_tier("antigravity", "ag_v7_sharp_power"), "PROSPECTIVE_EXPERIMENTAL")
+        # NHL discrete 2025 push mass: Pinnacle 6.0 at 50/50 -> P(Over 5.5) = 0.1313 + 0.5*(1-0.1313) = 0.56565
+        p_o55 = _v7_nhl_total_prob_from_pinnacle({6.0: {"over_prob": 0.50}}, 5.5)
+        self.assertIsNotNone(p_o55)
+        self.assertAlmostEqual(p_o55, 0.56565, places=4)
+
+        with tempfile.TemporaryDirectory() as td:
+            prod = pathlib.Path(td)
+            cdir = prod / "cache"
+            cdir.mkdir(parents=True)
+            now_str = "2026-12-28T16:00:00Z"
+            start_str = "2026-12-28T23:00:00Z"
+
+            # Fresh NHL Pinnacle cache with ML (-150/+135), Spread (home -1.5, home -2.5), and Total 6.0 (Over -120/Under +105)
+            nhl_pin = {
+                "sport": "NHL",
+                "fetched_utc": "2026-12-28T15:55:00Z",
+                "matchups": [
+                    {
+                        "id": 9001,
+                        "type": "matchup",
+                        "parentId": None,
+                        "isLive": False,
+                        "startTime": start_str,
+                        "participants": [
+                            {"alignment": "home", "name": "Carolina Hurricanes"},
+                            {"alignment": "away", "name": "Tampa Bay Lightning"},
+                        ],
+                    }
+                ],
+                "markets": [
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "moneyline", "isAlternate": False, "prices": [{"designation": "home", "price": -150}, {"designation": "away", "price": 135}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "spread", "isAlternate": False, "prices": [{"designation": "home", "points": -1.5, "price": 120}, {"designation": "away", "points": 1.5, "price": -135}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "spread", "isAlternate": True, "prices": [{"designation": "home", "points": -2.5, "price": 220}, {"designation": "away", "points": 2.5, "price": -260}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "total", "isAlternate": False, "prices": [{"designation": "over", "points": 6.0, "price": -120}, {"designation": "under", "points": 6.0, "price": 105}]},
+                ],
+            }
+            (cdir / "pinnacle_direct_nhl.json").write_text(json.dumps(nhl_pin), encoding="utf-8")
+
+            # Stale NBA Pinnacle cache (> 30 min old) must be skipped cleanly
+            nba_pin = {
+                "sport": "NBA",
+                "fetched_utc": "2026-12-28T14:00:00Z",
+                "matchups": [],
+                "markets": [],
+            }
+            (cdir / "pinnacle_direct_nba.json").write_text(json.dumps(nba_pin), encoding="utf-8")
+
+            arena_items = [
+                # ML: Pinnacle home ~0.585 -> NO (CAR) fair ~0.585 vs ask 0.50 -> ~+6.8c net edge (QUALIFIES!)
+                {
+                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-nhl-tbl-car-2026-12-28", "market_type": "ML",
+                    "line": None, "matchup": "TBL @ CAR", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": now_str,
+                },
+                # Two alt spreads on SAME game: both qualify, ONLY 1 highest-edge play must be issued (anti-stacking!)
+                # Spread 1: away +1.5 (home -1.5 fair ~0.443 -> YES away +1.5 fair ~0.557 vs ask 0.48 -> +6c net edge)
+                {
+                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-nhl-tbl-car-pos-1pt5", "market_type": "SPREAD",
+                    "line": 1.5, "matchup": "TBL @ CAR", "side": "YES", "price_paid": 0.48, "maker_bid_price": 0.47,
+                    "live_quote_utc": now_str,
+                },
+                # Spread 2: away +2.5 (home -2.5 fair ~0.295 -> YES away +2.5 fair ~0.705 vs ask 0.65 -> +3.9c net edge)
+                {
+                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-nhl-tbl-car-pos-2pt5", "market_type": "SPREAD",
+                    "line": 2.5, "matchup": "TBL @ CAR", "side": "YES", "price_paid": 0.65, "maker_bid_price": 0.64,
+                    "live_quote_utc": now_str,
+                },
+                # Total 5.5 via NHL discrete push mass from Pinnacle 6.0 (Over 6.0 ~0.529 -> Over 5.5 ~0.591 vs ask 0.52 -> +5.3c net edge)
+                {
+                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "atc-nhl-tbl-car-5pt5", "market_type": "TOTAL",
+                    "line": 5.5, "matchup": "TBL @ CAR", "side": "YES", "price_paid": 0.52, "maker_bid_price": 0.51,
+                    "live_quote_utc": now_str,
+                },
+                # Longshot trap (< 20c ask) on another game/slug -> MUST BE REJECTED!
+                {
+                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28-ls", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-nhl-tbl-car-ls", "market_type": "ML",
+                    "line": None, "matchup": "TBL @ CAR", "side": "YES", "price_paid": 0.15, "maker_bid_price": 0.14,
+                    "live_quote_utc": now_str,
+                },
+                # Stale NBA item
+                {
+                    "sport": "NBA", "event_slug": "nba-gsw-phx-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-nba-gsw-phx", "market_type": "ML",
+                    "line": None, "matchup": "GSW @ PHX", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
+                    "live_quote_utc": now_str,
+                },
+            ]
+
+            plays, fcs, meta = _collect_antigravity_v7_sharp_power(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc=now_str,
+                now_str=now_str,
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            # Stale NBA cache rejected
+            self.assertTrue(any(x.startswith("NBA:") for x in meta["v7_stale_sports_skipped"]))
+            # Forecasts recorded for upcoming games
+            self.assertGreaterEqual(len(fcs), 1)
+            self.assertEqual(fcs[0]["model_version"], "ag_v7_sharp_power")
+            # Longshot (<20c) excluded; only 1 spread (not 2!) on same event; ML + SPREAD + TOTAL = 3 plays!
+            slugs = {p["market_slug"] for p in plays}
+            self.assertIn("aec-nhl-tbl-car-2026-12-28", slugs)
+            self.assertIn("asc-nhl-tbl-car-pos-1pt5", slugs)
+            self.assertNotIn("asc-nhl-tbl-car-pos-2pt5", slugs)  # Anti-alt-line-stacking enforced!
+            self.assertIn("atc-nhl-tbl-car-5pt5", slugs)
+            self.assertNotIn("aec-nhl-tbl-car-ls", slugs)  # <20c longshot rejected!
+            self.assertEqual(len(plays), 3)
+            for p in plays:
+                self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
+                self.assertTrue(0.20 <= p["best_ask"] <= 0.80)
+                self.assertGreaterEqual(p["edge"], 0.015)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,9 +43,9 @@ class TestDashboardIntegrity01(unittest.TestCase):
         keys = {(m["agent"], m["sport"]) for m in primaries}
         self.assertEqual(len(keys), 15)
 
-        # Promoted PROSPECTIVE_EXPERIMENTAL challengers (Claude v3.2 + Antigravity V6)
+        # Promoted PROSPECTIVE_EXPERIMENTAL challengers (Claude v3.2 + Antigravity V6 + Antigravity V7 Sharp Power)
         exp_models = [m for m in models if m["model_role"] == "PROSPECTIVE_EXPERIMENTAL"]
-        self.assertEqual(len(exp_models), 9, "Expected 3 Claude v3.2 + 6 Antigravity V6 PROSPECTIVE_EXPERIMENTAL models")
+        self.assertEqual(len(exp_models), 14, "Expected 3 Claude v3.2 + 6 Antigravity V6 + 5 Antigravity V7 PROSPECTIVE_EXPERIMENTAL models")
         exp_versions = {(m["agent"], m["sport"], m["model_version"]) for m in exp_models}
         self.assertTrue(
             {
@@ -58,6 +58,11 @@ class TestDashboardIntegrity01(unittest.TestCase):
                 ("antigravity", "NBA", "ag_v6_fundamental_v6.0"),
                 ("antigravity", "NFL", "ag_v6_fundamental_v6.0"),
                 ("antigravity", "NCAAF", "ag_v6_fundamental_v6.0"),
+                ("antigravity", "NFL", "ag_v7_sharp_power"),
+                ("antigravity", "NBA", "ag_v7_sharp_power"),
+                ("antigravity", "NHL", "ag_v7_sharp_power"),
+                ("antigravity", "NCAAB", "ag_v7_sharp_power"),
+                ("antigravity", "NCAAF", "ag_v7_sharp_power"),
             }.issubset(exp_versions)
         )
         # Codex U03 remains ready in RESEARCH_OFFLINE pending live runner submission
@@ -275,7 +280,7 @@ class TestDashboardIntegrity01(unittest.TestCase):
                 scoreboard={},
             )
             self.assertEqual(reg["summary"]["primary_active_count"], 15)
-            self.assertEqual(reg["summary"]["prospective_experimental_count"], 9)
+            self.assertEqual(reg["summary"]["prospective_experimental_count"], 14)
             self.assertEqual(reg["summary"]["unavailable_count"], 1)
             self.assertEqual(reg["summary"]["research_offline_count"], 3)
 

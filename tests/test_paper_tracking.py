@@ -492,8 +492,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             classify_qualification_tier,
         )
 
-        self.assertEqual(classify_qualification_tier("antigravity", "nhl_v7"), "PROSPECTIVE_EXPERIMENTAL")
-        # NHL discrete 2025 push mass: Pinnacle 6.0 at 50/50 -> P(Over 5.5) = 0.1313 + 0.5*(1-0.1313) = 0.56565
+        self.assertEqual(classify_qualification_tier("antigravity", "nfl_v7"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "ncaaf_v7"), "PROSPECTIVE_EXPERIMENTAL")
+        # NHL discrete 2025 push mass helper remains intact for reference
         p_o55 = _v7_nhl_total_prob_from_pinnacle({6.0: {"over_prob": 0.50}}, 5.5)
         self.assertIsNotNone(p_o55)
         self.assertAlmostEqual(p_o55, 0.56565, places=4)
@@ -505,9 +506,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             now_str = "2026-12-28T16:00:00Z"
             start_str = "2026-12-28T23:00:00Z"
 
-            # Fresh NHL Pinnacle cache with ML (-150/+135), Spread (home -1.5, home -2.5), and Total 6.0 (Over -120/Under +105)
-            nhl_pin = {
-                "sport": "NHL",
+            # Fresh NFL Pinnacle cache with ML (-150/+135), Spread (home -3.5, home -6.5), and Total 45.5 (Over -120/Under +105)
+            nfl_pin = {
+                "sport": "NFL",
                 "fetched_utc": "2026-12-28T15:55:00Z",
                 "matchups": [
                     {
@@ -517,71 +518,64 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                         "isLive": False,
                         "startTime": start_str,
                         "participants": [
-                            {"alignment": "home", "name": "Carolina Hurricanes"},
-                            {"alignment": "away", "name": "Tampa Bay Lightning"},
+                            {"alignment": "home", "name": "Buffalo Bills"},
+                            {"alignment": "away", "name": "Miami Dolphins"},
                         ],
                     }
                 ],
                 "markets": [
                     {"matchupId": 9001, "period": 0, "status": "open", "type": "moneyline", "isAlternate": False, "prices": [{"designation": "home", "price": -150}, {"designation": "away", "price": 135}]},
-                    {"matchupId": 9001, "period": 0, "status": "open", "type": "spread", "isAlternate": False, "prices": [{"designation": "home", "points": -1.5, "price": 120}, {"designation": "away", "points": 1.5, "price": -135}]},
-                    {"matchupId": 9001, "period": 0, "status": "open", "type": "spread", "isAlternate": True, "prices": [{"designation": "home", "points": -2.5, "price": 220}, {"designation": "away", "points": 2.5, "price": -260}]},
-                    {"matchupId": 9001, "period": 0, "status": "open", "type": "total", "isAlternate": False, "prices": [{"designation": "over", "points": 6.0, "price": -120}, {"designation": "under", "points": 6.0, "price": 105}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "spread", "isAlternate": False, "prices": [{"designation": "home", "points": -3.5, "price": 120}, {"designation": "away", "points": 3.5, "price": -135}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "spread", "isAlternate": True, "prices": [{"designation": "home", "points": -6.5, "price": 220}, {"designation": "away", "points": 6.5, "price": -260}]},
+                    {"matchupId": 9001, "period": 0, "status": "open", "type": "total", "isAlternate": False, "prices": [{"designation": "over", "points": 45.5, "price": -140}, {"designation": "under", "points": 45.5, "price": 125}]},
                 ],
             }
-            (cdir / "pinnacle_direct_nhl.json").write_text(json.dumps(nhl_pin), encoding="utf-8")
+            (cdir / "pinnacle_direct_nfl.json").write_text(json.dumps(nfl_pin), encoding="utf-8")
 
-            # Stale NBA Pinnacle cache (> 30 min old) must be skipped cleanly
-            nba_pin = {
-                "sport": "NBA",
+            # Stale NCAAF Pinnacle cache (> 30 min old) must be skipped cleanly
+            ncaaf_pin = {
+                "sport": "NCAAF",
                 "fetched_utc": "2026-12-28T14:00:00Z",
                 "matchups": [],
                 "markets": [],
             }
-            (cdir / "pinnacle_direct_nba.json").write_text(json.dumps(nba_pin), encoding="utf-8")
+            (cdir / "pinnacle_direct_ncaaf.json").write_text(json.dumps(ncaaf_pin), encoding="utf-8")
 
             arena_items = [
-                # ML: Pinnacle home ~0.585 -> NO (CAR) fair ~0.585 vs ask 0.50 -> ~+6.8c net edge (QUALIFIES!)
                 {
-                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28", "event_date": "2026-12-28",
-                    "start_time": start_str, "market_slug": "aec-nhl-tbl-car-2026-12-28", "market_type": "ML",
-                    "line": None, "matchup": "TBL @ CAR", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-nfl-mia-buf-2026-12-28", "market_type": "ML",
+                    "line": None, "matchup": "MIA @ BUF", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
                     "live_quote_utc": now_str,
                 },
-                # Two alt spreads on SAME game: both qualify, ONLY 1 highest-edge play must be issued (anti-stacking!)
-                # Spread 1: away +1.5 (home -1.5 fair ~0.443 -> YES away +1.5 fair ~0.557 vs ask 0.48 -> +6c net edge)
                 {
-                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28", "event_date": "2026-12-28",
-                    "start_time": start_str, "market_slug": "asc-nhl-tbl-car-pos-1pt5", "market_type": "SPREAD",
-                    "line": 1.5, "matchup": "TBL @ CAR", "side": "YES", "price_paid": 0.48, "maker_bid_price": 0.47,
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-nfl-mia-buf-pos-3pt5", "market_type": "SPREAD",
+                    "line": 3.5, "matchup": "MIA @ BUF", "side": "YES", "price_paid": 0.48, "maker_bid_price": 0.47,
                     "live_quote_utc": now_str,
                 },
-                # Spread 2: away +2.5 (home -2.5 fair ~0.295 -> YES away +2.5 fair ~0.705 vs ask 0.65 -> +3.9c net edge)
                 {
-                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28", "event_date": "2026-12-28",
-                    "start_time": start_str, "market_slug": "asc-nhl-tbl-car-pos-2pt5", "market_type": "SPREAD",
-                    "line": 2.5, "matchup": "TBL @ CAR", "side": "YES", "price_paid": 0.65, "maker_bid_price": 0.64,
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-nfl-mia-buf-pos-6pt5", "market_type": "SPREAD",
+                    "line": 6.5, "matchup": "MIA @ BUF", "side": "YES", "price_paid": 0.65, "maker_bid_price": 0.64,
                     "live_quote_utc": now_str,
                 },
-                # Total 5.5 via NHL discrete push mass from Pinnacle 6.0 (Over 6.0 ~0.529 -> Over 5.5 ~0.591 vs ask 0.52 -> +5.3c net edge)
                 {
-                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28", "event_date": "2026-12-28",
-                    "start_time": start_str, "market_slug": "atc-nhl-tbl-car-5pt5", "market_type": "TOTAL",
-                    "line": 5.5, "matchup": "TBL @ CAR", "side": "YES", "price_paid": 0.52, "maker_bid_price": 0.51,
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "atc-nfl-mia-buf-45pt5", "market_type": "TOTAL",
+                    "line": 45.5, "matchup": "MIA @ BUF", "side": "YES", "price_paid": 0.50, "maker_bid_price": 0.49,
                     "live_quote_utc": now_str,
                 },
-                # Longshot trap (< 20c ask) on another game/slug -> MUST BE REJECTED!
                 {
-                    "sport": "NHL", "event_slug": "nhl-tbl-car-2026-12-28-ls", "event_date": "2026-12-28",
-                    "start_time": start_str, "market_slug": "aec-nhl-tbl-car-ls", "market_type": "ML",
-                    "line": None, "matchup": "TBL @ CAR", "side": "YES", "price_paid": 0.15, "maker_bid_price": 0.14,
+                    "sport": "NFL", "event_slug": "nfl-mia-buf-2026-12-28-ls", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-nfl-mia-buf-ls", "market_type": "ML",
+                    "line": None, "matchup": "MIA @ BUF", "side": "YES", "price_paid": 0.15, "maker_bid_price": 0.14,
                     "live_quote_utc": now_str,
                 },
-                # Stale NBA item
                 {
-                    "sport": "NBA", "event_slug": "nba-gsw-phx-2026-12-28", "event_date": "2026-12-28",
-                    "start_time": start_str, "market_slug": "aec-nba-gsw-phx", "market_type": "ML",
-                    "line": None, "matchup": "GSW @ PHX", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
+                    "sport": "NCAAF", "event_slug": "cfb-duke-arz-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "aec-cfb-duke-arz", "market_type": "ML",
+                    "line": None, "matchup": "DUKE @ ARIZ", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
                     "live_quote_utc": now_str,
                 },
             ]
@@ -595,21 +589,18 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                 book_cache={},
                 refresh_live_books=False,
             )
-            # Stale NBA cache rejected
-            self.assertTrue(any(x.startswith("NBA:") for x in meta["v7_stale_sports_skipped"]))
-            # Forecasts recorded for upcoming games using clean per-sport name
+            self.assertTrue(any(x.startswith("NCAAF:") for x in meta["v7_stale_sports_skipped"]))
             self.assertGreaterEqual(len(fcs), 1)
-            self.assertEqual(fcs[0]["model_version"], "nhl_v7")
-            # Longshot (<20c) excluded; only 1 spread (not 2!) on same event; ML + SPREAD + TOTAL = 3 plays!
+            self.assertEqual(fcs[0]["model_version"], "nfl_v7")
             slugs = {p["market_slug"] for p in plays}
-            self.assertIn("aec-nhl-tbl-car-2026-12-28", slugs)
-            self.assertIn("asc-nhl-tbl-car-pos-1pt5", slugs)
-            self.assertNotIn("asc-nhl-tbl-car-pos-2pt5", slugs)  # Anti-alt-line-stacking enforced!
-            self.assertIn("atc-nhl-tbl-car-5pt5", slugs)
-            self.assertNotIn("aec-nhl-tbl-car-ls", slugs)  # <20c longshot rejected!
+            self.assertIn("aec-nfl-mia-buf-2026-12-28", slugs)
+            self.assertIn("asc-nfl-mia-buf-pos-3pt5", slugs)
+            self.assertNotIn("asc-nfl-mia-buf-pos-6pt5", slugs)  # Anti-alt-line-stacking enforced!
+            self.assertIn("atc-nfl-mia-buf-45pt5", slugs)
+            self.assertNotIn("aec-nfl-mia-buf-ls", slugs)  # <20c longshot rejected!
             self.assertEqual(len(plays), 3)
             for p in plays:
-                self.assertEqual(p["model_version"], "nhl_v7")
+                self.assertEqual(p["model_version"], "nfl_v7")
                 self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
                 self.assertTrue(0.20 <= p["best_ask"] <= 0.80)
                 self.assertGreaterEqual(p["edge"], 0.015)
@@ -622,9 +613,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
         )
 
         # Strictly 5 clean winning models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
-        for mv in ("ncaab_v8", "nfl_v7", "nba_v7", "nhl_v7", "ncaaf_v7"):
+        for mv in ("ncaab_v8", "nba_v8", "nhl_v8", "nfl_v7", "ncaaf_v7"):
             self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
-        for old_mv in ("ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
+        for old_mv in ("nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
             self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
 
         # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
@@ -727,6 +718,117 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             self.assertEqual(len(stale_plays), 0)
             self.assertEqual(len(stale_fcs), 0)
             self.assertTrue(stale_meta["v8_cache_status"].startswith("stale_cache:"))
+
+    def test_antigravity_v8_nba_and_nhl_collection_rules(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_v8_nba,
+            _collect_antigravity_v8_nhl,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            prod = pathlib.Path(td)
+            cdir = prod / "cache"
+            cdir.mkdir(parents=True)
+            now_str = "2026-12-28T16:00:00Z"
+            start_str = "2026-12-29T01:00:00Z"
+
+            (cdir / "nba_v8_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "nba_v8",
+                        "model_sha256": "nba8sha",
+                        "generated_utc": now_str,
+                        "config": {"data_cutoff_date": "2026-12-27"},
+                        "games": [
+                            {
+                                "game_id": "401900001",
+                                "game_date": "2026-12-28",
+                                "scheduled_start_utc": start_str,
+                                "home_team": "Boston Celtics",
+                                "away_team": "Cleveland Cavaliers",
+                                "v8_margin": 11.0,
+                                "v8_ml_prob": 0.84,
+                                "v8_sigma_m": 12.2,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (cdir / "nhl_v8_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "nhl_v8",
+                        "model_sha256": "nhl8sha",
+                        "generated_utc": now_str,
+                        "config": {"data_cutoff_date": "2026-12-27"},
+                        "games": [
+                            {
+                                "game_id": "2026020600",
+                                "game_date": "2026-12-28",
+                                "scheduled_start_utc": start_str,
+                                "home_code": "CAR",
+                                "away_code": "TBL",
+                                "home_team": "Carolina Hurricanes",
+                                "away_team": "Tampa Bay Lightning",
+                                "v8_ml_prob": 0.68,
+                                "v8_pl_h_m15": 0.50,
+                                "v8_pl_h_p15": 0.85,
+                                "v8_margin": 1.1,
+                                "v8_sigma_m": 2.4,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            arena_items = [
+                # NBA ML + Spread (qualify) + Total (MUST be excluded)
+                {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "aec-nba-cle-bos-2026-12-28", "market_type": "ML", "line": None, "matchup": "CLE @ BOS",
+                 "side": "NO", "price_paid": 0.56, "maker_bid_price": 0.55, "live_quote_utc": now_str},
+                {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "asc-nba-cle-bos-pos-3pt5", "market_type": "SPREAD", "line": 3.5, "matchup": "CLE @ BOS",
+                 "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49, "live_quote_utc": now_str},
+                {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "atc-nba-cle-bos-225pt5", "market_type": "TOTAL", "line": 225.5, "matchup": "CLE @ BOS",
+                 "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44, "live_quote_utc": now_str},
+                # NHL ML + Puckline -1.5 (qualify) + Total (MUST be excluded)
+                {"sport": "NHL", "event_slug": "nhl-tb-car-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "aec-nhl-tb-car-2026-12-28", "market_type": "ML", "line": None, "matchup": "TB @ CAR",
+                 "side": "NO", "price_paid": 0.54, "maker_bid_price": 0.53, "live_quote_utc": now_str},
+                {"sport": "NHL", "event_slug": "nhl-tb-car-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "asc-nhl-tb-car-pos-1pt5", "market_type": "SPREAD", "line": 1.5, "matchup": "TB @ CAR",
+                 "side": "NO", "price_paid": 0.40, "maker_bid_price": 0.39, "live_quote_utc": now_str},
+                {"sport": "NHL", "event_slug": "nhl-tb-car-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
+                 "market_slug": "atc-nhl-tb-car-6pt5", "market_type": "TOTAL", "line": 6.5, "matchup": "TB @ CAR",
+                 "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44, "live_quote_utc": now_str},
+            ]
+
+            nba_plays, nba_fcs, nba_meta = _collect_antigravity_v8_nba(
+                prod_data_dir=prod, arena_items=arena_items, gen_utc=now_str, now_str=now_str,
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(nba_meta["v8_nba_cache_status"], "ok")
+            self.assertEqual(len(nba_fcs), 1)
+            self.assertEqual(nba_fcs[0]["model_version"], "nba_v8")
+            self.assertEqual({p["market_slug"] for p in nba_plays}, {"aec-nba-cle-bos-2026-12-28", "asc-nba-cle-bos-pos-3pt5"})
+            for p in nba_plays:
+                self.assertEqual(p["model_version"], "nba_v8")
+                self.assertGreaterEqual(p["edge"], 0.03)
+
+            nhl_plays, nhl_fcs, nhl_meta = _collect_antigravity_v8_nhl(
+                prod_data_dir=prod, arena_items=arena_items, gen_utc=now_str, now_str=now_str,
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(nhl_meta["v8_nhl_cache_status"], "ok")
+            self.assertEqual(len(nhl_fcs), 1)
+            self.assertEqual(nhl_fcs[0]["model_version"], "nhl_v8")
+            self.assertEqual({p["market_slug"] for p in nhl_plays}, {"aec-nhl-tb-car-2026-12-28", "asc-nhl-tb-car-pos-1pt5"})
+            for p in nhl_plays:
+                self.assertEqual(p["model_version"], "nhl_v8")
+                self.assertGreaterEqual(p["edge"], 0.03)
 
 
 if __name__ == "__main__":

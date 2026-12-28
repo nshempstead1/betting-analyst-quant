@@ -46,9 +46,9 @@ class TestDashboardIntegrity01(unittest.TestCase):
             exp_versions,
             {
                 ("antigravity", "NCAAB", "ncaab_v8"),
+                ("antigravity", "NBA", "nba_v8"),
+                ("antigravity", "NHL", "nhl_v8"),
                 ("antigravity", "NFL", "nfl_v7"),
-                ("antigravity", "NBA", "nba_v7"),
-                ("antigravity", "NHL", "nhl_v7"),
                 ("antigravity", "NCAAF", "ncaaf_v7"),
             },
         )
@@ -299,9 +299,9 @@ class TestDashboardIntegrity01(unittest.TestCase):
     def test_prospective_experimental_tier_separation(self) -> None:
         from betting_analyst.paper_tracking import classify_qualification_tier
 
-        for mv in ("ncaab_v8", "nfl_v7", "nba_v7", "nhl_v7", "ncaaf_v7"):
+        for mv in ("ncaab_v8", "nba_v8", "nhl_v8", "nfl_v7", "ncaaf_v7"):
             self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
-        for old_mv in ("ag_v8_ncaab", "ag_v7_sharp_power", "ncaab_roster_v3.2", "ncaab_kenpom_v3.2", "nhl_players_v3.2", "ag_v6_fundamental_v6.0", "ag_v6_enhanced_v6.0", "codex_nba_U03_1"):
+        for old_mv in ("nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ncaab_roster_v3.2", "ncaab_kenpom_v3.2", "nhl_players_v3.2", "ag_v6_fundamental_v6.0", "ag_v6_enhanced_v6.0", "codex_nba_U03_1"):
             self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
         self.assertEqual(classify_qualification_tier("antigravity", "ag_v4_1_enhanced_v4.1"), "QUALIFIED_OFFICIAL")
         self.assertEqual(classify_qualification_tier("claude", "ncaab_fundamental_v3.1"), "QUALIFIED_OFFICIAL")

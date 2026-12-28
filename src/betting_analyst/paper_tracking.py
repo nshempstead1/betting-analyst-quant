@@ -2035,14 +2035,14 @@ def collect_claude_live_records(
 _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 
-_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v8", "nfl_v7", "nba_v7", "nhl_v7", "ncaaf_v7"})
+_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v8", "nba_v8", "nhl_v8", "nfl_v7", "ncaaf_v7"})
 
 
 def classify_qualification_tier(provider: Optional[str], model_version: Optional[str]) -> str:
     """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
 
     Only the 5 active historically validated winning models (strictly 1 per sport: `ncaab_v8`,
-    `nfl_v7`, `nba_v7`, `nhl_v7`, `ncaaf_v7`) appear on the live Current Models board.
+    `nba_v8`, `nhl_v8`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
     All retired older versions remain preserved immutably under LEGACY_PRESERVED (Earlier versions).
     """
     global _QUAL_TIER_ROLE_CACHE
@@ -2068,7 +2068,8 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
     if role == "LEGACY_ARCHIVE":
         return "LEGACY_PRESERVED"
     if (
-        mvl.startswith("ag_v8_")
+        mvl in ("nba_v7", "nhl_v7")
+        or mvl.startswith("ag_v8_")
         or mvl.startswith("ag_v7_")
         or mvl.startswith("ag_v6_")
         or mvl.endswith("_v3.2")
@@ -2648,6 +2649,38 @@ def collect_antigravity_live_records(
     if v8_meta.get("v8_forecasts", 0) > 0 and "NCAAB" not in meta["sports_found"]:
         meta["sports_found"].append("NCAAB")
 
+    # Track 5 (Active Winning Model): Antigravity V8 NBA (12yr ESPN TeamBox + PlayerBox + PBP, V8_Shrink50, Spread+ML)
+    v8_nba_plays, v8_nba_fc, v8_nba_meta = _collect_antigravity_v8_nba(
+        prod_data_dir=prod_data_dir,
+        arena_items=arena_items,
+        gen_utc=gen_utc,
+        now_str=now_str,
+        existing_ids=ex_ids,
+        book_cache=bcache,
+        refresh_live_books=refresh_live_books,
+    )
+    plays.extend(v8_nba_plays)
+    forecasts.extend(v8_nba_fc)
+    meta.update(v8_nba_meta)
+    if v8_nba_meta.get("v8_nba_forecasts", 0) > 0 and "NBA" not in meta["sports_found"]:
+        meta["sports_found"].append("NBA")
+
+    # Track 6 (Active Winning Model): Antigravity V8 NHL (12yr MoneyPuck 1.3M Shots + Goalie GSAx, V8_Shrink25, Spread+ML)
+    v8_nhl_plays, v8_nhl_fc, v8_nhl_meta = _collect_antigravity_v8_nhl(
+        prod_data_dir=prod_data_dir,
+        arena_items=arena_items,
+        gen_utc=gen_utc,
+        now_str=now_str,
+        existing_ids=ex_ids,
+        book_cache=bcache,
+        refresh_live_books=refresh_live_books,
+    )
+    plays.extend(v8_nhl_plays)
+    forecasts.extend(v8_nhl_fc)
+    meta.update(v8_nhl_meta)
+    if v8_nhl_meta.get("v8_nhl_forecasts", 0) > 0 and "NHL" not in meta["sports_found"]:
+        meta["sports_found"].append("NHL")
+
     return plays, forecasts, meta
 
 
@@ -3086,7 +3119,7 @@ def _collect_antigravity_v7_sharp_power(
         sp = str(it.get("sport") or "").upper()
         mslug = str(it.get("market_slug") or "").strip()
         mtype = _normalize_market_type(it.get("market_type"))
-        if sp not in ("NFL", "NBA", "NHL", "NCAAF") or not mslug or mtype not in ("ML", "SPREAD", "TOTAL"):
+        if sp not in ("NFL", "NCAAF") or not mslug or mtype not in ("ML", "SPREAD", "TOTAL"):
             continue
         if (sp, mslug) in seen_slugs:
             continue
@@ -3130,7 +3163,7 @@ def _collect_antigravity_v7_sharp_power(
     except Exception:
         known_cfb_set = None
 
-    for sp in ("NFL", "NBA", "NHL", "NCAAF"):
+    for sp in ("NFL", "NCAAF"):
         v7_mv = f"{sp.lower()}_v7"
         sp_markets = markets_by_sport.get(sp, [])
         if not sp_markets:
@@ -3718,6 +3751,607 @@ def _collect_antigravity_v8_ncaab(
     return v8_plays, v8_forecasts, v8_meta
 
 
+_V8_NBA_TEAM_TO_CODE: Dict[str, str] = {
+    "ATL": "ATL", "ATLANTA HAWKS": "ATL", "HAWKS": "ATL",
+    "BOS": "BOS", "BOSTON CELTICS": "BOS", "CELTICS": "BOS",
+    "BKN": "BKN", "BRK": "BKN", "BROOKLYN NETS": "BKN", "NETS": "BKN",
+    "CHA": "CHA", "CHO": "CHA", "CHARLOTTE HORNETS": "CHA", "HORNETS": "CHA",
+    "CHI": "CHI", "CHICAGO BULLS": "CHI", "BULLS": "CHI",
+    "CLE": "CLE", "CLEVELAND CAVALIERS": "CLE", "CAVALIERS": "CLE",
+    "DAL": "DAL", "DALLAS MAVERICKS": "DAL", "MAVERICKS": "DAL",
+    "DEN": "DEN", "DENVER NUGGETS": "DEN", "NUGGETS": "DEN",
+    "DET": "DET", "DETROIT PISTONS": "DET", "PISTONS": "DET",
+    "GSW": "GSW", "GS": "GSW", "GOLDEN STATE WARRIORS": "GSW", "WARRIORS": "GSW",
+    "HOU": "HOU", "HOUSTON ROCKETS": "HOU", "ROCKETS": "HOU",
+    "IND": "IND", "INDIANA PACERS": "IND", "PACERS": "IND",
+    "LAC": "LAC", "LOS ANGELES CLIPPERS": "LAC", "LA CLIPPERS": "LAC", "CLIPPERS": "LAC",
+    "LAL": "LAL", "LOS ANGELES LAKERS": "LAL", "LA LAKERS": "LAL", "LAKERS": "LAL",
+    "MEM": "MEM", "MEMPHIS GRIZZLIES": "MEM", "GRIZZLIES": "MEM",
+    "MIA": "MIA", "MIAMI HEAT": "MIA", "HEAT": "MIA",
+    "MIL": "MIL", "MILWAUKEE BUCKS": "MIL", "BUCKS": "MIL",
+    "MIN": "MIN", "MINNESOTA TIMBERWOLVES": "MIN", "TIMBERWOLVES": "MIN",
+    "NOP": "NOP", "NO": "NOP", "NEW ORLEANS PELICANS": "NOP", "PELICANS": "NOP",
+    "NYK": "NYK", "NY": "NYK", "NEW YORK KNICKS": "NYK", "KNICKS": "NYK",
+    "OKC": "OKC", "OKLAHOMA CITY THUNDER": "OKC", "THUNDER": "OKC",
+    "ORL": "ORL", "ORLANDO MAGIC": "ORL", "MAGIC": "ORL",
+    "PHI": "PHI", "PHILADELPHIA 76ERS": "PHI", "76ERS": "PHI",
+    "PHX": "PHX", "PHO": "PHX", "PHOENIX SUNS": "PHX", "SUNS": "PHX",
+    "POR": "POR", "PORTLAND TRAIL BLAZERS": "POR", "TRAIL BLAZERS": "POR",
+    "SAC": "SAC", "SACRAMENTO KINGS": "SAC", "KINGS": "SAC",
+    "SAS": "SAS", "SA": "SAS", "SAN ANTONIO SPURS": "SAS", "SPURS": "SAS",
+    "TOR": "TOR", "TORONTO RAPTORS": "TOR", "RAPTORS": "TOR",
+    "UTA": "UTA", "UTAH": "UTA", "UTAH JAZZ": "UTA", "JAZZ": "UTA",
+    "WAS": "WAS", "WSH": "WAS", "WASHINGTON WIZARDS": "WAS", "WIZARDS": "WAS",
+}
+
+_V8_NHL_TEAM_TO_CODE: Dict[str, str] = {
+    "ANA": "ANA", "ANAHEIM DUCKS": "ANA", "DUCKS": "ANA",
+    "BOS": "BOS", "BOSTON BRUINS": "BOS", "BRUINS": "BOS",
+    "BUF": "BUF", "BUFFALO SABRES": "BUF", "SABRES": "BUF",
+    "CAR": "CAR", "CAROLINA HURRICANES": "CAR", "HURRICANES": "CAR",
+    "CBJ": "CBJ", "COLUMBUS BLUE JACKETS": "CBJ", "BLUE JACKETS": "CBJ",
+    "CGY": "CGY", "CALGARY FLAMES": "CGY", "FLAMES": "CGY",
+    "CHI": "CHI", "CHICAGO BLACKHAWKS": "CHI", "BLACKHAWKS": "CHI",
+    "COL": "COL", "COLORADO AVALANCHE": "COL", "AVALANCHE": "COL",
+    "DAL": "DAL", "DALLAS STARS": "DAL", "STARS": "DAL",
+    "DET": "DET", "DETROIT RED WINGS": "DET", "RED WINGS": "DET",
+    "EDM": "EDM", "EDMONTON OILERS": "EDM", "OILERS": "EDM",
+    "FLA": "FLA", "FLORIDA PANTHERS": "FLA", "PANTHERS": "FLA",
+    "LAK": "LAK", "LA": "LAK", "LOS ANGELES KINGS": "LAK", "KINGS": "LAK",
+    "MIN": "MIN", "MINNESOTA WILD": "MIN", "WILD": "MIN",
+    "MTL": "MTL", "MON": "MTL", "MONTREAL CANADIENS": "MTL", "MONTRÉAL CANADIENS": "MTL", "CANADIENS": "MTL",
+    "NJD": "NJD", "NJ": "NJD", "NEW JERSEY DEVILS": "NJD", "DEVILS": "NJD",
+    "NSH": "NSH", "NASHVILLE PREDATORS": "NSH", "PREDATORS": "NSH",
+    "NYI": "NYI", "NEW YORK ISLANDERS": "NYI", "ISLANDERS": "NYI",
+    "NYR": "NYR", "NEW YORK RANGERS": "NYR", "RANGERS": "NYR",
+    "OTT": "OTT", "OTTAWA SENATORS": "OTT", "SENATORS": "OTT",
+    "PHI": "PHI", "PHILADELPHIA FLYERS": "PHI", "FLYERS": "PHI",
+    "PIT": "PIT", "PITTSBURGH PENGUINS": "PIT", "PENGUINS": "PIT",
+    "SEA": "SEA", "SEATTLE KRAKEN": "SEA", "KRAKEN": "SEA",
+    "SJS": "SJS", "SJ": "SJS", "SAN JOSE SHARKS": "SJS", "SHARKS": "SJS",
+    "STL": "STL", "ST LOUIS BLUES": "STL", "ST. LOUIS BLUES": "STL", "BLUES": "STL",
+    "TBL": "TBL", "TB": "TBL", "TAMPA BAY LIGHTNING": "TBL", "LIGHTNING": "TBL",
+    "TOR": "TOR", "TORONTO MAPLE LEAFS": "TOR", "MAPLE LEAFS": "TOR",
+    "UTA": "UTA", "UTAH": "UTA", "UTAH HOCKEY CLUB": "UTA", "UTAH MAMMOTH": "UTA", "MAMMOTH": "UTA",
+    "VAN": "VAN", "VANCOUVER CANUCKS": "VAN", "CANUCKS": "VAN",
+    "VGK": "VGK", "VEG": "VGK", "LAS": "VGK", "VEGAS GOLDEN KNIGHTS": "VGK", "GOLDEN KNIGHTS": "VGK",
+    "WPG": "WPG", "WINNIPEG JETS": "WPG", "JETS": "WPG",
+    "WSH": "WSH", "WAS": "WSH", "WASHINGTON CAPITALS": "WSH", "CAPITALS": "WSH",
+}
+
+
+def _v8_norm_pro_code(raw: str, table: Dict[str, str]) -> str:
+    k = re.sub(r"\s+", " ", str(raw or "").strip().upper())
+    if k in table:
+        return table[k]
+    k2 = re.sub(r"[^A-Z0-9 ]+", "", k).strip()
+    return table.get(k2, k2)
+
+
+def _collect_antigravity_v8_nba(
+    *,
+    prod_data_dir: pathlib.Path,
+    arena_items: Sequence[Dict[str, Any]],
+    gen_utc: str,
+    now_str: str,
+    existing_ids: set[str],
+    book_cache: Dict[str, Optional[Dict[str, Any]]],
+    refresh_live_books: bool,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    """Collect NBA V8 (`nba_v8`: 12-yr ESPN TeamBox + PlayerBox + PBP, V8_Shrink50, Spread+ML only).
+
+    Validated 2-year OOS winner (2025 & 2026):
+      - DK 24h >=3%: +8.89% flat (p=0.042) / +11.01% tier (p=0.021)
+      - FD 24h >=3%: +9.97% flat (p=0.028) / +11.74% tier (p=0.020)
+      - DK PMFee >=3%: +7.85% flat / +14.06% tier; Real 2026 Kalshi PMFee: +6.86%
+    Strict live gates: Spread & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
+    max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
+    """
+    mv = "nba_v8"
+    meta: Dict[str, Any] = {"v8_nba_forecasts": 0, "v8_nba_matched_markets": 0, "v8_nba_issued_candidates": 0, "v8_nba_cache_status": "missing"}
+    cache_path = prod_data_dir / "cache" / "nba_v8_predictions.json"
+    if not cache_path.exists():
+        return [], [], meta
+    try:
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        meta["v8_nba_cache_status"] = "invalid_json"
+        return [], [], meta
+
+    pred_gen_utc = str(payload.get("generated_utc") or gen_utc)
+    pred_dt = parse_utc(pred_gen_utc)
+    now_dt = parse_utc(now_str)
+    if pred_dt is None or now_dt is None or (now_dt - pred_dt).total_seconds() > 30 * 3600:
+        meta["v8_nba_cache_status"] = "stale_gt_30h"
+        return [], [], meta
+
+    meta["v8_nba_cache_status"] = "ok"
+    model_sha = str(payload.get("model_sha256") or hashlib.sha256(mv.encode("utf-8")).hexdigest())
+    cfg = payload.get("config") or {}
+    cutoff = str(cfg.get("data_cutoff_date") or "live")
+
+    nba_markets: List[Dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    for it in arena_items:
+        if str(it.get("sport") or "").upper() != "NBA":
+            continue
+        mslug = str(it.get("market_slug") or "").strip()
+        mtype = _normalize_market_type(it.get("market_type"))
+        if not mslug or mslug in seen_slugs or mtype not in ("ML", "SPREAD"):
+            continue
+        matchup = str(it.get("matchup") or "")
+        if " @ " not in matchup:
+            continue
+        away_a, home_a = [x.strip() for x in matchup.split(" @ ", 1)]
+        seen_slugs.add(mslug)
+        nba_markets.append(
+            {
+                "event_slug": str(it.get("event_slug") or "").strip(),
+                "event_date": str(it.get("event_date") or "").strip(),
+                "start_time": it.get("start_time"),
+                "start_dt": parse_utc(it.get("start_time")),
+                "market_slug": mslug,
+                "market_type": mtype,
+                "line": _float_or_none(it.get("line")),
+                "away_a": away_a,
+                "home_a": home_a,
+                "away_code": _v8_norm_pro_code(away_a, _V8_NBA_TEAM_TO_CODE),
+                "home_code": _v8_norm_pro_code(home_a, _V8_NBA_TEAM_TO_CODE),
+                "matchup": matchup,
+                "board_side": str(it.get("side") or "YES").upper(),
+                "board_ask": _float_or_none(it.get("price_paid")),
+                "board_bid": _float_or_none(it.get("maker_bid_price")),
+                "quote_utc": it.get("live_quote_utc") or gen_utc,
+            }
+        )
+
+    v8_fc: List[Dict[str, Any]] = []
+    raw_cands: List[Dict[str, Any]] = []
+    seen_fc: set[str] = set()
+
+    for g in payload.get("games") or []:
+        if not isinstance(g, dict):
+            continue
+        hc = _v8_norm_pro_code(str(g.get("home_team") or ""), _V8_NBA_TEAM_TO_CODE)
+        ac = _v8_norm_pro_code(str(g.get("away_team") or ""), _V8_NBA_TEAM_TO_CODE)
+        v8_margin = _float_or_none(g.get("v8_margin"))
+        v8_ml_prob = _float_or_none(g.get("v8_ml_prob"))
+        v8_sigma_m = _float_or_none(g.get("v8_sigma_m")) or 12.5
+        g_start_utc = str(g.get("scheduled_start_utc") or "")
+        g_start_dt = parse_utc(g_start_utc)
+        if not hc or not ac or v8_margin is None or v8_ml_prob is None:
+            continue
+
+        matched = []
+        for m in nba_markets:
+            if m["home_code"] != hc or m["away_code"] != ac:
+                continue
+            if g_start_dt is not None and m["start_dt"] is not None:
+                if abs((g_start_dt - m["start_dt"]).total_seconds()) > 18 * 3600:
+                    continue
+            matched.append(m)
+
+        for m in matched:
+            if m["start_dt"] is not None and now_dt >= m["start_dt"]:
+                continue
+            meta["v8_nba_matched_markets"] += 1
+            ev_slug = m["event_slug"] or m["market_slug"]
+            if ev_slug not in seen_fc:
+                seen_fc.add(ev_slug)
+                v8_fc.append(
+                    {
+                        "provider": "antigravity",
+                        "model_version": mv,
+                        "model_sha256": model_sha,
+                        "dataset_release_id": f"espn_12yr_nba_{cutoff}",
+                        "model_family": "raw_warehouse_shrink50",
+                        "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
+                        "sport": "NBA",
+                        "game_id": ev_slug,
+                        "game_date": m["event_date"] or str(g.get("game_date") or ""),
+                        "home_team": m["home_a"],
+                        "away_team": m["away_a"],
+                        "market": "ML",
+                        "side": "HOME",
+                        "p_home": round(v8_ml_prob, 6),
+                        "pred_margin": round(v8_margin, 4),
+                        "pred_total": None,
+                        "scheduled_start_utc": m["start_time"] or g_start_utc,
+                        "forecast_utc": pred_gen_utc,
+                        "data_cutoff_utc": pred_gen_utc,
+                        "source": "antigravity_v8_nba_4model_stack",
+                    }
+                )
+
+            mtype = m["market_type"]
+            line = m["line"]
+            p_yes: Optional[float] = None
+            p_no: Optional[float] = None
+            if mtype == "SPREAD" and line is not None:
+                home_spread = -float(line)
+                p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 9.0))))
+                p_yes = 1.0 - p_no
+            elif mtype == "ML":
+                no_ask = m["board_ask"] if m["board_side"] == "NO" else ((1.0 - m["board_bid"]) if m["board_bid"] is not None else None)
+                no_bid = m["board_bid"] if m["board_side"] == "NO" else ((1.0 - m["board_ask"]) if m["board_ask"] is not None else None)
+                if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
+                    p_mkt_home = 0.5 * (no_ask + no_bid)
+                elif no_ask is not None and 0.01 < no_ask < 0.99:
+                    p_mkt_home = no_ask
+                else:
+                    continue
+                p_no = _v8_sigmoid(0.50 * _v8_logit(v8_ml_prob) + 0.50 * _v8_logit(p_mkt_home))
+                p_yes = 1.0 - p_no
+
+            if p_yes is None or p_no is None:
+                continue
+
+            for side, prob in (("YES", p_yes), ("NO", p_no)):
+                est_ask = m["board_ask"] if side == m["board_side"] else (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
+                est_bid = m["board_bid"] if side == m["board_side"] else (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
+                if est_ask is None or not (0.20 <= est_ask <= 0.80):
+                    continue
+                est_fee = pm_taker_fee(est_ask)
+                est_edge = prob - est_ask - est_fee
+                if est_edge < 0.025 or est_edge > 0.27:
+                    continue
+                sel = (
+                    (f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)")
+                    if mtype == "ML"
+                    else (f"{m['away_a']} {line:+.1f} (YES)" if side == "YES" else f"{m['home_a']} {-line:+.1f} (NO)")
+                )
+                raw_cands.append(
+                    {
+                        "provider": "antigravity",
+                        "model_version": mv,
+                        "model_sha256": model_sha,
+                        "dataset_release_id": f"espn_12yr_nba_{cutoff}",
+                        "model_family": "raw_warehouse_shrink50",
+                        "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
+                        "sport": "NBA",
+                        "event_id": ev_slug,
+                        "event_slug": ev_slug,
+                        "game_id": ev_slug,
+                        "game_date": m["event_date"] or str(g.get("game_date") or ""),
+                        "home_team": m["home_a"],
+                        "away_team": m["away_a"],
+                        "matchup": m["matchup"],
+                        "market": mtype,
+                        "market_slug": m["market_slug"],
+                        "side": side,
+                        "selection": sel,
+                        "line": line,
+                        "source": "polymarket_us_public",
+                        "quote_source": "antigravity_v8_nba_shrink50",
+                        "displayed_price": est_ask,
+                        "price_type": "bestAsk",
+                        "best_ask": est_ask,
+                        "best_bid": est_bid,
+                        "fee": est_fee,
+                        "probability": round(prob, 6),
+                        "edge": round(est_edge, 6),
+                        "recommended_units": _v8_recommended_units(est_edge),
+                        "quote_utc": m["quote_utc"],
+                        "feature_availability_utc": pred_gen_utc,
+                        "prediction_utc": pred_gen_utc,
+                        "data_cutoff_utc": pred_gen_utc,
+                        "issue_utc": now_str,
+                        "scheduled_start_utc": m["start_time"] or g_start_utc,
+                        "input_sources": ["espn_12yr_nba_team_box", "espn_12yr_nba_player_box", "espn_12yr_nba_pbp", "v8_shrink50", "polymarket_us_public"],
+                        "fallbacks": [],
+                    }
+                )
+
+    best_new: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    passthrough: List[Dict[str, Any]] = []
+    for c in raw_cands:
+        iid = compute_stable_issuance_id(
+            provider="antigravity", model_version=mv, sport="NBA",
+            event_key=str(c.get("event_slug") or c.get("event_id") or ""),
+            market_slug=str(c["market_slug"]), side=str(c["side"]), line=_float_or_none(c.get("line")),
+        )
+        if iid in existing_ids:
+            passthrough.append(c)
+            continue
+        em_key = (str(c.get("event_slug") or c.get("event_id") or ""), str(c["market"]))
+        prev = best_new.get(em_key)
+        if prev is None or (c.get("edge") or -9.0) > (prev.get("edge") or -9.0):
+            best_new[em_key] = c
+
+    out_plays: List[Dict[str, Any]] = []
+    for c in passthrough + list(best_new.values()):
+        refreshed = _refresh_play_quote_before_issue(
+            c, min_edge=0.03, existing_ids=existing_ids, book_cache=book_cache, refresh_live_books=refresh_live_books
+        )
+        if refreshed is None:
+            continue
+        r_ask = _float_or_none(refreshed.get("best_ask") or refreshed.get("displayed_price"))
+        r_edge = _float_or_none(refreshed.get("edge"))
+        r_iid = compute_stable_issuance_id(
+            provider="antigravity", model_version=mv, sport="NBA",
+            event_key=str(refreshed.get("event_slug") or refreshed.get("event_id") or ""),
+            market_slug=str(refreshed["market_slug"]), side=str(refreshed["side"]), line=_float_or_none(refreshed.get("line")),
+        )
+        if r_iid not in existing_ids:
+            if r_ask is None or not (0.20 <= r_ask <= 0.80):
+                continue
+            if r_edge is None or not (0.03 <= r_edge <= 0.25):
+                continue
+        if r_edge is not None:
+            refreshed["recommended_units"] = _v8_recommended_units(r_edge)
+        out_plays.append(refreshed)
+
+    meta["v8_nba_forecasts"] = len(v8_fc)
+    meta["v8_nba_issued_candidates"] = len(out_plays)
+    return out_plays, v8_fc, meta
+
+
+def _collect_antigravity_v8_nhl(
+    *,
+    prod_data_dir: pathlib.Path,
+    arena_items: Sequence[Dict[str, Any]],
+    gen_utc: str,
+    now_str: str,
+    existing_ids: set[str],
+    book_cache: Dict[str, Optional[Dict[str, Any]]],
+    refresh_live_books: bool,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    """Collect NHL V8 (`nhl_v8`: 12-yr 1.3M MoneyPuck shots + Goalie GSAx, V8_Shrink25, Spread+ML only).
+
+    Validated 2-year OOS winner (2025 & 2026):
+      - Beat DK raw ML LogLoss in 2026 (0.6686 vs 0.6706)
+      - DK 24h >=3%: +6.22% 2-yr (2025 +7.67% / 2026 +4.24%)
+      - Real 2026 Kalshi PMFee >=3%: ML +21.01% (p=0.044, CLV +0.75c), Spread+ML +11.62% (2-yr +10.96%)
+    Strict live gates: Spread (Puckline) & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
+    max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
+    """
+    mv = "nhl_v8"
+    meta: Dict[str, Any] = {"v8_nhl_forecasts": 0, "v8_nhl_matched_markets": 0, "v8_nhl_issued_candidates": 0, "v8_nhl_cache_status": "missing"}
+    cache_path = prod_data_dir / "cache" / "nhl_v8_predictions.json"
+    if not cache_path.exists():
+        return [], [], meta
+    try:
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        meta["v8_nhl_cache_status"] = "invalid_json"
+        return [], [], meta
+
+    pred_gen_utc = str(payload.get("generated_utc") or gen_utc)
+    pred_dt = parse_utc(pred_gen_utc)
+    now_dt = parse_utc(now_str)
+    if pred_dt is None or now_dt is None or (now_dt - pred_dt).total_seconds() > 30 * 3600:
+        meta["v8_nhl_cache_status"] = "stale_gt_30h"
+        return [], [], meta
+
+    meta["v8_nhl_cache_status"] = "ok"
+    model_sha = str(payload.get("model_sha256") or hashlib.sha256(mv.encode("utf-8")).hexdigest())
+    cfg = payload.get("config") or {}
+    cutoff = str(cfg.get("data_cutoff_date") or "live")
+
+    nhl_markets: List[Dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    for it in arena_items:
+        if str(it.get("sport") or "").upper() != "NHL":
+            continue
+        mslug = str(it.get("market_slug") or "").strip()
+        mtype = _normalize_market_type(it.get("market_type"))
+        if not mslug or mslug in seen_slugs or mtype not in ("ML", "SPREAD"):
+            continue
+        matchup = str(it.get("matchup") or "")
+        if " @ " not in matchup:
+            continue
+        away_a, home_a = [x.strip() for x in matchup.split(" @ ", 1)]
+        seen_slugs.add(mslug)
+        nhl_markets.append(
+            {
+                "event_slug": str(it.get("event_slug") or "").strip(),
+                "event_date": str(it.get("event_date") or "").strip(),
+                "start_time": it.get("start_time"),
+                "start_dt": parse_utc(it.get("start_time")),
+                "market_slug": mslug,
+                "market_type": mtype,
+                "line": _float_or_none(it.get("line")),
+                "away_a": away_a,
+                "home_a": home_a,
+                "away_code": _v8_norm_pro_code(away_a, _V8_NHL_TEAM_TO_CODE),
+                "home_code": _v8_norm_pro_code(home_a, _V8_NHL_TEAM_TO_CODE),
+                "matchup": matchup,
+                "board_side": str(it.get("side") or "YES").upper(),
+                "board_ask": _float_or_none(it.get("price_paid")),
+                "board_bid": _float_or_none(it.get("maker_bid_price")),
+                "quote_utc": it.get("live_quote_utc") or gen_utc,
+            }
+        )
+
+    v8_fc: List[Dict[str, Any]] = []
+    raw_cands: List[Dict[str, Any]] = []
+    seen_fc: set[str] = set()
+
+    for g in payload.get("games") or []:
+        if not isinstance(g, dict):
+            continue
+        hc = _v8_norm_pro_code(str(g.get("home_code") or g.get("home_team") or ""), _V8_NHL_TEAM_TO_CODE)
+        ac = _v8_norm_pro_code(str(g.get("away_code") or g.get("away_team") or ""), _V8_NHL_TEAM_TO_CODE)
+        v8_ml_prob = _float_or_none(g.get("v8_ml_prob"))
+        v8_pl_m15 = _float_or_none(g.get("v8_pl_h_m15"))
+        v8_pl_p15 = _float_or_none(g.get("v8_pl_h_p15"))
+        v8_margin = _float_or_none(g.get("v8_margin")) or 0.0
+        v8_sigma_m = _float_or_none(g.get("v8_sigma_m")) or 2.4
+        g_start_utc = str(g.get("scheduled_start_utc") or "")
+        g_start_dt = parse_utc(g_start_utc)
+        if not hc or not ac or v8_ml_prob is None:
+            continue
+
+        matched = []
+        for m in nhl_markets:
+            if m["home_code"] != hc or m["away_code"] != ac:
+                continue
+            if g_start_dt is not None and m["start_dt"] is not None:
+                if abs((g_start_dt - m["start_dt"]).total_seconds()) > 18 * 3600:
+                    continue
+            matched.append(m)
+
+        for m in matched:
+            if m["start_dt"] is not None and now_dt >= m["start_dt"]:
+                continue
+            meta["v8_nhl_matched_markets"] += 1
+            ev_slug = m["event_slug"] or m["market_slug"]
+            if ev_slug not in seen_fc:
+                seen_fc.add(ev_slug)
+                v8_fc.append(
+                    {
+                        "provider": "antigravity",
+                        "model_version": mv,
+                        "model_sha256": model_sha,
+                        "dataset_release_id": f"moneypuck_12yr_nhl_{cutoff}",
+                        "model_family": "raw_warehouse_shrink25",
+                        "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
+                        "sport": "NHL",
+                        "game_id": ev_slug,
+                        "game_date": m["event_date"] or str(g.get("game_date") or ""),
+                        "home_team": m["home_a"],
+                        "away_team": m["away_a"],
+                        "market": "ML",
+                        "side": "HOME",
+                        "p_home": round(v8_ml_prob, 6),
+                        "pred_margin": round(v8_margin, 4),
+                        "pred_total": None,
+                        "scheduled_start_utc": m["start_time"] or g_start_utc,
+                        "forecast_utc": pred_gen_utc,
+                        "data_cutoff_utc": pred_gen_utc,
+                        "source": "antigravity_v8_nhl_xg_goalie_stack",
+                    }
+                )
+
+            mtype = m["market_type"]
+            line = m["line"]
+            no_ask = m["board_ask"] if m["board_side"] == "NO" else ((1.0 - m["board_bid"]) if m["board_bid"] is not None else None)
+            no_bid = m["board_bid"] if m["board_side"] == "NO" else ((1.0 - m["board_ask"]) if m["board_ask"] is not None else None)
+            if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
+                p_mkt_no = 0.5 * (no_ask + no_bid)
+            elif no_ask is not None and 0.01 < no_ask < 0.99:
+                p_mkt_no = no_ask
+            else:
+                continue
+
+            p_no: Optional[float] = None
+            if mtype == "ML":
+                p_no = _v8_sigmoid(0.75 * _v8_logit(v8_ml_prob) + 0.25 * _v8_logit(p_mkt_no))
+            elif mtype == "SPREAD" and line is not None:
+                home_spread = -float(line)
+                if abs(home_spread - (-1.5)) < 0.05 and v8_pl_m15 is not None:
+                    raw_p_no = v8_pl_m15
+                elif abs(home_spread - 1.5) < 0.05 and v8_pl_p15 is not None:
+                    raw_p_no = v8_pl_p15
+                else:
+                    raw_p_no = _norm_cdf((v8_margin + home_spread) / max(v8_sigma_m, 2.0))
+                p_no = _v8_sigmoid(0.75 * _v8_logit(raw_p_no) + 0.25 * _v8_logit(p_mkt_no))
+
+            if p_no is None:
+                continue
+            p_no = max(0.02, min(0.98, p_no))
+            p_yes = 1.0 - p_no
+
+            for side, prob in (("YES", p_yes), ("NO", p_no)):
+                est_ask = m["board_ask"] if side == m["board_side"] else (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
+                est_bid = m["board_bid"] if side == m["board_side"] else (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
+                if est_ask is None or not (0.20 <= est_ask <= 0.80):
+                    continue
+                est_fee = pm_taker_fee(est_ask)
+                est_edge = prob - est_ask - est_fee
+                if est_edge < 0.025 or est_edge > 0.27:
+                    continue
+                sel = (
+                    (f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)")
+                    if mtype == "ML"
+                    else (f"{m['away_a']} {line:+.1f} (YES)" if side == "YES" else f"{m['home_a']} {-line:+.1f} (NO)")
+                )
+                raw_cands.append(
+                    {
+                        "provider": "antigravity",
+                        "model_version": mv,
+                        "model_sha256": model_sha,
+                        "dataset_release_id": f"moneypuck_12yr_nhl_{cutoff}",
+                        "model_family": "raw_warehouse_shrink25",
+                        "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
+                        "sport": "NHL",
+                        "event_id": ev_slug,
+                        "event_slug": ev_slug,
+                        "game_id": ev_slug,
+                        "game_date": m["event_date"] or str(g.get("game_date") or ""),
+                        "home_team": m["home_a"],
+                        "away_team": m["away_a"],
+                        "matchup": m["matchup"],
+                        "market": mtype,
+                        "market_slug": m["market_slug"],
+                        "side": side,
+                        "selection": sel,
+                        "line": line,
+                        "source": "polymarket_us_public",
+                        "quote_source": "antigravity_v8_nhl_shrink25",
+                        "displayed_price": est_ask,
+                        "price_type": "bestAsk",
+                        "best_ask": est_ask,
+                        "best_bid": est_bid,
+                        "fee": est_fee,
+                        "probability": round(prob, 6),
+                        "edge": round(est_edge, 6),
+                        "recommended_units": _v8_recommended_units(est_edge),
+                        "quote_utc": m["quote_utc"],
+                        "feature_availability_utc": pred_gen_utc,
+                        "prediction_utc": pred_gen_utc,
+                        "data_cutoff_utc": pred_gen_utc,
+                        "issue_utc": now_str,
+                        "scheduled_start_utc": m["start_time"] or g_start_utc,
+                        "input_sources": ["moneypuck_12yr_shots_xg", "nhl_goalie_gsax_b2b", "v8_shrink25", "polymarket_us_public"],
+                        "fallbacks": [],
+                    }
+                )
+
+    best_new: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    passthrough: List[Dict[str, Any]] = []
+    for c in raw_cands:
+        iid = compute_stable_issuance_id(
+            provider="antigravity", model_version=mv, sport="NHL",
+            event_key=str(c.get("event_slug") or c.get("event_id") or ""),
+            market_slug=str(c["market_slug"]), side=str(c["side"]), line=_float_or_none(c.get("line")),
+        )
+        if iid in existing_ids:
+            passthrough.append(c)
+            continue
+        em_key = (str(c.get("event_slug") or c.get("event_id") or ""), str(c["market"]))
+        prev = best_new.get(em_key)
+        if prev is None or (c.get("edge") or -9.0) > (prev.get("edge") or -9.0):
+            best_new[em_key] = c
+
+    out_plays: List[Dict[str, Any]] = []
+    for c in passthrough + list(best_new.values()):
+        refreshed = _refresh_play_quote_before_issue(
+            c, min_edge=0.03, existing_ids=existing_ids, book_cache=book_cache, refresh_live_books=refresh_live_books
+        )
+        if refreshed is None:
+            continue
+        r_ask = _float_or_none(refreshed.get("best_ask") or refreshed.get("displayed_price"))
+        r_edge = _float_or_none(refreshed.get("edge"))
+        r_iid = compute_stable_issuance_id(
+            provider="antigravity", model_version=mv, sport="NHL",
+            event_key=str(refreshed.get("event_slug") or refreshed.get("event_id") or ""),
+            market_slug=str(refreshed["market_slug"]), side=str(refreshed["side"]), line=_float_or_none(refreshed.get("line")),
+        )
+        if r_iid not in existing_ids:
+            if r_ask is None or not (0.20 <= r_ask <= 0.80):
+                continue
+            if r_edge is None or not (0.03 <= r_edge <= 0.25):
+                continue
+        if r_edge is not None:
+            refreshed["recommended_units"] = _v8_recommended_units(r_edge)
+        out_plays.append(refreshed)
+
+    meta["v8_nhl_forecasts"] = len(v8_fc)
+    meta["v8_nhl_issued_candidates"] = len(out_plays)
+    return out_plays, v8_fc, meta
+
+
 def _summarize_bucket(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     issued = len(rows)
     open_n = 0
@@ -4243,31 +4877,19 @@ def compute_paper_scoreboard(
             vers = sorted(fc_versions[k] | play_versions[k])
             active = (fc_counts[k] > 0) or (play_counts[k] > 0)
             note = "ACTIVE" if active else "UNAVAILABLE (no live writer configured yet)"
-            if prov == "claude" and any(v.endswith("_v3.2") for v in vers):
+            if prov in ("claude", "codex") and active:
                 note = "RETIRED (Historical records preserved in Earlier versions)"
-            elif prov == "claude" and any(v.endswith("_v3.1") for v in vers):
-                note = "RETIRED (Historical records preserved in Earlier versions)"
-            elif prov == "claude" and sp in ("NBA", "NCAAB", "NFL", "NCAAF") and active:
-                note = "RETIRED (Historical records preserved in Earlier versions)"
-            elif prov == "claude" and sp == "NHL" and active:
-                note = "RETIRED (Historical records preserved in Earlier versions)"
-            elif prov == "antigravity" and "ncaab_v8" in vers:
-                note = "ACTIVE (NCAAB V8 — Historically Validated Winning Model)"
-            elif prov == "antigravity" and any(v in _ACTIVE_WINNING_MODEL_VERSIONS for v in vers):
+            elif prov == "antigravity" and f"{sp.lower()}_v8" in vers:
+                note = f"ACTIVE ({sp} V8 — Historically Validated Winning Model)"
+            elif prov == "antigravity" and f"{sp.lower()}_v7" in vers:
                 note = f"ACTIVE ({sp} V7 — Historically Validated Winning Model)"
-            elif prov == "antigravity" and any(v.startswith("ag_v6_") for v in vers):
-                note = "ACTIVE (Antigravity V6 Prospective Experimental + V4 Raw-Warehouse + Frozen Incumbent)"
-            elif prov == "antigravity" and any(v.startswith("ag_v4_") for v in vers):
-                note = "ACTIVE (Antigravity V4 Raw-Warehouse Challengers + Frozen Legacy Incumbent)"
-            elif prov == "codex" and any("_U03" in v for v in vers):
-                note = "ACTIVE (Codex U03 Prospective Experimental + U02 Raw-Warehouse + Preserved Legacy)"
-            elif prov == "codex" and any("_U02_" in v for v in vers):
-                note = "ACTIVE (Codex U02 Raw-Warehouse Challengers + Preserved Legacy; U03 runner pending)"
+            elif prov == "antigravity" and active:
+                note = "RETIRED (Historical records preserved in Earlier versions)"
             availability.append(
                 {
                     "provider": prov,
                     "sport": sp,
-                    "status": "ACTIVE" if active else "UNAVAILABLE",
+                    "status": "ACTIVE" if (prov == "antigravity" and any(v in _ACTIVE_WINNING_MODEL_VERSIONS for v in vers)) else ("RETIRED" if active else "UNAVAILABLE"),
                     "model_versions": vers,
                     "forecasts_recorded": fc_counts[k],
                     "issued_plays_dec011": play_counts[k],

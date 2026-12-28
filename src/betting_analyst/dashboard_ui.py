@@ -523,7 +523,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 
 <script>
 const MODELS = {
-  NBA:   { ver: 'nba_v11',   label: 'Live ESPN injuries · 12-yr player impact',  bt: '+8.9% / +6.3% DK (+8.3% PIN)' },
+  NBA:   { ver: 'nba_v12',   label: 'Live ESPN injuries · Spread, ML & Totals',  bt: 'S/ML +8.9%/+6.3% · Tot +6.8%/+4.9%' },
   NHL:   { ver: 'nhl_v11',   label: 'Confirmed goalies · xG · ML-only ≤6h',      bt: '+6.2% / +10.3% DK (+9.3% PIN)' },
   NCAAB: { ver: 'ncaab_v9',  label: 'KenPom PIT · 12-yr box · steam guard',      bt: '+9.3% / +6.6% DK (+5.4% PIN)' },
   NFL:   { ver: 'nfl_v7',    label: 'Pinnacle Sharp Power devig',                bt: 'Sharp power validated' },

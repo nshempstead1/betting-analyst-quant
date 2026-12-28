@@ -29,7 +29,7 @@ from betting_analyst.paper_tracking import (
 
 ACTIVE_WINNING_MODEL_BY_SPORT: Dict[str, str] = {
     "NCAAB": "ncaab_v9",
-    "NBA": "nba_v11",
+    "NBA": "nba_v12",
     "NHL": "nhl_v11",
     "NFL": "nfl_v7",
     "NCAAF": "ncaaf_v7",
@@ -60,6 +60,9 @@ def _market_no_midpoint(m: Dict[str, Any]) -> Optional[float]:
 
 def _format_nba_context(g: Dict[str, Any]) -> str:
     parts: List[str] = []
+    exp_tot = _float_or_none(g.get("v12_exp_total"))
+    if exp_tot is not None:
+        parts.append(f"Proj total {exp_tot:.1f}")
     delta = _float_or_none(g.get("injury_adj_margin_delta"))
     out_names: List[str] = []
     for side_key, tag in (("away_injuries_applied", "A"), ("home_injuries_applied", "H")):
@@ -307,6 +310,27 @@ def build_winning_games_board(
                         p_yes_raw = 1.0 - raw_no
                         p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma, min_sig))))
                         p_yes = 1.0 - p_no
+                    elif sport == "NBA" and mtype == "TOTAL" and line is not None:
+                        reg_tot = _float_or_none(matched.get("v12_reg_total"))
+                        if reg_tot is not None:
+                            p_ot = _float_or_none(matched.get("v12_p_ot")) or 0.054
+                            ot_add = _float_or_none(matched.get("v12_ot_add")) or 25.3
+                            sig_r = _float_or_none(matched.get("v12_sig_reg")) or 17.55
+                            sig_o = _float_or_none(matched.get("v12_sig_ot")) or 21.26
+                            raw_ov = max(
+                                0.02,
+                                min(
+                                    0.98,
+                                    (1.0 - p_ot) * _norm_cdf((reg_tot - float(line)) / max(sig_r, 12.0))
+                                    + p_ot * _norm_cdf((reg_tot + ot_add - float(line)) / max(sig_o, 15.0)),
+                                ),
+                            )
+                            p_yes_raw = raw_ov
+                            if p_mkt_no is not None:
+                                p_mkt_ov = max(0.02, min(0.98, 1.0 - p_mkt_no))
+                                p_yes = _v8_sigmoid(0.50 * _v8_logit(raw_ov) + 0.50 * _v8_logit(p_mkt_ov))
+                            else:
+                                p_yes = raw_ov
                 elif sport == "NHL":
                     v8_ml = _float_or_none(matched.get("v8_ml_prob"))
                     v8_margin = _float_or_none(matched.get("v8_margin")) or 0.0

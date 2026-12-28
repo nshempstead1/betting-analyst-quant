@@ -613,9 +613,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
         )
 
         # Strictly 5 clean winning models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
-        for mv in ("ncaab_v9", "nba_v11", "nhl_v11", "nfl_v7", "ncaaf_v7"):
+        for mv in ("ncaab_v9", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"):
             self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
-        for old_mv in ("ncaab_v8", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
+        for old_mv in ("ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
             self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
 
         # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
@@ -749,6 +749,12 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                                 "v8_margin": 11.0,
                                 "v8_ml_prob": 0.84,
                                 "v8_sigma_m": 12.2,
+                                "v12_reg_total": 238.0,
+                                "v12_exp_total": 239.4,
+                                "v12_p_ot": 0.055,
+                                "v12_ot_add": 25.3,
+                                "v12_sig_reg": 17.55,
+                                "v12_sig_ot": 21.26,
                             }
                         ],
                     }
@@ -784,7 +790,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
 
             arena_items = [
-                # NBA ML + Spread (qualify) + Total (MUST be excluded)
+                # NBA ML + Spread + Total (all 3 qualify under nba_v12!)
                 {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
                  "market_slug": "aec-nba-cle-bos-2026-12-28", "market_type": "ML", "line": None, "matchup": "CLE @ BOS",
                  "side": "NO", "price_paid": 0.56, "maker_bid_price": 0.55, "live_quote_utc": now_str},
@@ -793,7 +799,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                  "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49, "live_quote_utc": now_str},
                 {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
                  "market_slug": "atc-nba-cle-bos-225pt5", "market_type": "TOTAL", "line": 225.5, "matchup": "CLE @ BOS",
-                 "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44, "live_quote_utc": now_str},
+                 "side": "YES", "price_paid": 0.48, "maker_bid_price": 0.47, "live_quote_utc": now_str},
                 # NHL ML + Puckline -1.5 (qualify) + Total (MUST be excluded)
                 {"sport": "NHL", "event_slug": "nhl-tb-car-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
                  "market_slug": "aec-nhl-tb-car-2026-12-28", "market_type": "ML", "line": None, "matchup": "TB @ CAR",
@@ -812,10 +818,14 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(nba_meta["v8_nba_cache_status"], "ok")
             self.assertEqual(len(nba_fcs), 1)
-            self.assertEqual(nba_fcs[0]["model_version"], "nba_v11")
-            self.assertEqual({p["market_slug"] for p in nba_plays}, {"aec-nba-cle-bos-2026-12-28", "asc-nba-cle-bos-pos-3pt5"})
+            self.assertEqual(nba_fcs[0]["model_version"], "nba_v12")
+            self.assertAlmostEqual(nba_fcs[0]["pred_total"], 239.4, places=1)
+            self.assertEqual(
+                {p["market_slug"] for p in nba_plays},
+                {"aec-nba-cle-bos-2026-12-28", "asc-nba-cle-bos-pos-3pt5", "atc-nba-cle-bos-225pt5"},
+            )
             for p in nba_plays:
-                self.assertEqual(p["model_version"], "nba_v11")
+                self.assertEqual(p["model_version"], "nba_v12")
                 self.assertGreaterEqual(p["edge"], 0.02)
 
             nhl_plays, nhl_fcs, nhl_meta = _collect_antigravity_v8_nhl(

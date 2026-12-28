@@ -47,22 +47,22 @@
       "notes": "Frozen from 2025 DEV and blind-validated on 2026 (PM-US >=3% 0-fee +9.46% ROI, Kalshi 6h PM-fee +10.78% ROI). Enforces 20c-80c price bounds, >=1.5% net edge after taker fee, max 1 play per game/market."
     },
     {
-      "model_id": "antigravity:NBA:nba_v11",
+      "model_id": "antigravity:NBA:nba_v12",
       "agent": "antigravity",
       "sport": "NBA",
-      "model_version": "nba_v11",
-      "display_name": "NBA V11 (Live Injury Dual-Timeline)",
+      "model_version": "nba_v12",
+      "display_name": "NBA V12 (Live Injuries: Spread + ML + OT-Mixture Totals)",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
-      "family": "raw_warehouse_live_injury_shrink50",
-      "markets": ["SPREAD", "ML"],
+      "family": "raw_warehouse_live_injury_totals_v12",
+      "markets": ["SPREAD", "ML", "TOTAL"],
       "training_cutoff": "rolling_daily_pregame",
       "uses_raw_warehouse": true,
       "kenpom_usage": false,
       "discovery_lab_usage": true,
-      "market_data_source": "12-season ESPN team_box + 379k player_box (multi-horizon Bayesian player-impact & minute-redistribution) + 14.5M PBP + LIVE 30-min ESPN NBA Injuries API + 50% live shrinkage + late-window adverse-steam circuit breaker (Spreads & ML only; Totals excluded; 20c-80c bounds)",
+      "market_data_source": "12-season ESPN team_box + 379k player_box (multi-horizon Bayesian player-impact + separate offensive-scorer vs defensive-anchor injury shocks) + Per-48 regulation pace/ORtg + season-adaptive online de-biasing + Regulation/OT mixture + LIVE 30-min ESPN NBA Injuries API + 50% shrinkage + adverse-steam circuit breaker",
       "validation_status": "2025_2026_DUAL_TIMELINE_PASSED",
       "calibration_status": "PROSPECTIVE_LIVE_WINNING_MODEL",
-      "notes": "Beats sportsbooks & PM fees on BOTH early openers (24h DK +8.89%, FD +9.97%, PMFee +7.85%) AND late/closing lines with live injury adjustments + sharp steam guard: 60m DK +6.31% / PIN +9.13% / Kalshi PMFee +6.65%; 5m close DK +6.26% / PIN +8.31% / Kalshi PMFee +2.58% (all positive in BOTH 2025 and 2026; independently verified on strict 2026 Discovery Lab pregame InjuryStatus: 6h DK +23.67%, 60m DK +26.78%, 5m DK +25.52% / PIN +5.42%)."
+      "notes": "Spread+ML: 24h DK +8.89%, 60m DK +6.31% / PIN +9.13%, 5m DK +6.26% / PIN +8.31%. Dedicated Per-48 OT-Mixture Totals (shr=0.50, >=3.5% net edge, stm>=0 <=6h): 24h DK +6.76% (25:+3.73%, 26:+10.26%, PMFee +7.42% p=0.037), 6h DK +8.51% / PIN +8.71% / PMFee +9.18% (p=0.025), 60m PIN +5.96% / RealDL DK +3.80%, 5m close PIN +4.92% (25:+2.31%, 26:+6.67%) / RealDL26 PIN +8.02% / DK +8.74% / Kalshi PMFee +4.66%."
     },
     {
       "model_id": "antigravity:NHL:nhl_v11",

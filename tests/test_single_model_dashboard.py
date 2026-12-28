@@ -23,19 +23,19 @@ class TestSingleModelDashboard(unittest.TestCase):
             ACTIVE_WINNING_MODEL_BY_SPORT,
             {
                 "NCAAB": "ncaab_v9",
-                "NBA": "nba_v11",
+                "NBA": "nba_v12",
                 "NHL": "nhl_v11",
                 "NFL": "nfl_v7",
                 "NCAAF": "ncaaf_v7",
             },
         )
-        for mv in ("nba_v11", "nhl_v11", "ncaab_v9", "nfl_v7", "ncaaf_v7"):
+        for mv in ("nba_v12", "nhl_v11", "ncaab_v9", "nfl_v7", "ncaaf_v7"):
             self.assertIn(mv, DASHBOARD_HTML)
         for legacy in ("Codex", "Claude", "Combined", "Market Maker", "Model Arena", "Pinnacle Edge"):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v16", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v17", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly(self) -> None:
@@ -82,7 +82,16 @@ class TestSingleModelDashboard(unittest.TestCase):
                                         "ask": 0.38,
                                         "main": "posted",
                                         "probabilities": {"codex": 0.5, "original": 0.5, "claude": 0.5},
-                                    }
+                                    },
+                                    {
+                                        "market_type": "TOTAL",
+                                        "slug": "atc-nba-no-tor-224pt5",
+                                        "line": 224.5,
+                                        "bid": 0.49,
+                                        "ask": 0.51,
+                                        "main": "posted",
+                                        "probabilities": {"codex": 0.5, "original": 0.5, "claude": 0.5},
+                                    },
                                 ],
                             },
                             {
@@ -123,7 +132,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             (cache_dir / "nba_v8_predictions.json").write_text(
                 json.dumps(
                     {
-                        "model_version": "nba_v11",
+                        "model_version": "nba_v12",
                         "generated_utc": "2026-12-28T21:30:00Z",
                         "games": [
                             {
@@ -133,6 +142,12 @@ class TestSingleModelDashboard(unittest.TestCase):
                                 "v8_margin": 0.18,
                                 "v8_ml_prob": 0.495,
                                 "v8_sigma_m": 12.89,
+                                "v12_reg_total": 217.7,
+                                "v12_exp_total": 219.2,
+                                "v12_p_ot": 0.057,
+                                "v12_ot_add": 25.3,
+                                "v12_sig_reg": 17.55,
+                                "v12_sig_ot": 21.26,
                                 "injury_adj_margin_delta": -2.6,
                                 "home_injuries_applied": [{"player": "Scottie Barnes", "status": "Out", "impact_pts": 4.4}],
                                 "away_injuries_applied": [],
@@ -174,12 +189,17 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertEqual(out["errors"], [])
             self.assertEqual(len(out["games"]), 2)
             nba_g, nhl_g = out["games"]
-            self.assertEqual(nba_g["model_version"], "nba_v11")
+            self.assertEqual(nba_g["model_version"], "nba_v12")
             self.assertIn("Scottie Barnes", nba_g["context"])
-            nba_probs = nba_g["markets"][0]["probabilities"]
-            self.assertIn("winning", nba_probs)
+            self.assertIn("Proj total 219.2", nba_g["context"])
+            nba_ml_probs = nba_g["markets"][0]["probabilities"]
+            nba_tot_probs = nba_g["markets"][1]["probabilities"]
+            self.assertIn("winning", nba_ml_probs)
+            self.assertIn("winning", nba_tot_probs)
+            self.assertLess(nba_tot_probs["winning"], 0.48)
             for k in ("codex", "original", "claude"):
-                self.assertNotIn(k, nba_probs)
+                self.assertNotIn(k, nba_ml_probs)
+                self.assertNotIn(k, nba_tot_probs)
 
             # NHL inside <=6h window: ML populated, puckline withheld (ML-only <=6h)
             self.assertEqual(nhl_g["model_version"], "nhl_v11")

@@ -2035,14 +2035,14 @@ def collect_claude_live_records(
 _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 
-_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v9", "nba_v11", "nhl_v11", "nfl_v7", "ncaaf_v7"})
+_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v9", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"})
 
 
 def classify_qualification_tier(provider: Optional[str], model_version: Optional[str]) -> str:
     """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
 
     Only the 5 active historically validated dual-timeline winning models (strictly 1 per sport:
-    `ncaab_v9`, `nba_v11`, `nhl_v11`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
+    `ncaab_v9`, `nba_v12`, `nhl_v11`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
     All retired older versions remain preserved immutably under LEGACY_PRESERVED.
     """
     global _QUAL_TIER_ROLE_CACHE
@@ -2068,7 +2068,7 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
     if role == "LEGACY_ARCHIVE":
         return "LEGACY_PRESERVED"
     if (
-        mvl in ("ncaab_v8", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
+        mvl in ("ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
         or mvl.startswith("ag_v8_")
         or mvl.startswith("ag_v7_")
         or mvl.startswith("ag_v6_")
@@ -3493,6 +3493,9 @@ def _evaluate_steam_circuit_breaker(
     if market_type.upper() == "SPREAD" and line is not None and open_l is not None:
         # Away spread `line` increases when home becomes a bigger favorite (NO strengthens).
         move_no = 0.030 * (float(line) - float(open_l)) + (float(p_mkt_no) - float(open_p))
+    elif market_type.upper() == "TOTAL" and line is not None and open_l is not None:
+        # Total `line` increases when Over (YES) strengthens and Under (NO) weakens.
+        move_no = -0.022 * (float(line) - float(open_l)) + (float(p_mkt_no) - float(open_p))
     else:
         move_no = float(p_mkt_no) - float(open_p)
 
@@ -3972,7 +3975,7 @@ def _collect_antigravity_v8_nba(
     Strict live gates: Spread & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
     max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
     """
-    mv = "nba_v11"
+    mv = "nba_v12"
     meta: Dict[str, Any] = {
         "v8_nba_forecasts": 0,
         "v8_nba_matched_markets": 0,
@@ -4009,7 +4012,7 @@ def _collect_antigravity_v8_nba(
             continue
         mslug = str(it.get("market_slug") or "").strip()
         mtype = _normalize_market_type(it.get("market_type"))
-        if not mslug or mslug in seen_slugs or mtype not in ("ML", "SPREAD"):
+        if not mslug or mslug in seen_slugs or mtype not in ("ML", "SPREAD", "TOTAL"):
             continue
         matchup = str(it.get("matchup") or "")
         if " @ " not in matchup:
@@ -4049,6 +4052,12 @@ def _collect_antigravity_v8_nba(
         v8_margin = _float_or_none(g.get("v8_margin"))
         v8_ml_prob = _float_or_none(g.get("v8_ml_prob"))
         v8_sigma_m = _float_or_none(g.get("v8_sigma_m")) or 12.5
+        v12_reg_total = _float_or_none(g.get("v12_reg_total"))
+        v12_exp_total = _float_or_none(g.get("v12_exp_total"))
+        v12_p_ot = _float_or_none(g.get("v12_p_ot")) or 0.054
+        v12_ot_add = _float_or_none(g.get("v12_ot_add")) or 25.3
+        v12_sig_reg = _float_or_none(g.get("v12_sig_reg")) or 17.55
+        v12_sig_ot = _float_or_none(g.get("v12_sig_ot")) or 21.26
         g_start_utc = str(g.get("scheduled_start_utc") or "")
         g_start_dt = parse_utc(g_start_utc)
         if not hc or not ac or v8_margin is None or v8_ml_prob is None:
@@ -4076,7 +4085,7 @@ def _collect_antigravity_v8_nba(
                         "model_version": mv,
                         "model_sha256": model_sha,
                         "dataset_release_id": f"espn_12yr_nba_{cutoff}",
-                        "model_family": "raw_warehouse_shrink50",
+                        "model_family": "raw_warehouse_live_injury_totals_v12",
                         "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
                         "sport": "NBA",
                         "game_id": ev_slug,
@@ -4087,11 +4096,11 @@ def _collect_antigravity_v8_nba(
                         "side": "HOME",
                         "p_home": round(v8_ml_prob, 6),
                         "pred_margin": round(v8_margin, 4),
-                        "pred_total": None,
+                        "pred_total": (round(v12_exp_total, 2) if v12_exp_total is not None else None),
                         "scheduled_start_utc": m["start_time"] or g_start_utc,
                         "forecast_utc": pred_gen_utc,
                         "data_cutoff_utc": pred_gen_utc,
-                        "source": "antigravity_v8_nba_4model_stack",
+                        "source": "antigravity_v12_nba_spread_ml_totals",
                     }
                 )
 
@@ -4116,6 +4125,18 @@ def _collect_antigravity_v8_nba(
                     continue
                 p_no = _v8_sigmoid(0.50 * _v8_logit(v8_ml_prob) + 0.50 * _v8_logit(p_mkt_home))
                 p_yes = 1.0 - p_no
+            elif mtype == "TOTAL" and line is not None and v12_reg_total is not None:
+                if p_mkt_home is None:
+                    continue
+                # Regulation + Overtime mixture P(Total > line), shrunk 50% toward live market midpoint
+                p_over_raw = (
+                    (1.0 - v12_p_ot) * _norm_cdf((v12_reg_total - float(line)) / max(v12_sig_reg, 12.0))
+                    + v12_p_ot * _norm_cdf((v12_reg_total + v12_ot_add - float(line)) / max(v12_sig_ot, 15.0))
+                )
+                p_over_raw = max(0.02, min(0.98, p_over_raw))
+                p_mkt_over = max(0.02, min(0.98, 1.0 - p_mkt_home))
+                p_yes = _v8_sigmoid(0.50 * _v8_logit(p_over_raw) + 0.50 * _v8_logit(p_mkt_over))
+                p_no = 1.0 - p_yes
 
             if p_yes is None or p_no is None:
                 continue
@@ -4123,12 +4144,19 @@ def _collect_antigravity_v8_nba(
             start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
             hrs_to_tip = ((start_dt_m - now_dt).total_seconds() / 3600.0) if (start_dt_m is not None and now_dt is not None) else None
             is_late_win = bool(hrs_to_tip is not None and 0.0 < hrs_to_tip <= 6.0)
-            req_min_edge = 0.02 if is_late_win else 0.03
+            if mtype == "TOTAL":
+                req_min_edge = 0.035
+                px_lo, px_hi = 0.25, 0.75
+                min_stm = 0.0
+            else:
+                req_min_edge = 0.02 if is_late_win else 0.03
+                px_lo, px_hi = 0.20, 0.80
+                min_stm = -0.015
 
             for side, prob in (("YES", p_yes), ("NO", p_no)):
                 est_ask = m["board_ask"] if side == m["board_side"] else (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
                 est_bid = m["board_bid"] if side == m["board_side"] else (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
-                if est_ask is None or not (0.20 <= est_ask <= 0.80):
+                if est_ask is None or not (px_lo <= est_ask <= px_hi):
                     continue
                 est_fee = pm_taker_fee(est_ask)
                 est_edge = prob - est_ask - est_fee
@@ -4142,23 +4170,24 @@ def _collect_antigravity_v8_nba(
                     allowed_stm, _stm_val, _hrs_v = _evaluate_steam_circuit_breaker(
                         ledger=open_ledger, sport="NBA", event_slug=ev_slug, market_type=mtype,
                         side=side, p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
-                        start_dt=start_dt_m, min_steam_for_us=-0.015, late_window_hours=6.0,
+                        start_dt=start_dt_m, min_steam_for_us=min_stm, late_window_hours=6.0,
                     )
                     if (not allowed_stm) and (cand_iid not in existing_ids):
                         meta["v8_nba_steam_blocked"] += 1
                         continue
-                sel = (
-                    (f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)")
-                    if mtype == "ML"
-                    else (f"{m['away_a']} {line:+.1f} (YES)" if side == "YES" else f"{m['home_a']} {-line:+.1f} (NO)")
-                )
+                if mtype == "ML":
+                    sel = f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)"
+                elif mtype == "TOTAL":
+                    sel = f"Over {line:g} (YES)" if side == "YES" else f"Under {line:g} (NO)"
+                else:
+                    sel = f"{m['away_a']} {line:+.1f} (YES)" if side == "YES" else f"{m['home_a']} {-line:+.1f} (NO)"
                 raw_cands.append(
                     {
                         "provider": "antigravity",
                         "model_version": mv,
                         "model_sha256": model_sha,
                         "dataset_release_id": f"espn_12yr_nba_{cutoff}",
-                        "model_family": "raw_warehouse_live_injury_shrink50",
+                        "model_family": "raw_warehouse_live_injury_totals_v12",
                         "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
                         "sport": "NBA",
                         "event_id": ev_slug,
@@ -4174,7 +4203,7 @@ def _collect_antigravity_v8_nba(
                         "selection": sel,
                         "line": line,
                         "source": "polymarket_us_public",
-                        "quote_source": "antigravity_v11_nba_live_injury_shrink50",
+                        "quote_source": "antigravity_v12_nba_live_injury_totals_shrink50",
                         "displayed_price": est_ask,
                         "price_type": "bestAsk",
                         "best_ask": est_ask,
@@ -4194,7 +4223,7 @@ def _collect_antigravity_v8_nba(
                             "espn_12yr_nba_player_box",
                             "espn_12yr_nba_pbp",
                             "espn_live_injuries_api",
-                            "v11_dual_timeline_shrink50",
+                            "v12_per48_ot_mixture_totals_shrink50",
                             "polymarket_us_public",
                         ],
                         "fallbacks": [],

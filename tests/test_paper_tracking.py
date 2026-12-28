@@ -492,7 +492,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             classify_qualification_tier,
         )
 
-        self.assertEqual(classify_qualification_tier("antigravity", "ag_v7_sharp_power"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "nhl_v7"), "PROSPECTIVE_EXPERIMENTAL")
         # NHL discrete 2025 push mass: Pinnacle 6.0 at 50/50 -> P(Over 5.5) = 0.1313 + 0.5*(1-0.1313) = 0.56565
         p_o55 = _v7_nhl_total_prob_from_pinnacle({6.0: {"over_prob": 0.50}}, 5.5)
         self.assertIsNotNone(p_o55)
@@ -597,9 +597,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             # Stale NBA cache rejected
             self.assertTrue(any(x.startswith("NBA:") for x in meta["v7_stale_sports_skipped"]))
-            # Forecasts recorded for upcoming games
+            # Forecasts recorded for upcoming games using clean per-sport name
             self.assertGreaterEqual(len(fcs), 1)
-            self.assertEqual(fcs[0]["model_version"], "ag_v7_sharp_power")
+            self.assertEqual(fcs[0]["model_version"], "nhl_v7")
             # Longshot (<20c) excluded; only 1 spread (not 2!) on same event; ML + SPREAD + TOTAL = 3 plays!
             slugs = {p["market_slug"] for p in plays}
             self.assertIn("aec-nhl-tbl-car-2026-12-28", slugs)
@@ -609,6 +609,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             self.assertNotIn("aec-nhl-tbl-car-ls", slugs)  # <20c longshot rejected!
             self.assertEqual(len(plays), 3)
             for p in plays:
+                self.assertEqual(p["model_version"], "nhl_v7")
                 self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
                 self.assertTrue(0.20 <= p["best_ask"] <= 0.80)
                 self.assertGreaterEqual(p["edge"], 0.015)
@@ -620,11 +621,11 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             classify_qualification_tier,
         )
 
-        # Winning models are PROSPECTIVE_EXPERIMENTAL; retired losing models are LEGACY_PRESERVED
-        self.assertEqual(classify_qualification_tier("antigravity", "ag_v8_ncaab"), "PROSPECTIVE_EXPERIMENTAL")
-        self.assertEqual(classify_qualification_tier("antigravity", "ag_v7_sharp_power"), "PROSPECTIVE_EXPERIMENTAL")
-        self.assertEqual(classify_qualification_tier("antigravity", "ag_v6_fundamental_v6.0"), "LEGACY_PRESERVED")
-        self.assertEqual(classify_qualification_tier("claude", "ncaab_roster_v3.2"), "LEGACY_PRESERVED")
+        # Strictly 5 clean winning models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
+        for mv in ("ncaab_v8", "nfl_v7", "nba_v7", "nhl_v7", "ncaaf_v7"):
+            self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
+        for old_mv in ("ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
+            self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
 
         # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
         self.assertEqual(_v8_recommended_units(0.055), 1.0)
@@ -642,7 +643,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             (cdir / "ag_v8_ncaab_predictions.json").write_text(
                 json.dumps(
                     {
-                        "model_version": "ag_v8_ncaab",
+                        "model_version": "ncaab_v8",
                         "model_sha256": "deadbeef1234",
                         "generated_utc": "2026-12-28T13:15:00Z",
                         "config": {"kenpom_snapshot_date": "2026-12-27", "data_cutoff_date": "2026-12-27"},
@@ -667,29 +668,24 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
 
             arena_items = [
-                # Spread #1: away +4.5 -> home_spread = -4.5. V8_Shrink50: 0.5*(12 - 4.5)/11.5 = +0.326 -> P(NO/Home) ~ 0.628
-                # NO ask = 0.50, fee = 0.02 -> net edge ~ +0.108 (>= 10% -> 3u!)
                 {
                     "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
                     "start_time": start_str, "market_slug": "asc-cbb-cornel-duke-pos-4pt5", "market_type": "SPREAD",
                     "line": 4.5, "matchup": "Cornell @ Duke", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
                     "live_quote_utc": now_str,
                 },
-                # Alt Spread #2 on SAME game -> lower edge, MUST BE DROPPED by anti-alt-line-stacking!
                 {
                     "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
                     "start_time": start_str, "market_slug": "asc-cbb-cornel-duke-pos-6pt5", "market_type": "SPREAD",
                     "line": 6.5, "matchup": "Cornell @ Duke", "side": "NO", "price_paid": 0.50, "maker_bid_price": 0.49,
                     "live_quote_utc": now_str,
                 },
-                # TOTAL market -> MUST BE EXCLUDED (Totals excluded from V8!)
                 {
                     "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
                     "start_time": start_str, "market_slug": "atc-cbb-cornel-duke-145pt5", "market_type": "TOTAL",
                     "line": 145.5, "matchup": "Cornell @ Duke", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
                     "live_quote_utc": now_str,
                 },
-                # ML market: market mid ~0.60, V8 ML 0.85 -> Shrink50 logit ~0.745, NO ask = 0.60, fee = 0.02 -> net edge ~ +0.125 (3u!)
                 {
                     "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
                     "start_time": start_str, "market_slug": "aec-cbb-cornel-duke-2026-12-28", "market_type": "ML",
@@ -709,10 +705,11 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(meta["v8_cache_status"], "ok")
             self.assertEqual(len(fcs), 1)
-            self.assertEqual(fcs[0]["model_version"], "ag_v8_ncaab")
+            self.assertEqual(fcs[0]["model_version"], "ncaab_v8")
             slugs = {p["market_slug"] for p in plays}
             self.assertEqual(slugs, {"asc-cbb-cornel-duke-pos-4pt5", "aec-cbb-cornel-duke-2026-12-28"})
             for p in plays:
+                self.assertEqual(p["model_version"], "ncaab_v8")
                 self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
                 self.assertGreaterEqual(p["edge"], 0.05)
                 self.assertIn(p["recommended_units"], (1.0, 2.0, 3.0))

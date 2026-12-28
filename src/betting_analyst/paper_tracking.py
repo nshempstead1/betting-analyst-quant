@@ -2035,17 +2035,20 @@ def collect_claude_live_records(
 _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 
+_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v8", "nfl_v7", "nba_v7", "nhl_v7", "ncaaf_v7"})
+
+
 def classify_qualification_tier(provider: Optional[str], model_version: Optional[str]) -> str:
     """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
 
-    Only historically validated winning models (`ag_v8_*`, `ag_v7_*`, or active `PROSPECTIVE_EXPERIMENTAL`
-    entries in `model_registry_v2.json`) appear on the live Current Models board. Retired older versions
-    remain preserved immutably under LEGACY_PRESERVED (Earlier versions archive) and are never deleted.
+    Only the 5 active historically validated winning models (strictly 1 per sport: `ncaab_v8`,
+    `nfl_v7`, `nba_v7`, `nhl_v7`, `ncaaf_v7`) appear on the live Current Models board.
+    All retired older versions remain preserved immutably under LEGACY_PRESERVED (Earlier versions).
     """
     global _QUAL_TIER_ROLE_CACHE
     mv = str(model_version or "").strip()
     mvl = mv.lower()
-    if mvl.startswith("ag_v8_") or mvl.startswith("ag_v7_"):
+    if mvl in _ACTIVE_WINNING_MODEL_VERSIONS:
         return "PROSPECTIVE_EXPERIMENTAL"
     if _QUAL_TIER_ROLE_CACHE is None:
         role_map: Dict[Tuple[str, str], str] = {}
@@ -2064,12 +2067,20 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
         return "PROSPECTIVE_EXPERIMENTAL"
     if role == "LEGACY_ARCHIVE":
         return "LEGACY_PRESERVED"
-    if mvl.endswith("_v3.2") or mvl.startswith("ag_v6_") or "_u03" in mvl or mvl.startswith("codex_u03"):
+    if (
+        mvl.startswith("ag_v8_")
+        or mvl.startswith("ag_v7_")
+        or mvl.startswith("ag_v6_")
+        or mvl.endswith("_v3.2")
+        or "_u03" in mvl
+        or mvl.startswith("codex_u03")
+        or mvl.startswith("legacy_")
+        or mvl.endswith("_v3.0")
+        or mvl.startswith("claude_live_")
+    ):
         return "LEGACY_PRESERVED"
     if role:
         return "QUALIFIED_OFFICIAL"
-    if mvl.startswith("legacy_") or mvl.endswith("_v3.0") or mvl.startswith("claude_live_"):
-        return "LEGACY_PRESERVED"
     return "QUALIFIED_OFFICIAL"
 
 
@@ -3075,7 +3086,7 @@ def _collect_antigravity_v7_sharp_power(
         sp = str(it.get("sport") or "").upper()
         mslug = str(it.get("market_slug") or "").strip()
         mtype = _normalize_market_type(it.get("market_type"))
-        if sp not in ("NFL", "NBA", "NHL", "NCAAB", "NCAAF") or not mslug or mtype not in ("ML", "SPREAD", "TOTAL"):
+        if sp not in ("NFL", "NBA", "NHL", "NCAAF") or not mslug or mtype not in ("ML", "SPREAD", "TOTAL"):
             continue
         if (sp, mslug) in seen_slugs:
             continue
@@ -3119,7 +3130,8 @@ def _collect_antigravity_v7_sharp_power(
     except Exception:
         known_cfb_set = None
 
-    for sp in ("NFL", "NBA", "NHL", "NCAAB", "NCAAF"):
+    for sp in ("NFL", "NBA", "NHL", "NCAAF"):
+        v7_mv = f"{sp.lower()}_v7"
         sp_markets = markets_by_sport.get(sp, [])
         if not sp_markets:
             continue
@@ -3182,7 +3194,7 @@ def _collect_antigravity_v7_sharp_power(
                     v7_forecasts.append(
                         {
                             "provider": "antigravity",
-                            "model_version": _V7_SHARP_POWER_MODEL_VERSION,
+                            "model_version": v7_mv,
                             "model_sha256": _V7_SHARP_POWER_SHA256,
                             "dataset_release_id": "pinnacle_direct_live",
                             "model_family": "market_informed",
@@ -3265,7 +3277,7 @@ def _collect_antigravity_v7_sharp_power(
                     raw_cands.append(
                         {
                             "provider": "antigravity",
-                            "model_version": _V7_SHARP_POWER_MODEL_VERSION,
+                            "model_version": v7_mv,
                             "model_sha256": _V7_SHARP_POWER_SHA256,
                             "dataset_release_id": "pinnacle_direct_live",
                             "model_family": "market_informed",
@@ -3313,7 +3325,7 @@ def _collect_antigravity_v7_sharp_power(
     for c in raw_cands:
         iid = compute_stable_issuance_id(
             provider="antigravity",
-            model_version=_V7_SHARP_POWER_MODEL_VERSION,
+            model_version=str(c["model_version"]),
             sport=str(c["sport"]),
             event_key=str(c.get("event_slug") or c.get("event_id") or ""),
             market_slug=str(c["market_slug"]),
@@ -3344,7 +3356,7 @@ def _collect_antigravity_v7_sharp_power(
         r_edge = _float_or_none(refreshed.get("edge"))
         r_iid = compute_stable_issuance_id(
             provider="antigravity",
-            model_version=_V7_SHARP_POWER_MODEL_VERSION,
+            model_version=str(refreshed["model_version"]),
             sport=str(refreshed["sport"]),
             event_key=str(refreshed.get("event_slug") or refreshed.get("event_id") or ""),
             market_slug=str(refreshed["market_slug"]),
@@ -3363,7 +3375,7 @@ def _collect_antigravity_v7_sharp_power(
     return v7_plays, v7_forecasts, v7_meta
 
 
-_V8_NCAAB_MODEL_VERSION = "ag_v8_ncaab"
+_V8_NCAAB_MODEL_VERSION = "ncaab_v8"
 
 
 def _v8_logit(p: float) -> float:
@@ -4239,10 +4251,10 @@ def compute_paper_scoreboard(
                 note = "RETIRED (Historical records preserved in Earlier versions)"
             elif prov == "claude" and sp == "NHL" and active:
                 note = "RETIRED (Historical records preserved in Earlier versions)"
-            elif prov == "antigravity" and any(v.startswith("ag_v8_") for v in vers):
-                note = "ACTIVE (Antigravity V8 NCAAB + V7 Sharp Power — Historically Validated Winning Models)"
-            elif prov == "antigravity" and any(v.startswith("ag_v7_") for v in vers):
-                note = "ACTIVE (Antigravity V7 Sharp Power — Historically Validated Winning Model)"
+            elif prov == "antigravity" and "ncaab_v8" in vers:
+                note = "ACTIVE (NCAAB V8 — Historically Validated Winning Model)"
+            elif prov == "antigravity" and any(v in _ACTIVE_WINNING_MODEL_VERSIONS for v in vers):
+                note = f"ACTIVE ({sp} V7 — Historically Validated Winning Model)"
             elif prov == "antigravity" and any(v.startswith("ag_v6_") for v in vers):
                 note = "ACTIVE (Antigravity V6 Prospective Experimental + V4 Raw-Warehouse + Frozen Incumbent)"
             elif prov == "antigravity" and any(v.startswith("ag_v4_") for v in vers):

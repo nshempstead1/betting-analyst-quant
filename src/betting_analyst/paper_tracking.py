@@ -3622,27 +3622,29 @@ def _evaluate_steam_circuit_breaker(
         if (line is not None and market_type.upper() in ("SPREAD", "TOTAL"))
         else base_key
     )
+    hrs_to_start: Optional[float] = None
+    if now_dt is not None and start_dt is not None:
+        hrs_to_start = (start_dt - now_dt).total_seconds() / 3600.0
+    in_late_window = bool(hrs_to_start is not None and 0.0 < hrs_to_start <= late_window_hours)
+
     if base_key not in ledger:
         ledger[base_key] = {
             "first_seen_utc": now_str,
             "open_p_mkt_no": round(float(p_mkt_no), 6),
             "open_line": (round(float(line), 2) if line is not None else None),
         }
-    if line_key not in ledger:
+    if line_key in ledger:
+        rec = ledger[line_key]
+    elif not in_late_window:
         ledger[line_key] = {
             "first_seen_utc": now_str,
             "open_p_mkt_no": round(float(p_mkt_no), 6),
             "open_line": (round(float(line), 2) if line is not None else None),
         }
-        # First time seeing this exact line: fall back to base_key if base_key is older
-        rec = ledger[base_key]
-    else:
-        # Exact same contract line already tracked from earlier -> exact 0-approximation comparison!
         rec = ledger[line_key]
-
-    hrs_to_start: Optional[float] = None
-    if now_dt is not None and start_dt is not None:
-        hrs_to_start = (start_dt - now_dt).total_seconds() / 3600.0
+    else:
+        # Late-window line not seeded early -> compare against true early base_key open
+        rec = ledger[base_key]
 
     open_p = _float_or_none(rec.get("open_p_mkt_no"))
     open_l = _float_or_none(rec.get("open_line"))

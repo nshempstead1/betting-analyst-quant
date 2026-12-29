@@ -943,7 +943,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
         self.assertTrue(ok_yes)
         self.assertAlmostEqual(stm_yes, +0.04)
 
-        # Spread test: away line moves +4.5 -> +5.5 (Home becomes 1pt bigger favorite -> +3% steam FOR NO!)
+        # Spread test: away line moves +4.5 -> +5.5 (Home becomes 1pt bigger favorite -> +4% steam FOR NO!)
         _evaluate_steam_circuit_breaker(
             ledger=ledger, sport="NBA", event_slug="ev-2", market_type="SPREAD", side="NO",
             p_mkt_no=0.50, line=4.5, now_str="2026-12-28T00:00:00Z", now_dt=t_open, start_dt=start_dt,
@@ -954,14 +954,14 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             min_steam_for_us=0.0, late_window_hours=6.0,
         )
         self.assertTrue(ok_sp_no)
-        self.assertAlmostEqual(stm_sp_no, +0.03)
+        self.assertAlmostEqual(stm_sp_no, +0.04)
         ok_sp_yes, stm_sp_yes, _ = _evaluate_steam_circuit_breaker(
             ledger=ledger, sport="NBA", event_slug="ev-2", market_type="SPREAD", side="YES",
             p_mkt_no=0.50, line=5.5, now_str="2026-12-28T23:00:00Z", now_dt=t_late, start_dt=start_dt,
             min_steam_for_us=0.0, late_window_hours=6.0,
         )
         self.assertFalse(ok_sp_yes)
-        self.assertAlmostEqual(stm_sp_yes, -0.03)
+        self.assertAlmostEqual(stm_sp_yes, -0.04)
 
 
 if __name__ == "__main__":

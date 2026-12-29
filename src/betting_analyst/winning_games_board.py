@@ -314,7 +314,10 @@ def build_winning_games_board(
                             home_spread = -float(line)
                             raw_no = max(0.02, min(0.98, _norm_cdf((v8_margin + home_spread) / max(v8_sigma, min_sig))))
                             p_yes_raw = 1.0 - raw_no
-                            p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma, min_sig))))
+                            if p_mkt_no is not None:
+                                p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_no) + 0.50 * _v8_logit(p_mkt_no))))
+                            else:
+                                p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma, min_sig))))
                             p_yes = 1.0 - p_no
                     elif sport == "NBA" and mtype == "TOTAL" and line is not None:
                         reg_tot = _float_or_none(matched.get("v12_reg_total"))

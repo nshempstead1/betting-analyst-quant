@@ -2450,9 +2450,15 @@ def _load_edge_comparison_arena_items(
         ev_slug = str(g.get("slug") or "").strip()
         away = str(g.get("away") or "").strip()
         home = str(g.get("home") or "").strip()
-        if not ev_slug or not away or not home:
+        teams = g.get("teams") if isinstance(g.get("teams"), list) and len(g.get("teams")) == 2 else None
+        if sp in ("NBA", "NHL", "NFL") and teams and teams[0] and teams[1]:
+            away_lbl = str(teams[0]).strip()
+            home_lbl = str(teams[1]).strip()
+        else:
+            away_lbl, home_lbl = away, home
+        if not ev_slug or not away_lbl or not home_lbl:
             continue
-        matchup = f"{away} @ {home}"
+        matchup = f"{away_lbl} @ {home_lbl}"
         ev_date = str(g.get("date") or "").strip()
         start_time = g.get("start")
         checked = str(g.get("checked") or gen_str or "").strip() or None
@@ -2463,11 +2469,12 @@ def _load_edge_comparison_arena_items(
             mtype = _normalize_market_type(m.get("market_type"))
             if not mslug or mtype not in ("ML", "SPREAD", "TOTAL"):
                 continue
+            # Scan ML + main spread/total lines only (matching our 2-yr backtest universe;
+            # excludes dozens of illiquid deep alt lines per game).
+            if mtype in ("SPREAD", "TOTAL") and not m.get("main"):
+                continue
             ask = _float_or_none(m.get("ask"))
             bid = _float_or_none(m.get("bid"))
-            # Skip empty / ultra-wide illiquid alt books (>8.5c spread) unless it's the main line
-            if not m.get("main") and ask is not None and bid is not None and (ask - bid) > 0.085:
-                continue
             if ask is None and bid is None:
                 continue
             items.append(
@@ -3886,9 +3893,13 @@ def _collect_antigravity_v8_ncaab(
                 if abs(float(line)) > _V10_NCAAB_MAX_ABS_SPREAD:
                     continue
                 # Polymarket `line` is away spread; home_spread = -line.
-                # V10: 50% shrinkage toward posted line using game-specific heteroskedastic sigma_m.
+                # V10: 50% logit shrinkage toward live market midpoint using heteroskedastic sigma_m.
                 home_spread = -float(line)
-                p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 8.0))))
+                raw_no = max(0.02, min(0.98, _norm_cdf((v8_margin + home_spread) / max(v8_sigma_m, 8.0))))
+                if p_mkt_home is not None:
+                    p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_no) + 0.50 * _v8_logit(p_mkt_home))))
+                else:
+                    p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 8.0))))
                 p_yes = 1.0 - p_no
             elif mtype == "ML":
                 if p_mkt_home is None:
@@ -4310,7 +4321,11 @@ def _collect_antigravity_v8_nba(
 
             if mtype == "SPREAD" and line is not None:
                 home_spread = -float(line)
-                p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 9.0))))
+                raw_no = max(0.02, min(0.98, _norm_cdf((v8_margin + home_spread) / max(v8_sigma_m, 9.0))))
+                if p_mkt_home is not None:
+                    p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_no) + 0.50 * _v8_logit(p_mkt_home))))
+                else:
+                    p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 9.0))))
                 p_yes = 1.0 - p_no
             elif mtype == "ML":
                 if p_mkt_home is None:

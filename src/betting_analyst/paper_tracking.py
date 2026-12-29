@@ -2411,6 +2411,86 @@ def _collect_claude_v31_challengers(
     return c_plays, c_forecasts, c_meta
 
 
+DEFAULT_EDGE_COMPARISON_PATH = pathlib.Path("/var/lib/edge-comparison/latest.json")
+
+
+def _load_edge_comparison_arena_items(
+    comparison_path: pathlib.Path,
+    now_dt: Optional[datetime],
+    max_age_seconds: int = 3600,
+) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Convert the live Polymarket US orderbook snapshot (`/var/lib/edge-comparison/latest.json`)
+    into the `arena_items` catalog schema consumed by all 5 winning-model collectors.
+
+    Ensures the Plays tab scans the exact same 100% Polymarket US game & market universe shown on
+    the Games tab rather than being limited to legacy `model_arena_latest.json` rows.
+    """
+    if not comparison_path.exists():
+        return [], None
+    try:
+        blob = json.loads(comparison_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return [], None
+    if not isinstance(blob, dict):
+        return [], None
+    gen_str = str(blob.get("generated") or "").strip() or None
+    gen_dt = parse_utc(gen_str)
+    if now_dt is not None and gen_dt is not None:
+        age_s = (now_dt - gen_dt).total_seconds()
+        if age_s > max_age_seconds or age_s < -300:
+            return [], gen_str
+
+    items: List[Dict[str, Any]] = []
+    for g in (blob.get("games") or []):
+        if not isinstance(g, dict):
+            continue
+        sp = str(g.get("sport") or "").upper()
+        if sp not in ("NCAAB", "NBA", "NHL", "NFL", "NCAAF"):
+            continue
+        ev_slug = str(g.get("slug") or "").strip()
+        away = str(g.get("away") or "").strip()
+        home = str(g.get("home") or "").strip()
+        if not ev_slug or not away or not home:
+            continue
+        matchup = f"{away} @ {home}"
+        ev_date = str(g.get("date") or "").strip()
+        start_time = g.get("start")
+        checked = str(g.get("checked") or gen_str or "").strip() or None
+        for m in (g.get("markets") or []):
+            if not isinstance(m, dict):
+                continue
+            mslug = str(m.get("slug") or "").strip()
+            mtype = _normalize_market_type(m.get("market_type"))
+            if not mslug or mtype not in ("ML", "SPREAD", "TOTAL"):
+                continue
+            ask = _float_or_none(m.get("ask"))
+            bid = _float_or_none(m.get("bid"))
+            # Skip empty / ultra-wide illiquid alt books (>8.5c spread) unless it's the main line
+            if not m.get("main") and ask is not None and bid is not None and (ask - bid) > 0.085:
+                continue
+            if ask is None and bid is None:
+                continue
+            items.append(
+                {
+                    "sport": sp,
+                    "event_slug": ev_slug,
+                    "event_date": ev_date,
+                    "start_time": start_time,
+                    "market_slug": mslug,
+                    "market_type": mtype,
+                    "line": _float_or_none(m.get("line")),
+                    "matchup": matchup,
+                    "side": "YES",
+                    "price_paid": ask,
+                    "maker_bid_price": bid,
+                    "live_quote_utc": checked,
+                    "main": m.get("main"),
+                    "source": "edge_comparison_live",
+                }
+            )
+    return items, gen_str
+
+
 def collect_antigravity_live_records(
     *,
     prod_data_dir: pathlib.Path = DEFAULT_PROD_DATA_DIR,
@@ -2420,12 +2500,13 @@ def collect_antigravity_live_records(
     refresh_live_books: bool = True,
     now_iso: Optional[str] = None,
     winning_models_only: bool = True,
+    comparison_path: Optional[pathlib.Path] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
     """Collect Antigravity live forecasts & plays.
 
     When `winning_models_only=True` (default), runs ONLY historically validated winning models
-    (`ag_v8_ncaab` and `ag_v7_sharp_power`), retiring older losing versions from live play issuance
-    while preserving all prior graded records immutably on disk.
+    (`ncaab_v10`, `nba_v12`, `nhl_v11`, `nfl_v7`, `ncaaf_v7`), retiring older losing versions
+    from live play issuance while preserving all prior graded records immutably on disk.
     """
     now_str = now_iso or now_utc_iso()
     ex_ids = existing_ids or set()
@@ -2451,6 +2532,30 @@ def collect_antigravity_live_records(
             ad = {}
         gen_utc = ad.get("generated_utc") or now_str
         arena_items = list(ad.get("consensus_board") or [])
+
+    # Merge full live Polymarket US slate from `/var/lib/edge-comparison/latest.json`
+    # so all 5 winning models scan 100% of active Polymarket games & main/alt lines.
+    comp_p = comparison_path
+    if comp_p is None and prod_data_dir.resolve() == DEFAULT_PROD_DATA_DIR.resolve():
+        comp_p = DEFAULT_EDGE_COMPARISON_PATH
+    if comp_p is not None:
+        comp_items, comp_gen = _load_edge_comparison_arena_items(comp_p, parse_utc(now_str))
+        if comp_items:
+            merged_by_slug: Dict[str, Dict[str, Any]] = {}
+            for it in arena_items:
+                ms = str(it.get("market_slug") or "").strip()
+                if ms:
+                    merged_by_slug[ms] = it
+            for it in comp_items:
+                ms = str(it.get("market_slug") or "").strip()
+                if ms:
+                    merged_by_slug[ms] = it
+            arena_items = list(merged_by_slug.values())
+            if comp_gen:
+                gen_utc = comp_gen
+            meta["edge_comparison_markets"] = len(comp_items)
+
+    if arena_path.exists():
         for item in ([] if winning_models_only else arena_items):
             sp = str(item.get("sport") or "").upper()
             models = item.get("models") or {}
@@ -3511,15 +3616,29 @@ def _evaluate_steam_circuit_breaker(
             moves +4.5 -> +5.5 so `line - open_line = +1.0` -> `+3.0%` steam FOR home/NO).
       - Blocks (`allowed=False`) if `steam_for_us < min_steam_for_us`.
     """
-    key = f"{sport.upper()}|{event_slug}|{market_type.upper()}"
-    rec = ledger.get(key)
-    if rec is None:
-        ledger[key] = {
+    base_key = f"{sport.upper()}|{event_slug}|{market_type.upper()}"
+    line_key = (
+        f"{base_key}|L={round(float(line), 2)}"
+        if (line is not None and market_type.upper() in ("SPREAD", "TOTAL"))
+        else base_key
+    )
+    if base_key not in ledger:
+        ledger[base_key] = {
             "first_seen_utc": now_str,
             "open_p_mkt_no": round(float(p_mkt_no), 6),
             "open_line": (round(float(line), 2) if line is not None else None),
         }
-        rec = ledger[key]
+    if line_key not in ledger:
+        ledger[line_key] = {
+            "first_seen_utc": now_str,
+            "open_p_mkt_no": round(float(p_mkt_no), 6),
+            "open_line": (round(float(line), 2) if line is not None else None),
+        }
+        # First time seeing this exact line: fall back to base_key if base_key is older
+        rec = ledger[base_key]
+    else:
+        # Exact same contract line already tracked from earlier -> exact 0-approximation comparison!
+        rec = ledger[line_key]
 
     hrs_to_start: Optional[float] = None
     if now_dt is not None and start_dt is not None:
@@ -3530,18 +3649,30 @@ def _evaluate_steam_circuit_breaker(
     if open_p is None:
         return True, None, hrs_to_start
 
+    cross_line = False
     if market_type.upper() == "SPREAD" and line is not None and open_l is not None:
-        # Away spread `line` increases when home becomes a bigger favorite (NO strengthens).
-        move_no = 0.030 * (float(line) - float(open_l)) + (float(p_mkt_no) - float(open_p))
+        if abs(float(line) - float(open_l)) < 1e-6:
+            move_no = float(p_mkt_no) - float(open_p)
+        else:
+            cross_line = True
+            # Away spread `line` increases when home becomes a bigger favorite (NO strengthens).
+            # 1 pt near 50/50 on Polymarket basketball spreads is ~4.0c (discrete late-foul mass).
+            sp_slope = 0.040 if sport.upper() in ("NCAAB", "NBA") else 0.030
+            move_no = sp_slope * (float(line) - float(open_l)) + (float(p_mkt_no) - float(open_p))
     elif market_type.upper() == "TOTAL" and line is not None and open_l is not None:
-        # Total `line` increases when Over (YES) strengthens and Under (NO) weakens.
-        move_no = -0.022 * (float(line) - float(open_l)) + (float(p_mkt_no) - float(open_p))
+        if abs(float(line) - float(open_l)) < 1e-6:
+            move_no = float(p_mkt_no) - float(open_p)
+        else:
+            cross_line = True
+            # Total `line` increases when Over (YES) strengthens and Under (NO) weakens.
+            move_no = -0.025 * (float(line) - float(open_l)) + (float(p_mkt_no) - float(open_p))
     else:
         move_no = float(p_mkt_no) - float(open_p)
 
     steam_for_us = move_no if side.upper() == "NO" else -move_no
+    eff_min = (min_steam_for_us - 0.005) if cross_line else min_steam_for_us
     if hrs_to_start is not None and 0.0 < hrs_to_start <= late_window_hours:
-        if steam_for_us < min_steam_for_us:
+        if steam_for_us < eff_min:
             return False, round(steam_for_us, 6), round(hrs_to_start, 3)
     return True, round(steam_for_us, 6), (round(hrs_to_start, 3) if hrs_to_start is not None else None)
 

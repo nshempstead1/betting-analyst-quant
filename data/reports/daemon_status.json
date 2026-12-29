@@ -1,6 +1,6 @@
 {
   "status": "IDLE_WAITING",
-  "last_heartbeat_utc": "2026-12-29T21:29:11Z",
+  "last_heartbeat_utc": "2026-12-29T22:52:30Z",
   "active_jobs": [],
   "last_results": {
     "health_report": "C:\\Users\\NickHempstead\\Downloads\\betting-analyst-starter\\betting-analyst-starter\\data\\reports\\daily_health_2026-12-14.json",
@@ -30,27 +30,26 @@
     "snapshot": {
       "logged": {
         "NFL": 0,
-        "NBA": 0,
-        "NHL": 4,
-        "NCAAB": 7,
-        "NFL_PROPS": 0
+        "NBA": 2,
+        "NHL": 0,
+        "NCAAB": 9,
+        "NFL_PROPS": 4
       },
       "errors": [],
-      "book_edge_plays": 66,
+      "book_edge_plays": 163,
       "model_arena_added": {
         "ensemble_3llm": 0,
         "claude": 0,
         "openai": 0,
         "gemini": 0,
-        "incumbent": 145
+        "incumbent": 154
       },
-      "model_arena_consensus": 309
+      "model_arena_consensus": 420
     }
   },
   "last_morning_grade_date": "2026-12-29",
   "last_clv_epoch": 1798520441.338851,
   "completed_snap_slots": [
-    "2026-12-16_manual",
     "2026-12-18_manual",
     "2026-12-19_manual",
     "2026-12-20_manual",
@@ -61,6 +60,7 @@
     "2026-12-25_manual",
     "2026-12-26_manual",
     "2026-12-27_manual",
-    "2026-12-28_manual"
+    "2026-12-28_manual",
+    "2026-12-29_manual"
   ]
 }

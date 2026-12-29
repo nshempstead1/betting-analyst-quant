@@ -580,11 +580,31 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                 },
             ]
 
-            plays, fcs, meta = _collect_antigravity_v7_sharp_power(
+            # 4h before kickoff (>90m): NFL forecasts recorded, plays deferred until post-inactives (<=90m)
+            early_plays, early_fcs, early_meta = _collect_antigravity_v7_sharp_power(
                 prod_data_dir=prod,
                 arena_items=arena_items,
                 gen_utc=now_str,
                 now_str=now_str,
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(len(early_plays), 0)
+            self.assertGreaterEqual(len(early_fcs), 1)
+            self.assertGreaterEqual(early_meta["v7_window_deferred"], 3)
+
+            # 1h before kickoff (<=90m): NFL plays issue normally (refresh pinnacle timestamp to 5m ago)
+            late_now = "2026-12-28T19:00:00Z"
+            nfl_pin["fetched_utc"] = "2026-12-28T18:55:00Z"
+            (cdir / "pinnacle_direct_nfl.json").write_text(json.dumps(nfl_pin), encoding="utf-8")
+            for it in arena_items:
+                it["live_quote_utc"] = late_now
+            plays, fcs, meta = _collect_antigravity_v7_sharp_power(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc=late_now,
+                now_str=late_now,
                 existing_ids=set(),
                 book_cache={},
                 refresh_live_books=False,

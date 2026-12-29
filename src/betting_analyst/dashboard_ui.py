@@ -526,7 +526,7 @@ const MODELS = {
   NBA:   { ver: 'nba_v12',   label: '≤6h · Live ESPN injuries · S/ML & Totals',   bt: '6h: S/ML +9.7% · Tot +7.1% DK' },
   NHL:   { ver: 'nhl_v11',   label: '≤6h · Confirmed goalies · Moneyline only',   bt: '6h: ML +15.5% DK / +14.1% PM' },
   NCAAB: { ver: 'ncaab_v9',  label: '≤6h · KenPom PIT · 12-yr box · steam guard', bt: '6h: +2.6% DK / +3.1% PM' },
-  NFL:   { ver: 'nfl_v7',    label: '≤6h · Pinnacle Sharp Power devig',           bt: '5m close +9.3% (Kalshi/US)' },
+  NFL:   { ver: 'nfl_v7',    label: '≤90m · Post-inactives Pinnacle Sharp Power', bt: '5m close +9.3% (Kalshi/US)' },
   NCAAF: { ver: 'ncaaf_v7',  label: '≤6h · Pinnacle Sharp Power devig',           bt: '6h +3.6% · 60m +6.9%' },
 };
 const ACTIVE_VERSIONS = new Set(Object.values(MODELS).map(m => m.ver));
@@ -650,7 +650,7 @@ function playStatus(p) {
 function isSettledStatus(st) {
   return ['WON', 'LOST', 'PUSH', 'VOID'].includes(st);
 }
-const PLAY_WINDOW_MS = 6 * 3600 * 1000;
+const PLAY_WINDOW_MS_BY_SPORT = { NBA: 6 * 3600000, NHL: 6 * 3600000, NCAAB: 6 * 3600000, NCAAF: 6 * 3600000, NFL: 1.5 * 3600000 };
 function getActivePlays(upcomingOnly = false) {
   const all = (state.paper?.plays || []).filter(p => ACTIVE_VERSIONS.has(p.model_version));
   if (!upcomingOnly) return all;
@@ -659,7 +659,8 @@ function getActivePlays(upcomingOnly = false) {
     const res = playStatus(p);
     if (isSettledStatus(res) || res === 'WITHDRAWN') return false;
     const st = Date.parse(p.scheduled_start_utc || '');
-    return Number.isFinite(st) && st > nowMs && (st - nowMs) <= PLAY_WINDOW_MS;
+    const maxWin = PLAY_WINDOW_MS_BY_SPORT[String(p.sport || '').toUpperCase()] ?? (6 * 3600000);
+    return Number.isFinite(st) && st > nowMs && (st - nowMs) <= maxWin;
   });
 }
 
@@ -787,7 +788,7 @@ function renderPlays() {
   const up = getActivePlays(true);
   const sub = document.getElementById('plays-sub');
   const gen = state.paper?.generated_utc ? `Updated ${fmtAge(state.paper.generated_utc)}` : 'Live scan';
-  sub.textContent = `≤6h pregame window · steam-guarded · ${up.length} qualifying ${up.length === 1 ? 'play' : 'plays'} · ${gen}`;
+  sub.textContent = `≤6h pregame (NFL ≤90m) · steam-guarded · ${up.length} qualifying ${up.length === 1 ? 'play' : 'plays'} · ${gen}`;
 
   // Day pills
   const dayCounts = {};

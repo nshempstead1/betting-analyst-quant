@@ -2046,7 +2046,7 @@ _MAX_ISSUE_HOURS_BY_SPORT: Dict[str, float] = {
     "NBA": 6.0,
     "NHL": 6.0,
     "NCAAF": 6.0,
-    "NFL": 6.0,
+    "NFL": 1.5,
 }
 
 

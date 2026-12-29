@@ -523,11 +523,11 @@ DASHBOARD_HTML = r"""<!doctype html>
 
 <script>
 const MODELS = {
-  NBA:   { ver: 'nba_v12',   label: 'Live ESPN injuries · Spread, ML & Totals',  bt: 'S/ML +8.9%/+6.3% · Tot +6.8%/+4.9%' },
-  NHL:   { ver: 'nhl_v11',   label: 'Confirmed goalies · xG · Moneyline only',   bt: 'ML +9.9% 24h / +10.3% 60m DK' },
-  NCAAB: { ver: 'ncaab_v9',  label: 'KenPom PIT · 12-yr box · steam guard',      bt: '+9.3% / +6.6% DK (+5.4% PIN)' },
-  NFL:   { ver: 'nfl_v7',    label: 'Pinnacle Sharp Power devig',                bt: 'Sharp power validated' },
-  NCAAF: { ver: 'ncaaf_v7',  label: 'Pinnacle Sharp Power devig',                bt: 'Sharp power validated' },
+  NBA:   { ver: 'nba_v12',   label: '≤6h · Live ESPN injuries · S/ML & Totals',   bt: '6h: S/ML +9.7% · Tot +7.1% DK' },
+  NHL:   { ver: 'nhl_v11',   label: '≤6h · Confirmed goalies · Moneyline only',   bt: '6h: ML +15.5% DK / +14.1% PM' },
+  NCAAB: { ver: 'ncaab_v9',  label: '≤6h · KenPom PIT · 12-yr box · steam guard', bt: '6h: +2.6% DK / +3.1% PM' },
+  NFL:   { ver: 'nfl_v7',    label: '≤6h · Pinnacle Sharp Power devig',           bt: '5m close +9.3% (Kalshi/US)' },
+  NCAAF: { ver: 'ncaaf_v7',  label: '≤6h · Pinnacle Sharp Power devig',           bt: '6h +3.6% · 60m +6.9%' },
 };
 const ACTIVE_VERSIONS = new Set(Object.values(MODELS).map(m => m.ver));
 const SPORT_ORDER = ['NBA', 'NHL', 'NCAAB', 'NFL', 'NCAAF'];
@@ -786,7 +786,7 @@ function renderPlays() {
   const up = getActivePlays(true);
   const sub = document.getElementById('plays-sub');
   const gen = state.paper?.generated_utc ? `Updated ${fmtAge(state.paper.generated_utc)}` : 'Live scan';
-  sub.textContent = `One historically validated model per sport · ${up.length} qualifying upcoming ${up.length === 1 ? 'play' : 'plays'} · ${gen}`;
+  sub.textContent = `≤6h pregame window · steam-guarded · ${up.length} qualifying ${up.length === 1 ? 'play' : 'plays'} · ${gen}`;
 
   // Day pills
   const dayCounts = {};
@@ -834,7 +834,7 @@ function renderPlays() {
   }
   if (!rows.length) {
     const scope = state.playSport !== 'ALL' ? `${state.playSport} (${MODELS[state.playSport].ver})` : 'any active model';
-    board.innerHTML = `<div class="empty-state"><strong>No qualifying plays for ${esc(scope)}</strong>All five models are scanning live — plays appear automatically when net edge after Polymarket taker fees clears the model threshold and passes the steam guard.</div>`;
+    board.innerHTML = `<div class="empty-state"><strong>No qualifying plays inside the 6-hour window for ${esc(scope)}</strong>Plays unlock automatically within 6 hours of start once books are liquid, injuries/goalies update, and steam checks pass. Open the Games tab to preview the full upcoming schedule.</div>`;
     return;
   }
 

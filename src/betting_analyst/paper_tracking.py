@@ -2037,6 +2037,31 @@ _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 _ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v9", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"})
 
+# Unified official play issuance window (hours before scheduled start):
+# Owner-approved <=6h pregame window across all 5 sports (liquid books, confirmed NHL goalies,
+# shootaround NBA injuries, and full 24h->6h steam-guard coverage). Forecasts and opening
+# quotes are still recorded >6h out so the steam circuit breaker tracks full line movement.
+_MAX_ISSUE_HOURS_BY_SPORT: Dict[str, float] = {
+    "NCAAB": 6.0,
+    "NBA": 6.0,
+    "NHL": 6.0,
+    "NCAAF": 6.0,
+    "NFL": 6.0,
+}
+
+
+def _within_issue_window(
+    sport: str,
+    now_dt: Optional[datetime],
+    start_dt: Optional[datetime],
+) -> bool:
+    """Return True iff `0 < (start_dt - now_dt) <= max_hours` for the sport."""
+    if now_dt is None or start_dt is None:
+        return False
+    hrs = (start_dt - now_dt).total_seconds() / 3600.0
+    max_hrs = _MAX_ISSUE_HOURS_BY_SPORT.get(str(sport or "").upper(), 6.0)
+    return 0.0 < hrs <= max_hrs
+
 
 def classify_qualification_tier(provider: Optional[str], model_version: Optional[str]) -> str:
     """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
@@ -3100,6 +3125,7 @@ def _collect_antigravity_v7_sharp_power(
         "v7_forecasts": 0,
         "v7_matched_markets": 0,
         "v7_issued_candidates": 0,
+        "v7_window_deferred": 0,
         "v7_sports": [],
         "v7_stale_sports_skipped": [],
     }
@@ -3278,6 +3304,10 @@ def _collect_antigravity_v7_sharp_power(
                         p_no = 1.0 - p_ov
 
                 if p_yes is None or p_no is None:
+                    continue
+
+                if not _within_issue_window(sp, now_dt, m_start_dt):
+                    v7_meta["v7_window_deferred"] += 1
                     continue
 
                 for side, prob in (("YES", p_yes), ("NO", p_no)):
@@ -3553,6 +3583,7 @@ def _collect_antigravity_v8_ncaab(
         "v8_matched_markets": 0,
         "v8_issued_candidates": 0,
         "v8_steam_blocked": 0,
+        "v8_window_deferred": 0,
         "v8_cache_status": "ok",
     }
     cache_path = prod_data_dir / "cache" / "ag_v8_ncaab_predictions.json"
@@ -3719,6 +3750,18 @@ def _collect_antigravity_v8_ncaab(
                 p_yes = 1.0 - p_no
 
             if p_yes is None or p_no is None:
+                continue
+
+            start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
+            if p_mkt_home is not None:
+                # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
+                _evaluate_steam_circuit_breaker(
+                    ledger=open_ledger, sport="NCAAB", event_slug=ev_slug, market_type=mtype,
+                    side="NO", p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
+                    start_dt=start_dt_m, min_steam_for_us=0.0, late_window_hours=6.0,
+                )
+            if not _within_issue_window("NCAAB", now_dt, start_dt_m):
+                v8_meta["v8_window_deferred"] += 1
                 continue
 
             for side, prob in (("YES", p_yes), ("NO", p_no)):
@@ -3981,6 +4024,7 @@ def _collect_antigravity_v8_nba(
         "v8_nba_matched_markets": 0,
         "v8_nba_issued_candidates": 0,
         "v8_nba_steam_blocked": 0,
+        "v8_nba_window_deferred": 0,
         "v8_nba_cache_status": "missing",
     }
     cache_path = prod_data_dir / "cache" / "nba_v8_predictions.json"
@@ -4142,14 +4186,23 @@ def _collect_antigravity_v8_nba(
                 continue
 
             start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
-            hrs_to_tip = ((start_dt_m - now_dt).total_seconds() / 3600.0) if (start_dt_m is not None and now_dt is not None) else None
-            is_late_win = bool(hrs_to_tip is not None and 0.0 < hrs_to_tip <= 6.0)
+            if p_mkt_home is not None:
+                # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
+                _evaluate_steam_circuit_breaker(
+                    ledger=open_ledger, sport="NBA", event_slug=ev_slug, market_type=mtype,
+                    side="NO", p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
+                    start_dt=start_dt_m, min_steam_for_us=0.0, late_window_hours=6.0,
+                )
+            if not _within_issue_window("NBA", now_dt, start_dt_m):
+                meta["v8_nba_window_deferred"] += 1
+                continue
+
             if mtype == "TOTAL":
                 req_min_edge = 0.035
                 px_lo, px_hi = 0.25, 0.75
-                min_stm = 0.0
+                min_stm = -0.005
             else:
-                req_min_edge = 0.02 if is_late_win else 0.03
+                req_min_edge = 0.02
                 px_lo, px_hi = 0.20, 0.80
                 min_stm = -0.015
 
@@ -4302,6 +4355,7 @@ def _collect_antigravity_v8_nhl(
         "v8_nhl_matched_markets": 0,
         "v8_nhl_issued_candidates": 0,
         "v8_nhl_steam_blocked": 0,
+        "v8_nhl_window_deferred": 0,
         "v8_nhl_cache_status": "missing",
     }
     cache_path = prod_data_dir / "cache" / "nhl_v8_predictions.json"
@@ -4439,6 +4493,16 @@ def _collect_antigravity_v8_nhl(
             # ML ONLY (pucklines ±1.5 lost money across all horizons; ML shr=0.50 won both 2025 & 2026
             # at 24h DK +9.87% / PIN +11.64%, 6h DK +4.83%, 60m DK +10.25%, 5m PIN +1.91%).
             if mtype != "ML":
+                continue
+
+            # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
+            _evaluate_steam_circuit_breaker(
+                ledger=open_ledger, sport="NHL", event_slug=ev_slug, market_type=mtype,
+                side="NO", p_mkt_no=p_mkt_no, line=line, now_str=now_str, now_dt=now_dt,
+                start_dt=start_dt_m, min_steam_for_us=0.0, late_window_hours=6.0,
+            )
+            if not _within_issue_window("NHL", now_dt, start_dt_m):
+                meta["v8_nhl_window_deferred"] += 1
                 continue
 
             shr_w = 0.50

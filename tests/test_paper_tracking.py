@@ -504,7 +504,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             cdir = prod / "cache"
             cdir.mkdir(parents=True)
             now_str = "2026-12-28T16:00:00Z"
-            start_str = "2026-12-28T23:00:00Z"
+            start_str = "2026-12-28T20:00:00Z"
 
             # Fresh NFL Pinnacle cache with ML (-150/+135), Spread (home -3.5, home -6.5), and Total 45.5 (Over -120/Under +105)
             nfl_pin = {
@@ -627,7 +627,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             prod = pathlib.Path(td)
             cdir = prod / "cache"
             cdir.mkdir(parents=True)
-            now_str = "2026-12-28T16:00:00Z"
+            now_str = "2026-12-28T21:00:00Z"
             start_str = "2026-12-29T01:00:00Z"
 
             # Fresh V9 prediction cache: Home (Duke) favored by +12.0 pts, ML 0.85, sigma 11.5
@@ -685,6 +685,21 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                 },
             ]
 
+            # >6h out (9h before tip): forecasts & opening quotes recorded, plays deferred
+            early_plays, early_fcs, early_meta = _collect_antigravity_v8_ncaab(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc="2026-12-28T16:00:00Z",
+                now_str="2026-12-28T16:00:00Z",
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(len(early_plays), 0)
+            self.assertEqual(len(early_fcs), 1)
+            self.assertGreaterEqual(early_meta["v8_window_deferred"], 2)
+
+            # Inside <=6h (4h before tip): qualifying plays issue normally
             plays, fcs, meta = _collect_antigravity_v8_ncaab(
                 prod_data_dir=prod,
                 arena_items=arena_items,
@@ -729,7 +744,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             prod = pathlib.Path(td)
             cdir = prod / "cache"
             cdir.mkdir(parents=True)
-            now_str = "2026-12-28T16:00:00Z"
+            now_str = "2026-12-28T21:00:00Z"
             start_str = "2026-12-29T01:00:00Z"
 
             (cdir / "nba_v8_predictions.json").write_text(
@@ -737,7 +752,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                     {
                         "model_version": "nba_v8",
                         "model_sha256": "nba8sha",
-                        "generated_utc": now_str,
+                        "generated_utc": "2026-12-28T16:00:00Z",
                         "config": {"data_cutoff_date": "2026-12-27"},
                         "games": [
                             {
@@ -766,7 +781,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                     {
                         "model_version": "nhl_v8",
                         "model_sha256": "nhl8sha",
-                        "generated_utc": now_str,
+                        "generated_utc": "2026-12-28T16:00:00Z",
                         "config": {"data_cutoff_date": "2026-12-27"},
                         "games": [
                             {
@@ -790,7 +805,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
 
             arena_items = [
-                # NBA ML + Spread + Total (all 3 qualify under nba_v12!)
+                # NBA ML + Spread + Total (all 3 qualify under nba_v12 inside <=6h!)
                 {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
                  "market_slug": "aec-nba-cle-bos-2026-12-28", "market_type": "ML", "line": None, "matchup": "CLE @ BOS",
                  "side": "NO", "price_paid": 0.56, "maker_bid_price": 0.55, "live_quote_utc": now_str},
@@ -800,7 +815,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                 {"sport": "NBA", "event_slug": "nba-cle-bos-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
                  "market_slug": "atc-nba-cle-bos-225pt5", "market_type": "TOTAL", "line": 225.5, "matchup": "CLE @ BOS",
                  "side": "YES", "price_paid": 0.48, "maker_bid_price": 0.47, "live_quote_utc": now_str},
-                # NHL ML + Puckline -1.5 (qualify) + Total (MUST be excluded)
+                # NHL ML (qualifies inside <=6h) + Puckline & Total (excluded)
                 {"sport": "NHL", "event_slug": "nhl-tb-car-2026-12-28", "event_date": "2026-12-28", "start_time": start_str,
                  "market_slug": "aec-nhl-tb-car-2026-12-28", "market_type": "ML", "line": None, "matchup": "TB @ CAR",
                  "side": "NO", "price_paid": 0.54, "maker_bid_price": 0.53, "live_quote_utc": now_str},
@@ -812,6 +827,24 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                  "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44, "live_quote_utc": now_str},
             ]
 
+            # >6h out (9h before start): plays deferred, forecasts & opening quotes still recorded
+            nba_e_plays, nba_e_fcs, nba_e_meta = _collect_antigravity_v8_nba(
+                prod_data_dir=prod, arena_items=arena_items, gen_utc="2026-12-28T16:00:00Z", now_str="2026-12-28T16:00:00Z",
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(len(nba_e_plays), 0)
+            self.assertEqual(len(nba_e_fcs), 1)
+            self.assertEqual(nba_e_meta["v8_nba_window_deferred"], 3)
+
+            nhl_e_plays, nhl_e_fcs, nhl_e_meta = _collect_antigravity_v8_nhl(
+                prod_data_dir=prod, arena_items=arena_items, gen_utc="2026-12-28T16:00:00Z", now_str="2026-12-28T16:00:00Z",
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(len(nhl_e_plays), 0)
+            self.assertEqual(len(nhl_e_fcs), 1)
+            self.assertEqual(nhl_e_meta["v8_nhl_window_deferred"], 1)
+
+            # Inside <=6h (4h before start): qualifying plays issue normally
             nba_plays, nba_fcs, nba_meta = _collect_antigravity_v8_nba(
                 prod_data_dir=prod, arena_items=arena_items, gen_utc=now_str, now_str=now_str,
                 existing_ids=set(), book_cache={}, refresh_live_books=False,

@@ -644,13 +644,19 @@ function toggleSlip(open) {
 }
 
 /* ---------- DATA LOADING ---------- */
+function playStatus(p) {
+  return String(p.current_status || p.settlement_result || p.result || 'OPEN').toUpperCase();
+}
+function isSettledStatus(st) {
+  return ['WON', 'LOST', 'PUSH', 'VOID'].includes(st);
+}
 function getActivePlays(upcomingOnly = false) {
   const all = (state.paper?.plays || []).filter(p => ACTIVE_VERSIONS.has(p.model_version));
   if (!upcomingOnly) return all;
   const nowMs = Date.now();
   return all.filter(p => {
-    const res = String(p.settlement_result || p.result || '').toUpperCase();
-    if (['WON', 'LOST', 'PUSH', 'VOID'].includes(res)) return false;
+    const res = playStatus(p);
+    if (isSettledStatus(res) || res === 'WITHDRAWN') return false;
     const st = Date.parse(p.scheduled_start_utc || '');
     return !Number.isFinite(st) || st > nowMs;
   });
@@ -1081,7 +1087,7 @@ function setRecStatus(st) {
 function summarizePlays(plays) {
   let w = 0, l = 0, push = 0, open = 0, unitsStaked = 0, unitsPnl = 0, clvSum = 0, clvN = 0;
   plays.forEach(p => {
-    const res = String(p.settlement_result || p.result || '').toUpperCase();
+    const res = playStatus(p);
     if (res === 'WON') w++;
     else if (res === 'LOST') l++;
     else if (res === 'PUSH' || res === 'VOID') push++;
@@ -1155,8 +1161,8 @@ function renderRecords() {
 
   const rows = scoped.filter(p => {
     if (state.recSport !== 'ALL' && p.sport !== state.recSport) return false;
-    const res = String(p.settlement_result || p.result || '').toUpperCase();
-    const isSettled = ['WON', 'LOST', 'PUSH', 'VOID'].includes(res);
+    const res = playStatus(p);
+    const isSettled = isSettledStatus(res);
     if (state.recStatus === 'OPEN' && isSettled) return false;
     if (state.recStatus === 'SETTLED' && !isSettled) return false;
     return true;
@@ -1168,9 +1174,10 @@ function renderRecords() {
     return;
   }
   body.innerHTML = rows.slice(0, 200).map(p => {
-    const res = String(p.settlement_result || p.result || 'OPEN').toUpperCase();
+    const res = playStatus(p);
+    const isSettled = isSettledStatus(res);
     const bCls = res === 'WON' ? 'b-win' : res === 'LOST' ? 'b-loss' : res === 'OPEN' ? 'b-open' : 'b-push';
-    const upnl = p.units_pnl != null ? Number(p.units_pnl) : null;
+    const upnl = (isSettled && p.units_pnl != null) ? Number(p.units_pnl) : null;
     const uStr = upnl == null ? '—' : `${upnl >= 0 ? '+' : ''}${upnl.toFixed(2)}u`;
     const clv = p.clv_cents != null ? `${Number(p.clv_cents) >= 0 ? '+' : ''}${Number(p.clv_cents).toFixed(1)}¢` : '—';
     return `<tr>

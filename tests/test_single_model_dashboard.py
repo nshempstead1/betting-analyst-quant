@@ -35,10 +35,10 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v18", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v19", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
-    def test_inline_javascript_parses_cleanly(self) -> None:
+    def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
         scripts = re.findall(r"<script>([\s\S]*?)</script>", DASHBOARD_HTML)
         self.assertEqual(len(scripts), 1)
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as tf:
@@ -47,6 +47,34 @@ class TestSingleModelDashboard(unittest.TestCase):
         try:
             proc = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
+            # Execute playStatus / getActivePlays / summarizePlays against backend current_status schema
+            harness = (
+                "const vm = require('vm');\n"
+                "const fs = require('fs');\n"
+                "const code = fs.readFileSync(process.argv[1], 'utf8').replace(/\\/\\* ---------- BOOT ---------- \\*\\/[\\s\\S]*$/, '');\n"
+                "const ctx = { window: {}, document: {}, navigator: {}, setInterval: () => 0, Date, Number, String, Set, Object, Array, Math, Intl, console };\n"
+                "vm.createContext(ctx);\n"
+                "vm.runInContext(code, ctx);\n"
+                "const out = vm.runInContext(`(() => {\n"
+                "  const future = new Date(Date.now() + 86400000).toISOString();\n"
+                "  const past = new Date(Date.now() - 86400000).toISOString();\n"
+                "  state.paper = { plays: [\n"
+                "    { model_version: 'nba_v12', sport: 'NBA', current_status: 'WON', units_pnl: 0.8961, clv_cents: 1.5, scheduled_start_utc: past },\n"
+                "    { model_version: 'nba_v12', sport: 'NBA', current_status: 'LOST', units_pnl: -1.0, clv_cents: 2.05, scheduled_start_utc: past },\n"
+                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'WITHDRAWN', units_pnl: 0.0, scheduled_start_utc: future },\n"
+                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: future },\n"
+                "  ] };\n"
+                "  const up = getActivePlays(true);\n"
+                "  const all = getActivePlays(false);\n"
+                "  const sum = summarizePlays(all);\n"
+                "  return JSON.stringify({ upLen: up.length, allLen: all.length, w: sum.w, l: sum.l, open: sum.open, pnl: Number(sum.unitsPnl.toFixed(4)) });\n"
+                "})()`, ctx);\n"
+                "console.log(out);\n"
+            )
+            run = subprocess.run(["node", "-e", harness, js_path], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            res = json.loads(run.stdout.strip())
+            self.assertEqual(res, {"upLen": 1, "allLen": 4, "w": 1, "l": 1, "open": 2, "pnl": -0.1039})
         finally:
             pathlib.Path(js_path).unlink(missing_ok=True)
 

@@ -955,7 +955,7 @@ function renderGameLineHtml(g, m, detail) {
     <span class="gm-mkt">${detail && !isTot ? esc(team) + ' ' : ''}${esc(lineLbl)}${m.main === 'inferred' ? '*' : ''}</span>
     <span class="gm-ask">${fmtCents(ask)}</span>
     <span class="gm-mod">${fmtPct(p)}</span>
-    <span class="gm-edge ${edgeCls}">${edge == null ? '—' : (edge > 0 ? '+' : '') + edge.toFixed(1) + 'pp'}</span>
+    <span class="gm-edge ${edgeCls}">${edge == null ? '—' : (edge > 0 ? '+' : '') + edge.toFixed(1) + '%'}</span>
     <span><button class="bet-btn ghost" style="height:30px;padding:0 11px;font-size:12.5px;" onclick="openSlipFromEncoded('${payload}')">Bet</button></span>
   </div>`;
 }
@@ -1387,7 +1387,7 @@ function renderSlip() {
     <div class="slip-metrics">
       <div class="sm-box"><div class="sm-lbl">Model</div><div class="sm-val" style="color:var(--sky);">${fmtPct(s.probability)}</div></div>
       <div class="sm-box"><div class="sm-lbl">Live ask</div><div class="sm-val">${fmtCents(liveAsk)}</div></div>
-      <div class="sm-box"><div class="sm-lbl">Net edge</div><div class="sm-val ${liveNetEdge > 0 ? 'pos' : liveNetEdge < 0 ? 'neg' : ''}">${liveNetEdge == null ? '—' : (liveNetEdge > 0 ? '+' : '') + liveNetEdge.toFixed(1) + 'pp'}</div></div>
+      <div class="sm-box"><div class="sm-lbl">Net edge</div><div class="sm-val ${liveNetEdge > 0 ? 'pos' : liveNetEdge < 0 ? 'neg' : ''}">${liveNetEdge == null ? '—' : (liveNetEdge > 0 ? '+' : '') + liveNetEdge.toFixed(1) + '%'}</div></div>
     </div>
     ${bookHtml}
     <div class="seg" style="width:100%;">

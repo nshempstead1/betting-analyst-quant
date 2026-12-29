@@ -22,20 +22,20 @@ class TestSingleModelDashboard(unittest.TestCase):
         self.assertEqual(
             ACTIVE_WINNING_MODEL_BY_SPORT,
             {
-                "NCAAB": "ncaab_v9",
+                "NCAAB": "ncaab_v10",
                 "NBA": "nba_v12",
                 "NHL": "nhl_v11",
                 "NFL": "nfl_v7",
                 "NCAAF": "ncaaf_v7",
             },
         )
-        for mv in ("nba_v12", "nhl_v11", "ncaab_v9", "nfl_v7", "ncaaf_v7"):
+        for mv in ("nba_v12", "nhl_v11", "ncaab_v10", "nfl_v7", "ncaaf_v7"):
             self.assertIn(mv, DASHBOARD_HTML)
         for legacy in ("Codex", "Claude", "Combined", "Market Maker", "Model Arena", "Pinnacle Edge"):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v22", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v23", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:

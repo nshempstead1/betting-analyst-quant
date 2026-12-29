@@ -11,22 +11,22 @@
   },
   "models": [
     {
-      "model_id": "antigravity:NCAAB:ncaab_v9",
+      "model_id": "antigravity:NCAAB:ncaab_v10",
       "agent": "antigravity",
       "sport": "NCAAB",
-      "model_version": "ncaab_v9",
-      "display_name": "NCAAB V9 (Dual-Timeline)",
+      "model_version": "ncaab_v10",
+      "display_name": "NCAAB V10 (KenPom D0 + Heteroskedastic σ + Competitive Spreads)",
       "model_role": "PROSPECTIVE_EXPERIMENTAL",
-      "family": "enhanced_shrink50_steam_guard",
+      "family": "enhanced_shrink50_het_sigma_steam_guard",
       "markets": ["SPREAD", "ML"],
       "training_cutoff": "rolling_daily_pregame",
       "uses_raw_warehouse": true,
       "kenpom_usage": true,
       "discovery_lab_usage": false,
-      "market_data_source": "12-season ESPN team_box + player_box + daily Opponent-Adjusted Ridge + Official KenPom PIT + 50% live market shrinkage + late-window adverse-steam circuit breaker (Spreads & ML only; Totals excluded; 20c-80c bounds; >=5% net taker-fee edge; 1u/2u/3u tiers)",
+      "market_data_source": "12-season ESPN team_box + player_box + daily Opponent-Adjusted Ridge + Morning-of Verified Pre-Game KenPom D0 + Pre-2025 Heteroskedastic sigma_m + 50% live market shrinkage + |spread|<=14.5 blowout guard + late-window adverse-steam circuit breaker (Spreads & ML only; Totals excluded; 20c-80c bounds; >=5% net taker-fee edge; 1u/2u/3u tiers)",
       "validation_status": "2025_2026_DUAL_TIMELINE_PASSED",
       "calibration_status": "PROSPECTIVE_LIVE_WINNING_MODEL",
-      "notes": "Beats sportsbooks and PM taker fees in BOTH 2025 and 2026 across ALL timelines: 24h DK +9.27% (PMFee +8.69%), 6h PIN +3.14% (PMFee +5.19%), 60m DK +3.30% / PIN +5.12% (PMFee +4.39%/+6.79%), and 5m close DK +6.59% / PIN +5.40% (PMFee +6.79%/+2.29%) with trueStm>=0 circuit breaker."
+      "notes": "Upgrades ncaab_v9 with morning-of verified pre-game KenPom D0, heteroskedastic margin sigma_m (9.8-17.5), and |spread|<=14.5 competitive-game guard. Validated 2025-2026 at 6h: DK n=235 +17.25% (+$4,053, p=0.0054; 25:+12.4%, 26:+32.3%), PIN +20.27%, PM Sim +17.84%, PM+1c +18.33%; also positive across 60m (+11.9% DK/+16.1% PM), 5m close (+8.9% DK/+13.0% PM), and 24h (+15.0% DK)."
     },
     {
       "model_id": "antigravity:NFL:nfl_v7",

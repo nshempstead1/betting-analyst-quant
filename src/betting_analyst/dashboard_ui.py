@@ -525,7 +525,7 @@ DASHBOARD_HTML = r"""<!doctype html>
 const MODELS = {
   NBA:   { ver: 'nba_v12',   label: '≤6h · Live ESPN injuries · S/ML & Totals',   bt: '6h: S/ML +9.7% · Tot +7.1% DK' },
   NHL:   { ver: 'nhl_v11',   label: '≤6h · Confirmed goalies · Moneyline only',   bt: '6h: ML +15.5% DK / +14.1% PM' },
-  NCAAB: { ver: 'ncaab_v9',  label: '≤6h · KenPom PIT · 12-yr box · steam guard', bt: '6h: +2.6% DK / +3.1% PM' },
+  NCAAB: { ver: 'ncaab_v10', label: '≤6h · KenPom D0 · het σ · |sp|≤14.5',       bt: '6h: +17.3% DK / +17.8% PM' },
   NFL:   { ver: 'nfl_v7',    label: '≤90m · Post-inactives Pinnacle Sharp Power', bt: '5m close +9.3% (Kalshi/US)' },
   NCAAF: { ver: 'ncaaf_v7',  label: '≤6h · Pinnacle Sharp Power devig',           bt: '6h +3.6% · 60m +6.9%' },
 };

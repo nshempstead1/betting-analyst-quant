@@ -633,9 +633,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
         )
 
         # Strictly 5 clean winning models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
-        for mv in ("ncaab_v9", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"):
+        for mv in ("ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"):
             self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
-        for old_mv in ("ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
+        for old_mv in ("ncaab_v9", "ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
             self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
 
         # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
@@ -650,14 +650,14 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             now_str = "2026-12-28T21:00:00Z"
             start_str = "2026-12-29T01:00:00Z"
 
-            # Fresh V9 prediction cache: Home (Duke) favored by +12.0 pts, ML 0.85, sigma 11.5
+            # Fresh V10 prediction cache: Home (Duke) favored by +12.0 pts, ML 0.85, heteroskedastic sigma 11.5
             (cdir / "ag_v8_ncaab_predictions.json").write_text(
                 json.dumps(
                     {
-                        "model_version": "ncaab_v9",
+                        "model_version": "ncaab_v10",
                         "model_sha256": "deadbeef1234",
                         "generated_utc": "2026-12-28T13:15:00Z",
-                        "config": {"kenpom_snapshot_date": "2026-12-27", "data_cutoff_date": "2026-12-27"},
+                        "config": {"kenpom_snapshot_date": "2026-12-28", "data_cutoff_date": "2026-12-27"},
                         "games": [
                             {
                                 "game_id": "401900001",
@@ -693,6 +693,12 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                 },
                 {
                     "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
+                    "start_time": start_str, "market_slug": "asc-cbb-cornel-duke-pos-21pt5", "market_type": "SPREAD",
+                    "line": 21.5, "matchup": "Cornell @ Duke", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NCAAB", "event_slug": "cbb-cornel-duke-2026-12-28", "event_date": "2026-12-28",
                     "start_time": start_str, "market_slug": "atc-cbb-cornel-duke-145pt5", "market_type": "TOTAL",
                     "line": 145.5, "matchup": "Cornell @ Duke", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
                     "live_quote_utc": now_str,
@@ -719,7 +725,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             self.assertEqual(len(early_fcs), 1)
             self.assertGreaterEqual(early_meta["v8_window_deferred"], 2)
 
-            # Inside <=6h (4h before tip): qualifying plays issue normally
+            # Inside <=6h (4h before tip): qualifying plays issue normally; blowout |line|=21.5 rejected
             plays, fcs, meta = _collect_antigravity_v8_ncaab(
                 prod_data_dir=prod,
                 arena_items=arena_items,
@@ -731,11 +737,12 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(meta["v8_cache_status"], "ok")
             self.assertEqual(len(fcs), 1)
-            self.assertEqual(fcs[0]["model_version"], "ncaab_v9")
+            self.assertEqual(fcs[0]["model_version"], "ncaab_v10")
             slugs = {p["market_slug"] for p in plays}
             self.assertEqual(slugs, {"asc-cbb-cornel-duke-pos-4pt5", "aec-cbb-cornel-duke-2026-12-28"})
+            self.assertNotIn("asc-cbb-cornel-duke-pos-21pt5", slugs)
             for p in plays:
-                self.assertEqual(p["model_version"], "ncaab_v9")
+                self.assertEqual(p["model_version"], "ncaab_v10")
                 self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
                 self.assertGreaterEqual(p["edge"], 0.05)
                 self.assertIn(p["recommended_units"], (1.0, 2.0, 3.0))

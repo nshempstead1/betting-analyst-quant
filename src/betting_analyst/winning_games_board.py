@@ -28,7 +28,7 @@ from betting_analyst.paper_tracking import (
 )
 
 ACTIVE_WINNING_MODEL_BY_SPORT: Dict[str, str] = {
-    "NCAAB": "ncaab_v9",
+    "NCAAB": "ncaab_v10",
     "NBA": "nba_v12",
     "NHL": "nhl_v11",
     "NFL": "nfl_v7",

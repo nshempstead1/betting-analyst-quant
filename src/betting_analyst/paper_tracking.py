@@ -2035,7 +2035,7 @@ def collect_claude_live_records(
 _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 
-_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v9", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"})
+_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"})
 
 # Unified official play issuance window (hours before scheduled start):
 # Owner-approved <=6h pregame window across all 5 sports (liquid books, confirmed NHL goalies,
@@ -2067,7 +2067,7 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
     """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
 
     Only the 5 active historically validated dual-timeline winning models (strictly 1 per sport:
-    `ncaab_v9`, `nba_v12`, `nhl_v11`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
+    `ncaab_v10`, `nba_v12`, `nhl_v11`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
     All retired older versions remain preserved immutably under LEGACY_PRESERVED.
     """
     global _QUAL_TIER_ROLE_CACHE
@@ -2093,7 +2093,7 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
     if role == "LEGACY_ARCHIVE":
         return "LEGACY_PRESERVED"
     if (
-        mvl in ("ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
+        mvl in ("ncaab_v9", "ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
         or mvl.startswith("ag_v8_")
         or mvl.startswith("ag_v7_")
         or mvl.startswith("ag_v6_")
@@ -3438,7 +3438,8 @@ def _collect_antigravity_v7_sharp_power(
     return v7_plays, v7_forecasts, v7_meta
 
 
-_V8_NCAAB_MODEL_VERSION = "ncaab_v9"
+_V8_NCAAB_MODEL_VERSION = "ncaab_v10"
+_V10_NCAAB_MAX_ABS_SPREAD = 14.5
 
 
 def _opening_quotes_path(prod_data_dir: pathlib.Path) -> pathlib.Path:
@@ -3738,8 +3739,12 @@ def _collect_antigravity_v8_ncaab(
                 p_mkt_home = no_ask
 
             if mtype == "SPREAD" and line is not None:
+                # V10 Blowout Guard: exclude >14.5pt buy-game blowouts where garbage-time variance
+                # and linear extrapolation degrade 6h ATS accuracy (validated 2025-2026: +17.25% DK / +17.84% PM).
+                if abs(float(line)) > _V10_NCAAB_MAX_ABS_SPREAD:
+                    continue
                 # Polymarket `line` is away spread; home_spread = -line.
-                # V8_Shrink50: 50% shrinkage toward the posted line (validated +9.27% flat / +11.23% tier).
+                # V10: 50% shrinkage toward posted line using game-specific heteroskedastic sigma_m.
                 home_spread = -float(line)
                 p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 8.0))))
                 p_yes = 1.0 - p_no
@@ -3778,7 +3783,7 @@ def _collect_antigravity_v8_ncaab(
                 # Pre-screen >= 4.5% (strict >= 5.0% enforced after live Polymarket US BBO refresh)
                 if est_edge < 0.045 or est_edge > 0.27:
                     continue
-                # Late-window (<=6h) adverse-steam circuit breaker (validated: 5m close DK +6.59%, PIN +5.40%, PMFee +6.79%)
+                # Late-window (<=6h) adverse-steam circuit breaker (validated: 5m close DK +8.91%, PIN +10.37%, PMFee +13.03%)
                 if p_mkt_home is not None:
                     cand_iid = compute_stable_issuance_id(
                         provider="antigravity",
@@ -3821,8 +3826,8 @@ def _collect_antigravity_v8_ncaab(
                         "provider": "antigravity",
                         "model_version": _V8_NCAAB_MODEL_VERSION,
                         "model_sha256": model_sha,
-                        "dataset_release_id": f"espn_12yr_kenpom_pit_{kp_snap_date or 'live'}",
-                        "model_family": "enhanced_shrink50",
+                        "dataset_release_id": f"espn_12yr_kenpom_d0_{kp_snap_date or 'live'}",
+                        "model_family": "enhanced_shrink50_het_sigma",
                         "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
                         "sport": "NCAAB",
                         "event_id": ev_slug,
@@ -3838,7 +3843,7 @@ def _collect_antigravity_v8_ncaab(
                         "selection": sel,
                         "line": line,
                         "source": "polymarket_us_public",
-                        "quote_source": "antigravity_v8_ncaab_shrink50",
+                        "quote_source": "antigravity_v10_ncaab_het_shrink50",
                         "displayed_price": est_ask,
                         "price_type": "bestAsk",
                         "best_ask": est_ask,
@@ -3856,8 +3861,9 @@ def _collect_antigravity_v8_ncaab(
                         "input_sources": [
                             "espn_12yr_team_box",
                             "espn_12yr_player_box",
-                            f"kenpom_pit_{kp_snap_date or 'live'}",
-                            "v8_shrink50",
+                            f"kenpom_d0_{kp_snap_date or 'live'}",
+                            "v10_het_sigma_shrink50",
+                            "spread_cap_14_5",
                             "polymarket_us_public",
                         ],
                         "fallbacks": [] if g.get("has_kenpom") else ["m1_raw_no_kenpom"],

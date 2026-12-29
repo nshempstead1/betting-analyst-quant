@@ -2,7 +2,7 @@
 
 Replaces the legacy 3-model Codex / old Antigravity / Claude comparison payload
 served by `/api/comparison` so the Games tab displays strictly the 5 active
-historically validated models (`ncaab_v9`, `nba_v11`, `nhl_v11`, `nfl_v7`,
+historically validated models (`ncaab_v10`, `nba_v12`, `nhl_v11`, `nfl_v7`,
 `ncaaf_v7`) with exact shrunk probabilities matching `paper_tracking.py`.
 
 Read-only: never places orders or mutates production ledgers.
@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from betting_analyst.paper_tracking import (
     _V8_NBA_TEAM_TO_CODE,
     _V8_NHL_TEAM_TO_CODE,
+    _V10_NCAAB_MAX_ABS_SPREAD,
     _float_or_none,
     _norm_cdf,
     _v4_side_matches,
@@ -107,12 +108,15 @@ def _format_nhl_context(g: Dict[str, Any], is_late: bool) -> str:
 
 def _format_ncaab_context(g: Dict[str, Any]) -> str:
     m = _float_or_none(g.get("v8_margin"))
+    sig = _float_or_none(g.get("v8_sigma_m"))
     kp = bool(g.get("has_kenpom"))
     parts: List[str] = []
     if m is not None:
         parts.append(f"Proj home {m:+.1f}")
+    if sig is not None:
+        parts.append(f"σ={sig:.1f}")
     if kp:
-        parts.append("KenPom PIT")
+        parts.append("KenPom D0")
     return " · ".join(parts)
 
 
@@ -304,11 +308,14 @@ def build_winning_games_board(
                         else:
                             p_yes = p_yes_raw
                     elif mtype == "SPREAD" and line is not None and v8_margin is not None:
-                        home_spread = -float(line)
-                        raw_no = max(0.02, min(0.98, _norm_cdf((v8_margin + home_spread) / max(v8_sigma, min_sig))))
-                        p_yes_raw = 1.0 - raw_no
-                        p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma, min_sig))))
-                        p_yes = 1.0 - p_no
+                        if sport == "NCAAB" and abs(float(line)) > _V10_NCAAB_MAX_ABS_SPREAD:
+                            pass
+                        else:
+                            home_spread = -float(line)
+                            raw_no = max(0.02, min(0.98, _norm_cdf((v8_margin + home_spread) / max(v8_sigma, min_sig))))
+                            p_yes_raw = 1.0 - raw_no
+                            p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma, min_sig))))
+                            p_yes = 1.0 - p_no
                     elif sport == "NBA" and mtype == "TOTAL" and line is not None:
                         reg_tot = _float_or_none(matched.get("v12_reg_total"))
                         if reg_tot is not None:

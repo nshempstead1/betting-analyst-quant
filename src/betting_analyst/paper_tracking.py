@@ -2713,6 +2713,15 @@ _V4_TEAM_ALIAS = {
     "LA": "LAK", "SJ": "SJS", "TB": "TBL", "NJ": "NJD", "UTAH": "UTA", "WSH": "WAS",
     "GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "PHO": "PHX", "JAC": "JAX",
     "CONN": "UCONN", "UCONN": "UCONN",
+    "OKLA STATE": "OKLAHOMA STATE",
+    "LIU": "LONG ISLAND UNIVERSITY",
+    "FSU": "FLORIDA STATE",
+    "FDU": "FAIRLEIGH DICKINSON",
+    "UMASS": "MASSACHUSETTS",
+    "PENN": "PENNSYLVANIA",
+    "NEW ORLEANS": "LSU NEW ORLEANS",
+    "UNIVERSITY OF IOWA": "IOWA",
+    "IU INDY": "IU INDIANAPOLIS",
 }
 
 

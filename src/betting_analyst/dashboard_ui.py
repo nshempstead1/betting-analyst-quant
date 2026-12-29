@@ -650,6 +650,7 @@ function playStatus(p) {
 function isSettledStatus(st) {
   return ['WON', 'LOST', 'PUSH', 'VOID'].includes(st);
 }
+const PLAY_WINDOW_MS = 6 * 3600 * 1000;
 function getActivePlays(upcomingOnly = false) {
   const all = (state.paper?.plays || []).filter(p => ACTIVE_VERSIONS.has(p.model_version));
   if (!upcomingOnly) return all;
@@ -658,7 +659,7 @@ function getActivePlays(upcomingOnly = false) {
     const res = playStatus(p);
     if (isSettledStatus(res) || res === 'WITHDRAWN') return false;
     const st = Date.parse(p.scheduled_start_utc || '');
-    return !Number.isFinite(st) || st > nowMs;
+    return Number.isFinite(st) && st > nowMs && (st - nowMs) <= PLAY_WINDOW_MS;
   });
 }
 

@@ -35,7 +35,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v20", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v21", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
@@ -47,7 +47,7 @@ class TestSingleModelDashboard(unittest.TestCase):
         try:
             proc = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            # Execute playStatus / getActivePlays / summarizePlays against backend current_status schema
+            # Execute playStatus / getActivePlays / summarizePlays against backend current_status schema + 6h window
             harness = (
                 "const vm = require('vm');\n"
                 "const fs = require('fs');\n"
@@ -56,13 +56,15 @@ class TestSingleModelDashboard(unittest.TestCase):
                 "vm.createContext(ctx);\n"
                 "vm.runInContext(code, ctx);\n"
                 "const out = vm.runInContext(`(() => {\n"
-                "  const future = new Date(Date.now() + 86400000).toISOString();\n"
+                "  const in3h = new Date(Date.now() + 3 * 3600000).toISOString();\n"
+                "  const in12h = new Date(Date.now() + 12 * 3600000).toISOString();\n"
                 "  const past = new Date(Date.now() - 86400000).toISOString();\n"
                 "  state.paper = { plays: [\n"
                 "    { model_version: 'nba_v12', sport: 'NBA', current_status: 'WON', units_pnl: 0.8961, clv_cents: 1.5, scheduled_start_utc: past },\n"
                 "    { model_version: 'nba_v12', sport: 'NBA', current_status: 'LOST', units_pnl: -1.0, clv_cents: 2.05, scheduled_start_utc: past },\n"
-                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'WITHDRAWN', units_pnl: 0.0, scheduled_start_utc: future },\n"
-                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: future },\n"
+                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'WITHDRAWN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
+                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
+                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in12h },\n"
                 "  ] };\n"
                 "  const up = getActivePlays(true);\n"
                 "  const all = getActivePlays(false);\n"
@@ -74,7 +76,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             run = subprocess.run(["node", "-e", harness, js_path], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             res = json.loads(run.stdout.strip())
-            self.assertEqual(res, {"upLen": 1, "allLen": 4, "w": 1, "l": 1, "open": 2, "pnl": -0.1039})
+            self.assertEqual(res, {"upLen": 1, "allLen": 5, "w": 1, "l": 1, "open": 3, "pnl": -0.1039})
         finally:
             pathlib.Path(js_path).unlink(missing_ok=True)
 

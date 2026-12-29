@@ -18,7 +18,11 @@ from betting_analyst.paper_tracking import (
     _V8_NBA_TEAM_TO_CODE,
     _V8_NHL_TEAM_TO_CODE,
     _V10_NCAAB_MAX_ABS_SPREAD,
+    _V12_NBA_MAX_TOTAL_TAIL,
+    _V12_NBA_PIN_BLEND_WEIGHT,
     _float_or_none,
+    _load_fresh_nba_pinnacle_totals_by_codes,
+    _lookup_nba_pinnacle_over_prob,
     _norm_cdf,
     _v4_side_matches,
     _v7_team_side_matches,
@@ -222,6 +226,8 @@ def build_winning_games_board(
     ncaab_games = ncaab_blob.get("games") or []
     nba_games = nba_blob.get("games") or []
     nhl_games = nhl_blob.get("games") or []
+    nba_cfg_lg_anchor = _float_or_none((nba_blob.get("config") or {}).get("totals_lg_anchor"))
+    pin_nba_totals = _load_fresh_nba_pinnacle_totals_by_codes(cache_dir, now)
 
     pin_cmaps: Dict[str, Tuple[Dict[Tuple[str, str], Dict[str, Any]], Optional[str]]] = {}
     try:
@@ -321,7 +327,10 @@ def build_winning_games_board(
                             p_yes = 1.0 - p_no
                     elif sport == "NBA" and mtype == "TOTAL" and line is not None:
                         reg_tot = _float_or_none(matched.get("v12_reg_total"))
-                        if reg_tot is not None:
+                        lg_anc = _float_or_none(matched.get("v12_lg_anchor"))
+                        if lg_anc is None:
+                            lg_anc = nba_cfg_lg_anchor
+                        if reg_tot is not None and not (lg_anc is not None and abs(float(line) - (lg_anc + 1.0)) > _V12_NBA_MAX_TOTAL_TAIL):
                             p_ot = _float_or_none(matched.get("v12_p_ot")) or 0.054
                             ot_add = _float_or_none(matched.get("v12_ot_add")) or 25.3
                             sig_r = _float_or_none(matched.get("v12_sig_reg")) or 17.55
@@ -335,11 +344,21 @@ def build_winning_games_board(
                                 ),
                             )
                             p_yes_raw = raw_ov
+                            ac_m = _v8_norm_pro_code(str(matched.get("away_code") or matched.get("away_team") or ""), _V8_NBA_TEAM_TO_CODE)
+                            hc_m = _v8_norm_pro_code(str(matched.get("home_code") or matched.get("home_team") or ""), _V8_NBA_TEAM_TO_CODE)
+                            pin_ov = _lookup_nba_pinnacle_over_prob(pin_nba_totals, ac_m, hc_m, g_start, float(line))
+                            if pin_ov is not None:
+                                eff_ov = _v8_sigmoid(
+                                    (1.0 - _V12_NBA_PIN_BLEND_WEIGHT) * _v8_logit(raw_ov)
+                                    + _V12_NBA_PIN_BLEND_WEIGHT * _v8_logit(pin_ov)
+                                )
+                            else:
+                                eff_ov = raw_ov
                             if p_mkt_no is not None:
                                 p_mkt_ov = max(0.02, min(0.98, 1.0 - p_mkt_no))
-                                p_yes = _v8_sigmoid(0.50 * _v8_logit(raw_ov) + 0.50 * _v8_logit(p_mkt_ov))
+                                p_yes = _v8_sigmoid(0.50 * _v8_logit(eff_ov) + 0.50 * _v8_logit(p_mkt_ov))
                             else:
-                                p_yes = raw_ov
+                                p_yes = eff_ov
                 elif sport == "NHL":
                     v8_ml = _float_or_none(matched.get("v8_ml_prob"))
                     if mtype == "ML" and v8_ml is not None and 0.0 < v8_ml < 1.0:

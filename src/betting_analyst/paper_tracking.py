@@ -4158,6 +4158,112 @@ def _v8_norm_pro_code(raw: str, table: Dict[str, str]) -> str:
     return table.get(k2, k2)
 
 
+_V12_NBA_MAX_TOTAL_TAIL = 12.5
+_V12_NBA_PIN_BLEND_WEIGHT = 0.35
+_V12_NBA_TOTAL_PTS_TO_LOGIT = 0.095
+
+
+def _v12_nba_pinnacle_over_prob_from_map(
+    totals_map: Optional[Dict[float, Dict[str, Any]]],
+    line: float,
+    max_line_diff: float = 2.5,
+) -> Optional[float]:
+    """Return Pinnacle Power-Devig P(Over `line`) for NBA totals, translating from the
+    closest balanced Pinnacle line within `<= 2.5` pts when exact `line` is not quoted."""
+    if not isinstance(totals_map, dict) or not totals_map:
+        return None
+    ln = round(float(line), 2)
+    direct = totals_map.get(ln)
+    if isinstance(direct, dict):
+        p_dir = _float_or_none(direct.get("over_prob"))
+        if p_dir is not None and 0.01 < p_dir < 0.99:
+            return float(p_dir)
+    best_p: Optional[float] = None
+    best_ln: Optional[float] = None
+    best_score = 1e9
+    for k_raw, entry in totals_map.items():
+        if not isinstance(entry, dict):
+            continue
+        try:
+            k_ln = float(k_raw)
+        except (TypeError, ValueError):
+            continue
+        diff = abs(k_ln - ln)
+        if diff > max_line_diff:
+            continue
+        p_ov = _float_or_none(entry.get("over_prob"))
+        if p_ov is None or not (0.01 < p_ov < 0.99):
+            continue
+        # Prefer closest line, breaking ties toward Pinnacle's 50/50 main line
+        score = diff + 0.25 * abs(p_ov - 0.5)
+        if score < best_score:
+            best_score = score
+            best_p = float(p_ov)
+            best_ln = k_ln
+    if best_p is None or best_ln is None:
+        return None
+    z = _v8_logit(best_p) - _V12_NBA_TOTAL_PTS_TO_LOGIT * (ln - best_ln)
+    return float(max(0.01, min(0.99, _v8_sigmoid(z))))
+
+
+def _load_fresh_nba_pinnacle_totals_by_codes(
+    cache_dir: pathlib.Path,
+    now_dt: Optional[datetime],
+    max_age_seconds: int = 1800,
+) -> Dict[Tuple[str, str], List[Tuple[Optional[datetime], Dict[float, Dict[str, Any]]]]]:
+    """Load `<=30m` fresh Pinnacle NBA totals indexed by `(away_code, home_code)`."""
+    out: Dict[Tuple[str, str], List[Tuple[Optional[datetime], Dict[float, Dict[str, Any]]]]] = defaultdict(list)
+    p_file = cache_dir / "pinnacle_direct_nba.json"
+    if not p_file.exists():
+        return out
+    try:
+        raw_pin = json.loads(p_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return out
+    if not isinstance(raw_pin, dict):
+        return out
+    fetched_dt = parse_utc(str(raw_pin.get("fetched_utc") or "").strip())
+    if fetched_dt is None or (now_dt is not None and (now_dt - fetched_dt).total_seconds() > max_age_seconds):
+        return out
+    try:
+        from betting_analyst.sharp_consensus import parse_pinnacle_direct_to_consensus
+    except Exception:
+        return out
+    cmap = parse_pinnacle_direct_to_consensus(
+        raw_pin.get("matchups") or [],
+        raw_pin.get("markets") or [],
+        "NBA",
+        fetched_utc=str(raw_pin.get("fetched_utc") or ""),
+    )
+    for (p_away, p_home), info in (cmap or {}).items():
+        if not isinstance(info, dict):
+            continue
+        ac = _v8_norm_pro_code(str(p_away), _V8_NBA_TEAM_TO_CODE)
+        hc = _v8_norm_pro_code(str(p_home), _V8_NBA_TEAM_TO_CODE)
+        tmap = info.get("totals")
+        if ac and hc and isinstance(tmap, dict) and tmap:
+            out[(ac, hc)].append((parse_utc(info.get("commence_time")), tmap))
+    return out
+
+
+def _lookup_nba_pinnacle_over_prob(
+    pin_by_codes: Dict[Tuple[str, str], List[Tuple[Optional[datetime], Dict[float, Dict[str, Any]]]]],
+    away_code: str,
+    home_code: str,
+    start_dt: Optional[datetime],
+    line: float,
+) -> Optional[float]:
+    entries = pin_by_codes.get((away_code, home_code)) or []
+    for p_start, tmap in entries:
+        if start_dt is not None and p_start is not None:
+            if abs((p_start - start_dt).total_seconds()) > 18 * 3600:
+                continue
+        p_ov = _v12_nba_pinnacle_over_prob_from_map(tmap, line)
+        if p_ov is not None:
+            return p_ov
+    return None
+
+
 def _collect_antigravity_v8_nba(
     *,
     prod_data_dir: pathlib.Path,
@@ -4168,14 +4274,12 @@ def _collect_antigravity_v8_nba(
     book_cache: Dict[str, Optional[Dict[str, Any]]],
     refresh_live_books: bool,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
-    """Collect NBA V8 (`nba_v8`: 12-yr ESPN TeamBox + PlayerBox + PBP, V8_Shrink50, Spread+ML only).
+    """Collect NBA V12 (`nba_v12`: 12-yr ESPN TeamBox + PlayerBox + PBP + Live Injuries, S/ML + V12.2 Het-DeAtten Totals).
 
-    Validated 2-year OOS winner (2025 & 2026):
-      - DK 24h >=3%: +8.89% flat (p=0.042) / +11.01% tier (p=0.021)
-      - FD 24h >=3%: +9.97% flat (p=0.028) / +11.74% tier (p=0.020)
-      - DK PMFee >=3%: +7.85% flat / +14.06% tier; Real 2026 Kalshi PMFee: +6.86%
-    Strict live gates: Spread & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
-    max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
+    3-Year (2024 Blind + 2025 + 2026) Validated OOS Winner:
+      - Spread + ML (<=6h): +31.4% (2024), +12.0% (2025), +17.3% (2026) -> +19.0% 3-Yr PM Sim (p=0.0008)
+      - Totals V12.2 (<=6h, Q1-Q4 + circadian + g=1.15 + het sigma + |L-(lg+1)|<=12.5 + 35% Pinnacle hybrid):
+        ALL3+ across DK (+10.8% 3-Yr), Pinnacle (+9.4% 3-Yr), and PM Sim (+7.5% 2024, +19.7% 2025, +6.5% 2026 -> +10.5% 3-Yr).
     """
     mv = "nba_v12"
     meta: Dict[str, Any] = {
@@ -4184,6 +4288,8 @@ def _collect_antigravity_v8_nba(
         "v8_nba_issued_candidates": 0,
         "v8_nba_steam_blocked": 0,
         "v8_nba_window_deferred": 0,
+        "v8_nba_tail_blocked": 0,
+        "v8_nba_pin_hybrid_totals": 0,
         "v8_nba_cache_status": "missing",
     }
     cache_path = prod_data_dir / "cache" / "nba_v8_predictions.json"
@@ -4202,11 +4308,13 @@ def _collect_antigravity_v8_nba(
         meta["v8_nba_cache_status"] = "stale_gt_30h"
         return [], [], meta
     open_ledger = _load_opening_quotes_ledger(prod_data_dir)
+    pin_nba_totals = _load_fresh_nba_pinnacle_totals_by_codes(prod_data_dir / "cache", now_dt)
 
     meta["v8_nba_cache_status"] = "ok"
     model_sha = str(payload.get("model_sha256") or hashlib.sha256(mv.encode("utf-8")).hexdigest())
     cfg = payload.get("config") or {}
     cutoff = str(cfg.get("data_cutoff_date") or "live")
+    cfg_lg_anchor = _float_or_none(cfg.get("totals_lg_anchor"))
 
     nba_markets: List[Dict[str, Any]] = []
     seen_slugs: set[str] = set()
@@ -4261,6 +4369,9 @@ def _collect_antigravity_v8_nba(
         v12_ot_add = _float_or_none(g.get("v12_ot_add")) or 25.3
         v12_sig_reg = _float_or_none(g.get("v12_sig_reg")) or 17.55
         v12_sig_ot = _float_or_none(g.get("v12_sig_ot")) or 21.26
+        v12_lg_anchor = _float_or_none(g.get("v12_lg_anchor"))
+        if v12_lg_anchor is None:
+            v12_lg_anchor = cfg_lg_anchor
         g_start_utc = str(g.get("scheduled_start_utc") or "")
         g_start_dt = parse_utc(g_start_utc)
         if not hc or not ac or v8_margin is None or v8_ml_prob is None:
@@ -4311,6 +4422,7 @@ def _collect_antigravity_v8_nba(
             line = m["line"]
             p_yes: Optional[float] = None
             p_no: Optional[float] = None
+            tot_used_pin_hybrid = False
             no_ask = m["board_ask"] if m["board_side"] == "NO" else ((1.0 - m["board_bid"]) if m["board_bid"] is not None else None)
             no_bid = m["board_bid"] if m["board_side"] == "NO" else ((1.0 - m["board_ask"]) if m["board_ask"] is not None else None)
             p_mkt_home: Optional[float] = None
@@ -4318,6 +4430,8 @@ def _collect_antigravity_v8_nba(
                 p_mkt_home = 0.5 * (no_ask + no_bid)
             elif no_ask is not None and 0.01 < no_ask < 0.99:
                 p_mkt_home = no_ask
+
+            start_dt_m = m.get("start_dt") or g_start_dt
 
             if mtype == "SPREAD" and line is not None:
                 home_spread = -float(line)
@@ -4335,20 +4449,33 @@ def _collect_antigravity_v8_nba(
             elif mtype == "TOTAL" and line is not None and v12_reg_total is not None:
                 if p_mkt_home is None:
                     continue
-                # Regulation + Overtime mixture P(Total > line), shrunk 50% toward live market midpoint
+                # V12.2 Tail Extrapolation Guard: exclude >12.5pt extreme totals from league mean (+1.0 OT offset)
+                if v12_lg_anchor is not None and abs(float(line) - (v12_lg_anchor + 1.0)) > _V12_NBA_MAX_TOTAL_TAIL:
+                    meta["v8_nba_tail_blocked"] += 1
+                    continue
+                # Regulation + Overtime mixture P(Total > line) with het sigma & 35% fresh Pinnacle hybrid
                 p_over_raw = (
                     (1.0 - v12_p_ot) * _norm_cdf((v12_reg_total - float(line)) / max(v12_sig_reg, 12.0))
                     + v12_p_ot * _norm_cdf((v12_reg_total + v12_ot_add - float(line)) / max(v12_sig_ot, 15.0))
                 )
                 p_over_raw = max(0.02, min(0.98, p_over_raw))
+                pin_ov = _lookup_nba_pinnacle_over_prob(pin_nba_totals, ac, hc, start_dt_m, float(line))
+                if pin_ov is not None:
+                    p_over_eff = _v8_sigmoid(
+                        (1.0 - _V12_NBA_PIN_BLEND_WEIGHT) * _v8_logit(p_over_raw)
+                        + _V12_NBA_PIN_BLEND_WEIGHT * _v8_logit(pin_ov)
+                    )
+                    tot_used_pin_hybrid = True
+                    meta["v8_nba_pin_hybrid_totals"] += 1
+                else:
+                    p_over_eff = p_over_raw
                 p_mkt_over = max(0.02, min(0.98, 1.0 - p_mkt_home))
-                p_yes = _v8_sigmoid(0.50 * _v8_logit(p_over_raw) + 0.50 * _v8_logit(p_mkt_over))
+                p_yes = _v8_sigmoid(0.50 * _v8_logit(p_over_eff) + 0.50 * _v8_logit(p_mkt_over))
                 p_no = 1.0 - p_yes
 
             if p_yes is None or p_no is None:
                 continue
 
-            start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
             if p_mkt_home is not None:
                 # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
                 _evaluate_steam_circuit_breaker(
@@ -4361,9 +4488,9 @@ def _collect_antigravity_v8_nba(
                 continue
 
             if mtype == "TOTAL":
-                req_min_edge = 0.035
+                req_min_edge = 0.030 if tot_used_pin_hybrid else 0.035
                 px_lo, px_hi = 0.25, 0.75
-                min_stm = -0.005
+                min_stm = 0.0
             else:
                 req_min_edge = 0.02
                 px_lo, px_hi = 0.20, 0.80

@@ -963,6 +963,146 @@ class TestPaperTrackingDEC011(unittest.TestCase):
         self.assertFalse(ok_sp_yes)
         self.assertAlmostEqual(stm_sp_yes, -0.04)
 
+    def test_v12_2_nba_totals_tail_guard_and_pinnacle_hybrid(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_v8_nba,
+            _v12_nba_pinnacle_over_prob_from_map,
+        )
+
+        # 1. Exact Pinnacle line vs <= 2.5pt adjacent line logit translation vs > 2.5pt skip
+        tmap = {225.5: {"over_prob": 0.54, "under_prob": 0.46}}
+        self.assertAlmostEqual(_v12_nba_pinnacle_over_prob_from_map(tmap, 225.5), 0.54, places=6)
+        adj_higher = _v12_nba_pinnacle_over_prob_from_map(tmap, 226.5)
+        self.assertIsNotNone(adj_higher)
+        self.assertLess(adj_higher, 0.54)
+        self.assertGreater(adj_higher, 0.50)
+        self.assertIsNone(_v12_nba_pinnacle_over_prob_from_map(tmap, 230.5))
+
+        # 2. Tail guard blocks |line - (lg_anchor + 1.0)| > 12.5 while allowing normal totals & Pinnacle hybrid
+        with tempfile.TemporaryDirectory() as td:
+            prod = pathlib.Path(td)
+            cdir = prod / "cache"
+            cdir.mkdir(parents=True)
+            now_str = "2026-12-29T21:00:00Z"
+            start_str = "2026-12-30T00:00:00Z"
+
+            (cdir / "nba_v8_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "nba_v12",
+                        "model_sha256": "v122sha",
+                        "generated_utc": "2026-12-29T20:30:00Z",
+                        "config": {"data_cutoff_date": "2026-12-28", "totals_lg_anchor": 221.5},
+                        "games": [
+                            {
+                                "game_id": "401900101",
+                                "game_date": "2026-12-29",
+                                "scheduled_start_utc": start_str,
+                                "home_team": "Charlotte Hornets",
+                                "away_team": "Orlando Magic",
+                                "v8_margin": -2.0,
+                                "v8_ml_prob": 0.44,
+                                "v8_sigma_m": 12.5,
+                                "v12_reg_total": 218.0,
+                                "v12_exp_total": 219.4,
+                                "v12_p_ot": 0.055,
+                                "v12_ot_add": 25.3,
+                                "v12_sig_reg": 16.8,
+                                "v12_sig_ot": 20.6,
+                                "v12_lg_anchor": 221.5,
+                            },
+                            {
+                                "game_id": "401900102",
+                                "game_date": "2026-12-29",
+                                "scheduled_start_utc": start_str,
+                                "home_team": "Atlanta Hawks",
+                                "away_team": "Chicago Bulls",
+                                "v8_margin": 4.0,
+                                "v8_ml_prob": 0.62,
+                                "v8_sigma_m": 13.0,
+                                "v12_reg_total": 238.5,
+                                "v12_exp_total": 239.9,
+                                "v12_p_ot": 0.055,
+                                "v12_ot_add": 25.3,
+                                "v12_sig_reg": 18.2,
+                                "v12_sig_ot": 21.8,
+                                "v12_lg_anchor": 221.5,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Fresh Pinnacle NBA cache supporting Over 226.5 on CHI @ ATL (-135 / +118)
+            (cdir / "pinnacle_direct_nba.json").write_text(
+                json.dumps(
+                    {
+                        "sport": "NBA",
+                        "fetched_utc": "2026-12-29T20:56:00Z",
+                        "matchups": [
+                            {
+                                "id": 7002,
+                                "type": "matchup",
+                                "parentId": None,
+                                "isLive": False,
+                                "startTime": start_str,
+                                "participants": [
+                                    {"alignment": "home", "name": "Atlanta Hawks"},
+                                    {"alignment": "away", "name": "Chicago Bulls"},
+                                ],
+                            }
+                        ],
+                        "markets": [
+                            {
+                                "matchupId": 7002,
+                                "period": 0,
+                                "status": "open",
+                                "type": "total",
+                                "isAlternate": False,
+                                "prices": [
+                                    {"designation": "over", "points": 226.5, "price": -135},
+                                    {"designation": "under", "points": 226.5, "price": 118},
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            arena_items = [
+                # Tail total 203.5 vs lg_anchor+1.0 = 222.5 (|diff| = 19.0 > 12.5) -> MUST BE TAIL-BLOCKED!
+                {
+                    "sport": "NBA", "event_slug": "nba-orl-cha-2026-12-29", "event_date": "2026-12-29",
+                    "start_time": start_str, "market_slug": "atc-nba-orl-cha-203pt5", "market_type": "TOTAL",
+                    "line": 203.5, "matchup": "ORL @ CHA", "side": "YES", "price_paid": 0.45, "maker_bid_price": 0.44,
+                    "live_quote_utc": now_str,
+                },
+                # Normal total 226.5 vs lg_anchor+1.0 = 222.5 (|diff| = 4.0 <= 12.5) -> QUALIFIES with 35% Pinnacle hybrid!
+                {
+                    "sport": "NBA", "event_slug": "nba-chi-atl-2026-12-29", "event_date": "2026-12-29",
+                    "start_time": start_str, "market_slug": "atc-nba-chi-atl-226pt5", "market_type": "TOTAL",
+                    "line": 226.5, "matchup": "CHI @ ATL", "side": "YES", "price_paid": 0.49, "maker_bid_price": 0.48,
+                    "live_quote_utc": now_str,
+                },
+            ]
+
+            plays, fcs, meta = _collect_antigravity_v8_nba(
+                prod_data_dir=prod,
+                arena_items=arena_items,
+                gen_utc=now_str,
+                now_str=now_str,
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(meta["v8_nba_tail_blocked"], 1)
+            self.assertEqual(meta["v8_nba_pin_hybrid_totals"], 1)
+            self.assertEqual(len(fcs), 2)
+            self.assertEqual({p["market_slug"] for p in plays}, {"atc-nba-chi-atl-226pt5"})
+            self.assertGreaterEqual(plays[0]["edge"], 0.030)
+
 
 if __name__ == "__main__":
     unittest.main()

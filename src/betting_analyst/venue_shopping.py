@@ -399,8 +399,8 @@ def evaluate_5_venues_for_side(
         target_team = ev_away if sd == "YES" else ev_home
         target_sp = (float(line) if sd == "YES" else -float(line)) if (mtype == "SPREAD" and line is not None) else None
         target_tot = float(line) if (mtype == "TOTAL" and line is not None) else None
-        max_sp_diff = 0.5 if sp in ("NFL", "NHL") else 1.5
-        max_tot_diff = 1.0 if sp in ("NFL", "NHL") else 2.0
+        max_sp_diff = 0.0 if sp in ("NFL", "NHL") else 1.5
+        max_tot_diff = 0.5 if sp in ("NFL", "NHL") else 2.0
 
         for bm in matched_event.get("bookmakers") or []:
             if not isinstance(bm, dict):

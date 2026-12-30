@@ -197,6 +197,21 @@ DASHBOARD_HTML = r"""<!doctype html>
   .book-col:first-child { border-right: 1px solid var(--rule); }
   .book-lvl { display: flex; justify-content: space-between; }
 
+  /* 5-Venue Best Venue badges & Bet Slip comparison */
+  .bv-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+  .bv-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; background: var(--mint-soft); color: var(--mint); border: 1px solid rgba(45, 212, 168, 0.35); font-variant-numeric: tabular-nums; }
+  .bv-badge.alt { background: rgba(251, 191, 119, 0.14); color: #fbbf77; border-color: rgba(251, 191, 119, 0.42); }
+  .bv-badge.neg { background: var(--elev); color: var(--muted); border-color: var(--rule-strong); font-weight: 700; }
+  .bv-others { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .gm-bv { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .gm-bv.pos { color: var(--mint); }
+  .gm-bv.alt { color: #fbbf77; }
+  .venue-mini { border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .venue-row { display: grid; grid-template-columns: minmax(0, 1.2fr) auto auto; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--rule); }
+  .venue-row:first-of-type { border-top: 0; }
+  .venue-row.best { background: rgba(45, 212, 168, 0.08); }
+  .venue-tag { font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: var(--mint); color: #07221b; margin-left: 5px; }
+
   .field-grp { display: flex; flex-direction: column; gap: 6px; }
   .field-lbl { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); }
   .field-row { display: flex; gap: 6px; }
@@ -548,7 +563,7 @@ let state = {
   recStatus: 'ALL',
   slip: null,
   slipBook: null,
-  slipStyle: 'maker',
+  slipStyle: 'taker',
   slipPreview: null,
   slipBusy: false,
   slipMsg: null,
@@ -560,6 +575,25 @@ function esc(s) {
 function pmFee(p) {
   const c = Math.max(0, Math.min(1, Number(p) || 0));
   return Math.round(0.0695 * c * (1 - c) * 10000) / 10000;
+}
+function fmtSignedEdge(e) {
+  if (e == null || !Number.isFinite(Number(e))) return '—';
+  const v = Number(e) * 100;
+  return (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+}
+function renderBestVenueStrip(bv, quotes) {
+  if (!bv || !bv.label) return '';
+  const ne = Number(bv.net_edge);
+  const gain = Number(bv.edge_gain_vs_pm || 0);
+  const isOtherBetter = bv.venue !== 'polymarket' && gain >= 0.0015;
+  const cls = !Number.isFinite(ne) || ne <= 0 ? 'neg' : (isOtherBetter ? 'alt' : '');
+  const others = Array.isArray(quotes)
+    ? quotes.filter(q => q && q.venue !== bv.venue).slice(0, 4).map(q => `${esc(q.short || q.label)} ${esc(q.price_display)}`).join(' · ')
+    : '';
+  return `<div class="bv-strip">
+    <span class="bv-badge ${cls}">★ Best: ${esc(bv.label)} ${esc(bv.price_display)} (${fmtSignedEdge(bv.net_edge)})</span>
+    ${others ? `<span class="bv-others">${others}</span>` : ''}
+  </div>`;
 }
 function etDateKey(iso) {
   if (!iso) return '';
@@ -864,6 +898,7 @@ function renderPlays() {
       probability: p.probability,
       ask: ask,
       edge: p.edge,
+      venue_quotes: p.venue_quotes || null,
     }));
     html += `<div class="play-row ${isSel ? 'selected' : ''}">
       <div>
@@ -877,6 +912,7 @@ function renderPlays() {
       <div>
         <div class="p-sel">${esc(p.selection)}</div>
         <div class="p-sub">${esc(p.market || '')} · Issued ${esc(fmtAge(p.issue_utc))}</div>
+        ${renderBestVenueStrip(p.best_venue, p.venue_quotes)}
       </div>
       <div class="num"><div class="p-prob">${fmtPct(p.probability)}</div></div>
       <div class="num"><div class="p-ask">${fmtCents(ask)}</div></div>
@@ -939,6 +975,14 @@ function renderGameLineHtml(g, m, detail) {
   const team = isTot ? '' : (yes ? g.away : g.home);
   const selFull = isTot ? lineLbl : `${team} ${lineLbl}`;
   const side = yes ? 'YES' : 'NO';
+  const vSide = m.venue_shopping?.[side] || null;
+  const bv = vSide?.best_venue || null;
+  let bvHtml = '';
+  if (bv && Array.isArray(vSide?.venues) && vSide.venues.length > 1) {
+    const bvOther = bv.venue !== 'polymarket' && Number(bv.edge_gain_vs_pm || 0) >= 0.0015;
+    const bvCls = Number(bv.net_edge) > 0 ? (bvOther ? 'alt' : 'pos') : '';
+    bvHtml = `<span class="gm-bv ${bvCls}">★ Best: ${esc(bv.short || bv.label)} ${esc(bv.price_display)} (${fmtSignedEdge(bv.net_edge)})</span>`;
+  }
   const payload = encodeURIComponent(JSON.stringify({
     market_slug: m.slug,
     side,
@@ -949,10 +993,11 @@ function renderGameLineHtml(g, m, detail) {
     probability: p,
     ask,
     edge: edge != null ? edge / 100 : null,
+    venue_quotes: vSide?.venues || null,
   }));
   const edgeCls = edge == null ? 'muted' : (edge > 0 ? 'pos' : edge < 0 ? 'neg' : 'muted');
   return `<div class="gm-line">
-    <span class="gm-mkt">${detail && !isTot ? esc(team) + ' ' : ''}${esc(lineLbl)}${m.main === 'inferred' ? '*' : ''}</span>
+    <span class="gm-mkt">${detail && !isTot ? esc(team) + ' ' : ''}${esc(lineLbl)}${m.main === 'inferred' ? '*' : ''}${bvHtml}</span>
     <span class="gm-ask">${fmtCents(ask)}</span>
     <span class="gm-mod">${fmtPct(p)}</span>
     <span class="gm-edge ${edgeCls}">${edge == null ? '—' : (edge > 0 ? '+' : '') + edge.toFixed(1) + '%'}</span>
@@ -1259,7 +1304,7 @@ function openSlipFromEncoded(enc) {
   state.slipBook = null;
   state.slipPreview = null;
   state.slipMsg = null;
-  state.slipStyle = 'maker';
+  state.slipStyle = 'taker';
   state.slipPriceTouched = false;
   document.getElementById('mob-slip-fab').hidden = false;
   if (window.innerWidth <= 1100) toggleSlip(true);
@@ -1345,6 +1390,32 @@ function renderSlip() {
   const pxText = curPxVal || (defPx != null ? (defPx * 100).toFixed(1).replace(/\.0$/, '') : '50');
   const curQtyVal = document.getElementById('slip-qty')?.value || '25';
 
+  let venueHtml = '';
+  if (Array.isArray(s.venue_quotes) && s.venue_quotes.length) {
+    const vList = s.venue_quotes.map(q => {
+      if (q && q.venue === 'polymarket' && liveAsk != null && liveFee != null && s.probability != null) {
+        return Object.assign({}, q, {
+          price_display: fmtCents(liveAsk),
+          net_edge: Number(s.probability) - Number(liveAsk) - Number(liveFee),
+        });
+      }
+      return Object.assign({}, q);
+    }).sort((a, b2) => (Number(b2.net_edge) || -9) - (Number(a.net_edge) || -9));
+    venueHtml = `<div class="venue-mini">
+      <div class="book-mini-hdr"><span>Best venue (net of fees)</span><span>${vList.length} books</span></div>
+      ${vList.map((v, idx) => {
+        const ne = Number(v.net_edge);
+        const neCls = ne > 0 ? 'pos' : ne < 0 ? 'neg' : 'muted';
+        const subTag = v.venue === 'polymarket' ? 'API Taker' : v.venue === 'kalshi' ? 'Taker' : 'No fee';
+        return `<div class="venue-row ${idx === 0 ? 'best' : ''}">
+          <span><b>${esc(v.label)}</b> <span class="muted" style="font-size:10.5px;">${subTag}</span>${idx === 0 ? '<span class="venue-tag">BEST</span>' : ''}</span>
+          <span style="font-weight:700;">${esc(v.price_display)}</span>
+          <span class="${neCls}" style="font-weight:800;">${fmtSignedEdge(v.net_edge)}</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
   let bookHtml = '<div class="book-mini"><div class="book-mini-hdr"><span>Loading live order book…</span></div></div>';
   if (b && b.book_ok) {
     bookHtml = `<div class="book-mini">
@@ -1389,6 +1460,7 @@ function renderSlip() {
       <div class="sm-box"><div class="sm-lbl">Live ask</div><div class="sm-val">${fmtCents(liveAsk)}</div></div>
       <div class="sm-box"><div class="sm-lbl">Net edge</div><div class="sm-val ${liveNetEdge > 0 ? 'pos' : liveNetEdge < 0 ? 'neg' : ''}">${liveNetEdge == null ? '—' : (liveNetEdge > 0 ? '+' : '') + liveNetEdge.toFixed(1) + '%'}</div></div>
     </div>
+    ${venueHtml}
     ${bookHtml}
     <div class="seg" style="width:100%;">
       <button style="flex:1;" aria-pressed="${state.slipStyle === 'maker'}" onclick="setSlipStyle('maker')">Maker (GTC)</button>

@@ -35,7 +35,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v26", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v27", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
@@ -240,6 +240,153 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertIn("winning", nhl_g["markets"][0]["probabilities"])
             self.assertEqual(nhl_g["markets"][1]["probabilities"], {})
 
+    def test_5_venue_line_shopping_comparator_and_ui_badges(self) -> None:
+        from betting_analyst.venue_shopping import (
+            enrich_paper_plays_with_venues,
+            evaluate_5_venues_for_side,
+        )
+
+        # Sample Odds API event matching New Orleans Pelicans @ Detroit Pistons (-9.5 main line, BetMGM at -8.5)
+        ev = {
+            "away_team": "New Orleans Pelicans",
+            "home_team": "Detroit Pistons",
+            "commence_time": "2026-12-31T00:10:00Z",
+            "bookmakers": [
+                {
+                    "key": "kalshi",
+                    "last_update": "2026-12-30T15:44:16Z",
+                    "markets": [
+                        {
+                            "key": "spreads",
+                            "outcomes": [
+                                {"name": "Detroit Pistons", "point": -9.5, "price": 2.04},  # 49c ask + 1.75c fee = 50.75% BE
+                                {"name": "New Orleans Pelicans", "point": 9.5, "price": 1.92},
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "key": "draftkings",
+                    "last_update": "2026-12-30T15:44:20Z",
+                    "markets": [
+                        {
+                            "key": "spreads",
+                            "outcomes": [
+                                {"name": "Detroit Pistons", "point": -9.5, "price": 1.97},  # 50.76% BE
+                                {"name": "New Orleans Pelicans", "point": 9.5, "price": 1.85},
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "key": "fanduel",
+                    "last_update": "2026-12-30T15:44:10Z",
+                    "markets": [
+                        {
+                            "key": "spreads",
+                            "outcomes": [
+                                {"name": "Detroit Pistons", "point": -9.5, "price": 1.91},  # 52.36% BE
+                                {"name": "New Orleans Pelicans", "point": 9.5, "price": 1.91},
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "key": "betmgm",
+                    "last_update": "2026-12-30T15:43:20Z",
+                    "markets": [
+                        {
+                            "key": "spreads",
+                            "outcomes": [
+                                {"name": "Detroit Pistons", "point": -8.5, "price": 1.91},  # 1 full pt better (-8.5 vs -9.5)!
+                                {"name": "New Orleans Pelicans", "point": 8.5, "price": 1.91},
+                            ],
+                        }
+                    ],
+                },
+            ],
+        }
+
+        # Home side (NO) Detroit -9.5 (Polymarket away line = +9.5) at model_prob=0.56, Polymarket ask=0.51 (52.74% BE)
+        comp = evaluate_5_venues_for_side(
+            sport="NBA",
+            market_type="SPREAD",
+            side="NO",
+            line=9.5,
+            model_prob=0.56,
+            pm_ask=0.51,
+            matched_event=ev,
+            pm_updated_utc="2026-12-30T15:44:00Z",
+        )
+        self.assertIsNotNone(comp)
+        assert comp is not None
+        self.assertEqual(len(comp["venues"]), 5)
+        # BetMGM at -8.5 (-110) gives +1.0 full point better spread (~+3.1% cover prob boost -> ~59.1% vs 52.36% BE = +6.7%)
+        best = comp["best_venue"]
+        self.assertEqual(best["venue"], "betmgm")
+        self.assertTrue(best["differs_line"])
+        self.assertIn("-8.5", best["price_display"])
+        self.assertGreater(best["edge_gain_vs_pm"], 0.03)
+        # Second best should be Kalshi (49c + 1.75c = 50.75% BE -> +5.25% edge) ahead of DraftKings (1/1.97 = 50.76% BE -> +5.24%)
+        self.assertEqual(comp["venues"][1]["venue"], "kalshi")
+        self.assertEqual(comp["venues"][1]["price_display"], "49¢")
+        self.assertEqual(comp["venues"][2]["venue"], "draftkings")
+
+        # Verify enrich_paper_plays_with_venues attaches best_venue onto OPEN plays and skips settled plays
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = pathlib.Path(tmp)
+            (cdir / "venue_odds_nba.json").write_text(
+                json.dumps(
+                    {
+                        "sport": "NBA",
+                        "fetched_utc": "2026-12-30T15:45:00Z",
+                        "events": [ev],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            plays = [
+                {
+                    "sport": "NBA",
+                    "model_version": "nba_v12",
+                    "current_status": "OPEN",
+                    "matchup": "NOP @ DET",
+                    "market": "SPREAD",
+                    "market_slug": "asc-nba-nop-det-pos-9pt5",
+                    "side": "NO",
+                    "line": 9.5,
+                    "probability": 0.56,
+                    "best_ask": 0.51,
+                    "edge": 0.0326,
+                    "scheduled_start_utc": "2026-12-31T00:10:00Z",
+                },
+                {
+                    "sport": "NBA",
+                    "model_version": "nba_v12",
+                    "current_status": "WON",
+                    "matchup": "BOS @ NYK",
+                    "market": "ML",
+                    "market_slug": "aec-nba-bos-nyk",
+                    "side": "NO",
+                    "line": None,
+                    "probability": 0.62,
+                    "best_ask": 0.55,
+                    "edge": 0.0528,
+                    "scheduled_start_utc": "2026-12-29T00:10:00Z",
+                },
+            ]
+            enriched = enrich_paper_plays_with_venues(
+                plays,
+                cache_dir=cdir,
+                allow_live_fetch_on_miss=False,
+                now_dt=datetime(2026, 12, 30, 15, 50, 0, tzinfo=timezone.utc),
+            )
+            self.assertIn("best_venue", enriched[0])
+            self.assertEqual(enriched[0]["best_venue"]["venue"], "betmgm")
+            self.assertEqual(len(enriched[0]["venue_quotes"]), 5)
+            self.assertNotIn("best_venue", enriched[1])
+
 
 if __name__ == "__main__":
     unittest.main()
+

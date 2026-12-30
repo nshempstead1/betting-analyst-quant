@@ -235,6 +235,18 @@ def build_winning_games_board(
     pin_nba_totals = _load_fresh_nba_pinnacle_totals_by_codes(cache_dir, now)
     pin_ncaab_cmap = _load_fresh_ncaab_pinnacle_consensus(cache_dir, now)
 
+    from betting_analyst.venue_shopping import (
+        SPORT_TO_ODDS_API_KEY,
+        evaluate_5_venues_for_side,
+        load_cached_venue_odds,
+        match_venue_odds_event,
+    )
+
+    venue_events_by_sport: Dict[str, List[Dict[str, Any]]] = {
+        sp: load_cached_venue_odds(sp, cache_dir, max_age_seconds=3600, now_dt=now)
+        for sp in SPORT_TO_ODDS_API_KEY
+    }
+
     pin_cmaps: Dict[str, Tuple[Dict[Tuple[str, str], Dict[str, Any]], Optional[str]]] = {}
     try:
         from betting_analyst.sharp_consensus import parse_pinnacle_direct_to_consensus
@@ -297,6 +309,21 @@ def build_winning_games_board(
             model_updated = fetched_utc
             if matched:
                 context = "Sharp Power"
+
+        teams_arr = raw_g.get("teams") if isinstance(raw_g.get("teams"), list) and len(raw_g.get("teams")) == 2 else []
+        away_cands = [str(raw_g.get("away") or ""), str(teams_arr[0]) if teams_arr else ""]
+        home_cands = [str(raw_g.get("home") or ""), str(teams_arr[1]) if teams_arr else ""]
+        if isinstance(matched, dict):
+            away_cands.extend([str(matched.get("away_team") or ""), str(matched.get("away_location") or "")])
+            home_cands.extend([str(matched.get("home_team") or ""), str(matched.get("home_location") or "")])
+        matched_venue_ev = match_venue_odds_event(
+            sport=sport,
+            away_candidates=away_cands,
+            home_candidates=home_cands,
+            start_dt=g_start,
+            events=venue_events_by_sport.get(sport) or [],
+            known_cfb=known_cfb,
+        )
 
         new_markets: List[Dict[str, Any]] = []
         for raw_m in (raw_g.get("markets") or []):
@@ -448,17 +475,47 @@ def build_winning_games_board(
             if p_yes_raw is not None and 0.0 < p_yes_raw < 1.0:
                 probs["raw"] = round(float(p_yes_raw), 6)
 
-            new_markets.append(
-                {
-                    "market_type": mtype,
-                    "slug": raw_m.get("slug"),
-                    "line": line,
-                    "bid": raw_m.get("bid"),
-                    "ask": raw_m.get("ask"),
-                    "main": raw_m.get("main"),
-                    "probabilities": probs,
-                }
-            )
+            venue_shop: Optional[Dict[str, Any]] = None
+            if p_yes is not None and 0.0 < p_yes < 1.0:
+                m_bid = _float_or_none(raw_m.get("bid"))
+                m_ask = _float_or_none(raw_m.get("ask"))
+                yes_ask = m_ask if (m_ask is not None and 0.01 <= m_ask <= 0.99) else None
+                no_ask = (round(1.0 - m_bid, 4) if (m_bid is not None and 0.01 <= m_bid <= 0.99) else None)
+                c_yes = evaluate_5_venues_for_side(
+                    sport=sport,
+                    market_type=mtype,
+                    side="YES",
+                    line=line,
+                    model_prob=float(p_yes),
+                    pm_ask=yes_ask,
+                    matched_event=matched_venue_ev,
+                    pm_updated_utc=str(raw_g.get("checked") or "") or None,
+                )
+                c_no = evaluate_5_venues_for_side(
+                    sport=sport,
+                    market_type=mtype,
+                    side="NO",
+                    line=line,
+                    model_prob=round(1.0 - float(p_yes), 6),
+                    pm_ask=no_ask,
+                    matched_event=matched_venue_ev,
+                    pm_updated_utc=str(raw_g.get("checked") or "") or None,
+                )
+                if c_yes or c_no:
+                    venue_shop = {"YES": c_yes, "NO": c_no}
+
+            mkt_row: Dict[str, Any] = {
+                "market_type": mtype,
+                "slug": raw_m.get("slug"),
+                "line": line,
+                "bid": raw_m.get("bid"),
+                "ask": raw_m.get("ask"),
+                "main": raw_m.get("main"),
+                "probabilities": probs,
+            }
+            if venue_shop is not None:
+                mkt_row["venue_shopping"] = venue_shop
+            new_markets.append(mkt_row)
 
         out_games.append(
             {

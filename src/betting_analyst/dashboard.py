@@ -792,9 +792,14 @@ def start_live_quote_poller() -> bool:
 
         pub = PolymarketUS()
         last_pin_refresh: dict[str, float] = {}
+        last_venue_refresh: dict[str, float] = {}
+        venue_cache_dir = Path(__file__).resolve().parents[2] / "data" / "cache"
+        first_iter = True
         while True:
-            _LIVE_WAKE_EVENT.wait(timeout=15.0)
-            _LIVE_WAKE_EVENT.clear()
+            if not first_iter:
+                _LIVE_WAKE_EVENT.wait(timeout=15.0)
+                _LIVE_WAKE_EVENT.clear()
+            first_iter = False
             now_ep = time.time()
 
             with _LIVE_BBO_LOCK:
@@ -870,6 +875,24 @@ def start_live_quote_poller() -> bool:
                         time.sleep(0.25)
                 except Exception:
                     pass
+
+            # 3. Refresh 5-venue shopping cache (Kalshi, DK, FanDuel, BetMGM; 3 credits/sport, 10m TTL)
+            try:
+                from betting_analyst.venue_shopping import SPORT_TO_ODDS_API_KEY, fetch_live_venue_odds_cached
+
+                for sp in SPORT_TO_ODDS_API_KEY:
+                    if (time.time() - last_venue_refresh.get(sp, 0.0)) < 600.0:
+                        continue
+                    try:
+                        fetch_live_venue_odds_cached(sp, venue_cache_dir, ttl_seconds=600)
+                        last_venue_refresh[sp] = time.time()
+                        with _LIVE_BBO_LOCK:
+                            _LIVE_POLLER_META["last_venue_odds_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    except Exception:
+                        pass
+                    time.sleep(0.25)
+            except Exception:
+                pass
 
     threading.Thread(target=_loop, name="pm-live-quote-poller", daemon=True).start()
     return True
@@ -1873,7 +1896,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v26';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v27';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2172,7 +2195,8 @@ def make_handler(
                     self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/paper-tracking":
                 try:
-                    pt_dir = Path(__file__).resolve().parents[2] / "data" / "paper_tracking"
+                    data_root = Path(__file__).resolve().parents[2] / "data"
+                    pt_dir = data_root / "paper_tracking"
                     sb_file = pt_dir / "scoreboard_latest.json"
                     if sb_file.exists():
                         payload = json.loads(sb_file.read_text(encoding="utf-8"))
@@ -2180,8 +2204,22 @@ def make_handler(
                         from betting_analyst.paper_tracking import compute_paper_scoreboard
                         payload = compute_paper_scoreboard(
                             paper_dir=pt_dir,
-                            prod_data_dir=Path(__file__).resolve().parents[2] / "data",
+                            prod_data_dir=data_root,
                         )
+                    if isinstance(payload, dict) and isinstance(payload.get("plays"), list):
+                        try:
+                            from betting_analyst.venue_shopping import enrich_paper_plays_with_venues
+                            with _LIVE_BBO_LOCK:
+                                live_bbo_snap = dict(_LIVE_BBO_CACHE)
+                            payload = dict(payload)
+                            payload["plays"] = enrich_paper_plays_with_venues(
+                                payload["plays"],
+                                cache_dir=data_root / "cache",
+                                live_pm_quotes=live_bbo_snap,
+                                allow_live_fetch_on_miss=True,
+                            )
+                        except Exception:
+                            pass
                     self._send_json(200, payload)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})

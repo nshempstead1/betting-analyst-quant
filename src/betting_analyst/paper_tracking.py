@@ -1688,6 +1688,7 @@ def _refresh_play_quote_before_issue(
     and replay deduplication work cleanly without extra HTTP overhead.
     """
     cand = dict(candidate)
+    raw_side_prob = _float_or_none(cand.pop("_raw_side_prob", None))
     iid = compute_stable_issuance_id(
         provider=str(cand.get("provider") or ""),
         model_version=str(cand.get("model_version") or ""),
@@ -1714,6 +1715,16 @@ def _refresh_play_quote_before_issue(
         live_bid = sp.get("best_bid")
         live_fee = sp.get("fee")
         if live_ask is not None and 0.0 < live_ask < 1.0:
+            if raw_side_prob is not None:
+                # 50/50 market-shrunk models MUST have a two-sided liquid live book and re-shrink to live midpoint
+                if live_bid is None or not (0.01 <= live_bid <= live_ask <= 0.99) or (live_ask - live_bid) > 0.10:
+                    return None
+                live_mid = 0.5 * (float(live_bid) + float(live_ask))
+                prob = round(
+                    max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_side_prob) + 0.50 * _v8_logit(live_mid)))),
+                    6,
+                )
+                cand["probability"] = prob
             fee_eff = live_fee if live_fee is not None else pm_taker_fee(live_ask)
             new_edge = round(prob - live_ask - fee_eff, 6)
             if new_edge < min_edge:
@@ -2469,13 +2480,15 @@ def _load_edge_comparison_arena_items(
             mtype = _normalize_market_type(m.get("market_type"))
             if not mslug or mtype not in ("ML", "SPREAD", "TOTAL"):
                 continue
-            # Scan ML + main spread/total lines only (matching our 2-yr backtest universe;
-            # excludes dozens of illiquid deep alt lines per game).
+            # Scan ML + main spread/total lines only (matching our 6-yr backtest universe;
+            # excludes illiquid deep alt lines and one-sided ghost books).
             if mtype in ("SPREAD", "TOTAL") and not m.get("main"):
                 continue
             ask = _float_or_none(m.get("ask"))
             bid = _float_or_none(m.get("bid"))
-            if ask is None and bid is None:
+            if ask is None or bid is None or not (0.01 <= bid <= ask <= 0.99) or (ask - bid) > 0.10:
+                continue
+            if mtype in ("SPREAD", "TOTAL") and not (0.38 <= ask <= 0.62 and 0.38 <= (1.0 - bid) <= 0.62):
                 continue
             items.append(
                 {
@@ -2503,6 +2516,7 @@ def collect_antigravity_live_records(
     prod_data_dir: pathlib.Path = DEFAULT_PROD_DATA_DIR,
     antigravity_v4_dir: pathlib.Path = DEFAULT_ANTIGRAVITY_V4_DIR,
     existing_ids: Optional[set[str]] = None,
+    existing_event_markets: Optional[set[Tuple[str, str, str]]] = None,
     book_cache: Optional[Dict[str, Optional[Dict[str, Any]]]] = None,
     refresh_live_books: bool = True,
     now_iso: Optional[str] = None,
@@ -2517,6 +2531,7 @@ def collect_antigravity_live_records(
     """
     now_str = now_iso or now_utc_iso()
     ex_ids = existing_ids or set()
+    ex_em = existing_event_markets or set()
     bcache = book_cache if book_cache is not None else {}
     cutover_dt = parse_utc(DEC_011_CUTOVER_UTC)
     raw_candidates: List[Dict[str, Any]] = []
@@ -2760,6 +2775,7 @@ def collect_antigravity_live_records(
         gen_utc=gen_utc,
         now_str=now_str,
         existing_ids=ex_ids,
+        existing_event_markets=ex_em,
         book_cache=bcache,
         refresh_live_books=refresh_live_books,
     )
@@ -2777,6 +2793,7 @@ def collect_antigravity_live_records(
         gen_utc=gen_utc,
         now_str=now_str,
         existing_ids=ex_ids,
+        existing_event_markets=ex_em,
         book_cache=bcache,
         refresh_live_books=refresh_live_books,
     )
@@ -2793,6 +2810,7 @@ def collect_antigravity_live_records(
         gen_utc=gen_utc,
         now_str=now_str,
         existing_ids=ex_ids,
+        existing_event_markets=ex_em,
         book_cache=bcache,
         refresh_live_books=refresh_live_books,
     )
@@ -2809,6 +2827,7 @@ def collect_antigravity_live_records(
         gen_utc=gen_utc,
         now_str=now_str,
         existing_ids=ex_ids,
+        existing_event_markets=ex_em,
         book_cache=bcache,
         refresh_live_books=refresh_live_books,
     )
@@ -3231,6 +3250,7 @@ def _collect_antigravity_v7_sharp_power(
     existing_ids: set[str],
     book_cache: Dict[str, Optional[Dict[str, Any]]],
     refresh_live_books: bool,
+    existing_event_markets: Optional[set[Tuple[str, str, str]]] = None,
     max_pinnacle_age_seconds: int = 1800,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
     """Additive Track 3: Antigravity V7 Sharp Power (Pinnacle Power-Devig) prospective challenger.
@@ -3431,6 +3451,7 @@ def _collect_antigravity_v7_sharp_power(
                     v7_meta["v7_window_deferred"] += 1
                     continue
 
+                px_lo, px_hi = (0.38, 0.62) if mtype in ("SPREAD", "TOTAL") else (0.20, 0.80)
                 for side, prob in (("YES", p_yes), ("NO", p_no)):
                     if side == m["board_side"]:
                         est_ask = m["board_ask"]
@@ -3438,8 +3459,7 @@ def _collect_antigravity_v7_sharp_power(
                     else:
                         est_ask = (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
                         est_bid = (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
-                    # Strict blind-2026 balanced price bounds (kills <20c longshots & >80c chalk)
-                    if est_ask is None or not (0.20 <= est_ask <= 0.80):
+                    if est_ask is None or not (px_lo <= est_ask <= px_hi):
                         continue
                     est_fee = pm_taker_fee(est_ask)
                     est_edge = prob - est_ask - est_fee
@@ -3502,24 +3522,31 @@ def _collect_antigravity_v7_sharp_power(
             # Even if arena_items has no matching market yet, avoid recording unmatched duplicate forecasts
             _ = matched_any
 
-    # Strict anti-alt-line-stacking: keep at most ONE new candidate per (sport, event_slug, market_type),
-    # selecting the single highest net-edge contract. Existing already-issued plays pass through for price tracking.
+    # Strict cross-tick anti-alt-line-stacking: keep at most ONE play per (model_version, event_slug, market_type)
+    locked_em: set[Tuple[str, str, str]] = set(existing_event_markets or set())
     best_new_by_ev_mkt: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     passthrough_existing: List[Dict[str, Any]] = []
     for c in raw_cands:
+        ev_k = str(c.get("event_slug") or c.get("event_id") or "")
+        mv_k = str(c["model_version"])
+        mk_k = str(c["market"]).upper()
         iid = compute_stable_issuance_id(
             provider="antigravity",
-            model_version=str(c["model_version"]),
+            model_version=mv_k,
             sport=str(c["sport"]),
-            event_key=str(c.get("event_slug") or c.get("event_id") or ""),
+            event_key=ev_k,
             market_slug=str(c["market_slug"]),
             side=str(c["side"]),
             line=_float_or_none(c.get("line")),
         )
         if iid in existing_ids:
             passthrough_existing.append(c)
+            locked_em.add((mv_k, ev_k, mk_k))
+            best_new_by_ev_mkt.pop((str(c["sport"]), ev_k, mk_k), None)
             continue
-        em_key = (str(c["sport"]), str(c.get("event_slug") or c.get("event_id") or ""), str(c["market"]))
+        if (mv_k, ev_k, mk_k) in locked_em:
+            continue
+        em_key = (str(c["sport"]), ev_k, mk_k)
         prev = best_new_by_ev_mkt.get(em_key)
         if prev is None or (c.get("edge") or -9.0) > (prev.get("edge") or -9.0):
             best_new_by_ev_mkt[em_key] = c
@@ -3535,9 +3562,10 @@ def _collect_antigravity_v7_sharp_power(
         )
         if refreshed is None:
             continue
-        # Enforce strict post-refresh balanced price bounds [0.20, 0.80] and sanity edge cap <= 0.20 on brand-new plays
         r_ask = _float_or_none(refreshed.get("best_ask") or refreshed.get("displayed_price"))
         r_edge = _float_or_none(refreshed.get("edge"))
+        r_mkt = str(refreshed.get("market") or "").upper()
+        r_lo, r_hi = (0.38, 0.62) if r_mkt in ("SPREAD", "TOTAL") else (0.20, 0.80)
         r_iid = compute_stable_issuance_id(
             provider="antigravity",
             model_version=str(refreshed["model_version"]),
@@ -3548,7 +3576,7 @@ def _collect_antigravity_v7_sharp_power(
             line=_float_or_none(refreshed.get("line")),
         )
         if r_iid not in existing_ids:
-            if r_ask is None or not (0.20 <= r_ask <= 0.80):
+            if r_ask is None or not (r_lo <= r_ask <= r_hi):
                 continue
             if r_edge is None or not (0.015 <= r_edge <= 0.20):
                 continue
@@ -3838,6 +3866,7 @@ def _collect_antigravity_v8_ncaab(
     existing_ids: set[str],
     book_cache: Dict[str, Optional[Dict[str, Any]]],
     refresh_live_books: bool,
+    existing_event_markets: Optional[set[Tuple[str, str, str]]] = None,
     max_cache_age_seconds: int = 40 * 3600,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
     """Active Winning Model: Antigravity V10 NCAAB (`ncaab_v10`, Spreads |L|<=14.5 + ML only).
@@ -3847,7 +3876,8 @@ def _collect_antigravity_v8_ncaab(
       - Reads daily pre-game V10 predictions (`cache/ag_v8_ncaab_predictions.json`, <= 40h fresh)
         with morning-of KenPom D0 + pre-game heteroskedastic `sigma_m`.
       - Blends 25% simultaneous fresh Pinnacle Power-Devig (`pinnacle_direct_ncaab.json`) when posted
-        (`min_edge = 4.5%` hybrid / `5.0%` pure-model fallback), `min_prior_g >= 4`, `[22c, 78c]`.
+        (`min_edge = 4.5%` hybrid / `5.0%` pure-model fallback), `min_prior_g >= 4`,
+        `[38c, 62c]` main-line Spreads / `[22c, 78c]` ML, two-sided liquid orderbook required.
       - Strictly read-only / paper-only; never places real orders.
     """
     v8_meta: Dict[str, Any] = {
@@ -4002,21 +4032,20 @@ def _collect_antigravity_v8_ncaab(
             line = m["line"]
             p_yes: Optional[float] = None
             p_no: Optional[float] = None
+            eff_home_prob: Optional[float] = None
             used_pin_hybrid = False
             start_dt_m = m.get("start_dt") or g_start_dt
 
-            # Always compute live market midpoint for NO (Home side) so opening-quote steam tracker records every game.
+            # Require a two-sided liquid orderbook (<= 10c wide) so 50/50 market shrinkage NEVER shrinks toward 50%!
             if m["board_side"] == "NO":
                 no_ask = m["board_ask"]
                 no_bid = m["board_bid"]
             else:
                 no_ask = (1.0 - m["board_bid"]) if m["board_bid"] is not None else None
                 no_bid = (1.0 - m["board_ask"]) if m["board_ask"] is not None else None
-            p_mkt_home: Optional[float] = None
-            if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
-                p_mkt_home = 0.5 * (no_ask + no_bid)
-            elif no_ask is not None and 0.01 < no_ask < 0.99:
-                p_mkt_home = no_ask
+            if no_ask is None or no_bid is None or not (0.01 <= no_bid <= no_ask <= 0.99) or (no_ask - no_bid) > 0.10:
+                continue
+            p_mkt_home: float = 0.5 * (no_ask + no_bid)
 
             pin_home_p = _lookup_ncaab_pinnacle_home_prob(
                 pin_ncaab_cmap,
@@ -4047,14 +4076,10 @@ def _collect_antigravity_v8_ncaab(
                     v8_meta["v8_pin_hybrid_markets"] += 1
                 else:
                     eff_no = raw_no
-                if p_mkt_home is not None:
-                    p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no) + 0.50 * _v8_logit(p_mkt_home))))
-                else:
-                    p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no))))
+                eff_home_prob = eff_no
+                p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no) + 0.50 * _v8_logit(p_mkt_home))))
                 p_yes = 1.0 - p_no
             elif mtype == "ML":
-                if p_mkt_home is None:
-                    continue
                 if pin_home_p is not None:
                     eff_ml = max(
                         0.02,
@@ -4070,24 +4095,25 @@ def _collect_antigravity_v8_ncaab(
                     v8_meta["v8_pin_hybrid_markets"] += 1
                 else:
                     eff_ml = v8_ml_prob
+                eff_home_prob = eff_ml
                 p_no = _v8_sigmoid(0.50 * _v8_logit(eff_ml) + 0.50 * _v8_logit(p_mkt_home))
                 p_yes = 1.0 - p_no
 
-            if p_yes is None or p_no is None:
+            if p_yes is None or p_no is None or eff_home_prob is None:
                 continue
 
-            if p_mkt_home is not None:
-                # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
-                _evaluate_steam_circuit_breaker(
-                    ledger=open_ledger, sport="NCAAB", event_slug=ev_slug, market_type=mtype,
-                    side="NO", p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
-                    start_dt=start_dt_m, min_steam_for_us=0.0, late_window_hours=6.0,
-                )
+            # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
+            _evaluate_steam_circuit_breaker(
+                ledger=open_ledger, sport="NCAAB", event_slug=ev_slug, market_type=mtype,
+                side="NO", p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
+                start_dt=start_dt_m, min_steam_for_us=0.0, late_window_hours=6.0,
+            )
             if not _within_issue_window("NCAAB", now_dt, start_dt_m):
                 v8_meta["v8_window_deferred"] += 1
                 continue
 
             req_min_edge = 0.045 if used_pin_hybrid else 0.050
+            px_lo, px_hi = (0.38, 0.62) if mtype == "SPREAD" else (0.22, 0.78)
 
             for side, prob in (("YES", p_yes), ("NO", p_no)):
                 if side == m["board_side"]:
@@ -4096,39 +4122,38 @@ def _collect_antigravity_v8_ncaab(
                 else:
                     est_ask = (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
                     est_bid = (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
-                if est_ask is None or not (0.22 <= est_ask <= 0.78):
+                if est_ask is None or est_bid is None or not (px_lo <= est_ask <= px_hi):
                     continue
                 est_fee = pm_taker_fee(est_ask)
                 est_edge = prob - est_ask - est_fee
                 if est_edge < (req_min_edge - 0.005) or est_edge > 0.27:
                     continue
-                if p_mkt_home is not None:
-                    cand_iid = compute_stable_issuance_id(
-                        provider="antigravity",
-                        model_version=_V8_NCAAB_MODEL_VERSION,
-                        sport="NCAAB",
-                        event_key=ev_slug,
-                        market_slug=str(m["market_slug"]),
-                        side=side,
-                        line=_float_or_none(line),
-                    )
-                    allowed_stm, _stm_val, _hrs_val = _evaluate_steam_circuit_breaker(
-                        ledger=open_ledger,
-                        sport="NCAAB",
-                        event_slug=ev_slug,
-                        market_type=mtype,
-                        side=side,
-                        p_mkt_no=p_mkt_home,
-                        line=line,
-                        now_str=now_str,
-                        now_dt=now_dt,
-                        start_dt=start_dt_m,
-                        min_steam_for_us=0.0,
-                        late_window_hours=6.0,
-                    )
-                    if (not allowed_stm) and (cand_iid not in existing_ids):
-                        v8_meta["v8_steam_blocked"] += 1
-                        continue
+                cand_iid = compute_stable_issuance_id(
+                    provider="antigravity",
+                    model_version=_V8_NCAAB_MODEL_VERSION,
+                    sport="NCAAB",
+                    event_key=ev_slug,
+                    market_slug=str(m["market_slug"]),
+                    side=side,
+                    line=_float_or_none(line),
+                )
+                allowed_stm, _stm_val, _hrs_val = _evaluate_steam_circuit_breaker(
+                    ledger=open_ledger,
+                    sport="NCAAB",
+                    event_slug=ev_slug,
+                    market_type=mtype,
+                    side=side,
+                    p_mkt_no=p_mkt_home,
+                    line=line,
+                    now_str=now_str,
+                    now_dt=now_dt,
+                    start_dt=start_dt_m,
+                    min_steam_for_us=0.0,
+                    late_window_hours=6.0,
+                )
+                if (not allowed_stm) and (cand_iid not in existing_ids):
+                    v8_meta["v8_steam_blocked"] += 1
+                    continue
 
                 if mtype == "ML":
                     sel = f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)"
@@ -4138,6 +4163,7 @@ def _collect_antigravity_v8_ncaab(
                         if side == "YES"
                         else f"{m['home_a']} {-line:+.1f} (NO)"
                     )
+                raw_side_prob = (1.0 - eff_home_prob) if side == "YES" else eff_home_prob
 
                 raw_cands.append(
                     {
@@ -4187,26 +4213,34 @@ def _collect_antigravity_v8_ncaab(
                         ],
                         "fallbacks": [] if g.get("has_kenpom") else ["m1_raw_no_kenpom"],
                         "_req_min_edge": req_min_edge,
+                        "_raw_side_prob": raw_side_prob,
                     }
                 )
 
-    # Anti-alt-line stacking: max 1 new play per (event_slug, market_type)
+    # Strict cross-tick anti-alt-line-stacking: max 1 play per (model_version, event_slug, market_type)
+    locked_em: set[Tuple[str, str, str]] = set(existing_event_markets or set())
     best_new_by_ev_mkt: Dict[Tuple[str, str], Dict[str, Any]] = {}
     passthrough_existing: List[Dict[str, Any]] = []
     for c in raw_cands:
+        ev_k = str(c.get("event_slug") or c.get("event_id") or "")
+        mk_k = str(c["market"]).upper()
         iid = compute_stable_issuance_id(
             provider="antigravity",
             model_version=_V8_NCAAB_MODEL_VERSION,
             sport="NCAAB",
-            event_key=str(c.get("event_slug") or c.get("event_id") or ""),
+            event_key=ev_k,
             market_slug=str(c["market_slug"]),
             side=str(c["side"]),
             line=_float_or_none(c.get("line")),
         )
         if iid in existing_ids:
             passthrough_existing.append(c)
+            locked_em.add((_V8_NCAAB_MODEL_VERSION, ev_k, mk_k))
+            best_new_by_ev_mkt.pop((ev_k, mk_k), None)
             continue
-        em_key = (str(c.get("event_slug") or c.get("event_id") or ""), str(c["market"]))
+        if (_V8_NCAAB_MODEL_VERSION, ev_k, mk_k) in locked_em:
+            continue
+        em_key = (ev_k, mk_k)
         prev = best_new_by_ev_mkt.get(em_key)
         if prev is None or (c.get("edge") or -9.0) > (prev.get("edge") or -9.0):
             best_new_by_ev_mkt[em_key] = c
@@ -4225,6 +4259,8 @@ def _collect_antigravity_v8_ncaab(
             continue
         r_ask = _float_or_none(refreshed.get("best_ask") or refreshed.get("displayed_price"))
         r_edge = _float_or_none(refreshed.get("edge"))
+        r_mkt = str(refreshed.get("market") or "").upper()
+        r_lo, r_hi = (0.38, 0.62) if r_mkt == "SPREAD" else (0.22, 0.78)
         r_iid = compute_stable_issuance_id(
             provider="antigravity",
             model_version=_V8_NCAAB_MODEL_VERSION,
@@ -4235,7 +4271,7 @@ def _collect_antigravity_v8_ncaab(
             line=_float_or_none(refreshed.get("line")),
         )
         if r_iid not in existing_ids:
-            if r_ask is None or not (0.22 <= r_ask <= 0.78):
+            if r_ask is None or not (r_lo <= r_ask <= r_hi):
                 continue
             if r_edge is None or not (req_e <= r_edge <= 0.25):
                 continue
@@ -4442,14 +4478,15 @@ def _collect_antigravity_v8_nba(
     existing_ids: set[str],
     book_cache: Dict[str, Optional[Dict[str, Any]]],
     refresh_live_books: bool,
+    existing_event_markets: Optional[set[Tuple[str, str, str]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
     """Collect NBA V12 (`nba_v12`: 12-yr ESPN TeamBox + PlayerBox + PBP + Live Injuries, S/ML + V12.2 Het-DeAtten Totals).
 
     6-Year (2021 Blind Vault + 2022-2026) Validated OOS Winner:
-      - Spread + ML (<=6h, >=3.0% edge, [25c, 75c], confirming steam >= +0.5%):
+      - Spread + ML (<=6h, >=3.0% edge, [38c, 62c] Spreads / [25c, 75c] ML, confirming steam >= +0.5%):
         6/6+ ALL SIX YEARS POSITIVE on PM Sim (+0.3% 2021, +9.0% 2022, +19.0% 2023, +28.4% 2024, +19.4% 2025, +25.9% 2026
         -> +16.42% 6-Yr PM Sim, +$9,346, p<0.0001; +15.94% 6-Yr Book, p=0.002).
-      - Totals V12.2 (<=6h, min_prior_g >= 10, |L-(lg+1)|<=12.5 + 35% Pinnacle hybrid):
+      - Totals V12.2 (<=6h, [38c, 62c], min_prior_g >= 10, |L-(lg+1)|<=12.5 + 35% Pinnacle hybrid):
         Doubled 6-Yr P&L (+$707 PM / +$793 Book) and positive in 2022, 2024, 2025, and 2026.
     """
     mv = "nba_v12"
@@ -4595,33 +4632,27 @@ def _collect_antigravity_v8_nba(
             line = m["line"]
             p_yes: Optional[float] = None
             p_no: Optional[float] = None
+            raw_yes_prob: Optional[float] = None
             tot_used_pin_hybrid = False
             no_ask = m["board_ask"] if m["board_side"] == "NO" else ((1.0 - m["board_bid"]) if m["board_bid"] is not None else None)
             no_bid = m["board_bid"] if m["board_side"] == "NO" else ((1.0 - m["board_ask"]) if m["board_ask"] is not None else None)
-            p_mkt_home: Optional[float] = None
-            if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
-                p_mkt_home = 0.5 * (no_ask + no_bid)
-            elif no_ask is not None and 0.01 < no_ask < 0.99:
-                p_mkt_home = no_ask
+            if no_ask is None or no_bid is None or not (0.01 <= no_bid <= no_ask <= 0.99) or (no_ask - no_bid) > 0.10:
+                continue
+            p_mkt_home: float = 0.5 * (no_ask + no_bid)
 
             start_dt_m = m.get("start_dt") or g_start_dt
 
             if mtype == "SPREAD" and line is not None:
                 home_spread = -float(line)
                 raw_no = max(0.02, min(0.98, _norm_cdf((v8_margin + home_spread) / max(v8_sigma_m, 9.0))))
-                if p_mkt_home is not None:
-                    p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_no) + 0.50 * _v8_logit(p_mkt_home))))
-                else:
-                    p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 9.0))))
+                raw_yes_prob = 1.0 - raw_no
+                p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_no) + 0.50 * _v8_logit(p_mkt_home))))
                 p_yes = 1.0 - p_no
             elif mtype == "ML":
-                if p_mkt_home is None:
-                    continue
+                raw_yes_prob = 1.0 - v8_ml_prob
                 p_no = _v8_sigmoid(0.50 * _v8_logit(v8_ml_prob) + 0.50 * _v8_logit(p_mkt_home))
                 p_yes = 1.0 - p_no
             elif mtype == "TOTAL" and line is not None and v12_reg_total is not None:
-                if p_mkt_home is None:
-                    continue
                 if g_min_prior is not None and g_min_prior < _V12_NBA_MIN_PRIOR_GAMES_TOTAL:
                     meta["v8_nba_warmup_blocked"] += 1
                     continue
@@ -4645,28 +4676,32 @@ def _collect_antigravity_v8_nba(
                     meta["v8_nba_pin_hybrid_totals"] += 1
                 else:
                     p_over_eff = p_over_raw
+                raw_yes_prob = p_over_eff
                 p_mkt_over = max(0.02, min(0.98, 1.0 - p_mkt_home))
                 p_yes = _v8_sigmoid(0.50 * _v8_logit(p_over_eff) + 0.50 * _v8_logit(p_mkt_over))
                 p_no = 1.0 - p_yes
 
-            if p_yes is None or p_no is None:
+            if p_yes is None or p_no is None or raw_yes_prob is None:
                 continue
 
-            if p_mkt_home is not None:
-                # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
-                _evaluate_steam_circuit_breaker(
-                    ledger=open_ledger, sport="NBA", event_slug=ev_slug, market_type=mtype,
-                    side="NO", p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
-                    start_dt=start_dt_m, min_steam_for_us=0.0, late_window_hours=6.0,
-                )
+            # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
+            _evaluate_steam_circuit_breaker(
+                ledger=open_ledger, sport="NBA", event_slug=ev_slug, market_type=mtype,
+                side="NO", p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
+                start_dt=start_dt_m, min_steam_for_us=0.0, late_window_hours=6.0,
+            )
             if not _within_issue_window("NBA", now_dt, start_dt_m):
                 meta["v8_nba_window_deferred"] += 1
                 continue
 
             if mtype == "TOTAL":
                 req_min_edge = 0.030 if tot_used_pin_hybrid else 0.035
-                px_lo, px_hi = 0.25, 0.75
+                px_lo, px_hi = 0.38, 0.62
                 min_stm = 0.0
+            elif mtype == "SPREAD":
+                req_min_edge = 0.030
+                px_lo, px_hi = 0.38, 0.62
+                min_stm = 0.005
             else:
                 req_min_edge = 0.030
                 px_lo, px_hi = 0.25, 0.75
@@ -4675,31 +4710,31 @@ def _collect_antigravity_v8_nba(
             for side, prob in (("YES", p_yes), ("NO", p_no)):
                 est_ask = m["board_ask"] if side == m["board_side"] else (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
                 est_bid = m["board_bid"] if side == m["board_side"] else (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
-                if est_ask is None or not (px_lo <= est_ask <= px_hi):
+                if est_ask is None or est_bid is None or not (px_lo <= est_ask <= px_hi):
                     continue
                 est_fee = pm_taker_fee(est_ask)
                 est_edge = prob - est_ask - est_fee
                 if est_edge < (req_min_edge - 0.005) or est_edge > 0.27:
                     continue
-                if p_mkt_home is not None:
-                    cand_iid = compute_stable_issuance_id(
-                        provider="antigravity", model_version=mv, sport="NBA",
-                        event_key=ev_slug, market_slug=str(m["market_slug"]), side=side, line=_float_or_none(line),
-                    )
-                    allowed_stm, _stm_val, _hrs_v = _evaluate_steam_circuit_breaker(
-                        ledger=open_ledger, sport="NBA", event_slug=ev_slug, market_type=mtype,
-                        side=side, p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
-                        start_dt=start_dt_m, min_steam_for_us=min_stm, late_window_hours=6.0,
-                    )
-                    if (not allowed_stm) and (cand_iid not in existing_ids):
-                        meta["v8_nba_steam_blocked"] += 1
-                        continue
+                cand_iid = compute_stable_issuance_id(
+                    provider="antigravity", model_version=mv, sport="NBA",
+                    event_key=ev_slug, market_slug=str(m["market_slug"]), side=side, line=_float_or_none(line),
+                )
+                allowed_stm, _stm_val, _hrs_v = _evaluate_steam_circuit_breaker(
+                    ledger=open_ledger, sport="NBA", event_slug=ev_slug, market_type=mtype,
+                    side=side, p_mkt_no=p_mkt_home, line=line, now_str=now_str, now_dt=now_dt,
+                    start_dt=start_dt_m, min_steam_for_us=min_stm, late_window_hours=6.0,
+                )
+                if (not allowed_stm) and (cand_iid not in existing_ids):
+                    meta["v8_nba_steam_blocked"] += 1
+                    continue
                 if mtype == "ML":
                     sel = f"{m['away_a']} ML (YES)" if side == "YES" else f"{m['home_a']} ML (NO)"
                 elif mtype == "TOTAL":
                     sel = f"Over {line:g} (YES)" if side == "YES" else f"Under {line:g} (NO)"
                 else:
                     sel = f"{m['away_a']} {line:+.1f} (YES)" if side == "YES" else f"{m['home_a']} {-line:+.1f} (NO)"
+                raw_side_prob = raw_yes_prob if side == "YES" else (1.0 - raw_yes_prob)
                 raw_cands.append(
                     {
                         "provider": "antigravity",
@@ -4747,21 +4782,28 @@ def _collect_antigravity_v8_nba(
                         ],
                         "fallbacks": [],
                         "_req_min_edge": req_min_edge,
+                        "_raw_side_prob": raw_side_prob,
                     }
                 )
 
+    locked_em: set[Tuple[str, str, str]] = set(existing_event_markets or set())
     best_new: Dict[Tuple[str, str], Dict[str, Any]] = {}
     passthrough: List[Dict[str, Any]] = []
     for c in raw_cands:
+        ev_k = str(c.get("event_slug") or c.get("event_id") or "")
+        mk_k = str(c["market"]).upper()
         iid = compute_stable_issuance_id(
             provider="antigravity", model_version=mv, sport="NBA",
-            event_key=str(c.get("event_slug") or c.get("event_id") or ""),
-            market_slug=str(c["market_slug"]), side=str(c["side"]), line=_float_or_none(c.get("line")),
+            event_key=ev_k, market_slug=str(c["market_slug"]), side=str(c["side"]), line=_float_or_none(c.get("line")),
         )
         if iid in existing_ids:
             passthrough.append(c)
+            locked_em.add((mv, ev_k, mk_k))
+            best_new.pop((ev_k, mk_k), None)
             continue
-        em_key = (str(c.get("event_slug") or c.get("event_id") or ""), str(c["market"]))
+        if (mv, ev_k, mk_k) in locked_em:
+            continue
+        em_key = (ev_k, mk_k)
         prev = best_new.get(em_key)
         if prev is None or (c.get("edge") or -9.0) > (prev.get("edge") or -9.0):
             best_new[em_key] = c
@@ -4776,13 +4818,15 @@ def _collect_antigravity_v8_nba(
             continue
         r_ask = _float_or_none(refreshed.get("best_ask") or refreshed.get("displayed_price"))
         r_edge = _float_or_none(refreshed.get("edge"))
+        r_mkt = str(refreshed.get("market") or "").upper()
+        r_lo, r_hi = (0.38, 0.62) if r_mkt in ("SPREAD", "TOTAL") else (0.25, 0.75)
         r_iid = compute_stable_issuance_id(
             provider="antigravity", model_version=mv, sport="NBA",
             event_key=str(refreshed.get("event_slug") or refreshed.get("event_id") or ""),
             market_slug=str(refreshed["market_slug"]), side=str(refreshed["side"]), line=_float_or_none(refreshed.get("line")),
         )
         if r_iid not in existing_ids:
-            if r_ask is None or not (0.25 <= r_ask <= 0.75):
+            if r_ask is None or not (r_lo <= r_ask <= r_hi):
                 continue
             if r_edge is None or not (req_e <= r_edge <= 0.25):
                 continue
@@ -4805,15 +4849,14 @@ def _collect_antigravity_v8_nhl(
     existing_ids: set[str],
     book_cache: Dict[str, Optional[Dict[str, Any]]],
     refresh_live_books: bool,
+    existing_event_markets: Optional[set[Tuple[str, str, str]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
-    """Collect NHL V8 (`nhl_v8`: 12-yr 1.3M MoneyPuck shots + Goalie GSAx, V8_Shrink25, Spread+ML only).
+    """Collect NHL V11 (`nhl_v11`: 12-yr 1.3M MoneyPuck shots + Goalie GSAx + Confirmed Goalies, ML only).
 
-    Validated 2-year OOS winner (2025 & 2026):
-      - Beat DK raw ML LogLoss in 2026 (0.6686 vs 0.6706)
-      - DK 24h >=3%: +6.22% 2-yr (2025 +7.67% / 2026 +4.24%)
-      - Real 2026 Kalshi PMFee >=3%: ML +21.01% (p=0.044, CLV +0.75c), Spread+ML +11.62% (2-yr +10.96%)
-    Strict live gates: Spread (Puckline) & ML only (Totals excluded), 20c-80c bounds, >=3.0% net taker-fee edge,
-    max 1 new play per (event, market), edge-tiered units (1u/2u/3u).
+    6-Year (2021 Blind Vault + 2022-2026) Validated 6/6-All-Years-Positive Rules:
+      - 6/6+ PM Sim (+14.08% 6-Yr ROI, +$3,200, p=0.004) & 6/6+ Sportsbook (+11.88% 6-Yr ROI, p=0.011).
+      - Strict live gates: ML only (Pucklines & Totals excluded), 20c-80c bounds, two-sided liquid book,
+        >=2.5% net taker-fee edge, max 1 play per (event, market), edge-tiered units (1u/2u/3u).
     """
     mv = "nhl_v11"
     meta: Dict[str, Any] = {
@@ -4945,19 +4988,15 @@ def _collect_antigravity_v8_nhl(
             line = m["line"]
             no_ask = m["board_ask"] if m["board_side"] == "NO" else ((1.0 - m["board_bid"]) if m["board_bid"] is not None else None)
             no_bid = m["board_bid"] if m["board_side"] == "NO" else ((1.0 - m["board_ask"]) if m["board_ask"] is not None else None)
-            if no_ask is not None and no_bid is not None and 0.01 < no_bid <= no_ask < 0.99:
-                p_mkt_no = 0.5 * (no_ask + no_bid)
-            elif no_ask is not None and 0.01 < no_ask < 0.99:
-                p_mkt_no = no_ask
-            else:
+            if no_ask is None or no_bid is None or not (0.01 <= no_bid <= no_ask <= 0.99) or (no_ask - no_bid) > 0.10:
                 continue
+            p_mkt_no = 0.5 * (no_ask + no_bid)
 
             start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
             has_goalie_feed = bool(g.get("has_goalie_feed"))
 
             # Consistent NHL V11 across ALL horizons (24h, 6h, 60m, 5m close):
-            # ML ONLY (pucklines ±1.5 lost money across all horizons; ML shr=0.50 won both 2025 & 2026
-            # at 24h DK +9.87% / PIN +11.64%, 6h DK +4.83%, 60m DK +10.25%, 5m PIN +1.91%).
+            # ML ONLY (pucklines ±1.5 lost money across all horizons; ML shr=0.50 won all 6 years 2021-2026).
             if mtype != "ML":
                 continue
 
@@ -4980,7 +5019,7 @@ def _collect_antigravity_v8_nhl(
             for side, prob in (("YES", p_yes), ("NO", p_no)):
                 est_ask = m["board_ask"] if side == m["board_side"] else (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
                 est_bid = m["board_bid"] if side == m["board_side"] else (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
-                if est_ask is None or not (0.20 <= est_ask <= 0.80):
+                if est_ask is None or est_bid is None or not (0.20 <= est_ask <= 0.80):
                     continue
                 est_fee = pm_taker_fee(est_ask)
                 est_edge = prob - est_ask - est_fee
@@ -5003,6 +5042,7 @@ def _collect_antigravity_v8_nhl(
                     if mtype == "ML"
                     else (f"{m['away_a']} {line:+.1f} (YES)" if side == "YES" else f"{m['home_a']} {-line:+.1f} (NO)")
                 )
+                raw_side_prob = (1.0 - v8_ml_prob) if side == "YES" else v8_ml_prob
                 raw_cands.append(
                     {
                         "provider": "antigravity",
@@ -5048,21 +5088,28 @@ def _collect_antigravity_v8_nhl(
                         ],
                         "fallbacks": [],
                         "_req_min_edge": req_min_edge,
+                        "_raw_side_prob": raw_side_prob,
                     }
                 )
 
+    locked_em: set[Tuple[str, str, str]] = set(existing_event_markets or set())
     best_new: Dict[Tuple[str, str], Dict[str, Any]] = {}
     passthrough: List[Dict[str, Any]] = []
     for c in raw_cands:
+        ev_k = str(c.get("event_slug") or c.get("event_id") or "")
+        mk_k = str(c["market"]).upper()
         iid = compute_stable_issuance_id(
             provider="antigravity", model_version=mv, sport="NHL",
-            event_key=str(c.get("event_slug") or c.get("event_id") or ""),
-            market_slug=str(c["market_slug"]), side=str(c["side"]), line=_float_or_none(c.get("line")),
+            event_key=ev_k, market_slug=str(c["market_slug"]), side=str(c["side"]), line=_float_or_none(c.get("line")),
         )
         if iid in existing_ids:
             passthrough.append(c)
+            locked_em.add((mv, ev_k, mk_k))
+            best_new.pop((ev_k, mk_k), None)
             continue
-        em_key = (str(c.get("event_slug") or c.get("event_id") or ""), str(c["market"]))
+        if (mv, ev_k, mk_k) in locked_em:
+            continue
+        em_key = (ev_k, mk_k)
         prev = best_new.get(em_key)
         if prev is None or (c.get("edge") or -9.0) > (prev.get("edge") or -9.0):
             best_new[em_key] = c
@@ -5907,11 +5954,22 @@ def run_paper_tracking_tick(
         else {"status": "retired_winning_models_only" if winning_models_only else "skipped"}
     )
 
-    # Preload existing issuance_ids so live book refresh runs ONLY on genuinely new candidates!
+    # Preload existing issuance_ids and (model_version, event_slug, market) locks
+    # so live book refresh runs ONLY on genuinely new games/markets and never re-issues after a 1-pt line move!
+    issued_rows = _load_jsonl(paper_dir / "issued_plays.jsonl")
     existing_ids = {
         str(r.get("issuance_id"))
-        for r in _load_jsonl(paper_dir / "issued_plays.jsonl")
+        for r in issued_rows
         if r.get("issuance_id")
+    }
+    existing_event_markets = {
+        (
+            str(r.get("model_version") or ""),
+            str(r.get("event_slug") or r.get("event_id") or ""),
+            _normalize_market_type(r.get("market")),
+        )
+        for r in issued_rows
+        if r.get("model_version") and (r.get("event_slug") or r.get("event_id")) and r.get("market")
     }
     book_cache: Dict[str, Optional[Dict[str, Any]]] = {}
 
@@ -5935,6 +5993,7 @@ def run_paper_tracking_tick(
         prod_data_dir=prod_data_dir,
         antigravity_v4_dir=antigravity_v4_dir,
         existing_ids=existing_ids,
+        existing_event_markets=existing_event_markets,
         book_cache=book_cache,
         refresh_live_books=refresh_live_books,
         now_iso=now_utc_iso(),

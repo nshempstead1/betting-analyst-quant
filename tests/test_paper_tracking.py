@@ -1317,6 +1317,193 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             self.assertEqual({p["market_slug"] for p in n_plays_stm}, {"aec-nba-nyk-mia-2026-12-29"})
             self.assertGreaterEqual(n_plays_stm[0]["edge"], 0.030)
 
+    def test_blocks_one_sided_alt_spread_shrink_bug_and_cross_tick_line_move_duplicates(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_v8_nba,
+            _collect_antigravity_v8_ncaab,
+            _load_edge_comparison_arena_items,
+            compute_stable_issuance_id,
+            parse_utc,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            prod = pathlib.Path(td)
+            cdir = prod / "cache"
+            cdir.mkdir(parents=True)
+            now_str = "2026-12-29T22:00:00Z"
+            start_str = "2026-12-30T01:00:00Z"
+
+            # 1. Exact reproduction of Dec 29 Chicago State +5.5 @ Northwestern (ask=0.20, bid=None / 0.16, model margin=14.9)
+            comp_file = prod / "latest.json"
+            comp_file.write_text(
+                json.dumps(
+                    {
+                        "generated_utc": now_str,
+                        "events": [
+                            {
+                                "sport": "NCAAB",
+                                "event_slug": "cbb-chist-nw-2026-12-29",
+                                "event_date": "2026-12-29",
+                                "start_time": start_str,
+                                "away": "Chicago State Cougars",
+                                "home": "Northwestern Wildcats",
+                                "markets": [
+                                    {
+                                        "market_slug": "asc-cbb-chist-nw-2026-12-29-pos-5pt5",
+                                        "market_type": "SPREAD",
+                                        "line": 5.5,
+                                        "main": "inferred",
+                                        "ask": 0.20,
+                                        "bid": None,
+                                        "quotes_checked_utc": now_str,
+                                    },
+                                    {
+                                        "market_slug": "asc-cbb-chist-nw-2026-12-29-pos-14pt5",
+                                        "market_type": "SPREAD",
+                                        "line": 14.5,
+                                        "main": "inferred",
+                                        "ask": 0.22,
+                                        "bid": 0.18,
+                                        "quotes_checked_utc": now_str,
+                                    },
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            arena_from_comp, _ = _load_edge_comparison_arena_items(comp_file, parse_utc(now_str))
+            self.assertEqual(arena_from_comp, [])
+
+            # Even if passed directly to _collect_antigravity_v8_ncaab, one-sided & 20c alt spreads MUST issue 0 plays!
+            (cdir / "ag_v8_ncaab_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "ncaab_v10",
+                        "model_sha256": "v10sha",
+                        "generated_utc": "2026-12-29T21:00:00Z",
+                        "config": {"kenpom_snapshot_date": "2026-12-29"},
+                        "games": [
+                            {
+                                "game_id": "401827162",
+                                "game_date": "2026-12-29",
+                                "scheduled_start_utc": start_str,
+                                "home_team": "Northwestern Wildcats",
+                                "away_team": "Chicago State Cougars",
+                                "home_location": "Northwestern",
+                                "away_location": "Chicago State",
+                                "min_prior_g": 12,
+                                "v8_margin": 14.87,
+                                "v8_ml_prob": 0.8927,
+                                "v8_sigma_m": 11.12,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            bad_alt_arena = [
+                {
+                    "sport": "NCAAB",
+                    "event_slug": "cbb-chist-nw-2026-12-29",
+                    "event_date": "2026-12-29",
+                    "start_time": start_str,
+                    "market_slug": "asc-cbb-chist-nw-2026-12-29-pos-5pt5",
+                    "market_type": "SPREAD",
+                    "line": 5.5,
+                    "matchup": "Chicago State Cougars @ Northwestern Wildcats",
+                    "side": "YES",
+                    "price_paid": 0.20,
+                    "maker_bid_price": None,
+                    "live_quote_utc": now_str,
+                },
+                {
+                    "sport": "NCAAB",
+                    "event_slug": "cbb-chist-nw-2026-12-29",
+                    "event_date": "2026-12-29",
+                    "start_time": start_str,
+                    "market_slug": "asc-cbb-chist-nw-2026-12-29-pos-6pt5",
+                    "market_type": "SPREAD",
+                    "line": 6.5,
+                    "matchup": "Chicago State Cougars @ Northwestern Wildcats",
+                    "side": "YES",
+                    "price_paid": 0.22,
+                    "maker_bid_price": 0.18,
+                    "live_quote_utc": now_str,
+                },
+            ]
+            cbb_plays, _, _ = _collect_antigravity_v8_ncaab(
+                prod_data_dir=prod, arena_items=bad_alt_arena, gen_utc=now_str, now_str=now_str,
+                existing_ids=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(cbb_plays, [])
+
+            # 2. Cross-tick duplicate lock: once BKN @ POR TOTAL Under 221.5 is issued, a 1pt move to 223.5 issues 0 new TOTAL plays!
+            (cdir / "nba_v8_predictions.json").write_text(
+                json.dumps(
+                    {
+                        "model_version": "nba_v12",
+                        "model_sha256": "v12sha",
+                        "generated_utc": "2026-12-29T21:00:00Z",
+                        "config": {"data_cutoff_date": "2026-12-28", "totals_lg_anchor": 222.0},
+                        "games": [
+                            {
+                                "game_id": "401900201",
+                                "game_date": "2026-12-29",
+                                "scheduled_start_utc": start_str,
+                                "home_team": "Portland Trail Blazers",
+                                "away_team": "Brooklyn Nets",
+                                "min_prior_g": 28,
+                                "v8_margin": 4.0,
+                                "v8_ml_prob": 0.61,
+                                "v8_sigma_m": 12.5,
+                                "v12_reg_total": 210.0,
+                                "v12_exp_total": 211.4,
+                                "v12_lg_anchor": 222.0,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            tick1_arena = [
+                {
+                    "sport": "NBA", "event_slug": "nba-bkn-por-2026-12-29", "event_date": "2026-12-29",
+                    "start_time": start_str, "market_slug": "atc-nba-bkn-por-221pt5", "market_type": "TOTAL",
+                    "line": 221.5, "matchup": "BKN @ POR", "side": "YES", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": now_str,
+                }
+            ]
+            t1_plays, _, _ = _collect_antigravity_v8_nba(
+                prod_data_dir=prod, arena_items=tick1_arena, gen_utc=now_str, now_str=now_str,
+                existing_ids=set(), existing_event_markets=set(), book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(len(t1_plays), 1)
+            t1_iid = compute_stable_issuance_id(
+                provider="antigravity", model_version="nba_v12", sport="NBA",
+                event_key="nba-bkn-por-2026-12-29", market_slug="atc-nba-bkn-por-221pt5",
+                side=t1_plays[0]["side"], line=221.5,
+            )
+
+            # Tick 2: main line moves to 223.5 (221.5 disappears from board). Must NOT issue a 2nd TOTAL play!
+            tick2_arena = [
+                {
+                    "sport": "NBA", "event_slug": "nba-bkn-por-2026-12-29", "event_date": "2026-12-29",
+                    "start_time": start_str, "market_slug": "atc-nba-bkn-por-223pt5", "market_type": "TOTAL",
+                    "line": 223.5, "matchup": "BKN @ POR", "side": "YES", "price_paid": 0.50, "maker_bid_price": 0.49,
+                    "live_quote_utc": "2026-12-29T22:15:00Z",
+                }
+            ]
+            t2_plays, _, _ = _collect_antigravity_v8_nba(
+                prod_data_dir=prod, arena_items=tick2_arena, gen_utc="2026-12-29T22:15:00Z", now_str="2026-12-29T22:15:00Z",
+                existing_ids={t1_iid},
+                existing_event_markets={("nba_v12", "nba-bkn-por-2026-12-29", "TOTAL")},
+                book_cache={}, refresh_live_books=False,
+            )
+            self.assertEqual(t2_plays, [])
+
 
 if __name__ == "__main__":
     unittest.main()
+

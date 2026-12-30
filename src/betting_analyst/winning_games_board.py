@@ -18,11 +18,16 @@ from betting_analyst.paper_tracking import (
     _V8_NBA_TEAM_TO_CODE,
     _V8_NHL_TEAM_TO_CODE,
     _V10_NCAAB_MAX_ABS_SPREAD,
+    _V10_NCAAB_MIN_PRIOR_GAMES,
+    _V10_NCAAB_PIN_BLEND_WEIGHT,
     _V12_NBA_MAX_TOTAL_TAIL,
+    _V12_NBA_MIN_PRIOR_GAMES_TOTAL,
     _V12_NBA_PIN_BLEND_WEIGHT,
     _float_or_none,
     _load_fresh_nba_pinnacle_totals_by_codes,
+    _load_fresh_ncaab_pinnacle_consensus,
     _lookup_nba_pinnacle_over_prob,
+    _lookup_ncaab_pinnacle_home_prob,
     _norm_cdf,
     _v4_side_matches,
     _v7_team_side_matches,
@@ -228,6 +233,7 @@ def build_winning_games_board(
     nhl_games = nhl_blob.get("games") or []
     nba_cfg_lg_anchor = _float_or_none((nba_blob.get("config") or {}).get("totals_lg_anchor"))
     pin_nba_totals = _load_fresh_nba_pinnacle_totals_by_codes(cache_dir, now)
+    pin_ncaab_cmap = _load_fresh_ncaab_pinnacle_consensus(cache_dir, now)
 
     pin_cmaps: Dict[str, Tuple[Dict[Tuple[str, str], Dict[str, Any]], Optional[str]]] = {}
     try:
@@ -305,32 +311,81 @@ def build_winning_games_board(
                     v8_margin = _float_or_none(matched.get("v8_margin"))
                     v8_ml = _float_or_none(matched.get("v8_ml_prob"))
                     v8_sigma = _float_or_none(matched.get("v8_sigma_m")) or (11.5 if sport == "NCAAB" else 12.8)
+                    g_min_prior = _float_or_none(matched.get("min_prior_g"))
                     min_sig = 8.0 if sport == "NCAAB" else 9.0
-                    if mtype == "ML" and v8_ml is not None and 0.0 < v8_ml < 1.0:
+                    ncaab_warmup_skip = bool(
+                        sport == "NCAAB" and g_min_prior is not None and g_min_prior < _V10_NCAAB_MIN_PRIOR_GAMES
+                    )
+                    pin_ncaab_home_p: Optional[float] = None
+                    if sport == "NCAAB" and not ncaab_warmup_skip and mtype in ("ML", "SPREAD"):
+                        pin_ncaab_home_p = _lookup_ncaab_pinnacle_home_prob(
+                            pin_ncaab_cmap,
+                            away_candidates=(
+                                str(raw_g.get("away") or ""),
+                                str(matched.get("away_team") or ""),
+                                str(matched.get("away_location") or ""),
+                            ),
+                            home_candidates=(
+                                str(raw_g.get("home") or ""),
+                                str(matched.get("home_team") or ""),
+                                str(matched.get("home_location") or ""),
+                            ),
+                            start_dt=g_start,
+                            market_type=mtype,
+                            away_line=line,
+                        )
+                    if mtype == "ML" and not ncaab_warmup_skip and v8_ml is not None and 0.0 < v8_ml < 1.0:
                         p_yes_raw = 1.0 - v8_ml
+                        if sport == "NCAAB" and pin_ncaab_home_p is not None:
+                            eff_ml = max(
+                                0.02,
+                                min(
+                                    0.98,
+                                    _v8_sigmoid(
+                                        (1.0 - _V10_NCAAB_PIN_BLEND_WEIGHT) * _v8_logit(v8_ml)
+                                        + _V10_NCAAB_PIN_BLEND_WEIGHT * _v8_logit(pin_ncaab_home_p)
+                                    ),
+                                ),
+                            )
+                        else:
+                            eff_ml = v8_ml
                         if p_mkt_no is not None:
-                            p_no = _v8_sigmoid(0.50 * _v8_logit(v8_ml) + 0.50 * _v8_logit(p_mkt_no))
+                            p_no = _v8_sigmoid(0.50 * _v8_logit(eff_ml) + 0.50 * _v8_logit(p_mkt_no))
                             p_yes = 1.0 - max(0.02, min(0.98, p_no))
                         else:
-                            p_yes = p_yes_raw
-                    elif mtype == "SPREAD" and line is not None and v8_margin is not None:
+                            p_yes = 1.0 - eff_ml
+                    elif mtype == "SPREAD" and not ncaab_warmup_skip and line is not None and v8_margin is not None:
                         if sport == "NCAAB" and abs(float(line)) > _V10_NCAAB_MAX_ABS_SPREAD:
                             pass
                         else:
                             home_spread = -float(line)
                             raw_no = max(0.02, min(0.98, _norm_cdf((v8_margin + home_spread) / max(v8_sigma, min_sig))))
                             p_yes_raw = 1.0 - raw_no
-                            if p_mkt_no is not None:
-                                p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_no) + 0.50 * _v8_logit(p_mkt_no))))
+                            if sport == "NCAAB" and pin_ncaab_home_p is not None:
+                                eff_no = max(
+                                    0.02,
+                                    min(
+                                        0.98,
+                                        _v8_sigmoid(
+                                            (1.0 - _V10_NCAAB_PIN_BLEND_WEIGHT) * _v8_logit(raw_no)
+                                            + _V10_NCAAB_PIN_BLEND_WEIGHT * _v8_logit(pin_ncaab_home_p)
+                                        ),
+                                    ),
+                                )
                             else:
-                                p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma, min_sig))))
+                                eff_no = raw_no
+                            if p_mkt_no is not None:
+                                p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no) + 0.50 * _v8_logit(p_mkt_no))))
+                            else:
+                                p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no))))
                             p_yes = 1.0 - p_no
                     elif sport == "NBA" and mtype == "TOTAL" and line is not None:
                         reg_tot = _float_or_none(matched.get("v12_reg_total"))
                         lg_anc = _float_or_none(matched.get("v12_lg_anchor"))
                         if lg_anc is None:
                             lg_anc = nba_cfg_lg_anchor
-                        if reg_tot is not None and not (lg_anc is not None and abs(float(line) - (lg_anc + 1.0)) > _V12_NBA_MAX_TOTAL_TAIL):
+                        nba_tot_warmup_ok = not (g_min_prior is not None and g_min_prior < _V12_NBA_MIN_PRIOR_GAMES_TOTAL)
+                        if nba_tot_warmup_ok and reg_tot is not None and not (lg_anc is not None and abs(float(line) - (lg_anc + 1.0)) > _V12_NBA_MAX_TOTAL_TAIL):
                             p_ot = _float_or_none(matched.get("v12_p_ot")) or 0.054
                             ot_add = _float_or_none(matched.get("v12_ot_add")) or 25.3
                             sig_r = _float_or_none(matched.get("v12_sig_reg")) or 17.55

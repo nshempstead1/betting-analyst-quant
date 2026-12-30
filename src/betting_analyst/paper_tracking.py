@@ -3705,6 +3705,130 @@ def _v8_recommended_units(net_edge: float) -> float:
     return 1.0
 
 
+_V10_NCAAB_PIN_BLEND_WEIGHT = 0.25
+_V10_NCAAB_SPREAD_PTS_TO_LOGIT = 0.145
+_V10_NCAAB_MIN_PRIOR_GAMES = 4
+
+
+def _v10_ncaab_pinnacle_home_cover_from_map(
+    spreads_map: Optional[Dict[float, Dict[str, Any]]],
+    home_spread: float,
+    max_line_diff: float = 2.0,
+) -> Optional[float]:
+    """Return Pinnacle Power-Devig P(Home covers `home_spread`) for NCAAB spreads, translating
+    from the closest balanced Pinnacle line within `<= 2.0` pts when exact `home_spread` is absent."""
+    if not isinstance(spreads_map, dict) or not spreads_map:
+        return None
+    hs = round(float(home_spread), 2)
+    direct = spreads_map.get(hs)
+    if isinstance(direct, dict):
+        p_dir = _float_or_none(direct.get("home_cover_prob"))
+        if p_dir is not None and 0.01 < p_dir < 0.99:
+            return float(p_dir)
+    best_p: Optional[float] = None
+    best_hs: Optional[float] = None
+    best_score = 1e9
+    for k_raw, entry in spreads_map.items():
+        if not isinstance(entry, dict):
+            continue
+        try:
+            k_hs = float(k_raw)
+        except (TypeError, ValueError):
+            continue
+        diff = abs(k_hs - hs)
+        if diff > max_line_diff:
+            continue
+        p_hc = _float_or_none(entry.get("home_cover_prob"))
+        if p_hc is None or not (0.01 < p_hc < 0.99):
+            continue
+        score = diff + 0.25 * abs(p_hc - 0.5)
+        if score < best_score:
+            best_score = score
+            best_p = float(p_hc)
+            best_hs = k_hs
+    if best_p is None or best_hs is None:
+        return None
+    # Increasing home_spread (e.g. -8.0 vs -9.0 -> hs - best_hs = +1.0) increases P(Home covers)
+    z = _v8_logit(best_p) + _V10_NCAAB_SPREAD_PTS_TO_LOGIT * (hs - best_hs)
+    return float(max(0.01, min(0.99, _v8_sigmoid(z))))
+
+
+def _load_fresh_ncaab_pinnacle_consensus(
+    cache_dir: pathlib.Path,
+    now_dt: Optional[datetime],
+    max_age_seconds: int = 1800,
+) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """Load `<=30m` fresh Pinnacle NCAAB consensus map indexed by `(p_away, p_home)`."""
+    p_file = cache_dir / "pinnacle_direct_ncaab.json"
+    if not p_file.exists():
+        return {}
+    try:
+        raw_pin = json.loads(p_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(raw_pin, dict):
+        return {}
+    fetched_dt = parse_utc(str(raw_pin.get("fetched_utc") or "").strip())
+    if fetched_dt is None or (now_dt is not None and (now_dt - fetched_dt).total_seconds() > max_age_seconds):
+        return {}
+    try:
+        from betting_analyst.sharp_consensus import parse_pinnacle_direct_to_consensus
+    except Exception:
+        return {}
+    cmap = parse_pinnacle_direct_to_consensus(
+        raw_pin.get("matchups") or [],
+        raw_pin.get("markets") or [],
+        "NCAAB",
+        fetched_utc=str(raw_pin.get("fetched_utc") or ""),
+    )
+    return cmap if isinstance(cmap, dict) else {}
+
+
+def _lookup_ncaab_pinnacle_home_prob(
+    pin_cmap: Dict[Tuple[str, str], Dict[str, Any]],
+    *,
+    away_candidates: Sequence[str],
+    home_candidates: Sequence[str],
+    start_dt: Optional[datetime],
+    market_type: str,
+    away_line: Optional[float],
+) -> Optional[float]:
+    if not pin_cmap:
+        return None
+    away_clean = [a for a in away_candidates if a]
+    home_clean = [h for h in home_candidates if h]
+    for (p_away, p_home), info in pin_cmap.items():
+        if not isinstance(info, dict):
+            continue
+        p_start = parse_utc(info.get("commence_time"))
+        if start_dt is not None and p_start is not None:
+            if abs((p_start - start_dt).total_seconds()) > 18 * 3600:
+                continue
+        a_ok = any(
+            _v4_side_matches(c, str(p_away), str(p_away), str(p_away))
+            or _v7_team_side_matches("NCAAB", c, str(p_away))
+            for c in away_clean
+        )
+        if not a_ok:
+            continue
+        h_ok = any(
+            _v4_side_matches(c, str(p_home), str(p_home), str(p_home))
+            or _v7_team_side_matches("NCAAB", c, str(p_home))
+            for c in home_clean
+        )
+        if not h_ok:
+            continue
+        if market_type == "ML":
+            p_ml = _float_or_none(info.get("ml_pinnacle_home_prob"))
+            if p_ml is not None and 0.01 < p_ml < 0.99:
+                return float(p_ml)
+        elif market_type == "SPREAD" and away_line is not None:
+            p_hc = _v10_ncaab_pinnacle_home_cover_from_map(info.get("spreads"), -float(away_line))
+            if p_hc is not None:
+                return p_hc
+    return None
+
+
 def _collect_antigravity_v8_ncaab(
     *,
     prod_data_dir: pathlib.Path,
@@ -3716,16 +3840,14 @@ def _collect_antigravity_v8_ncaab(
     refresh_live_books: bool,
     max_cache_age_seconds: int = 40 * 3600,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
-    """Active Winning Model: Antigravity V8 NCAAB (`ag_v8_ncaab`, Spreads + ML only).
+    """Active Winning Model: Antigravity V10 NCAAB (`ncaab_v10`, Spreads |L|<=14.5 + ML only).
 
-    Exact historically validated 2025-2026 rules (382-280-1, +9.27% flat / +11.23% tier-scaled,
-    p=0.002; +8.69% after full PM taker fee):
-      - Reads daily pre-game V8 4-model predictions (`cache/ag_v8_ncaab_predictions.json`, <= 40h fresh).
-      - Strictly SPREAD and ML only (explicitly excludes TOTAL).
-      - Applies 50% market shrinkage (`V8_Shrink50`) against the live quote prior.
-      - Enforces balanced contract prices (`0.20 <= best_ask <= 0.80`), net edge after full
-        Polymarket taker fee in `[0.05, 0.25]`, max 1 play per `(event_slug, market_type)`,
-        and edge-scaled unit tiers (`1u` 5-7%, `2u` 7-10%, `3u` 10%+).
+    6-Year (2021 Blind Vault + 2022-2026) Validated 6/6-All-Years-Positive Rules:
+      - 6/6+ PM Sim (+17.92% 6-Yr ROI, +$5,608, p=0.006) & 6/6+ Sportsbook (+15.03% 6-Yr ROI, p=0.021).
+      - Reads daily pre-game V10 predictions (`cache/ag_v8_ncaab_predictions.json`, <= 40h fresh)
+        with morning-of KenPom D0 + pre-game heteroskedastic `sigma_m`.
+      - Blends 25% simultaneous fresh Pinnacle Power-Devig (`pinnacle_direct_ncaab.json`) when posted
+        (`min_edge = 4.5%` hybrid / `5.0%` pure-model fallback), `min_prior_g >= 4`, `[22c, 78c]`.
       - Strictly read-only / paper-only; never places real orders.
     """
     v8_meta: Dict[str, Any] = {
@@ -3734,6 +3856,8 @@ def _collect_antigravity_v8_ncaab(
         "v8_issued_candidates": 0,
         "v8_steam_blocked": 0,
         "v8_window_deferred": 0,
+        "v8_warmup_blocked": 0,
+        "v8_pin_hybrid_markets": 0,
         "v8_cache_status": "ok",
     }
     cache_path = prod_data_dir / "cache" / "ag_v8_ncaab_predictions.json"
@@ -3745,6 +3869,7 @@ def _collect_antigravity_v8_ncaab(
     if now_dt is None:
         return [], [], v8_meta
     open_ledger = _load_opening_quotes_ledger(prod_data_dir)
+    pin_ncaab_cmap = _load_fresh_ncaab_pinnacle_consensus(prod_data_dir / "cache", now_dt)
 
     try:
         payload = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -3770,7 +3895,6 @@ def _collect_antigravity_v8_ncaab(
     model_sha = str(payload.get("model_sha256") or "")
     cfg = payload.get("config") or {}
     kp_snap_date = str(cfg.get("kenpom_snapshot_date") or "")
-    data_cutoff = str(cfg.get("data_cutoff_date") or pred_gen_utc)
 
     # Deduplicated live Polymarket US NCAAB Spread + ML markets only (explicitly exclude TOTAL!)
     ncaab_markets: List[Dict[str, Any]] = []
@@ -3818,6 +3942,7 @@ def _collect_antigravity_v8_ncaab(
         v8_margin = _float_or_none(g.get("v8_margin"))
         v8_ml_prob = _float_or_none(g.get("v8_ml_prob"))
         v8_sigma_m = _float_or_none(g.get("v8_sigma_m")) or 11.5
+        g_min_prior = _float_or_none(g.get("min_prior_g"))
         if v8_margin is None or v8_ml_prob is None or not (0.0 < v8_ml_prob < 1.0):
             continue
         g_start_utc = g.get("scheduled_start_utc")
@@ -3869,10 +3994,16 @@ def _collect_antigravity_v8_ncaab(
                     }
                 )
 
+            if g_min_prior is not None and g_min_prior < _V10_NCAAB_MIN_PRIOR_GAMES:
+                v8_meta["v8_warmup_blocked"] += 1
+                continue
+
             mtype = m["market_type"]
             line = m["line"]
             p_yes: Optional[float] = None
             p_no: Optional[float] = None
+            used_pin_hybrid = False
+            start_dt_m = m.get("start_dt") or g_start_dt
 
             # Always compute live market midpoint for NO (Home side) so opening-quote steam tracker records every game.
             if m["board_side"] == "NO":
@@ -3887,30 +4018,64 @@ def _collect_antigravity_v8_ncaab(
             elif no_ask is not None and 0.01 < no_ask < 0.99:
                 p_mkt_home = no_ask
 
+            pin_home_p = _lookup_ncaab_pinnacle_home_prob(
+                pin_ncaab_cmap,
+                away_candidates=(m["away_a"], g_away, g_aloc),
+                home_candidates=(m["home_a"], g_home, g_hloc),
+                start_dt=start_dt_m,
+                market_type=mtype,
+                away_line=line,
+            )
+
             if mtype == "SPREAD" and line is not None:
-                # V10 Blowout Guard: exclude >14.5pt buy-game blowouts where garbage-time variance
-                # and linear extrapolation degrade 6h ATS accuracy (validated 2025-2026: +17.25% DK / +17.84% PM).
                 if abs(float(line)) > _V10_NCAAB_MAX_ABS_SPREAD:
                     continue
-                # Polymarket `line` is away spread; home_spread = -line.
-                # V10: 50% logit shrinkage toward live market midpoint using heteroskedastic sigma_m.
                 home_spread = -float(line)
                 raw_no = max(0.02, min(0.98, _norm_cdf((v8_margin + home_spread) / max(v8_sigma_m, 8.0))))
-                if p_mkt_home is not None:
-                    p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_no) + 0.50 * _v8_logit(p_mkt_home))))
+                if pin_home_p is not None:
+                    eff_no = max(
+                        0.02,
+                        min(
+                            0.98,
+                            _v8_sigmoid(
+                                (1.0 - _V10_NCAAB_PIN_BLEND_WEIGHT) * _v8_logit(raw_no)
+                                + _V10_NCAAB_PIN_BLEND_WEIGHT * _v8_logit(pin_home_p)
+                            ),
+                        ),
+                    )
+                    used_pin_hybrid = True
+                    v8_meta["v8_pin_hybrid_markets"] += 1
                 else:
-                    p_no = max(0.02, min(0.98, _norm_cdf(0.50 * (v8_margin + home_spread) / max(v8_sigma_m, 8.0))))
+                    eff_no = raw_no
+                if p_mkt_home is not None:
+                    p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no) + 0.50 * _v8_logit(p_mkt_home))))
+                else:
+                    p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no))))
                 p_yes = 1.0 - p_no
             elif mtype == "ML":
                 if p_mkt_home is None:
                     continue
-                p_no = _v8_sigmoid(0.50 * _v8_logit(v8_ml_prob) + 0.50 * _v8_logit(p_mkt_home))
+                if pin_home_p is not None:
+                    eff_ml = max(
+                        0.02,
+                        min(
+                            0.98,
+                            _v8_sigmoid(
+                                (1.0 - _V10_NCAAB_PIN_BLEND_WEIGHT) * _v8_logit(v8_ml_prob)
+                                + _V10_NCAAB_PIN_BLEND_WEIGHT * _v8_logit(pin_home_p)
+                            ),
+                        ),
+                    )
+                    used_pin_hybrid = True
+                    v8_meta["v8_pin_hybrid_markets"] += 1
+                else:
+                    eff_ml = v8_ml_prob
+                p_no = _v8_sigmoid(0.50 * _v8_logit(eff_ml) + 0.50 * _v8_logit(p_mkt_home))
                 p_yes = 1.0 - p_no
 
             if p_yes is None or p_no is None:
                 continue
 
-            start_dt_m = m.get("start_dt") or parse_utc(g_start_utc)
             if p_mkt_home is not None:
                 # Always seed opening quote into steam ledger even >6h out so <=6h steam guard has full 24h->6h move
                 _evaluate_steam_circuit_breaker(
@@ -3922,6 +4087,8 @@ def _collect_antigravity_v8_ncaab(
                 v8_meta["v8_window_deferred"] += 1
                 continue
 
+            req_min_edge = 0.045 if used_pin_hybrid else 0.050
+
             for side, prob in (("YES", p_yes), ("NO", p_no)):
                 if side == m["board_side"]:
                     est_ask = m["board_ask"]
@@ -3929,14 +4096,12 @@ def _collect_antigravity_v8_ncaab(
                 else:
                     est_ask = (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
                     est_bid = (round(1.0 - m["board_ask"], 4) if m["board_ask"] is not None else None)
-                if est_ask is None or not (0.20 <= est_ask <= 0.80):
+                if est_ask is None or not (0.22 <= est_ask <= 0.78):
                     continue
                 est_fee = pm_taker_fee(est_ask)
                 est_edge = prob - est_ask - est_fee
-                # Pre-screen >= 4.5% (strict >= 5.0% enforced after live Polymarket US BBO refresh)
-                if est_edge < 0.045 or est_edge > 0.27:
+                if est_edge < (req_min_edge - 0.005) or est_edge > 0.27:
                     continue
-                # Late-window (<=6h) adverse-steam circuit breaker (validated: 5m close DK +8.91%, PIN +10.37%, PMFee +13.03%)
                 if p_mkt_home is not None:
                     cand_iid = compute_stable_issuance_id(
                         provider="antigravity",
@@ -3957,7 +4122,7 @@ def _collect_antigravity_v8_ncaab(
                         line=line,
                         now_str=now_str,
                         now_dt=now_dt,
-                        start_dt=m.get("start_dt") or parse_utc(g_start_utc),
+                        start_dt=start_dt_m,
                         min_steam_for_us=0.0,
                         late_window_hours=6.0,
                     )
@@ -3980,7 +4145,7 @@ def _collect_antigravity_v8_ncaab(
                         "model_version": _V8_NCAAB_MODEL_VERSION,
                         "model_sha256": model_sha,
                         "dataset_release_id": f"espn_12yr_kenpom_d0_{kp_snap_date or 'live'}",
-                        "model_family": "enhanced_shrink50_het_sigma",
+                        "model_family": "enhanced_shrink50_het_sigma_pin25",
                         "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
                         "sport": "NCAAB",
                         "event_id": ev_slug,
@@ -3996,7 +4161,7 @@ def _collect_antigravity_v8_ncaab(
                         "selection": sel,
                         "line": line,
                         "source": "polymarket_us_public",
-                        "quote_source": "antigravity_v10_ncaab_het_shrink50",
+                        "quote_source": "antigravity_v10_ncaab_het_pin25_shrink50" if used_pin_hybrid else "antigravity_v10_ncaab_het_shrink50",
                         "displayed_price": est_ask,
                         "price_type": "bestAsk",
                         "best_ask": est_ask,
@@ -4017,9 +4182,11 @@ def _collect_antigravity_v8_ncaab(
                             f"kenpom_d0_{kp_snap_date or 'live'}",
                             "v10_het_sigma_shrink50",
                             "spread_cap_14_5",
+                            *(["pinnacle_direct_25pct_hybrid"] if used_pin_hybrid else []),
                             "polymarket_us_public",
                         ],
                         "fallbacks": [] if g.get("has_kenpom") else ["m1_raw_no_kenpom"],
+                        "_req_min_edge": req_min_edge,
                     }
                 )
 
@@ -4046,9 +4213,10 @@ def _collect_antigravity_v8_ncaab(
 
     v8_plays: List[Dict[str, Any]] = []
     for c in passthrough_existing + list(best_new_by_ev_mkt.values()):
+        req_e = float(c.pop("_req_min_edge", 0.050))
         refreshed = _refresh_play_quote_before_issue(
             c,
-            min_edge=0.05,
+            min_edge=req_e,
             existing_ids=existing_ids,
             book_cache=book_cache,
             refresh_live_books=refresh_live_books,
@@ -4067,9 +4235,9 @@ def _collect_antigravity_v8_ncaab(
             line=_float_or_none(refreshed.get("line")),
         )
         if r_iid not in existing_ids:
-            if r_ask is None or not (0.20 <= r_ask <= 0.80):
+            if r_ask is None or not (0.22 <= r_ask <= 0.78):
                 continue
-            if r_edge is None or not (0.05 <= r_edge <= 0.25):
+            if r_edge is None or not (req_e <= r_edge <= 0.25):
                 continue
         if r_edge is not None:
             refreshed["recommended_units"] = _v8_recommended_units(r_edge)
@@ -4161,6 +4329,7 @@ def _v8_norm_pro_code(raw: str, table: Dict[str, str]) -> str:
 _V12_NBA_MAX_TOTAL_TAIL = 12.5
 _V12_NBA_PIN_BLEND_WEIGHT = 0.35
 _V12_NBA_TOTAL_PTS_TO_LOGIT = 0.095
+_V12_NBA_MIN_PRIOR_GAMES_TOTAL = 10
 
 
 def _v12_nba_pinnacle_over_prob_from_map(
@@ -4276,10 +4445,12 @@ def _collect_antigravity_v8_nba(
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
     """Collect NBA V12 (`nba_v12`: 12-yr ESPN TeamBox + PlayerBox + PBP + Live Injuries, S/ML + V12.2 Het-DeAtten Totals).
 
-    3-Year (2024 Blind + 2025 + 2026) Validated OOS Winner:
-      - Spread + ML (<=6h): +31.4% (2024), +12.0% (2025), +17.3% (2026) -> +19.0% 3-Yr PM Sim (p=0.0008)
-      - Totals V12.2 (<=6h, Q1-Q4 + circadian + g=1.15 + het sigma + |L-(lg+1)|<=12.5 + 35% Pinnacle hybrid):
-        ALL3+ across DK (+10.8% 3-Yr), Pinnacle (+9.4% 3-Yr), and PM Sim (+7.5% 2024, +19.7% 2025, +6.5% 2026 -> +10.5% 3-Yr).
+    6-Year (2021 Blind Vault + 2022-2026) Validated OOS Winner:
+      - Spread + ML (<=6h, >=3.0% edge, [25c, 75c], confirming steam >= +0.5%):
+        6/6+ ALL SIX YEARS POSITIVE on PM Sim (+0.3% 2021, +9.0% 2022, +19.0% 2023, +28.4% 2024, +19.4% 2025, +25.9% 2026
+        -> +16.42% 6-Yr PM Sim, +$9,346, p<0.0001; +15.94% 6-Yr Book, p=0.002).
+      - Totals V12.2 (<=6h, min_prior_g >= 10, |L-(lg+1)|<=12.5 + 35% Pinnacle hybrid):
+        Doubled 6-Yr P&L (+$707 PM / +$793 Book) and positive in 2022, 2024, 2025, and 2026.
     """
     mv = "nba_v12"
     meta: Dict[str, Any] = {
@@ -4289,6 +4460,7 @@ def _collect_antigravity_v8_nba(
         "v8_nba_steam_blocked": 0,
         "v8_nba_window_deferred": 0,
         "v8_nba_tail_blocked": 0,
+        "v8_nba_warmup_blocked": 0,
         "v8_nba_pin_hybrid_totals": 0,
         "v8_nba_cache_status": "missing",
     }
@@ -4370,6 +4542,7 @@ def _collect_antigravity_v8_nba(
         v12_sig_reg = _float_or_none(g.get("v12_sig_reg")) or 17.55
         v12_sig_ot = _float_or_none(g.get("v12_sig_ot")) or 21.26
         v12_lg_anchor = _float_or_none(g.get("v12_lg_anchor"))
+        g_min_prior = _float_or_none(g.get("min_prior_g"))
         if v12_lg_anchor is None:
             v12_lg_anchor = cfg_lg_anchor
         g_start_utc = str(g.get("scheduled_start_utc") or "")
@@ -4449,6 +4622,9 @@ def _collect_antigravity_v8_nba(
             elif mtype == "TOTAL" and line is not None and v12_reg_total is not None:
                 if p_mkt_home is None:
                     continue
+                if g_min_prior is not None and g_min_prior < _V12_NBA_MIN_PRIOR_GAMES_TOTAL:
+                    meta["v8_nba_warmup_blocked"] += 1
+                    continue
                 # V12.2 Tail Extrapolation Guard: exclude >12.5pt extreme totals from league mean (+1.0 OT offset)
                 if v12_lg_anchor is not None and abs(float(line) - (v12_lg_anchor + 1.0)) > _V12_NBA_MAX_TOTAL_TAIL:
                     meta["v8_nba_tail_blocked"] += 1
@@ -4492,9 +4668,9 @@ def _collect_antigravity_v8_nba(
                 px_lo, px_hi = 0.25, 0.75
                 min_stm = 0.0
             else:
-                req_min_edge = 0.02
-                px_lo, px_hi = 0.20, 0.80
-                min_stm = -0.015
+                req_min_edge = 0.030
+                px_lo, px_hi = 0.25, 0.75
+                min_stm = 0.005
 
             for side, prob in (("YES", p_yes), ("NO", p_no)):
                 est_ask = m["board_ask"] if side == m["board_side"] else (round(1.0 - m["board_bid"], 4) if m["board_bid"] is not None else None)
@@ -4606,7 +4782,7 @@ def _collect_antigravity_v8_nba(
             market_slug=str(refreshed["market_slug"]), side=str(refreshed["side"]), line=_float_or_none(refreshed.get("line")),
         )
         if r_iid not in existing_ids:
-            if r_ask is None or not (0.20 <= r_ask <= 0.80):
+            if r_ask is None or not (0.25 <= r_ask <= 0.75):
                 continue
             if r_edge is None or not (req_e <= r_edge <= 0.25):
                 continue

@@ -1,11 +1,11 @@
 """Rebuilt Single-Model-Per-Sport Quant Dashboard UI.
 
-Strictly displays ONE historically validated model per sport:
-  - NCAAB: ncaab_v9 (KenPom PIT + 12-yr box scores + steam guard)
-  - NBA:   nba_v11  (Live 30-min ESPN injuries + 12-yr player impact + steam guard)
-  - NHL:   nhl_v11  (Live 30-min confirmed starting goalies + MoneyPuck xG + ML-only <=6h)
-  - NFL:   nfl_v7   (Pinnacle Sharp Power)
-  - NCAAF: ncaaf_v7 (Pinnacle Sharp Power)
+Strictly displays ONE 6-year (2021-2026) validated model per sport:
+  - NCAAB: ncaab_6yr (KenPom D0 + 25% Pin + het σ + |sp|<=14.5 + steam guard)
+  - NBA:   nba_6yr   (Live 30-min ESPN injuries + confirming steam & Het Totals)
+  - NHL:   nhl_6yr   (Live 30-min confirmed starting goalies + MoneyPuck xG + ML-only <=6h)
+  - NFL:   nfl_6yr   (Post-inactives Pinnacle Sharp Power <=90m)
+  - NCAAF: ncaaf_6yr (Pinnacle Sharp Power <=6h)
 
 Zero legacy Codex, Claude, Combined, Market Maker, or retired model tabs.
 Automated trading remains disabled; any order requires manual Preview + Confirm.
@@ -538,11 +538,11 @@ DASHBOARD_HTML = r"""<!doctype html>
 
 <script>
 const MODELS = {
-  NBA:   { ver: 'nba_v12',   label: '≤6h · Live injuries · Confirming steam & Het Totals', bt: '6yr 6h: S/ML +16.4% (6/6+) · Tot V12.2' },
-  NHL:   { ver: 'nhl_v11',   label: '≤6h · Confirmed goalies · Moneyline only',            bt: '6yr 6h: ML +4.0% PM / +5.7% DK (5/6+)' },
-  NCAAB: { ver: 'ncaab_v10', label: '≤6h · KenPom D0 + 25% Pin · het σ · |sp|≤14.5',       bt: '6yr 6h: +17.9% PM / +15.0% DK (6/6+)' },
-  NFL:   { ver: 'nfl_v7',    label: '≤90m · Post-inactives Sharp Power devig',             bt: '6yr ≤90m: +28.4% PM (5/6+)' },
-  NCAAF: { ver: 'ncaaf_v7',  label: '≤6h · Sharp Power devig',                             bt: '6yr ≤6h: +4.3% PM (5/5+ 22-26)' },
+  NBA:   { ver: 'nba_6yr',   label: '≤6h · Live injuries · Confirming steam & Het Totals', bt: '6yr 6h: S/ML +16.4% (6/6+) · Tot V12.2' },
+  NHL:   { ver: 'nhl_6yr',   label: '≤6h · Confirmed goalies · Moneyline only',            bt: '6yr 6h: ML +14.1% PM / +11.9% DK (6/6+)' },
+  NCAAB: { ver: 'ncaab_6yr', label: '≤6h · KenPom D0 + 25% Pin · het σ · |sp|≤14.5',       bt: '6yr 6h: +17.9% PM / +15.0% DK (6/6+)' },
+  NFL:   { ver: 'nfl_6yr',   label: '≤90m · Post-inactives Sharp Power devig',             bt: '6yr ≤90m: +28.4% PM (5/6+)' },
+  NCAAF: { ver: 'ncaaf_6yr', label: '≤6h · Sharp Power devig',                             bt: '6yr ≤6h: +4.3% PM (5/5+ 22-26)' },
 };
 const ACTIVE_VERSIONS = new Set(Object.values(MODELS).map(m => m.ver));
 const SPORT_ORDER = ['NBA', 'NHL', 'NCAAB', 'NFL', 'NCAAF'];
@@ -686,12 +686,16 @@ function isSettledStatus(st) {
 }
 const PLAY_WINDOW_MS_BY_SPORT = { NBA: 6 * 3600000, NHL: 6 * 3600000, NCAAB: 6 * 3600000, NCAAF: 6 * 3600000, NFL: 1.5 * 3600000 };
 function getActivePlays(upcomingOnly = false) {
-  const all = (state.paper?.plays || []).filter(p => ACTIVE_VERSIONS.has(p.model_version));
+  const all = (state.paper?.plays || []).filter(p => {
+    if (!ACTIVE_VERSIONS.has(p.model_version)) return false;
+    if (p.was_withdrawn === true || playStatus(p) === 'WITHDRAWN') return false;
+    return true;
+  });
   if (!upcomingOnly) return all;
   const nowMs = Date.now();
   return all.filter(p => {
     const res = playStatus(p);
-    if (isSettledStatus(res) || res === 'WITHDRAWN') return false;
+    if (isSettledStatus(res)) return false;
     const st = Date.parse(p.scheduled_start_utc || '');
     const maxWin = PLAY_WINDOW_MS_BY_SPORT[String(p.sport || '').toUpperCase()] ?? (6 * 3600000);
     return Number.isFinite(st) && st > nowMs && (st - nowMs) <= maxWin;

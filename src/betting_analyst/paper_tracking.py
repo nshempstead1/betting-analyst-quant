@@ -2046,7 +2046,7 @@ def collect_claude_live_records(
 _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 
-_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"})
+_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"nba_6yr", "nhl_6yr", "ncaab_6yr", "nfl_6yr", "ncaaf_6yr"})
 
 # Unified official play issuance window (hours before scheduled start):
 # Owner-approved <=6h pregame window across all 5 sports (liquid books, confirmed NHL goalies,
@@ -2077,9 +2077,9 @@ def _within_issue_window(
 def classify_qualification_tier(provider: Optional[str], model_version: Optional[str]) -> str:
     """Classify a model's plays/forecasts into QUALIFIED_OFFICIAL, PROSPECTIVE_EXPERIMENTAL, or LEGACY_PRESERVED.
 
-    Only the 5 active historically validated dual-timeline winning models (strictly 1 per sport:
-    `ncaab_v10`, `nba_v12`, `nhl_v11`, `nfl_v7`, `ncaaf_v7`) appear on the live Current Models board.
-    All retired older versions remain preserved immutably under LEGACY_PRESERVED.
+    Only the 5 active 6-year (2021-2026) validated models (strictly 1 per sport:
+    `ncaab_6yr`, `nba_6yr`, `nhl_6yr`, `nfl_6yr`, `ncaaf_6yr`) appear on the live dashboard.
+    All retired older versions remain preserved immutably on disk under LEGACY_PRESERVED.
     """
     global _QUAL_TIER_ROLE_CACHE
     mv = str(model_version or "").strip()
@@ -2104,7 +2104,7 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
     if role == "LEGACY_ARCHIVE":
         return "LEGACY_PRESERVED"
     if (
-        mvl in ("ncaab_v9", "ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
+        mvl in ("ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7", "ncaab_v9", "ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7")
         or mvl.startswith("ag_v8_")
         or mvl.startswith("ag_v7_")
         or mvl.startswith("ag_v6_")
@@ -2525,8 +2525,8 @@ def collect_antigravity_live_records(
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
     """Collect Antigravity live forecasts & plays.
 
-    When `winning_models_only=True` (default), runs ONLY historically validated winning models
-    (`ncaab_v10`, `nba_v12`, `nhl_v11`, `nfl_v7`, `ncaaf_v7`), retiring older losing versions
+    When `winning_models_only=True` (default), runs ONLY the 5 6-year (2021-2026) validated models
+    (`ncaab_6yr`, `nba_6yr`, `nhl_6yr`, `nfl_6yr`, `ncaaf_6yr`), retiring older losing versions
     from live play issuance while preserving all prior graded records immutably on disk.
     """
     now_str = now_iso or now_utc_iso()
@@ -3331,7 +3331,7 @@ def _collect_antigravity_v7_sharp_power(
         known_cfb_set = None
 
     for sp in ("NFL", "NCAAF"):
-        v7_mv = f"{sp.lower()}_v7"
+        v7_mv = f"{sp.lower()}_6yr"
         sp_markets = markets_by_sport.get(sp, [])
         if not sp_markets:
             continue
@@ -3587,7 +3587,7 @@ def _collect_antigravity_v7_sharp_power(
     return v7_plays, v7_forecasts, v7_meta
 
 
-_V8_NCAAB_MODEL_VERSION = "ncaab_v10"
+_V8_NCAAB_MODEL_VERSION = "ncaab_6yr"
 _V10_NCAAB_MAX_ABS_SPREAD = 14.5
 
 
@@ -4489,7 +4489,7 @@ def _collect_antigravity_v8_nba(
       - Totals V12.2 (<=6h, [38c, 62c], min_prior_g >= 10, |L-(lg+1)|<=12.5 + 35% Pinnacle hybrid):
         Doubled 6-Yr P&L (+$707 PM / +$793 Book) and positive in 2022, 2024, 2025, and 2026.
     """
-    mv = "nba_v12"
+    mv = "nba_6yr"
     meta: Dict[str, Any] = {
         "v8_nba_forecasts": 0,
         "v8_nba_matched_markets": 0,
@@ -4858,7 +4858,7 @@ def _collect_antigravity_v8_nhl(
       - Strict live gates: ML only (Pucklines & Totals excluded), 20c-80c bounds, two-sided liquid book,
         >=2.5% net taker-fee edge, max 1 play per (event, market), edge-tiered units (1u/2u/3u).
     """
-    mv = "nhl_v11"
+    mv = "nhl_6yr"
     meta: Dict[str, Any] = {
         "v8_nhl_forecasts": 0,
         "v8_nhl_matched_markets": 0,
@@ -5359,6 +5359,7 @@ def compute_paper_scoreboard(
     paper_dir: pathlib.Path = DEFAULT_PAPER_DIR,
     prod_data_dir: pathlib.Path = DEFAULT_PROD_DATA_DIR,
     as_of_utc: Optional[str] = None,
+    winning_models_only: bool = False,
 ) -> Dict[str, Any]:
     """Build Daily, Weekly, Monthly, and All-Time official model play scoreboards."""
     now_str = as_of_utc or now_utc_iso()
@@ -5469,6 +5470,17 @@ def compute_paper_scoreboard(
         r for r in enriched
         if (parse_utc(r.get("issue_utc")) or now_dt) >= cutover_dt
     ]
+    if winning_models_only:
+        dec011_plays = [
+            r for r in dec011_plays
+            if r.get("model_version") in _ACTIVE_WINNING_MODEL_VERSIONS
+            and not r.get("was_withdrawn")
+            and str(r.get("current_status") or "").upper() != "WITHDRAWN"
+        ]
+        forecasts = [
+            fc for fc in forecasts
+            if fc.get("model_version") in _ACTIVE_WINNING_MODEL_VERSIONS
+        ]
 
     def build_window(window_rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         qual_rows = [r for r in window_rows if r.get("qualification_tier") != "PROSPECTIVE_EXPERIMENTAL"]
@@ -5662,28 +5674,46 @@ def compute_paper_scoreboard(
             }
         )
 
+    if winning_models_only:
+        prospective_challengers = [
+            x for x in prospective_challengers
+            if x.get("model_version") in _ACTIVE_WINNING_MODEL_VERSIONS
+        ]
+
     availability: List[Dict[str, Any]] = []
-    for prov, sports_list in EXPECTED_PROVIDER_SPORTS.items():
+    if winning_models_only:
+        avail_specs = [("antigravity", ["NBA", "NHL", "NCAAB", "NFL", "NCAAF"])]
+    else:
+        avail_specs = list(EXPECTED_PROVIDER_SPORTS.items())
+    for prov, sports_list in avail_specs:
         for sp in sports_list:
             k = (prov, sp)
             vers = sorted(fc_versions[k] | play_versions[k])
+            if winning_models_only:
+                vers = [v for v in vers if v in _ACTIVE_WINNING_MODEL_VERSIONS]
             active = (fc_counts[k] > 0) or (play_counts[k] > 0)
-            note = "ACTIVE" if active else "UNAVAILABLE (no live writer configured yet)"
-            if prov in ("claude", "codex") and active:
-                note = "RETIRED (Historical records preserved in Earlier versions)"
-            elif prov == "antigravity" and f"{sp.lower()}_v10" in vers:
-                note = f"ACTIVE ({sp} V10 — Historically Validated Winning Model)"
-            elif prov == "antigravity" and f"{sp.lower()}_v8" in vers and f"{sp.lower()}_v8" in _ACTIVE_WINNING_MODEL_VERSIONS:
-                note = f"ACTIVE ({sp} V8 — Historically Validated Winning Model)"
-            elif prov == "antigravity" and f"{sp.lower()}_v7" in vers and f"{sp.lower()}_v7" in _ACTIVE_WINNING_MODEL_VERSIONS:
-                note = f"ACTIVE ({sp} V7 — Historically Validated Winning Model)"
-            elif prov == "antigravity" and active:
-                note = "RETIRED (Historical records preserved in Earlier versions)"
+            target_6yr = f"{sp.lower()}_6yr"
+            if winning_models_only:
+                note = f"ACTIVE ({sp} 6-Year Validated Model)" if (target_6yr in vers or active) else f"READY ({target_6yr})"
+                status_str = "ACTIVE"
+            else:
+                note = "ACTIVE" if active else "UNAVAILABLE (no live writer configured yet)"
+                if prov in ("claude", "codex") and active:
+                    note = "RETIRED (Historical records preserved in Earlier versions)"
+                elif prov == "antigravity" and target_6yr in vers:
+                    note = f"ACTIVE ({sp} 6-Year Validated Model)"
+                elif prov == "antigravity" and f"{sp.lower()}_v8" in vers and f"{sp.lower()}_v8" in _ACTIVE_WINNING_MODEL_VERSIONS:
+                    note = f"ACTIVE ({sp} V8 — Historically Validated Winning Model)"
+                elif prov == "antigravity" and f"{sp.lower()}_v7" in vers and f"{sp.lower()}_v7" in _ACTIVE_WINNING_MODEL_VERSIONS:
+                    note = f"ACTIVE ({sp} V7 — Historically Validated Winning Model)"
+                elif prov == "antigravity" and active:
+                    note = "RETIRED (Historical records preserved in Earlier versions)"
+                status_str = "ACTIVE" if (prov == "antigravity" and any(v in _ACTIVE_WINNING_MODEL_VERSIONS for v in vers)) else ("RETIRED" if active else "UNAVAILABLE")
             availability.append(
                 {
                     "provider": prov,
                     "sport": sp,
-                    "status": "ACTIVE" if (prov == "antigravity" and any(v in _ACTIVE_WINNING_MODEL_VERSIONS for v in vers)) else ("RETIRED" if active else "UNAVAILABLE"),
+                    "status": status_str,
                     "model_versions": vers,
                     "forecasts_recorded": fc_counts[k],
                     "issued_plays_dec011": play_counts[k],
@@ -5703,12 +5733,13 @@ def compute_paper_scoreboard(
     w_weekly = build_window(weekly_rows)
     w_monthly = build_window(monthly_rows)
     w_all = build_window(dec011_plays)
-    pre_cut = _load_pre_cutover_archive_summary(prod_data_dir)
+    pre_cut = {} if winning_models_only else _load_pre_cutover_archive_summary(prod_data_dir)
+    tracking_label = "Dec 30, 2026 (6-Year Models)" if winning_models_only else "Dec 22, 2026"
 
     reconciliation_audit = {
         "as_of_utc": now_str,
         "tracking_start_utc": DEC_011_CUTOVER_UTC,
-        "tracking_start_label": "Dec 22, 2026",
+        "tracking_start_label": tracking_label,
         "default_window": "all_time",
         "plays_payload_truncated": len(dec011_plays) > len(recent_plays),
         "plays_payload_count": len(recent_plays),
@@ -5746,9 +5777,13 @@ def compute_paper_scoreboard(
         },
         "pre_cutover_legacy_preserved_rows": pre_cut.get("total_legacy_rows", 0),
         "note": (
-            "All historical official plays since Dec 22, 2026 are preserved immutably; losses and withdrawn "
-            "selections are never deleted. Newly rebuilt prospective experimental challengers (Claude v3.2, "
-            "Antigravity V6, Codex U03) are tracked separately from qualified official plays."
+            "Tracks strictly the 5 6-year (2021-2026) validated models (nba_6yr, nhl_6yr, ncaab_6yr, nfl_6yr, ncaaf_6yr)."
+            if winning_models_only
+            else (
+                "All historical official plays since Dec 22, 2026 are preserved immutably; losses and withdrawn "
+                "selections are never deleted. Newly rebuilt prospective experimental challengers (Claude v3.2, "
+                "Antigravity V6, Codex U03) are tracked separately from qualified official plays."
+            )
         ),
     }
 
@@ -5756,15 +5791,21 @@ def compute_paper_scoreboard(
         "schema_version": "2.2",
         "title": "Model Plays & Records",
         "tracking_start_utc": DEC_011_CUTOVER_UTC,
-        "tracking_start_label": "Dec 22, 2026",
+        "tracking_start_label": tracking_label,
         "dec_011_cutover_utc": DEC_011_CUTOVER_UTC,
         "generated_utc": now_str,
         "paper_only": True,
         "automated_trading_authorized": False,
         "disclaimer": (
-            "Official graded model plays tracked since Dec 22, 2026. Calculated hypothetical model units & ROI "
-            "are strictly separate from actual personal financial returns. Experimental prospective challengers "
-            "are tracked separately from qualified official plays. Automated order placement is disabled."
+            "Tracks strictly the 5 6-year (2021-2026) validated models (nba_6yr, nhl_6yr, ncaab_6yr, nfl_6yr, ncaaf_6yr). "
+            "Calculated hypothetical model units & ROI are strictly separate from actual personal financial returns. "
+            "Automated order placement is disabled."
+            if winning_models_only
+            else (
+                "Official graded model plays tracked since Dec 22, 2026. Calculated hypothetical model units & ROI "
+                "are strictly separate from actual personal financial returns. Experimental prospective challengers "
+                "are tracked separately from qualified official plays. Automated order placement is disabled."
+            )
         ),
         "counts": {
             "total_forecasts_recorded": len(forecasts),
@@ -5790,7 +5831,7 @@ def compute_paper_scoreboard(
         "availability": availability,
         "latest_receipt": receipts[-1] if receipts else None,
         "plays": recent_plays,
-        "codex_ledger": [r for r in dec011_plays if r.get("provider") == "codex"],
+        "codex_ledger": [] if winning_models_only else [r for r in dec011_plays if r.get("provider") == "codex"],
         "recently_graded": recently_graded,
         "pre_cutover_preserved": pre_cut,
     }
@@ -6038,16 +6079,19 @@ def run_paper_tracking_tick(
         )
         total_withdrawn += int(w_res.get("withdrawn_events", 0))
 
-    # Sync verified Codex grade/withdrawal receipts first (v4.1 + U02), then run universal CLV & settlement!
-    codex_results = sync_codex_results(paper_dir, codex_paper_dir, data_subdir="data")
-    if (codex_u02_dir / "out" / "live").exists():
-        u02_res = sync_codex_results(paper_dir, codex_u02_dir / "out" / "live", data_subdir="")
-        codex_results = {
-            "events": codex_results["events"] + u02_res["events"],
-            "errors": codex_results["errors"] + u02_res["errors"],
-            "u02_events": u02_res["events"],
-            "u02_errors": u02_res["errors"],
-        }
+    # Sync verified Codex grade/withdrawal receipts only when retired legacy models are enabled
+    if winning_models_only:
+        codex_results = {"status": "retired_winning_models_only", "events": 0, "errors": []}
+    else:
+        codex_results = sync_codex_results(paper_dir, codex_paper_dir, data_subdir="data")
+        if (codex_u02_dir / "out" / "live").exists():
+            u02_res = sync_codex_results(paper_dir, codex_u02_dir / "out" / "live", data_subdir="")
+            codex_results = {
+                "events": codex_results["events"] + u02_res["events"],
+                "errors": codex_results["errors"] + u02_res["errors"],
+                "u02_events": u02_res["events"],
+                "u02_errors": u02_res["errors"],
+            }
     settle_stats = (
         capture_clv_and_settle(
             paper_dir=paper_dir,
@@ -6112,7 +6156,12 @@ def run_paper_tracking_tick(
     }
     _append_jsonl(paper_dir / "scan_receipts.jsonl", [receipt])
 
-    scoreboard = compute_paper_scoreboard(paper_dir=paper_dir, prod_data_dir=prod_data_dir, as_of_utc=done_iso)
+    scoreboard = compute_paper_scoreboard(
+        paper_dir=paper_dir,
+        prod_data_dir=prod_data_dir,
+        as_of_utc=done_iso,
+        winning_models_only=winning_models_only,
+    )
     sb_path = paper_dir / "scoreboard_latest.json"
     tmp = sb_path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(scoreboard, indent=2), encoding="utf-8")

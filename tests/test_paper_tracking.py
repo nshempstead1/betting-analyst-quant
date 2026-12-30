@@ -492,8 +492,8 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             classify_qualification_tier,
         )
 
-        self.assertEqual(classify_qualification_tier("antigravity", "nfl_v7"), "PROSPECTIVE_EXPERIMENTAL")
-        self.assertEqual(classify_qualification_tier("antigravity", "ncaaf_v7"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "nfl_6yr"), "PROSPECTIVE_EXPERIMENTAL")
+        self.assertEqual(classify_qualification_tier("antigravity", "ncaaf_6yr"), "PROSPECTIVE_EXPERIMENTAL")
         # NHL discrete 2025 push mass helper remains intact for reference
         p_o55 = _v7_nhl_total_prob_from_pinnacle({6.0: {"over_prob": 0.50}}, 5.5)
         self.assertIsNotNone(p_o55)
@@ -611,7 +611,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertTrue(any(x.startswith("NCAAF:") for x in meta["v7_stale_sports_skipped"]))
             self.assertGreaterEqual(len(fcs), 1)
-            self.assertEqual(fcs[0]["model_version"], "nfl_v7")
+            self.assertEqual(fcs[0]["model_version"], "nfl_6yr")
             slugs = {p["market_slug"] for p in plays}
             self.assertIn("aec-nfl-mia-buf-2026-12-28", slugs)
             self.assertIn("asc-nfl-mia-buf-pos-3pt5", slugs)
@@ -620,7 +620,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             self.assertNotIn("aec-nfl-mia-buf-ls", slugs)  # <20c longshot rejected!
             self.assertEqual(len(plays), 3)
             for p in plays:
-                self.assertEqual(p["model_version"], "nfl_v7")
+                self.assertEqual(p["model_version"], "nfl_6yr")
                 self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
                 self.assertTrue(0.20 <= p["best_ask"] <= 0.80)
                 self.assertGreaterEqual(p["edge"], 0.015)
@@ -632,10 +632,10 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             classify_qualification_tier,
         )
 
-        # Strictly 5 clean winning models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
-        for mv in ("ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"):
+        # Strictly 5 clean 6-year models are PROSPECTIVE_EXPERIMENTAL; old names are LEGACY_PRESERVED
+        for mv in ("ncaab_6yr", "nba_6yr", "nhl_6yr", "nfl_6yr", "ncaaf_6yr"):
             self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
-        for old_mv in ("ncaab_v9", "ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
+        for old_mv in ("ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7", "ncaab_v9", "ncaab_v8", "nba_v11", "nba_v10", "nhl_v10", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ag_v6_fundamental_v6.0", "ncaab_roster_v3.2"):
             self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
 
         # Edge-scaled unit tiers: 1u (5-7%), 2u (7-10%), 3u (10%+)
@@ -654,7 +654,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             (cdir / "ag_v8_ncaab_predictions.json").write_text(
                 json.dumps(
                     {
-                        "model_version": "ncaab_v10",
+                        "model_version": "ncaab_6yr",
                         "model_sha256": "deadbeef1234",
                         "generated_utc": "2026-12-28T13:15:00Z",
                         "config": {"kenpom_snapshot_date": "2026-12-28", "data_cutoff_date": "2026-12-27"},
@@ -737,12 +737,12 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(meta["v8_cache_status"], "ok")
             self.assertEqual(len(fcs), 1)
-            self.assertEqual(fcs[0]["model_version"], "ncaab_v10")
+            self.assertEqual(fcs[0]["model_version"], "ncaab_6yr")
             slugs = {p["market_slug"] for p in plays}
             self.assertEqual(slugs, {"asc-cbb-cornel-duke-pos-4pt5", "aec-cbb-cornel-duke-2026-12-28"})
             self.assertNotIn("asc-cbb-cornel-duke-pos-21pt5", slugs)
             for p in plays:
-                self.assertEqual(p["model_version"], "ncaab_v10")
+                self.assertEqual(p["model_version"], "ncaab_6yr")
                 self.assertEqual(p["qualification_tier"], "PROSPECTIVE_EXPERIMENTAL")
                 self.assertGreaterEqual(p["edge"], 0.05)
                 self.assertIn(p["recommended_units"], (1.0, 2.0, 3.0))
@@ -901,14 +901,14 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(nba_meta["v8_nba_cache_status"], "ok")
             self.assertEqual(len(nba_fcs), 1)
-            self.assertEqual(nba_fcs[0]["model_version"], "nba_v12")
+            self.assertEqual(nba_fcs[0]["model_version"], "nba_6yr")
             self.assertAlmostEqual(nba_fcs[0]["pred_total"], 239.4, places=1)
             self.assertEqual(
                 {p["market_slug"] for p in nba_plays},
                 {"aec-nba-cle-bos-2026-12-28", "asc-nba-cle-bos-pos-3pt5", "atc-nba-cle-bos-225pt5"},
             )
             for p in nba_plays:
-                self.assertEqual(p["model_version"], "nba_v12")
+                self.assertEqual(p["model_version"], "nba_6yr")
                 self.assertGreaterEqual(p["edge"], 0.03)
 
             nhl_plays, nhl_fcs, nhl_meta = _collect_antigravity_v8_nhl(
@@ -917,11 +917,11 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(nhl_meta["v8_nhl_cache_status"], "ok")
             self.assertEqual(len(nhl_fcs), 1)
-            self.assertEqual(nhl_fcs[0]["model_version"], "nhl_v11")
+            self.assertEqual(nhl_fcs[0]["model_version"], "nhl_6yr")
             # NHL V11 is consistently ML-only across all horizons (excludes pucklines & totals both early and late)
             self.assertEqual({p["market_slug"] for p in nhl_plays}, {"aec-nhl-tb-car-2026-12-28"})
             for p in nhl_plays:
-                self.assertEqual(p["model_version"], "nhl_v11")
+                self.assertEqual(p["model_version"], "nhl_6yr")
                 self.assertGreaterEqual(p["edge"], 0.025)
 
             late_now = "2026-12-28T23:00:00Z"  # 2h before 2026-12-29T01:00:00Z start
@@ -1481,7 +1481,7 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual(len(t1_plays), 1)
             t1_iid = compute_stable_issuance_id(
-                provider="antigravity", model_version="nba_v12", sport="NBA",
+                provider="antigravity", model_version="nba_6yr", sport="NBA",
                 event_key="nba-bkn-por-2026-12-29", market_slug="atc-nba-bkn-por-221pt5",
                 side=t1_plays[0]["side"], line=221.5,
             )
@@ -1498,10 +1498,82 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             t2_plays, _, _ = _collect_antigravity_v8_nba(
                 prod_data_dir=prod, arena_items=tick2_arena, gen_utc="2026-12-29T22:15:00Z", now_str="2026-12-29T22:15:00Z",
                 existing_ids={t1_iid},
-                existing_event_markets={("nba_v12", "nba-bkn-por-2026-12-29", "TOTAL")},
+                existing_event_markets={("nba_6yr", "nba-bkn-por-2026-12-29", "TOTAL")},
                 book_cache={}, refresh_live_books=False,
             )
             self.assertEqual(t2_plays, [])
+
+    def test_scoreboard_winning_models_only_excludes_legacy_and_withdrawn(self) -> None:
+        from betting_analyst.paper_tracking import _append_jsonl, compute_paper_scoreboard
+
+        with tempfile.TemporaryDirectory() as td:
+            pdir = pathlib.Path(td) / "paper"
+            prod = pathlib.Path(td) / "prod"
+            pdir.mkdir(parents=True)
+            prod.mkdir(parents=True)
+            base_play = {
+                "provider": "antigravity",
+                "sport": "NBA",
+                "event_id": "nba-a-b",
+                "event_slug": "nba-a-b",
+                "market": "SPREAD",
+                "market_slug": "asc-nba-a-b-pos-2pt5",
+                "side": "YES",
+                "selection": "A +2.5 (YES)",
+                "line": 2.5,
+                "displayed_price": 0.50,
+                "best_ask": 0.50,
+                "best_bid": 0.49,
+                "fee": 0.0174,
+                "probability": 0.56,
+                "edge": 0.0426,
+                "issue_utc": "2026-12-30T15:00:00Z",
+                "quote_utc": "2026-12-30T14:59:00Z",
+                "data_cutoff_utc": "2026-12-30T14:55:00Z",
+                "durable_write_utc": "2026-12-30T15:00:05Z",
+                "scheduled_start_utc": "2026-12-30T19:00:00Z",
+            }
+            _append_jsonl(
+                pdir / "issued_plays.jsonl",
+                [
+                    dict(base_play, issuance_id="keep-6yr", model_version="nba_6yr"),
+                    dict(base_play, issuance_id="wd-6yr", model_version="nba_6yr", market_slug="asc-nba-wd"),
+                    dict(base_play, issuance_id="old-v12", model_version="nba_v12"),
+                    dict(base_play, issuance_id="old-v10", sport="NCAAB", model_version="ncaab_v10"),
+                    dict(base_play, issuance_id="old-v11", sport="NHL", model_version="nhl_v11"),
+                    dict(base_play, issuance_id="old-codex", provider="codex", model_version="codex_nba_U03_1"),
+                    dict(base_play, issuance_id="old-claude", provider="claude", model_version="nba_v3.2"),
+                ],
+            )
+            _append_jsonl(
+                pdir / "play_events.jsonl",
+                [
+                    {"issuance_id": "wd-6yr", "event_type": "WITHDRAWN", "event_utc": "2026-12-30T15:05:00Z"},
+                    {"issuance_id": "wd-6yr", "event_type": "SETTLED", "result": "LOST", "event_utc": "2026-12-30T22:00:00Z", "paper_pnl": -10.0, "units_pnl": -1.0},
+                ],
+            )
+            _append_jsonl(
+                pdir / "forecasts.jsonl",
+                [
+                    {"provider": "antigravity", "sport": "NBA", "model_version": "nba_6yr", "game_id": "g1", "forecast_utc": "2026-12-30T14:00:00Z"},
+                    {"provider": "antigravity", "sport": "NBA", "model_version": "nba_v12", "game_id": "g1", "forecast_utc": "2026-12-30T14:00:00Z"},
+                    {"provider": "claude", "sport": "NBA", "model_version": "nba_v3.2", "game_id": "g1", "forecast_utc": "2026-12-30T14:00:00Z"},
+                ],
+            )
+
+            sb = compute_paper_scoreboard(
+                paper_dir=pdir,
+                prod_data_dir=prod,
+                as_of_utc="2026-12-30T23:00:00Z",
+                winning_models_only=True,
+            )
+            self.assertEqual([p["issuance_id"] for p in sb["plays"]], ["keep-6yr"])
+            self.assertEqual(sb["codex_ledger"], [])
+            self.assertEqual(sb["pre_cutover_preserved"], {})
+            self.assertEqual(sb["counts"]["total_forecasts_recorded"], 1)
+            self.assertEqual(len(sb["availability"]), 5)
+            self.assertEqual({a["provider"] for a in sb["availability"]}, {"antigravity"})
+            self.assertEqual({a["sport"] for a in sb["availability"]}, {"NBA", "NHL", "NCAAB", "NFL", "NCAAF"})
 
 
 if __name__ == "__main__":

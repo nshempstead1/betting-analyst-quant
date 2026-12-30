@@ -22,20 +22,22 @@ class TestSingleModelDashboard(unittest.TestCase):
         self.assertEqual(
             ACTIVE_WINNING_MODEL_BY_SPORT,
             {
-                "NCAAB": "ncaab_v10",
-                "NBA": "nba_v12",
-                "NHL": "nhl_v11",
-                "NFL": "nfl_v7",
-                "NCAAF": "ncaaf_v7",
+                "NCAAB": "ncaab_6yr",
+                "NBA": "nba_6yr",
+                "NHL": "nhl_6yr",
+                "NFL": "nfl_6yr",
+                "NCAAF": "ncaaf_6yr",
             },
         )
-        for mv in ("nba_v12", "nhl_v11", "ncaab_v10", "nfl_v7", "ncaaf_v7"):
+        for mv in ("nba_6yr", "nhl_6yr", "ncaab_6yr", "nfl_6yr", "ncaaf_6yr"):
             self.assertIn(mv, DASHBOARD_HTML)
+        for old_mv in ("ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"):
+            self.assertNotIn(old_mv, DASHBOARD_HTML, f"Old model version still present: {old_mv}")
         for legacy in ("Codex", "Claude", "Combined", "Market Maker", "Model Arena", "Pinnacle Edge"):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v27", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v28", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
@@ -61,13 +63,15 @@ class TestSingleModelDashboard(unittest.TestCase):
                 "  const in12h = new Date(Date.now() + 12 * 3600000).toISOString();\n"
                 "  const past = new Date(Date.now() - 86400000).toISOString();\n"
                 "  state.paper = { plays: [\n"
-                "    { model_version: 'nba_v12', sport: 'NBA', current_status: 'WON', units_pnl: 0.8961, clv_cents: 1.5, scheduled_start_utc: past },\n"
-                "    { model_version: 'nba_v12', sport: 'NBA', current_status: 'LOST', units_pnl: -1.0, clv_cents: 2.05, scheduled_start_utc: past },\n"
-                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'WITHDRAWN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
-                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
-                "    { model_version: 'nhl_v11', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in12h },\n"
-                "    { model_version: 'nfl_v7', sport: 'NFL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
-                "    { model_version: 'nfl_v7', sport: 'NFL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in1h },\n"
+                "    { model_version: 'nba_6yr', sport: 'NBA', current_status: 'WON', units_pnl: 0.8961, clv_cents: 1.5, scheduled_start_utc: past },\n"
+                "    { model_version: 'nba_6yr', sport: 'NBA', current_status: 'LOST', units_pnl: -1.0, clv_cents: 2.05, scheduled_start_utc: past },\n"
+                "    { model_version: 'nba_6yr', sport: 'NBA', current_status: 'LOST', was_withdrawn: true, units_pnl: -1.0, scheduled_start_utc: past },\n"
+                "    { model_version: 'nba_v12', sport: 'NBA', current_status: 'LOST', units_pnl: -1.0, scheduled_start_utc: past },\n"
+                "    { model_version: 'nhl_6yr', sport: 'NHL', current_status: 'WITHDRAWN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
+                "    { model_version: 'nhl_6yr', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
+                "    { model_version: 'nhl_6yr', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in12h },\n"
+                "    { model_version: 'nfl_6yr', sport: 'NFL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
+                "    { model_version: 'nfl_6yr', sport: 'NFL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in1h },\n"
                 "  ] };\n"
                 "  const up = getActivePlays(true);\n"
                 "  const all = getActivePlays(false);\n"
@@ -79,7 +83,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             run = subprocess.run(["node", "-e", harness, js_path], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             res = json.loads(run.stdout.strip())
-            self.assertEqual(res, {"upLen": 2, "allLen": 7, "w": 1, "l": 1, "open": 5, "pnl": -0.1039})
+            self.assertEqual(res, {"upLen": 2, "allLen": 6, "w": 1, "l": 1, "open": 4, "pnl": -0.1039})
         finally:
             pathlib.Path(js_path).unlink(missing_ok=True)
 
@@ -222,7 +226,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertEqual(out["errors"], [])
             self.assertEqual(len(out["games"]), 2)
             nba_g, nhl_g = out["games"]
-            self.assertEqual(nba_g["model_version"], "nba_v12")
+            self.assertEqual(nba_g["model_version"], "nba_6yr")
             self.assertIn("Scottie Barnes", nba_g["context"])
             self.assertIn("Proj total 219.2", nba_g["context"])
             nba_ml_probs = nba_g["markets"][0]["probabilities"]
@@ -235,7 +239,7 @@ class TestSingleModelDashboard(unittest.TestCase):
                 self.assertNotIn(k, nba_tot_probs)
 
             # NHL is consistently ML-only across all timeframes
-            self.assertEqual(nhl_g["model_version"], "nhl_v11")
+            self.assertEqual(nhl_g["model_version"], "nhl_6yr")
             self.assertIn("ML only", nhl_g["context"])
             self.assertIn("winning", nhl_g["markets"][0]["probabilities"])
             self.assertEqual(nhl_g["markets"][1]["probabilities"], {})
@@ -348,7 +352,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             plays = [
                 {
                     "sport": "NBA",
-                    "model_version": "nba_v12",
+                    "model_version": "nba_6yr",
                     "current_status": "OPEN",
                     "matchup": "NOP @ DET",
                     "market": "SPREAD",
@@ -362,7 +366,7 @@ class TestSingleModelDashboard(unittest.TestCase):
                 },
                 {
                     "sport": "NBA",
-                    "model_version": "nba_v12",
+                    "model_version": "nba_6yr",
                     "current_status": "WON",
                     "matchup": "BOS @ NYK",
                     "market": "ML",

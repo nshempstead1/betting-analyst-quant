@@ -2,8 +2,8 @@
 
 Replaces the legacy 3-model Codex / old Antigravity / Claude comparison payload
 served by `/api/comparison` so the Games tab displays strictly the 5 active
-historically validated models (`ncaab_v10`, `nba_v12`, `nhl_v11`, `nfl_v7`,
-`ncaaf_v7`) with exact shrunk probabilities matching `paper_tracking.py`.
+6-year (2021-2026) validated models (`ncaab_6yr`, `nba_6yr`, `nhl_6yr`,
+`nfl_6yr`, `ncaaf_6yr`) with exact shrunk probabilities matching `paper_tracking.py`.
 
 Read-only: never places orders or mutates production ledgers.
 """
@@ -38,11 +38,11 @@ from betting_analyst.paper_tracking import (
 )
 
 ACTIVE_WINNING_MODEL_BY_SPORT: Dict[str, str] = {
-    "NCAAB": "ncaab_v10",
-    "NBA": "nba_v12",
-    "NHL": "nhl_v11",
-    "NFL": "nfl_v7",
-    "NCAAF": "ncaaf_v7",
+    "NCAAB": "ncaab_6yr",
+    "NBA": "nba_6yr",
+    "NHL": "nhl_6yr",
+    "NFL": "nfl_6yr",
+    "NCAAF": "ncaaf_6yr",
 }
 
 
@@ -60,11 +60,9 @@ def _load_json(path: pathlib.Path) -> Optional[Dict[str, Any]]:
 def _market_no_midpoint(m: Dict[str, Any]) -> Optional[float]:
     bid = _float_or_none(m.get("bid"))
     ask = _float_or_none(m.get("ask"))
-    if bid is not None and ask is not None and 0.01 < bid <= ask < 0.99:
+    if bid is not None and ask is not None and 0.01 <= bid <= ask <= 0.99 and (ask - bid) <= 0.10:
         p_yes_mid = 0.5 * (bid + ask)
         return max(0.02, min(0.98, 1.0 - p_yes_mid))
-    if ask is not None and 0.01 < ask < 0.99:
-        return max(0.02, min(0.98, 1.0 - ask))
     return None
 
 
@@ -404,7 +402,7 @@ def build_winning_games_board(
                             if p_mkt_no is not None:
                                 p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no) + 0.50 * _v8_logit(p_mkt_no))))
                             else:
-                                p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(eff_no))))
+                                p_no = eff_no
                             p_yes = 1.0 - p_no
                     elif sport == "NBA" and mtype == "TOTAL" and line is not None:
                         reg_tot = _float_or_none(matched.get("v12_reg_total"))

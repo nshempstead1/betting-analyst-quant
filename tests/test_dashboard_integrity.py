@@ -45,11 +45,11 @@ class TestDashboardIntegrity01(unittest.TestCase):
         self.assertEqual(
             exp_versions,
             {
-                ("antigravity", "NCAAB", "ncaab_v10"),
-                ("antigravity", "NBA", "nba_v12"),
-                ("antigravity", "NHL", "nhl_v11"),
-                ("antigravity", "NFL", "nfl_v7"),
-                ("antigravity", "NCAAF", "ncaaf_v7"),
+                ("antigravity", "NCAAB", "ncaab_6yr"),
+                ("antigravity", "NBA", "nba_6yr"),
+                ("antigravity", "NHL", "nhl_6yr"),
+                ("antigravity", "NFL", "nfl_6yr"),
+                ("antigravity", "NCAAF", "ncaaf_6yr"),
             },
         )
 
@@ -284,7 +284,7 @@ class TestDashboardIntegrity01(unittest.TestCase):
 
         rows = [
             {"provider": "antigravity", "sport": "NFL", "model_version": "ag_v4_1_enhanced_v4.1", "market_slug": "aec-nfl-test", "line": None, "side": "YES", "pregame_valid": True, "issue_utc": "2026-12-24T12:00:00Z", "displayed_price": 0.50, "current_status": "WON", "units_pnl": 1.0, "paper_stake": 10.0, "paper_pnl": 10.0, "flags": []},
-            {"provider": "antigravity", "sport": "NFL", "model_version": "nfl_v7", "market_slug": "aec-nfl-test", "line": None, "side": "NO", "pregame_valid": True, "issue_utc": "2026-12-24T12:00:30Z", "displayed_price": 0.50, "current_status": "LOST", "units_pnl": -1.0, "paper_stake": 10.0, "paper_pnl": -10.0, "flags": []},
+            {"provider": "antigravity", "sport": "NFL", "model_version": "nfl_6yr", "market_slug": "aec-nfl-test", "line": None, "side": "NO", "pregame_valid": True, "issue_utc": "2026-12-24T12:00:30Z", "displayed_price": 0.50, "current_status": "LOST", "units_pnl": -1.0, "paper_stake": 10.0, "paper_pnl": -10.0, "flags": []},
             {"provider": "antigravity", "sport": "NFL", "model_version": "ag_v4_1_fundamental_v4.1", "market_slug": "aec-nfl-test", "line": None, "side": "YES", "pregame_valid": True, "issue_utc": "2026-12-24T12:01:00Z", "displayed_price": 0.50, "current_status": "WON", "units_pnl": 1.0, "paper_stake": 10.0, "paper_pnl": 10.0, "flags": []},
             {"provider": "antigravity", "sport": "NFL", "model_version": "nfl_v6", "market_slug": "aec-nfl-test", "line": None, "side": "YES", "pregame_valid": True, "issue_utc": "2026-12-24T12:02:00Z", "displayed_price": 0.50, "current_status": "WON", "units_pnl": 1.0, "paper_stake": 10.0, "paper_pnl": 10.0, "flags": []},
             {"provider": "codex", "sport": "NFL", "model_version": "codex_nfl_fundamental_U02_1", "market_slug": "aec-nfl-test", "line": None, "side": "YES", "pregame_valid": True, "issue_utc": "2026-12-24T12:05:00Z", "displayed_price": 0.52, "current_status": "WON", "units_pnl": 0.923, "paper_stake": 10.0, "paper_pnl": 9.23, "flags": []},
@@ -299,9 +299,9 @@ class TestDashboardIntegrity01(unittest.TestCase):
     def test_prospective_experimental_tier_separation(self) -> None:
         from betting_analyst.paper_tracking import classify_qualification_tier
 
-        for mv in ("ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"):
+        for mv in ("ncaab_6yr", "nba_6yr", "nhl_6yr", "nfl_6yr", "ncaaf_6yr"):
             self.assertEqual(classify_qualification_tier("antigravity", mv), "PROSPECTIVE_EXPERIMENTAL")
-        for old_mv in ("ncaab_v9", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ncaab_roster_v3.2", "ncaab_kenpom_v3.2", "nhl_players_v3.2", "ag_v6_fundamental_v6.0", "ag_v6_enhanced_v6.0", "codex_nba_U03_1"):
+        for old_mv in ("ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7", "ncaab_v9", "nba_v9", "nhl_v9", "nba_v8", "nhl_v8", "nba_v7", "nhl_v7", "ag_v8_ncaab", "ag_v7_sharp_power", "ncaab_roster_v3.2", "ncaab_kenpom_v3.2", "nhl_players_v3.2", "ag_v6_fundamental_v6.0", "ag_v6_enhanced_v6.0", "codex_nba_U03_1"):
             self.assertEqual(classify_qualification_tier("antigravity", old_mv), "LEGACY_PRESERVED")
         self.assertEqual(classify_qualification_tier("antigravity", "ag_v4_1_enhanced_v4.1"), "QUALIFIED_OFFICIAL")
         self.assertEqual(classify_qualification_tier("claude", "ncaab_fundamental_v3.1"), "QUALIFIED_OFFICIAL")

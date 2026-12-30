@@ -1896,7 +1896,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v27';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v28';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2205,21 +2205,39 @@ def make_handler(
                         payload = compute_paper_scoreboard(
                             paper_dir=pt_dir,
                             prod_data_dir=data_root,
+                            winning_models_only=True,
                         )
-                    if isinstance(payload, dict) and isinstance(payload.get("plays"), list):
-                        try:
-                            from betting_analyst.venue_shopping import enrich_paper_plays_with_venues
-                            with _LIVE_BBO_LOCK:
-                                live_bbo_snap = dict(_LIVE_BBO_CACHE)
-                            payload = dict(payload)
-                            payload["plays"] = enrich_paper_plays_with_venues(
-                                payload["plays"],
-                                cache_dir=data_root / "cache",
-                                live_pm_quotes=live_bbo_snap,
-                                allow_live_fetch_on_miss=True,
-                            )
-                        except Exception:
-                            pass
+                    if isinstance(payload, dict):
+                        active_6yr = {"nba_6yr", "nhl_6yr", "ncaab_6yr", "nfl_6yr", "ncaaf_6yr"}
+                        payload = dict(payload)
+                        if isinstance(payload.get("plays"), list):
+                            payload["plays"] = [
+                                r for r in payload["plays"]
+                                if r.get("model_version") in active_6yr
+                                and not r.get("was_withdrawn")
+                                and str(r.get("current_status") or "").upper() != "WITHDRAWN"
+                            ]
+                        if isinstance(payload.get("recently_graded"), list):
+                            payload["recently_graded"] = [
+                                r for r in payload["recently_graded"]
+                                if r.get("model_version") in active_6yr
+                                and not r.get("was_withdrawn")
+                                and str(r.get("current_status") or "").upper() != "WITHDRAWN"
+                            ]
+                        payload["codex_ledger"] = []
+                        if isinstance(payload.get("plays"), list):
+                            try:
+                                from betting_analyst.venue_shopping import enrich_paper_plays_with_venues
+                                with _LIVE_BBO_LOCK:
+                                    live_bbo_snap = dict(_LIVE_BBO_CACHE)
+                                payload["plays"] = enrich_paper_plays_with_venues(
+                                    payload["plays"],
+                                    cache_dir=data_root / "cache",
+                                    live_pm_quotes=live_bbo_snap,
+                                    allow_live_fetch_on_miss=True,
+                                )
+                            except Exception:
+                                pass
                     self._send_json(200, payload)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})

@@ -2768,7 +2768,7 @@ def collect_antigravity_live_records(
             if sp not in meta["sports_found"]:
                 meta["sports_found"].append(sp)
 
-    # Track 3 (Active Winning Model): Antigravity V7 Sharp Power (Pinnacle Power-Devig, 20c-80c bounds, max 1/game/market)
+    # Track 3 (Paused for rebuild when winning_models_only=True): NFL & NCAAF Pinnacle Sharp Power
     v7_plays, v7_fc, v7_meta = _collect_antigravity_v7_sharp_power(
         prod_data_dir=prod_data_dir,
         arena_items=arena_items,
@@ -2779,14 +2779,17 @@ def collect_antigravity_live_records(
         book_cache=bcache,
         refresh_live_books=refresh_live_books,
     )
-    plays.extend(v7_plays)
+    if not winning_models_only:
+        plays.extend(v7_plays)
+    else:
+        meta["paused_unpassed_play_candidates"] = meta.get("paused_unpassed_play_candidates", 0) + len(v7_plays)
     forecasts.extend(v7_fc)
     meta.update(v7_meta)
     for sp in v7_meta.get("v7_sports", []):
         if sp not in meta["sports_found"]:
             meta["sports_found"].append(sp)
 
-    # Track 4 (Active Winning Model): Antigravity V8 NCAAB (12yr ESPN + Player-Box + KenPom PIT, Spread+ML only)
+    # Track 4 (PASSED LIVE): NCAAB ncaab_6yr (12yr ESPN + Player-Box + KenPom D0, Spread<=14.5 + ML)
     v8_plays, v8_fc, v8_meta = _collect_antigravity_v8_ncaab(
         prod_data_dir=prod_data_dir,
         arena_items=arena_items,
@@ -2803,7 +2806,7 @@ def collect_antigravity_live_records(
     if v8_meta.get("v8_forecasts", 0) > 0 and "NCAAB" not in meta["sports_found"]:
         meta["sports_found"].append("NCAAB")
 
-    # Track 5 (Active Winning Model): Antigravity V8 NBA (12yr ESPN TeamBox + PlayerBox + PBP, V8_Shrink50, Spread+ML)
+    # Track 5 (PASSED LIVE): NBA nba_6yr (12yr ESPN TeamBox + PlayerBox + PBP, ML + Spread + Totals)
     v8_nba_plays, v8_nba_fc, v8_nba_meta = _collect_antigravity_v8_nba(
         prod_data_dir=prod_data_dir,
         arena_items=arena_items,
@@ -2820,7 +2823,7 @@ def collect_antigravity_live_records(
     if v8_nba_meta.get("v8_nba_forecasts", 0) > 0 and "NBA" not in meta["sports_found"]:
         meta["sports_found"].append("NBA")
 
-    # Track 6 (Active Winning Model): Antigravity V8 NHL (12yr MoneyPuck 1.3M Shots + Goalie GSAx, V8_Shrink25, Spread+ML)
+    # Track 6 (Paused for rebuild when winning_models_only=True): NHL nhl_6yr failed pre-game audit without goalie leak
     v8_nhl_plays, v8_nhl_fc, v8_nhl_meta = _collect_antigravity_v8_nhl(
         prod_data_dir=prod_data_dir,
         arena_items=arena_items,
@@ -2831,7 +2834,10 @@ def collect_antigravity_live_records(
         book_cache=bcache,
         refresh_live_books=refresh_live_books,
     )
-    plays.extend(v8_nhl_plays)
+    if not winning_models_only:
+        plays.extend(v8_nhl_plays)
+    else:
+        meta["paused_unpassed_play_candidates"] = meta.get("paused_unpassed_play_candidates", 0) + len(v8_nhl_plays)
     forecasts.extend(v8_nhl_fc)
     meta.update(v8_nhl_meta)
     if v8_nhl_meta.get("v8_nhl_forecasts", 0) > 0 and "NHL" not in meta["sports_found"]:

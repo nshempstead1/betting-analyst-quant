@@ -545,14 +545,14 @@ DASHBOARD_HTML = r"""<!doctype html>
 
 <script>
 const MODELS = {
-  NBA:   { ver: 'nba_6yr',   label: '≤6h · Live injuries · Confirming steam & Totals', bt: '6yr vs Pin (6h): ML +20.4% (6/6) · SP +9.6% (5/6) · Tot +3.9%' },
-  NCAAB: { ver: 'ncaab_6yr', label: '≤6h · KenPom D0 · het σ · |sp|≤14.5',             bt: '6yr vs Pin (6h): SP +15.1% (5/6) · ML +9.1%' },
-  NHL:   { ver: 'nhl_6yr',   label: 'Paused · Rebuilding pre-game goalie model',       bt: 'Paused: pre-game ML failed audit (-4.2% DK)' },
-  NFL:   { ver: 'nfl_6yr',   label: '≤90m · Pinnacle Sharp vs Live Books',             bt: 'Live book shopping vs Pinnacle (6yr DK +17.1%, n=65)' },
-  NCAAF: { ver: 'ncaaf_6yr', label: '≤6h · Pinnacle Sharp vs Live Books',              bt: 'Live book shopping vs Pinnacle (6yr DK +25.6%, n=16)' },
+  NBA:   { ver: 'nba_6yr',   live: true,  label: 'LIVE · ≤6h · Confirming steam + Totals',     bt: '6yr vs Pin: ML +20.4% (6/6) · SP +9.6% (5/6) · Tot +3.9%' },
+  NCAAB: { ver: 'ncaab_6yr', live: true,  label: 'LIVE · ≤6h · KenPom D0 · het σ · |sp|≤14.5', bt: '6yr vs Pin: SP +15.1% (5/6) · ML +9.1%' },
+  NHL:   { ver: 'nhl_6yr',   live: false, label: 'Rebuilding · Pre-game goalie + totals lab',   bt: 'Paused: pre-game ML failed clean audit (-4.2% DK)' },
+  NFL:   { ver: 'nfl_6yr',   live: false, label: 'Rebuilding · Fundamental EPA model lab',      bt: 'Paused: sharp line-shop only (n=65 in 6yr)' },
+  NCAAF: { ver: 'ncaaf_6yr', live: false, label: 'Rebuilding · Fundamental EPA model lab',      bt: 'Paused: sharp line-shop only (n=16 in 6yr)' },
 };
-const ACTIVE_VERSIONS = new Set(Object.values(MODELS).map(m => m.ver));
-const SPORT_ORDER = ['NBA', 'NCAAB', 'NFL', 'NCAAF', 'NHL'];
+const ACTIVE_VERSIONS = new Set(Object.values(MODELS).filter(m => m.live).map(m => m.ver));
+const SPORT_ORDER = ['NBA', 'NCAAB', 'NHL', 'NFL', 'NCAAF'];
 
 let state = {
   tab: 'plays',

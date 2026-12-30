@@ -37,7 +37,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v30", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v31", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
@@ -49,7 +49,7 @@ class TestSingleModelDashboard(unittest.TestCase):
         try:
             proc = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            # Execute playStatus / getActivePlays / summarizePlays: passed (nba_6yr, ncaab_6yr) active, paused (nhl_6yr, nfl_6yr) excluded
+            # Execute playStatus / getActivePlays / summarizePlays: passed (nba_6yr, ncaab_6yr, nfl_6yr) active, paused (nhl_6yr, ncaaf_6yr) excluded
             harness = (
                 "const vm = require('vm');\n"
                 "const fs = require('fs');\n"
@@ -71,7 +71,7 @@ class TestSingleModelDashboard(unittest.TestCase):
                 "    { model_version: 'nba_6yr', sport: 'NBA', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in1h },\n"
                 "    { model_version: 'ncaab_6yr', sport: 'NCAAB', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in12h },\n"
                 "    { model_version: 'nhl_6yr', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
-                "    { model_version: 'nfl_6yr', sport: 'NFL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in1h },\n"
+                "    { model_version: 'nfl_6yr', sport: 'NFL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
                 "  ] };\n"
                 "  const up = getActivePlays(true);\n"
                 "  const all = getActivePlays(false);\n"
@@ -83,7 +83,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             run = subprocess.run(["node", "-e", harness, js_path], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             res = json.loads(run.stdout.strip())
-            self.assertEqual(res, {"upLen": 2, "allLen": 5, "w": 1, "l": 1, "open": 3, "pnl": -0.1039})
+            self.assertEqual(res, {"upLen": 3, "allLen": 6, "w": 1, "l": 1, "open": 4, "pnl": -0.1039})
         finally:
             pathlib.Path(js_path).unlink(missing_ok=True)
 
@@ -434,6 +434,173 @@ class TestSingleModelDashboard(unittest.TestCase):
         self.assertIn("polymarket", venues)
         self.assertNotIn("fanduel", venues)
         self.assertEqual(res["best_venue"]["venue"], "draftkings")
+
+    def test_nfl_6yr_spread_collector_and_winning_games_board(self) -> None:
+        from betting_analyst.paper_tracking import (
+            _collect_antigravity_nfl_6yr,
+            _nfl_empirical_home_cover_prob,
+        )
+
+        # 1. Empirical key-number cover prob: home projected +7.5 vs home -10.5 (away +10.5)
+        hist = {"-10": 10, "-3": 20, "3": 30, "7": 25, "14": 15}
+        p_emp = _nfl_empirical_home_cover_prob(7.5, -10.5, sig_m=12.88, margin_hist=hist, margin_mean=2.0)
+        self.assertGreater(p_emp, 0.30)
+        self.assertLess(p_emp, 0.55)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = pathlib.Path(tmp)
+            cache_dir = td / "cache"
+            cache_dir.mkdir()
+            (td / "paper_tracking").mkdir()
+
+            nfl_pred = {
+                "model_version": "nfl_6yr",
+                "generated_utc": "2026-12-31T20:00:00Z",
+                "config": {
+                    "data_cutoff_date": "2026-12-28",
+                    "sig_m": 12.88,
+                    "margin_mean": 2.0,
+                    "margin_hist": {"-14": 10, "-7": 15, "-3": 20, "3": 25, "7": 20, "10": 10},
+                },
+                "games": [
+                    {
+                        "game_id": "2026_17_BAL_CIN",
+                        "game_date": "2026-12-31",
+                        "scheduled_start_utc": "2027-01-01T01:15:00Z",
+                        "home_code": "CIN",
+                        "away_code": "BAL",
+                        "home_team": "Cincinnati Bengals",
+                        "away_team": "Baltimore Ravens",
+                        "home_qb_name": "Joe Burrow",
+                        "away_qb_name": "Jacoby Brissett",
+                        "is_dome": False,
+                        "temp_f": 34.0,
+                        "wind_mph": 2.0,
+                        "qb_injury_alerts": [],
+                        "p_margin": 4.0,
+                        "sig_m": 12.88,
+                    }
+                ],
+            }
+            (cache_dir / "nfl_6yr_predictions.json").write_text(json.dumps(nfl_pred), encoding="utf-8")
+
+            # Live comparison board test: SPREAD gets model prob + context, ML & TOTAL stay blank
+            comp_path = td / "latest.json"
+            comp_path.write_text(
+                json.dumps(
+                    {
+                        "generated": "2026-12-31T20:10:00Z",
+                        "games": [
+                            {
+                                "sport": "NFL",
+                                "slug": "nfl-bal-cin-2026-12-31",
+                                "start": "2027-01-01T01:15:00Z",
+                                "date": "2026-12-31",
+                                "away": "BAL Ravens",
+                                "home": "CIN Bengals",
+                                "teams": ["BAL", "CIN"],
+                                "checked": "2026-12-31T20:10:00Z",
+                                "markets": [
+                                    {"market_type": "ML", "slug": "aec-nfl-bal-cin", "line": None, "bid": 0.16, "ask": 0.17, "main": "posted"},
+                                    {"market_type": "SPREAD", "slug": "asc-nfl-bal-cin-pos-10pt5", "line": 10.5, "bid": 0.48, "ask": 0.50, "main": "inferred"},
+                                    {"market_type": "TOTAL", "slug": "atc-nfl-bal-cin-51pt5", "line": 51.5, "bid": 0.49, "ask": 0.51, "main": "inferred"},
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            board = build_winning_games_board(
+                comparison_path=comp_path,
+                cache_dir=cache_dir,
+                now_dt=datetime(2026, 12, 31, 20, 15, 0, tzinfo=timezone.utc),
+            )
+            self.assertEqual(len(board["games"]), 1)
+            ng = board["games"][0]
+            self.assertEqual(ng["model_version"], "nfl_6yr")
+            self.assertIn("Brissett @ Burrow", ng["context"])
+            self.assertIn("34°F 2mph", ng["context"])
+            self.assertIn("Spread only", ng["context"])
+            self.assertEqual(ng["markets"][0]["probabilities"], {})
+            self.assertIn("winning", ng["markets"][1]["probabilities"])
+            self.assertGreater(ng["markets"][1]["probabilities"]["winning"], 0.60)
+            self.assertEqual(ng["markets"][2]["probabilities"], {})
+
+            arena_items = [
+                {
+                    "sport": "NFL",
+                    "event_slug": "nfl-bal-cin-2026-12-31",
+                    "event_date": "2026-12-31",
+                    "start_time": "2027-01-01T01:15:00Z",
+                    "market_slug": "asc-nfl-bal-cin-pos-10pt5",
+                    "market_type": "SPREAD",
+                    "line": 10.5,
+                    "matchup": "BAL Ravens @ CIN Bengals",
+                    "side": "YES",
+                    "price_paid": 0.50,
+                    "maker_bid_price": 0.48,
+                    "live_quote_utc": "2026-12-31T20:14:00Z",
+                },
+                {
+                    "sport": "NFL",
+                    "event_slug": "nfl-bal-cin-2026-12-31",
+                    "event_date": "2026-12-31",
+                    "start_time": "2027-01-01T01:15:00Z",
+                    "market_slug": "aec-nfl-bal-cin",
+                    "market_type": "ML",
+                    "line": None,
+                    "matchup": "BAL Ravens @ CIN Bengals",
+                    "side": "YES",
+                    "price_paid": 0.17,
+                    "maker_bid_price": 0.16,
+                    "live_quote_utc": "2026-12-31T20:14:00Z",
+                },
+            ]
+
+            # 2a. Without confirming steam (0% move), confirming steam >= +0.5% blocks the play
+            blocked_plays, blocked_fcs, blocked_meta = _collect_antigravity_nfl_6yr(
+                prod_data_dir=td,
+                arena_items=arena_items,
+                gen_utc="2026-12-31T20:14:00Z",
+                now_str="2026-12-31T20:15:00Z",
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(len(blocked_fcs), 1)
+            self.assertEqual(len(blocked_plays), 0)
+            self.assertGreaterEqual(blocked_meta["nfl_6yr_steam_blocked"], 1)
+
+            # 2b. Seed opening quote ledger 20h before kickoff showing market moved toward BAL +10.5 (YES) by +3% (open NO 0.54 -> live NO 0.51)
+            (cache_dir / "opening_market_quotes.json").write_text(
+                json.dumps(
+                    {
+                        "NFL|nfl-bal-cin-2026-12-31|SPREAD": {
+                            "first_seen_utc": "2026-12-31T05:00:00Z",
+                            "open_p_mkt_no": 0.54,
+                            "open_line": 10.5,
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            plays, fcs, meta = _collect_antigravity_nfl_6yr(
+                prod_data_dir=td,
+                arena_items=arena_items,
+                gen_utc="2026-12-31T20:14:00Z",
+                now_str="2026-12-31T20:15:00Z",
+                existing_ids=set(),
+                book_cache={},
+                refresh_live_books=False,
+            )
+            self.assertEqual(meta["nfl_6yr_cache_status"], "ok")
+            self.assertEqual(len(fcs), 1)
+            self.assertEqual(len(plays), 1)
+            self.assertEqual(plays[0]["model_version"], "nfl_6yr")
+            self.assertEqual(plays[0]["market"], "SPREAD")
+            self.assertEqual(plays[0]["side"], "YES")
+            self.assertGreater(plays[0]["edge"], 0.03)
 
 
 if __name__ == "__main__":

@@ -547,12 +547,12 @@ DASHBOARD_HTML = r"""<!doctype html>
 const MODELS = {
   NBA:   { ver: 'nba_6yr',   live: true,  label: 'LIVE · ≤6h · Confirming steam + Totals',     bt: '6yr vs Pin: ML +20.4% (6/6) · SP +9.6% (5/6) · Tot +3.9%' },
   NCAAB: { ver: 'ncaab_6yr', live: true,  label: 'LIVE · ≤6h · KenPom D0 · het σ · |sp|≤14.5', bt: '6yr vs Pin: SP +15.1% (5/6) · ML +9.1%' },
-  NHL:   { ver: 'nhl_6yr',   live: false, label: 'Rebuilding · Pre-game goalie + totals lab',   bt: 'Paused: pre-game ML failed clean audit (-4.2% DK)' },
-  NFL:   { ver: 'nfl_6yr',   live: false, label: 'Rebuilding · Fundamental EPA model lab',      bt: 'Paused: sharp line-shop only (n=65 in 6yr)' },
-  NCAAF: { ver: 'ncaaf_6yr', live: false, label: 'Rebuilding · Fundamental EPA model lab',      bt: 'Paused: sharp line-shop only (n=16 in 6yr)' },
+  NFL:   { ver: 'nfl_6yr',   live: true,  label: 'LIVE · ≤6h · EPA + QB + Key-Num Spread',     bt: '6yr vs Pin: SP +18.3% (6/6) · T-5m +12.6%' },
+  NHL:   { ver: 'nhl_6yr',   live: false, label: 'Paused · 6yr pre-game lab failed (p≥0.08)',  bt: 'Paused: zero-leakage t-1 roster+goalie ML/PL no edge (p≥0.08)' },
+  NCAAF: { ver: 'ncaaf_6yr', live: false, label: 'Paused · Fundamental EPA lab failed',         bt: 'Paused: 6yr fundamental MAE 13.3 vs Pin 12.1 (-5.8%)' },
 };
 const ACTIVE_VERSIONS = new Set(Object.values(MODELS).filter(m => m.live).map(m => m.ver));
-const SPORT_ORDER = ['NBA', 'NCAAB', 'NHL', 'NFL', 'NCAAF'];
+const SPORT_ORDER = ['NBA', 'NCAAB', 'NFL', 'NHL', 'NCAAF'];
 
 let state = {
   tab: 'plays',
@@ -696,7 +696,7 @@ function playStatus(p) {
 function isSettledStatus(st) {
   return ['WON', 'LOST', 'PUSH', 'VOID'].includes(st);
 }
-const PLAY_WINDOW_MS_BY_SPORT = { NBA: 6 * 3600000, NHL: 6 * 3600000, NCAAB: 6 * 3600000, NCAAF: 6 * 3600000, NFL: 1.5 * 3600000 };
+const PLAY_WINDOW_MS_BY_SPORT = { NBA: 6 * 3600000, NHL: 6 * 3600000, NCAAB: 6 * 3600000, NCAAF: 6 * 3600000, NFL: 6 * 3600000 };
 function getActivePlays(upcomingOnly = false) {
   const all = (state.paper?.plays || []).filter(p => {
     if (!ACTIVE_VERSIONS.has(p.model_version)) return false;

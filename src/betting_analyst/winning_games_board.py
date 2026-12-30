@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from betting_analyst.paper_tracking import (
     _V8_NBA_TEAM_TO_CODE,
+    _V8_NFL_TEAM_TO_CODE,
     _V8_NHL_TEAM_TO_CODE,
     _V10_NCAAB_MAX_ABS_SPREAD,
     _V10_NCAAB_MIN_PRIOR_GAMES,
@@ -28,6 +29,7 @@ from betting_analyst.paper_tracking import (
     _load_fresh_ncaab_pinnacle_consensus,
     _lookup_nba_pinnacle_over_prob,
     _lookup_ncaab_pinnacle_home_prob,
+    _nfl_empirical_home_cover_prob,
     _norm_cdf,
     _v4_side_matches,
     _v7_team_side_matches,
@@ -110,6 +112,32 @@ def _format_nhl_context(g: Dict[str, Any], is_late: bool) -> str:
     else:
         parts.append("Goalies pending")
     parts.append("ML only")
+    return " · ".join(parts)
+
+
+def _format_nfl_context(g: Dict[str, Any]) -> str:
+    parts: List[str] = []
+    pm = _float_or_none(g.get("p_margin") if g.get("p_margin") is not None else g.get("v8_margin"))
+    hc = str(g.get("home_code") or "").strip()
+    if pm is not None:
+        parts.append(f"Proj {hc or 'home'} {pm:+.1f}")
+    aq = str(g.get("away_qb_name") or "").strip()
+    hq = str(g.get("home_qb_name") or "").strip()
+    if aq or hq:
+        a_short = aq.split()[-1] if aq else "TBD"
+        h_short = hq.split()[-1] if hq else "TBD"
+        parts.append(f"QBs: {a_short} @ {h_short}")
+    if g.get("is_dome"):
+        parts.append("Dome")
+    else:
+        tf = _float_or_none(g.get("temp_f"))
+        wm = _float_or_none(g.get("wind_mph"))
+        if tf is not None and wm is not None:
+            parts.append(f"{tf:.0f}°F {wm:.0f}mph")
+    alerts = g.get("qb_injury_alerts") or []
+    if isinstance(alerts, list) and alerts:
+        parts.append("QB alert: " + ", ".join(str(x) for x in alerts[:2]))
+    parts.append("Spread only")
     return " · ".join(parts)
 
 
@@ -225,10 +253,15 @@ def build_winning_games_board(
     ncaab_blob = _load_json(cache_dir / "ag_v8_ncaab_predictions.json") or {}
     nba_blob = _load_json(cache_dir / "nba_v8_predictions.json") or {}
     nhl_blob = _load_json(cache_dir / "nhl_v8_predictions.json") or {}
+    nfl_blob = _load_json(cache_dir / "nfl_6yr_predictions.json") or {}
 
     ncaab_games = ncaab_blob.get("games") or []
     nba_games = nba_blob.get("games") or []
     nhl_games = nhl_blob.get("games") or []
+    nfl_games = nfl_blob.get("games") or []
+    nfl_cfg = nfl_blob.get("config") or {}
+    nfl_margin_hist = nfl_cfg.get("margin_hist") if isinstance(nfl_cfg.get("margin_hist"), dict) else None
+    nfl_margin_mean = _float_or_none(nfl_cfg.get("margin_mean"))
     nba_cfg_lg_anchor = _float_or_none((nba_blob.get("config") or {}).get("totals_lg_anchor"))
     pin_nba_totals = _load_fresh_nba_pinnacle_totals_by_codes(cache_dir, now)
     pin_ncaab_cmap = _load_fresh_ncaab_pinnacle_consensus(cache_dir, now)
@@ -263,7 +296,7 @@ def build_winning_games_board(
         parse_pinnacle_direct_to_consensus = None  # type: ignore[assignment]
 
     if parse_pinnacle_direct_to_consensus is not None:
-        for sp in ("NFL", "NCAAF"):
+        for sp in ("NCAAF",):
             raw_pin = _load_json(cache_dir / f"pinnacle_direct_{sp.lower()}.json")
             if raw_pin:
                 fetched_utc = str(raw_pin.get("fetched_utc") or "")
@@ -312,7 +345,12 @@ def build_winning_games_board(
             model_updated = nhl_blob.get("generated_utc")
             if matched:
                 context = _format_nhl_context(matched, is_late_6h)
-        elif sport in ("NFL", "NCAAF"):
+        elif sport == "NFL":
+            matched = _match_pro_game(raw_g, nfl_games, _V8_NFL_TEAM_TO_CODE)
+            model_updated = nfl_blob.get("generated_utc")
+            if matched:
+                context = _format_nfl_context(matched)
+        elif sport == "NCAAF":
             cmap, fetched_utc = pin_cmaps.get(sport, ({}, None))
             matched = _match_pinnacle_game(sport, raw_g, cmap, known_cfb)
             model_updated = fetched_utc
@@ -459,7 +497,25 @@ def build_winning_games_board(
                             p_yes = 1.0 - max(0.02, min(0.98, p_no))
                         else:
                             p_yes = p_yes_raw
-                elif sport in ("NFL", "NCAAF"):
+                elif sport == "NFL":
+                    p_margin = _float_or_none(matched.get("p_margin") if matched.get("p_margin") is not None else matched.get("v8_margin"))
+                    sig_m = _float_or_none(matched.get("sig_m") if matched.get("sig_m") is not None else matched.get("v8_sigma_m")) or 12.88
+                    if mtype == "SPREAD" and line is not None and p_margin is not None:
+                        home_spread = -float(line)
+                        raw_no = _nfl_empirical_home_cover_prob(
+                            p_margin=p_margin,
+                            home_spread=home_spread,
+                            sig_m=sig_m,
+                            margin_hist=nfl_margin_hist,
+                            margin_mean=nfl_margin_mean,
+                        )
+                        p_yes_raw = 1.0 - raw_no
+                        if p_mkt_no is not None:
+                            p_no = max(0.02, min(0.98, _v8_sigmoid(0.50 * _v8_logit(raw_no) + 0.50 * _v8_logit(p_mkt_no))))
+                        else:
+                            p_no = raw_no
+                        p_yes = 1.0 - p_no
+                elif sport == "NCAAF":
                     ml_home = _float_or_none(matched.get("ml_pinnacle_home_prob"))
                     spreads_map = matched.get("spreads") or {}
                     totals_map = matched.get("totals") or {}

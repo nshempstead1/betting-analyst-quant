@@ -1905,7 +1905,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v30';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v31';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2217,7 +2217,7 @@ def make_handler(
                             winning_models_only=True,
                         )
                     if isinstance(payload, dict):
-                        active_6yr = {"nba_6yr", "ncaab_6yr"}
+                        active_6yr = {"nba_6yr", "ncaab_6yr", "nfl_6yr"}
                         payload = dict(payload)
                         if isinstance(payload.get("plays"), list):
                             payload["plays"] = [

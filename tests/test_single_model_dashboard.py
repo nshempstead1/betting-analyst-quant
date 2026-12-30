@@ -37,7 +37,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v31", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v32", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
@@ -49,7 +49,7 @@ class TestSingleModelDashboard(unittest.TestCase):
         try:
             proc = subprocess.run(["node", "--check", js_path], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            # Execute playStatus / getActivePlays / summarizePlays: passed (nba_6yr, ncaab_6yr, nfl_6yr) active, paused (nhl_6yr, ncaaf_6yr) excluded
+            # Execute playStatus / getActivePlays / summarizePlays + Maker/Taker & Max bet-slip sizing
             harness = (
                 "const vm = require('vm');\n"
                 "const fs = require('fs');\n"
@@ -73,17 +73,41 @@ class TestSingleModelDashboard(unittest.TestCase):
                 "    { model_version: 'nhl_6yr', sport: 'NHL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
                 "    { model_version: 'nfl_6yr', sport: 'NFL', current_status: 'OPEN', units_pnl: 0.0, scheduled_start_utc: in3h },\n"
                 "  ] };\n"
+                "  state.overview = { account: { buying_power: 304.65 } };\n"
+                "  state.slipBook = { tick: 0.005, min_qty: 1 };\n"
                 "  const up = getActivePlays(true);\n"
                 "  const all = getActivePlays(false);\n"
                 "  const sum = summarizePlays(all);\n"
-                "  return JSON.stringify({ upLen: up.length, allLen: all.length, w: sum.w, l: sum.l, open: sum.open, pnl: Number(sum.unitsPnl.toFixed(4)) });\n"
+                "  const maxTaker = resolveSlipQty('max', 0.52, false);\n"
+                "  const maxMaker = resolveSlipQty('MAX', 0.52, true);\n"
+                "  const costTaker = calcTotalOrderCost(maxTaker, 0.52, false);\n"
+                "  const costTakerPlus1 = calcTotalOrderCost(maxTaker + 1, 0.52, false);\n"
+                "  const costMaker = calcTotalOrderCost(maxMaker, 0.52, true);\n"
+                "  const costMakerPlus1 = calcTotalOrderCost(maxMaker + 1, 0.52, true);\n"
+                "  const snapHalf = snapToTickCents(51.3, 0.005);\n"
+                "  const snapCent = snapToTickCents(51.3, 0.01);\n"
+                "  return JSON.stringify({\n"
+                "    upLen: up.length, allLen: all.length, w: sum.w, l: sum.l, open: sum.open, pnl: Number(sum.unitsPnl.toFixed(4)),\n"
+                "    maxTaker, maxMaker, costTaker, costTakerPlus1, costMaker, costMakerPlus1, snapHalf, snapCent\n"
+                "  });\n"
                 "})()`, ctx);\n"
                 "console.log(out);\n"
             )
             run = subprocess.run(["node", "-e", harness, js_path], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             res = json.loads(run.stdout.strip())
-            self.assertEqual(res, {"upLen": 3, "allLen": 6, "w": 1, "l": 1, "open": 4, "pnl": -0.1039})
+            self.assertEqual(
+                {k: res[k] for k in ("upLen", "allLen", "w", "l", "open", "pnl")},
+                {"upLen": 3, "allLen": 6, "w": 1, "l": 1, "open": 4, "pnl": -0.1039},
+            )
+            # Maker ($0 fee) strictly gets more contracts than Taker (0.0695 gross fee), and neither exceeds $304.65 buying power
+            self.assertGreater(res["maxMaker"], res["maxTaker"])
+            self.assertLessEqual(res["costTaker"], 304.65)
+            self.assertGreater(res["costTakerPlus1"], 304.65)
+            self.assertLessEqual(res["costMaker"], 304.65)
+            self.assertGreater(res["costMakerPlus1"], 304.65)
+            self.assertEqual(res["snapHalf"], 51.5)
+            self.assertEqual(res["snapCent"], 51)
         finally:
             pathlib.Path(js_path).unlink(missing_ok=True)
 

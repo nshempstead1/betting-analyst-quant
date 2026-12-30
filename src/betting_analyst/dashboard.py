@@ -1905,7 +1905,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v31';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v32';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));

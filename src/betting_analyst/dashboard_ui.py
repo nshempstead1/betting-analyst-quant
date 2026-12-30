@@ -196,6 +196,8 @@ DASHBOARD_HTML = r"""<!doctype html>
   .book-col { padding: 6px 10px; display: flex; flex-direction: column; gap: 3px; }
   .book-col:first-child { border-right: 1px solid var(--rule); }
   .book-lvl { display: flex; justify-content: space-between; }
+  .book-lvl-btn { display: flex; justify-content: space-between; width: 100%; background: none; border: 0; padding: 2px 4px; margin: 0 -4px; border-radius: 5px; font: inherit; color: inherit; cursor: pointer; }
+  .book-lvl-btn:hover { background: var(--hover); }
 
   /* 5-Venue Best Venue badges & Bet Slip comparison */
   .bv-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
@@ -220,12 +222,22 @@ DASHBOARD_HTML = r"""<!doctype html>
   .venue-tag { font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px; background: var(--mint); color: #07221b; margin-left: 5px; }
 
   .field-grp { display: flex; flex-direction: column; gap: 6px; }
-  .field-lbl { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .field-lbl { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .field-row { display: flex; gap: 6px; }
-  .field-row input { flex: 1; height: 38px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .field-row input { flex: 1; min-width: 0; height: 38px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .max-btn { height: 38px; padding: 0 13px; border-radius: 8px; border: 1px solid rgba(45, 212, 168, 0.45); background: var(--mint-soft); color: var(--mint); font-size: 12.5px; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap; }
+  .max-btn:hover { filter: brightness(1.1); }
+  .max-btn.active { background: var(--mint); color: #07221b; border-color: var(--mint); }
   .quick-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-  .q-chip { height: 30px; border-radius: 7px; border: 1px solid var(--rule); background: var(--elev); color: var(--muted); font-size: 12px; font-weight: 600; }
+  .quick-row.five { grid-template-columns: repeat(5, 1fr); }
+  .q-chip { height: 30px; border-radius: 7px; border: 1px solid var(--rule); background: var(--elev); color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
   .q-chip:hover { border-color: var(--mint); color: var(--ink); }
+  .q-chip.active { border-color: var(--mint); background: var(--mint-soft); color: var(--mint); font-weight: 800; }
+  .q-chip:disabled { opacity: 0.4; cursor: default; }
+  .slip-style-hint { font-size: 11.5px; color: var(--muted); margin-top: -6px; padding: 6px 9px; border-radius: 7px; background: var(--elev); border: 1px solid var(--rule); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .slip-style-hint.warn { border-color: rgba(251, 191, 119, 0.48); background: rgba(251, 191, 119, 0.10); color: #fbbf77; }
+  .slip-cost-line { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .slip-cost-line.over { color: var(--red); font-weight: 700; }
   .primary-btn { height: 42px; width: 100%; border-radius: 9px; border: 0; background: var(--mint); color: #07221b; font-size: 14px; font-weight: 800; }
   .primary-btn:hover { filter: brightness(1.06); }
   .primary-btn:disabled { opacity: 0.5; cursor: default; filter: none; }
@@ -571,6 +583,9 @@ let state = {
   slip: null,
   slipBook: null,
   slipStyle: 'taker',
+  slipUseMax: false,
+  slipQtyText: '25',
+  slipPriceTouched: false,
   slipPreview: null,
   slipBusy: false,
   slipMsg: null,
@@ -752,6 +767,7 @@ async function loadOverview(force = false) {
       state.overview = await r.json();
       updateHeaderAccount();
       if (state.tab === 'account') renderAccount();
+      if (state.slip && !state.slipBusy) renderSlip();
     }
   } catch (e) { console.error('overview', e); }
 }
@@ -1324,6 +1340,76 @@ async function cancelOrder(orderId, slug) {
 }
 
 /* ---------- MANUAL BET SLIP ---------- */
+function getSlipBuyingPower() {
+  const bp = Number(state.overview?.account?.buying_power);
+  return Number.isFinite(bp) && bp > 0 ? bp : null;
+}
+
+function getSlipTickDollars() {
+  const t = Number(state.slipBook?.tick);
+  return Number.isFinite(t) && t > 0 && t < 0.5 ? t : 0.01;
+}
+
+function getSlipMinQty() {
+  const mq = Number(state.slipBook?.min_qty);
+  return Number.isFinite(mq) && mq >= 1 ? mq : 1;
+}
+
+function snapToTickCents(cents, tickDollars = 0.01) {
+  const tickCents = Math.max(0.1, Math.round((Number(tickDollars) || 0.01) * 10000) / 100);
+  const raw = Number(cents);
+  if (!Number.isFinite(raw)) return 50;
+  const snapped = Math.round(raw / tickCents) * tickCents;
+  const minC = Math.max(1, tickCents);
+  const maxC = Math.min(99, 100 - tickCents);
+  return Math.round(Math.max(minC, Math.min(maxC, snapped)) * 100) / 100;
+}
+
+function fmtPriceCentsInput(cents) {
+  const v = Math.round(Number(cents) * 100) / 100;
+  if (!Number.isFinite(v)) return '50';
+  return String(v);
+}
+
+function calcGrossFeeUsd(qty, px, isMaker) {
+  const q = Number(qty);
+  const p = Number(px);
+  if (isMaker || !Number.isFinite(q) || q <= 0 || !Number.isFinite(p) || p <= 0 || p >= 1) return 0;
+  return Math.ceil(0.0695 * q * p * (1 - p) * 100 - 1e-9) / 100;
+}
+
+function calcTotalOrderCost(qty, px, isMaker) {
+  const q = Number(qty);
+  const p = Number(px);
+  if (!Number.isFinite(q) || q <= 0 || !Number.isFinite(p) || p <= 0 || p >= 1) return 0;
+  const base = Math.ceil(q * p * 100 - 1e-9) / 100;
+  return Math.round((base + calcGrossFeeUsd(q, p, isMaker)) * 100) / 100;
+}
+
+function calcMaxContractsForUsd(budgetUsd, px, isMaker, minQty = 1) {
+  const bp = Number(budgetUsd);
+  const p = Number(px);
+  if (!Number.isFinite(bp) || bp <= 0 || !Number.isFinite(p) || p <= 0 || p >= 1) return 0;
+  const eff = isMaker ? p : (p + 0.0695 * p * (1 - p));
+  let qty = Math.floor(bp / eff);
+  while (qty > 0 && calcTotalOrderCost(qty, p, isMaker) > bp + 1e-9) {
+    qty -= 1;
+  }
+  return qty >= (Number(minQty) || 1) ? qty : 0;
+}
+
+function resolveSlipQty(rawText, px, isMaker) {
+  const txt = String(rawText ?? '').trim();
+  const minQty = getSlipMinQty();
+  if (state.slipUseMax || /^max$/i.test(txt)) {
+    const bp = getSlipBuyingPower();
+    if (bp == null) return null;
+    return calcMaxContractsForUsd(bp, px, isMaker, minQty);
+  }
+  const n = parseFloat(txt);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+}
+
 function openSlipFromEncoded(enc) {
   const item = JSON.parse(decodeURIComponent(enc));
   state.slip = item;
@@ -1331,12 +1417,17 @@ function openSlipFromEncoded(enc) {
   state.slipPreview = null;
   state.slipMsg = null;
   state.slipStyle = 'taker';
+  state.slipUseMax = false;
+  state.slipQtyText = '25';
   state.slipPriceTouched = false;
   document.getElementById('mob-slip-fab').hidden = false;
   if (window.innerWidth <= 1100) toggleSlip(true);
   renderSlip();
   if (state.tab === 'plays') renderPlays();
   fetchSlipBook(item.market_slug);
+  if (!state.overview?.account && !window.__STATIC_OVERVIEW__) {
+    loadOverview().then(() => { if (state.slip) renderSlip(); });
+  }
 }
 
 async function fetchSlipBook(slug) {
@@ -1357,19 +1448,56 @@ async function fetchSlipBook(slug) {
 }
 
 function setSlipStyle(st) {
-  state.slipStyle = st;
+  state.slipStyle = st === 'maker' ? 'maker' : 'taker';
   state.slipPreview = null;
+  state.slipMsg = null;
   state.slipPriceTouched = false;
   renderSlip();
 }
 
+function pickBookLevel(style, priceDollars) {
+  const tick = getSlipTickDollars();
+  state.slipStyle = style === 'maker' ? 'maker' : 'taker';
+  state.slipPreview = null;
+  state.slipMsg = null;
+  state.slipPriceTouched = true;
+  renderSlip();
+  const inp = document.getElementById('slip-price');
+  if (inp && Number.isFinite(Number(priceDollars))) {
+    inp.value = fmtPriceCentsInput(snapToTickCents(Number(priceDollars) * 100, tick));
+    if (state.slipUseMax) syncSlipMaxQtyInput();
+    updateSlipCostHint();
+  }
+}
+
 function setSlipPriceCents(cents) {
   const inp = document.getElementById('slip-price');
-  if (inp && Number.isFinite(cents)) {
-    inp.value = Math.max(1, Math.min(99, cents)).toFixed(1).replace(/\.0$/, '');
+  const tick = getSlipTickDollars();
+  if (inp && Number.isFinite(Number(cents))) {
+    inp.value = fmtPriceCentsInput(snapToTickCents(Number(cents), tick));
     state.slipPriceTouched = true;
     state.slipPreview = null;
+    if (state.slipUseMax) syncSlipMaxQtyInput();
     updateSlipCostHint();
+  }
+}
+
+function onSlipPriceInput() {
+  state.slipPriceTouched = true;
+  state.slipPreview = null;
+  if (state.slipUseMax) syncSlipMaxQtyInput();
+  updateSlipCostHint();
+}
+
+function syncSlipMaxQtyInput() {
+  const px = (parseFloat(document.getElementById('slip-price')?.value || '') || 0) / 100;
+  const qtyInp = document.getElementById('slip-qty');
+  const bp = getSlipBuyingPower();
+  const isMaker = state.slipStyle === 'maker';
+  if (qtyInp && bp != null && px > 0 && px < 1) {
+    const maxQ = calcMaxContractsForUsd(bp, px, isMaker, getSlipMinQty());
+    state.slipQtyText = maxQ > 0 ? String(maxQ) : '0';
+    qtyInp.value = state.slipQtyText;
   }
 }
 
@@ -1377,21 +1505,122 @@ function setSlipUsd(usd) {
   const pxInp = document.getElementById('slip-price');
   const qtyInp = document.getElementById('slip-qty');
   const px = (parseFloat(pxInp?.value || '') || 50) / 100;
+  const isMaker = state.slipStyle === 'maker';
   if (qtyInp && px > 0 && px < 1) {
-    qtyInp.value = String(Math.max(1, Math.floor(usd / px)));
+    state.slipUseMax = false;
+    const qty = calcMaxContractsForUsd(usd, px, isMaker, getSlipMinQty());
+    state.slipQtyText = String(Math.max(1, qty));
+    qtyInp.value = state.slipQtyText;
     state.slipPreview = null;
-    updateSlipCostHint();
+    renderSlip();
   }
 }
 
+function setSlipMax() {
+  const bp = getSlipBuyingPower();
+  if (bp == null) {
+    state.slipUseMax = true;
+    state.slipMsg = { type: '', text: 'Fetching live buying power for Max size…' };
+    renderSlip();
+    if (!window.__STATIC_OVERVIEW__) {
+      loadOverview(true).then(() => {
+        if (state.slip) {
+          state.slipMsg = getSlipBuyingPower() == null ? { type: 'err', text: 'Account buying power unavailable.' } : null;
+          renderSlip();
+        }
+      });
+    }
+    return;
+  }
+  state.slipUseMax = true;
+  state.slipPreview = null;
+  state.slipMsg = null;
+  renderSlip();
+}
+
+function setSlipMaxTopAsk(askContracts) {
+  const px = (parseFloat(document.getElementById('slip-price')?.value || '') || 50) / 100;
+  const bp = getSlipBuyingPower();
+  const isMaker = state.slipStyle === 'maker';
+  const avail = Math.floor(Number(askContracts) || 0);
+  if (avail <= 0 || px <= 0 || px >= 1) return;
+  const cap = bp != null ? calcMaxContractsForUsd(bp, px, isMaker, getSlipMinQty()) : avail;
+  const qty = Math.max(1, Math.min(avail, cap));
+  state.slipUseMax = false;
+  state.slipQtyText = String(qty);
+  state.slipPreview = null;
+  renderSlip();
+}
+
+function onSlipQtyInput(val) {
+  const raw = String(val ?? '');
+  state.slipPreview = null;
+  if (/^\s*max\s*$/i.test(raw)) {
+    setSlipMax();
+    return;
+  }
+  state.slipUseMax = false;
+  state.slipQtyText = raw;
+  const maxBtn = document.getElementById('slip-max-btn');
+  if (maxBtn) maxBtn.classList.remove('active');
+  updateSlipCostHint();
+}
+
 function updateSlipCostHint() {
+  const s = state.slip;
+  const b = state.slipBook;
+  const isMaker = state.slipStyle === 'maker';
   const px = (parseFloat(document.getElementById('slip-price')?.value || '') || 0) / 100;
-  const qty = parseFloat(document.getElementById('slip-qty')?.value || '') || 0;
+  const qtyRaw = document.getElementById('slip-qty')?.value ?? state.slipQtyText;
+  const qty = resolveSlipQty(qtyRaw, px, isMaker) || 0;
+  const bp = getSlipBuyingPower();
+  const isYes = s?.side === 'YES';
+  const liveAsk = b?.book_ok ? (isYes ? b.yes_ask : b.no_ask) : s?.ask;
+
   const hint = document.getElementById('slip-est-cost');
   if (hint) {
-    const cost = px * qty;
-    const win = (1 - px) * qty;
-    hint.textContent = (px > 0 && qty > 0) ? `Cost ~$${cost.toFixed(2)} · To win ~$${win.toFixed(2)}` : '';
+    if (px > 0 && px < 1 && qty > 0) {
+      const base = Math.ceil(qty * px * 100 - 1e-9) / 100;
+      const fee = calcGrossFeeUsd(qty, px, isMaker);
+      const total = Math.round((base + fee) * 100) / 100;
+      const win = Math.max(0, qty - total);
+      const overBp = bp != null && total > bp + 1e-9;
+      const feeTag = isMaker ? '$0 maker fee' : `+$${fee.toFixed(2)} max fee`;
+      hint.className = overBp ? 'slip-cost-line over' : 'slip-cost-line';
+      hint.textContent = overBp
+        ? `Total $${total.toFixed(2)} exceeds $${bp.toFixed(2)} buying power`
+        : `Total $${total.toFixed(2)} (${feeTag}) · To win $${win.toFixed(2)}`;
+    } else {
+      hint.className = 'slip-cost-line';
+      hint.textContent = bp != null ? `Buying power: ${fmtUsd(bp)}` : '';
+    }
+  }
+
+  const pxMetric = document.getElementById('slip-metric-px');
+  const pxLbl = document.getElementById('slip-metric-px-lbl');
+  if (pxLbl) pxLbl.textContent = isMaker ? 'Maker limit' : 'Taker limit';
+  if (pxMetric && px > 0 && px < 1) pxMetric.textContent = fmtCents(px);
+
+  const edgeMetric = document.getElementById('slip-metric-edge');
+  if (edgeMetric && s?.probability != null && px > 0 && px < 1) {
+    const unitFee = isMaker ? 0 : pmFee(px);
+    const ePct = (Number(s.probability) - px - unitFee) * 100;
+    edgeMetric.className = 'sm-val ' + (ePct > 0 ? 'pos' : ePct < 0 ? 'neg' : '');
+    edgeMetric.textContent = `${ePct > 0 ? '+' : ''}${ePct.toFixed(1)}%`;
+  }
+
+  const warnEl = document.getElementById('slip-style-hint');
+  if (warnEl) {
+    if (isMaker && liveAsk != null && px >= liveAsk - 1e-9) {
+      warnEl.className = 'slip-style-hint warn';
+      warnEl.innerHTML = `<span>Limit ≥ live ask (${fmtCents(liveAsk)}) — Post-Only maker will reject</span><button class="q-chip" style="height:22px;padding:0 7px;" onclick="setSlipStyle('taker')">Use Taker</button>`;
+    } else if (isMaker) {
+      warnEl.className = 'slip-style-hint';
+      warnEl.innerHTML = `<span>Post-Only GTC · <b>$0 fee</b> · rests on book</span><span>Tick ${fmtCents(getSlipTickDollars())}</span>`;
+    } else {
+      warnEl.className = 'slip-style-hint';
+      warnEl.innerHTML = `<span>Instant IOC · fills now, cancels unfilled</span><span>Tick ${fmtCents(getSlipTickDollars())}</span>`;
+    }
   }
 }
 
@@ -1399,22 +1628,43 @@ function renderSlip() {
   const el = document.getElementById('slip-body');
   const s = state.slip;
   if (!s) {
-    el.innerHTML = '<div class="slip-empty">Select <b>Bet</b> on any play or game line to inspect the live Polymarket US order book and preview a manual order.</div>';
+    el.innerHTML = '<div class="slip-empty">Select <b>Bet</b> on any play or game line to inspect the live Polymarket US order book and preview a manual Maker or Taker order.</div>';
     return;
   }
   const b = state.slipBook;
   const isYes = s.side === 'YES';
+  const isMaker = state.slipStyle === 'maker';
+  const tick = getSlipTickDollars();
+  const tickC = Math.round(tick * 10000) / 100;
   const liveBid = b?.book_ok ? (isYes ? b.yes_bid : b.no_bid) : null;
   const liveAsk = b?.book_ok ? (isYes ? b.yes_ask : b.no_ask) : s.ask;
   const liveFee = liveAsk != null ? pmFee(liveAsk) : null;
-  const liveNetEdge = (s.probability != null && liveAsk != null) ? (s.probability - liveAsk - liveFee) * 100 : (s.edge != null ? s.edge * 100 : null);
   const bids = b?.book_ok ? (isYes ? (b.yes_bids || []) : (b.no_bids || [])).slice(0, 3) : [];
   const asks = b?.book_ok ? (isYes ? (b.yes_asks || []) : (b.no_asks || [])).slice(0, 3) : [];
+  const topAskContracts = asks.length ? Math.floor(Number(asks[0].contracts) || 0) : 0;
 
-  const curPxVal = state.slipPriceTouched ? document.getElementById('slip-price')?.value : '';
-  const defPx = state.slipStyle === 'taker' ? liveAsk : (liveBid ?? liveAsk);
-  const pxText = curPxVal || (defPx != null ? (defPx * 100).toFixed(1).replace(/\.0$/, '') : '50');
-  const curQtyVal = document.getElementById('slip-qty')?.value || '25';
+  const prevPxEl = document.getElementById('slip-price');
+  const curPxVal = state.slipPriceTouched && prevPxEl ? prevPxEl.value : '';
+  let defPx = liveAsk;
+  if (isMaker) {
+    if (liveBid != null) defPx = liveBid;
+    else if (liveAsk != null) defPx = Math.max(tick, liveAsk - tick);
+  }
+  const pxText = curPxVal || (defPx != null ? fmtPriceCentsInput(snapToTickCents(defPx * 100, tick)) : '50');
+  const pxDollars = (parseFloat(pxText) || 50) / 100;
+
+  const bp = getSlipBuyingPower();
+  const maxContracts = bp != null ? calcMaxContractsForUsd(bp, pxDollars, isMaker, getSlipMinQty()) : null;
+  let curQtyVal = state.slipQtyText || '25';
+  if (state.slipUseMax && maxContracts != null) {
+    curQtyVal = maxContracts > 0 ? String(maxContracts) : '0';
+    state.slipQtyText = curQtyVal;
+  }
+
+  const unitFeeNow = isMaker ? 0 : pmFee(pxDollars);
+  const liveNetEdge = (s.probability != null && pxDollars > 0 && pxDollars < 1)
+    ? (Number(s.probability) - pxDollars - unitFeeNow) * 100
+    : (s.edge != null ? s.edge * 100 : null);
 
   let venueHtml = '';
   if (Array.isArray(s.venue_quotes) && s.venue_quotes.length) {
@@ -1445,15 +1695,15 @@ function renderSlip() {
   let bookHtml = '<div class="book-mini"><div class="book-mini-hdr"><span>Loading live order book…</span></div></div>';
   if (b && b.book_ok) {
     bookHtml = `<div class="book-mini">
-      <div class="book-mini-hdr"><span>Live ${esc(s.side)} book</span><span>Spread ${b.spread_cents != null ? b.spread_cents + '¢' : '—'} · ${esc(fmtAge(b.checked_utc))}</span></div>
+      <div class="book-mini-hdr"><span>Live ${esc(s.side)} book (tap price)</span><span>Spread ${b.spread_cents != null ? b.spread_cents + '¢' : '—'} · ${esc(fmtAge(b.checked_utc))}</span></div>
       <div class="book-grid">
         <div class="book-col">
-          <span class="muted" style="font-size:11px;">Bids</span>
-          ${bids.length ? bids.map(l => `<div class="book-lvl"><span class="pos">${fmtCents(l.price)}</span><span class="muted">${Math.round(l.contracts)}</span></div>`).join('') : '<span class="muted">—</span>'}
+          <span class="muted" style="font-size:11px;">Bids (Maker)</span>
+          ${bids.length ? bids.map(l => `<button type="button" class="book-lvl-btn" onclick="pickBookLevel('maker', ${Number(l.price)})"><span class="pos">${fmtCents(l.price)}</span><span class="muted">${Math.round(l.contracts)}</span></button>`).join('') : '<span class="muted">—</span>'}
         </div>
         <div class="book-col">
-          <span class="muted" style="font-size:11px;">Asks</span>
-          ${asks.length ? asks.map(l => `<div class="book-lvl"><span class="neg">${fmtCents(l.price)}</span><span class="muted">${Math.round(l.contracts)}</span></div>`).join('') : '<span class="muted">—</span>'}
+          <span class="muted" style="font-size:11px;">Asks (Taker)</span>
+          ${asks.length ? asks.map(l => `<button type="button" class="book-lvl-btn" onclick="pickBookLevel('taker', ${Number(l.price)})"><span class="neg">${fmtCents(l.price)}</span><span class="muted">${Math.round(l.contracts)}</span></button>`).join('') : '<span class="muted">—</span>'}
         </div>
       </div>
     </div>`;
@@ -1461,15 +1711,47 @@ function renderSlip() {
     bookHtml = `<div class="slip-msg err">${esc(b.error || 'Order book unavailable')}</div>`;
   }
 
+  // Mode-aware, tick-snapped price quick chips
+  let priceChipsHtml = '';
+  if (isMaker) {
+    const bidC = liveBid != null ? snapToTickCents(liveBid * 100, tick) : null;
+    const askC = liveAsk != null ? snapToTickCents(liveAsk * 100, tick) : null;
+    const maxPassiveC = askC != null ? snapToTickCents(askC - tickC, tick) : 99;
+    const bidPlus1C = bidC != null ? Math.min(maxPassiveC, snapToTickCents(bidC + tickC, tick)) : null;
+    const midPassiveC = (bidC != null && askC != null) ? Math.min(maxPassiveC, snapToTickCents((bidC + askC) / 2, tick)) : null;
+    priceChipsHtml = `
+      <button type="button" class="q-chip" ${bidC == null ? 'disabled' : ''} onclick="setSlipPriceCents(${bidC ?? 50})">Bid${bidC != null ? ' ' + bidC + '¢' : ''}</button>
+      <button type="button" class="q-chip" ${bidPlus1C == null ? 'disabled' : ''} onclick="setSlipPriceCents(${bidPlus1C ?? 50})">Bid+1t</button>
+      <button type="button" class="q-chip" ${midPassiveC == null ? 'disabled' : ''} onclick="setSlipPriceCents(${midPassiveC ?? 50})">Mid</button>
+      <button type="button" class="q-chip" ${askC == null ? 'disabled' : ''} onclick="setSlipPriceCents(${maxPassiveC})">Ask-1t</button>
+    `;
+  } else {
+    const bidC = liveBid != null ? snapToTickCents(liveBid * 100, tick) : null;
+    const askC = liveAsk != null ? snapToTickCents(liveAsk * 100, tick) : null;
+    const ask1C = askC != null ? snapToTickCents(askC + tickC, tick) : null;
+    const ask2C = askC != null ? snapToTickCents(askC + 2 * tickC, tick) : null;
+    priceChipsHtml = `
+      <button type="button" class="q-chip" ${askC == null ? 'disabled' : ''} onclick="setSlipPriceCents(${askC ?? 50})">Ask${askC != null ? ' ' + askC + '¢' : ''}</button>
+      <button type="button" class="q-chip" ${ask1C == null ? 'disabled' : ''} onclick="setSlipPriceCents(${ask1C ?? 50})">Ask+1t</button>
+      <button type="button" class="q-chip" ${ask2C == null ? 'disabled' : ''} onclick="setSlipPriceCents(${ask2C ?? 50})">Ask+2t</button>
+      <button type="button" class="q-chip" ${bidC == null ? 'disabled' : ''} onclick="setSlipPriceCents(${bidC ?? 50})">Bid</button>
+    `;
+  }
+
   let previewHtml = '';
   if (state.slipPreview) {
     const pv = state.slipPreview;
+    const ord0 = (pv.orders || [])[0] || {};
+    const warns = Array.isArray(ord0.warnings) ? ord0.warnings : [];
+    const styleBadge = String(pv.order_style || '').toLowerCase() === 'maker' ? 'MAKER · POST-ONLY GTC' : 'TAKER · IOC';
     previewHtml = `<div class="preview-box">
-      <div class="pv-line"><b>Preview ready</b><span class="muted">${esc(pv.order_style?.toUpperCase())}</span></div>
+      <div class="pv-line"><b>Preview ready</b><span class="muted">${esc(styleBadge)}</span></div>
+      ${ord0.quantity != null ? `<div class="pv-line"><span>Order</span><b>${esc(ord0.quantity)} cts @ ${fmtCents(ord0.price_paid_str)}</b></div>` : ''}
       <div class="pv-line"><span>Max cost (before fee)</span><b>${fmtUsd(pv.total_max_cost_before_fees)}</b></div>
       <div class="pv-line"><span>Max gross fee</span><span>${fmtUsd(pv.total_max_gross_fee)}</span></div>
       <div class="pv-line"><span>Total max cost</span><b>${fmtUsd(pv.total_max_cost)}</b></div>
       <div class="pv-line"><span>Buying power</span><span>${fmtUsd(pv.buying_power)}</span></div>
+      ${warns.map(w => `<div class="slip-msg" style="padding:6px 8px;font-size:11.5px;border-color:rgba(251,191,119,0.45);color:#fbbf77;">${esc(w)}</div>`).join('')}
       ${pv.trading_armed
         ? `<button class="primary-btn" style="margin-top:6px;" onclick="submitSlipOrder()" ${state.slipBusy ? 'disabled' : ''}>Confirm &amp; place manual order</button>`
         : `<div class="slip-msg" style="margin-top:4px;">Dry-run mode — preview verified, live submission disabled.</div>`}
@@ -1483,36 +1765,39 @@ function renderSlip() {
     </div>
     <div class="slip-metrics">
       <div class="sm-box"><div class="sm-lbl">Model</div><div class="sm-val" style="color:var(--sky);">${fmtPct(s.probability)}</div></div>
-      <div class="sm-box"><div class="sm-lbl">Live ask</div><div class="sm-val">${fmtCents(liveAsk)}</div></div>
-      <div class="sm-box"><div class="sm-lbl">Net edge</div><div class="sm-val ${liveNetEdge > 0 ? 'pos' : liveNetEdge < 0 ? 'neg' : ''}">${liveNetEdge == null ? '—' : (liveNetEdge > 0 ? '+' : '') + liveNetEdge.toFixed(1) + '%'}</div></div>
+      <div class="sm-box"><div id="slip-metric-px-lbl" class="sm-lbl">${isMaker ? 'Maker limit' : 'Taker limit'}</div><div id="slip-metric-px" class="sm-val">${fmtCents(pxDollars)}</div></div>
+      <div class="sm-box"><div class="sm-lbl">Net edge</div><div id="slip-metric-edge" class="sm-val ${liveNetEdge > 0 ? 'pos' : liveNetEdge < 0 ? 'neg' : ''}">${liveNetEdge == null ? '—' : (liveNetEdge > 0 ? '+' : '') + liveNetEdge.toFixed(1) + '%'}</div></div>
     </div>
     ${venueHtml}
     ${bookHtml}
     <div class="seg" style="width:100%;">
-      <button style="flex:1;" aria-pressed="${state.slipStyle === 'maker'}" onclick="setSlipStyle('maker')">Maker (GTC)</button>
-      <button style="flex:1;" aria-pressed="${state.slipStyle === 'taker'}" onclick="setSlipStyle('taker')">Taker (IOC)</button>
+      <button type="button" style="flex:1;" aria-pressed="${isMaker}" onclick="setSlipStyle('maker')">Maker (GTC · $0 fee)</button>
+      <button type="button" style="flex:1;" aria-pressed="${!isMaker}" onclick="setSlipStyle('taker')">Taker (IOC)</button>
+    </div>
+    <div id="slip-style-hint" class="slip-style-hint"></div>
+    <div class="field-grp">
+      <div class="field-lbl"><span>Limit price (¢)</span><button type="button" class="q-chip" style="height:22px;padding:0 8px;" onclick="fetchSlipBook('${esc(s.market_slug)}')">Refresh book</button></div>
+      <div class="field-row"><input id="slip-price" type="number" step="${tickC}" min="1" max="99" value="${esc(pxText)}" oninput="onSlipPriceInput()"></div>
+      <div class="quick-row">${priceChipsHtml}</div>
     </div>
     <div class="field-grp">
-      <div class="field-lbl"><span>Limit price (¢)</span><button class="q-chip" style="height:22px;padding:0 8px;" onclick="fetchSlipBook('${esc(s.market_slug)}')">Refresh book</button></div>
-      <div class="field-row"><input id="slip-price" type="number" step="0.1" min="1" max="99" value="${esc(pxText)}" oninput="state.slipPriceTouched=true;state.slipPreview=null;updateSlipCostHint()"></div>
-      <div class="quick-row">
-        <button class="q-chip" onclick="setSlipPriceCents(${liveBid != null ? (liveBid * 100) : 50})">Bid</button>
-        <button class="q-chip" onclick="setSlipPriceCents(${liveBid != null ? (liveBid * 100 + 0.5) : 50})">Bid+½¢</button>
-        <button class="q-chip" onclick="setSlipPriceCents(${liveBid != null ? (liveBid * 100 + 1) : 50})">Bid+1¢</button>
-        <button class="q-chip" onclick="setSlipPriceCents(${liveAsk != null ? (liveAsk * 100) : 50})">Ask</button>
+      <div class="field-lbl"><span>Contracts (or type max)</span><span class="muted">${bp != null ? 'BP ' + fmtUsd(bp) : ''}</span></div>
+      <div class="field-row">
+        <input id="slip-qty" type="text" inputmode="decimal" autocomplete="off" placeholder="Qty or max" value="${esc(curQtyVal)}" oninput="onSlipQtyInput(this.value)">
+        <button id="slip-max-btn" type="button" class="max-btn ${state.slipUseMax ? 'active' : ''}" onclick="setSlipMax()" title="Use maximum buying power at this price">MAX</button>
+      </div>
+      <div id="slip-est-cost" class="slip-cost-line"></div>
+      <div class="quick-row five">
+        <button type="button" class="q-chip" onclick="setSlipUsd(10)">$10</button>
+        <button type="button" class="q-chip" onclick="setSlipUsd(25)">$25</button>
+        <button type="button" class="q-chip" onclick="setSlipUsd(50)">$50</button>
+        <button type="button" class="q-chip" onclick="setSlipUsd(100)">$100</button>
+        ${!isMaker && topAskContracts > 0
+          ? `<button type="button" class="q-chip" onclick="setSlipMaxTopAsk(${topAskContracts})" title="Max available at best ask (${topAskContracts} cts)">Ask (${topAskContracts})</button>`
+          : `<button type="button" class="q-chip ${state.slipUseMax ? 'active' : ''}" onclick="setSlipMax()">Max</button>`}
       </div>
     </div>
-    <div class="field-grp">
-      <div class="field-lbl"><span>Contracts</span><span id="slip-est-cost" class="muted"></span></div>
-      <div class="field-row"><input id="slip-qty" type="number" step="1" min="1" value="${esc(curQtyVal)}" oninput="state.slipPreview=null;updateSlipCostHint()"></div>
-      <div class="quick-row">
-        <button class="q-chip" onclick="setSlipUsd(10)">$10</button>
-        <button class="q-chip" onclick="setSlipUsd(25)">$25</button>
-        <button class="q-chip" onclick="setSlipUsd(50)">$50</button>
-        <button class="q-chip" onclick="setSlipUsd(100)">$100</button>
-      </div>
-    </div>
-    <button class="primary-btn" onclick="previewSlipOrder()" ${state.slipBusy || window.__STATIC_OVERVIEW__ ? 'disabled' : ''}>${state.slipBusy ? 'Working…' : 'Preview order'}</button>
+    <button type="button" class="primary-btn" onclick="previewSlipOrder()" ${state.slipBusy || window.__STATIC_OVERVIEW__ ? 'disabled' : ''}>${state.slipBusy ? 'Working…' : `Preview ${isMaker ? 'Maker' : 'Taker'} order`}</button>
     ${previewHtml}
     ${state.slipMsg ? `<div class="slip-msg ${state.slipMsg.type || ''}">${esc(state.slipMsg.text)}</div>` : ''}
   `;
@@ -1521,13 +1806,27 @@ function renderSlip() {
 
 async function previewSlipOrder() {
   if (!state.slip) return;
-  const pxCents = parseFloat(document.getElementById('slip-price')?.value || '');
-  const qty = parseFloat(document.getElementById('slip-qty')?.value || '');
-  if (!Number.isFinite(pxCents) || pxCents <= 0 || pxCents >= 100 || !Number.isFinite(qty) || qty <= 0) {
-    state.slipMsg = { type: 'err', text: 'Enter a valid limit price (1–99¢) and contract quantity.' };
+  const tick = getSlipTickDollars();
+  const isMaker = state.slipStyle === 'maker';
+  const rawPxCents = parseFloat(document.getElementById('slip-price')?.value || '');
+  const pxCents = snapToTickCents(rawPxCents, tick);
+  const pxDollars = pxCents / 100;
+  const rawQtyText = document.getElementById('slip-qty')?.value ?? state.slipQtyText;
+  const qty = resolveSlipQty(rawQtyText, pxDollars, isMaker);
+  if (!Number.isFinite(rawPxCents) || rawPxCents <= 0 || rawPxCents >= 100 || !Number.isFinite(qty) || qty <= 0) {
+    state.slipMsg = { type: 'err', text: 'Enter a valid limit price (1–99¢) and contract quantity (or Max).' };
     renderSlip();
     return;
   }
+  const b = state.slipBook;
+  const isYes = state.slip.side === 'YES';
+  const liveAsk = b?.book_ok ? (isYes ? b.yes_ask : b.no_ask) : null;
+  if (isMaker && liveAsk != null && pxDollars >= liveAsk - 1e-9) {
+    state.slipMsg = { type: 'err', text: `Maker limit (${fmtCents(pxDollars)}) crosses live ask (${fmtCents(liveAsk)}). Lower by 1 tick or switch to Taker.` };
+    renderSlip();
+    return;
+  }
+  state.slipQtyText = String(qty);
   state.slipBusy = true;
   state.slipPreview = null;
   state.slipMsg = null;
@@ -1539,7 +1838,7 @@ async function previewSlipOrder() {
       body: JSON.stringify({
         market_slug: state.slip.market_slug,
         side: state.slip.side,
-        price_paid: (pxCents / 100).toFixed(3),
+        price_paid: pxDollars.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''),
         quantity: qty,
         order_style: state.slipStyle,
         selection: state.slip.selection,

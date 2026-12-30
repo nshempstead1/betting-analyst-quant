@@ -129,10 +129,7 @@ def decimal_to_american_str(dec: float) -> str:
 
 
 def _resolve_odds_api_key() -> str:
-    """Resolve THE_ODDS_API_KEY from env or root-only research env file without logging it."""
-    env_k = os.environ.get("THE_ODDS_API_KEY", "").strip()
-    if env_k and not env_k.startswith("<"):
-        return env_k
+    """Resolve THE_ODDS_API_KEY from root-only research env file (preferred) or env without logging it."""
     try:
         if _RESEARCH_ENV_PATH.exists():
             for raw_line in _RESEARCH_ENV_PATH.read_text(encoding="utf-8").splitlines():
@@ -146,6 +143,9 @@ def _resolve_odds_api_key() -> str:
                         return val
     except OSError:
         pass
+    env_k = os.environ.get("THE_ODDS_API_KEY", "").strip()
+    if env_k and not env_k.startswith("<"):
+        return env_k
     return ""
 
 

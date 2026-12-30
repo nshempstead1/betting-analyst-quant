@@ -876,25 +876,34 @@ def start_live_quote_poller() -> bool:
                 except Exception:
                     pass
 
-            # 3. Refresh 5-venue shopping cache (Kalshi, DK, FanDuel, BetMGM; 3 credits/sport, 10m TTL)
+    def _venue_loop() -> None:
+        """Dedicated non-blocking live poller for Kalshi, DraftKings, FanDuel & BetMGM (3-min TTL)."""
+        venue_cache_dir = Path(__file__).resolve().parents[2] / "data" / "cache"
+        first_v = True
+        while True:
+            if not first_v:
+                time.sleep(180.0)
+            first_v = False
             try:
                 from betting_analyst.venue_shopping import SPORT_TO_ODDS_API_KEY, fetch_live_venue_odds_cached
 
+                refreshed_any = False
                 for sp in SPORT_TO_ODDS_API_KEY:
-                    if (time.time() - last_venue_refresh.get(sp, 0.0)) < 600.0:
-                        continue
                     try:
-                        fetch_live_venue_odds_cached(sp, venue_cache_dir, ttl_seconds=600)
-                        last_venue_refresh[sp] = time.time()
-                        with _LIVE_BBO_LOCK:
-                            _LIVE_POLLER_META["last_venue_odds_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        _, st = fetch_live_venue_odds_cached(sp, venue_cache_dir, ttl_seconds=180)
+                        if st in ("fetched_live", "cache_hit"):
+                            refreshed_any = True
                     except Exception:
                         pass
                     time.sleep(0.25)
+                if refreshed_any:
+                    with _LIVE_BBO_LOCK:
+                        _LIVE_POLLER_META["last_venue_odds_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             except Exception:
                 pass
 
     threading.Thread(target=_loop, name="pm-live-quote-poller", daemon=True).start()
+    threading.Thread(target=_venue_loop, name="venue-odds-live-poller", daemon=True).start()
     return True
 
 
@@ -1896,7 +1905,7 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v28';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v29';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2276,6 +2285,22 @@ def make_handler(
                 try:
                     res = _fetch_reset_watch_snapshot(slugs)
                     self._send_json(200, res)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/refresh-venues":
+                try:
+                    from betting_analyst.venue_shopping import SPORT_TO_ODDS_API_KEY, fetch_live_venue_odds_cached
+                    cache_dir = Path(__file__).resolve().parents[2] / "data" / "cache"
+                    statuses: Dict[str, str] = {}
+                    for sp in SPORT_TO_ODDS_API_KEY:
+                        _, st = fetch_live_venue_odds_cached(sp, cache_dir, ttl_seconds=30)
+                        statuses[sp] = st
+                    _INTEGRITY_CACHE.pop("winning_games_board", None)
+                    _INTEGRITY_CACHE.pop("paper_tracking", None)
+                    ts_now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    with _LIVE_BBO_LOCK:
+                        _LIVE_POLLER_META["last_venue_odds_utc"] = ts_now
+                    self._send_json(200, {"ok": True, "refreshed_utc": ts_now, "sports": statuses})
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/refresh-status":

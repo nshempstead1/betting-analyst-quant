@@ -202,10 +202,17 @@ DASHBOARD_HTML = r"""<!doctype html>
   .bv-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; background: var(--mint-soft); color: var(--mint); border: 1px solid rgba(45, 212, 168, 0.35); font-variant-numeric: tabular-nums; }
   .bv-badge.alt { background: rgba(251, 191, 119, 0.14); color: #fbbf77; border-color: rgba(251, 191, 119, 0.42); }
   .bv-badge.neg { background: var(--elev); color: var(--muted); border-color: var(--rule-strong); font-weight: 700; }
-  .bv-others { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .bv-others { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .bv-book { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 6px; background: var(--elev); border: 1px solid var(--rule); color: var(--muted); }
+  .bv-book.pos { color: var(--ink); border-color: rgba(45, 212, 168, 0.28); }
+  .bv-book b { font-weight: 700; }
+  .bv-book.pos em { color: var(--mint); font-style: normal; font-weight: 700; }
+  .bv-book em { font-style: normal; color: var(--dim); }
+  .bv-age { font-size: 10.5px; color: var(--dim); }
   .gm-bv { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
   .gm-bv.pos { color: var(--mint); }
   .gm-bv.alt { color: #fbbf77; }
+  .gm-bv-books { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
   .venue-mini { border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; font-size: 12px; font-variant-numeric: tabular-nums; }
   .venue-row { display: grid; grid-template-columns: minmax(0, 1.2fr) auto auto; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--rule); }
   .venue-row:first-of-type { border-top: 0; }
@@ -538,14 +545,14 @@ DASHBOARD_HTML = r"""<!doctype html>
 
 <script>
 const MODELS = {
-  NBA:   { ver: 'nba_6yr',   label: '≤6h · Live injuries · Confirming steam & Het Totals', bt: '6yr 6h: S/ML +16.4% (6/6+) · Tot V12.2' },
-  NHL:   { ver: 'nhl_6yr',   label: '≤6h · Confirmed goalies · Moneyline only',            bt: '6yr 6h: ML +14.1% PM / +11.9% DK (6/6+)' },
-  NCAAB: { ver: 'ncaab_6yr', label: '≤6h · KenPom D0 + 25% Pin · het σ · |sp|≤14.5',       bt: '6yr 6h: +17.9% PM / +15.0% DK (6/6+)' },
-  NFL:   { ver: 'nfl_6yr',   label: '≤90m · Post-inactives Sharp Power devig',             bt: '6yr ≤90m: +28.4% PM (5/6+)' },
-  NCAAF: { ver: 'ncaaf_6yr', label: '≤6h · Sharp Power devig',                             bt: '6yr ≤6h: +4.3% PM (5/5+ 22-26)' },
+  NBA:   { ver: 'nba_6yr',   label: '≤6h · Live injuries · Confirming steam & Totals', bt: '6yr vs Pin (6h): ML +20.4% (6/6) · SP +9.6% (5/6) · Tot +3.9%' },
+  NCAAB: { ver: 'ncaab_6yr', label: '≤6h · KenPom D0 · het σ · |sp|≤14.5',             bt: '6yr vs Pin (6h): SP +15.1% (5/6) · ML +9.1%' },
+  NHL:   { ver: 'nhl_6yr',   label: 'Paused · Rebuilding pre-game goalie model',       bt: 'Paused: pre-game ML failed audit (-4.2% DK)' },
+  NFL:   { ver: 'nfl_6yr',   label: '≤90m · Pinnacle Sharp vs Live Books',             bt: 'Live book shopping vs Pinnacle (6yr DK +17.1%, n=65)' },
+  NCAAF: { ver: 'ncaaf_6yr', label: '≤6h · Pinnacle Sharp vs Live Books',              bt: 'Live book shopping vs Pinnacle (6yr DK +25.6%, n=16)' },
 };
 const ACTIVE_VERSIONS = new Set(Object.values(MODELS).map(m => m.ver));
-const SPORT_ORDER = ['NBA', 'NHL', 'NCAAB', 'NFL', 'NCAAF'];
+const SPORT_ORDER = ['NBA', 'NCAAB', 'NFL', 'NCAAF', 'NHL'];
 
 let state = {
   tab: 'plays',
@@ -588,11 +595,16 @@ function renderBestVenueStrip(bv, quotes) {
   const isOtherBetter = bv.venue !== 'polymarket' && gain >= 0.0015;
   const cls = !Number.isFinite(ne) || ne <= 0 ? 'neg' : (isOtherBetter ? 'alt' : '');
   const others = Array.isArray(quotes)
-    ? quotes.filter(q => q && q.venue !== bv.venue).slice(0, 4).map(q => `${esc(q.short || q.label)} ${esc(q.price_display)}`).join(' · ')
+    ? quotes.filter(q => q && q.venue !== bv.venue).slice(0, 4).map(q => {
+        const pos = Number(q.net_edge) > 0;
+        return `<span class="bv-book ${pos ? 'pos' : ''}"><b>${esc(q.short || q.label)}</b> ${esc(q.price_display)} <em>${fmtSignedEdge(q.net_edge)}</em></span>`;
+      }).join('')
     : '';
+  const ageTxt = bv.updated_utc ? `<span class="bv-age">Live ${esc(fmtAge(bv.updated_utc))}</span>` : '';
   return `<div class="bv-strip">
     <span class="bv-badge ${cls}">★ Best: ${esc(bv.label)} ${esc(bv.price_display)} (${fmtSignedEdge(bv.net_edge)})</span>
     ${others ? `<span class="bv-others">${others}</span>` : ''}
+    ${ageTxt}
   </div>`;
 }
 function etDateKey(iso) {
@@ -774,7 +786,10 @@ async function triggerRefresh() {
   btn.textContent = 'Refreshing…';
   try {
     if (!window.__STATIC_OVERVIEW__) {
-      await fetch('/api/refresh-scan', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' }).catch(() => {});
+      await Promise.all([
+        fetch('/api/refresh-venues', { cache: 'no-store' }).catch(() => {}),
+        fetch('/api/refresh-scan', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' }).catch(() => {}),
+      ]);
     }
     await Promise.all([loadPaper(), loadGames(), loadOverview()]);
   } finally {
@@ -982,10 +997,17 @@ function renderGameLineHtml(g, m, detail) {
   const vSide = m.venue_shopping?.[side] || null;
   const bv = vSide?.best_venue || null;
   let bvHtml = '';
-  if (bv && Array.isArray(vSide?.venues) && vSide.venues.length > 1) {
+  if (bv && Array.isArray(vSide?.venues) && vSide.venues.length > 0) {
     const bvOther = bv.venue !== 'polymarket' && Number(bv.edge_gain_vs_pm || 0) >= 0.0015;
     const bvCls = Number(bv.net_edge) > 0 ? (bvOther ? 'alt' : 'pos') : '';
-    bvHtml = `<span class="gm-bv ${bvCls}">★ Best: ${esc(bv.short || bv.label)} ${esc(bv.price_display)} (${fmtSignedEdge(bv.net_edge)})</span>`;
+    const otherBooks = vSide.venues.filter(q => q && q.venue !== bv.venue).slice(0, 4).map(q => {
+      const pos = Number(q.net_edge) > 0;
+      return `<span class="bv-book ${pos ? 'pos' : ''}"><b>${esc(q.short || q.label)}</b> ${esc(q.price_display)} <em>${fmtSignedEdge(q.net_edge)}</em></span>`;
+    }).join('');
+    if (vSide.venues.length > 1) {
+      bvHtml = `<span class="gm-bv ${bvCls}">★ Best: ${esc(bv.short || bv.label)} ${esc(bv.price_display)} (${fmtSignedEdge(bv.net_edge)})</span>`
+        + (otherBooks ? `<span class="gm-bv-books">${otherBooks}</span>` : '');
+    }
   }
   const payload = encodeURIComponent(JSON.stringify({
     market_slug: m.slug,

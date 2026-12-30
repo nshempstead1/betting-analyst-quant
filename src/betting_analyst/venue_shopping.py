@@ -109,7 +109,7 @@ _TOTAL_PTS_TO_LOGIT: Dict[str, float] = {
 
 _RESEARCH_ENV_PATH = pathlib.Path("/etc/quant-v2-odds-research.env")
 _MIN_REMAINING_CREDITS_FLOOR = 250_000
-_DEFAULT_CACHE_TTL_SECONDS = 600
+_DEFAULT_CACHE_TTL_SECONDS = 180
 
 
 def kalshi_taker_fee(price: float) -> float:
@@ -149,30 +149,43 @@ def _resolve_odds_api_key() -> str:
     return ""
 
 
+def load_cached_venue_odds_meta(
+    sport: str,
+    cache_dir: pathlib.Path,
+    *,
+    max_age_seconds: int = 900,
+    now_dt: Optional[datetime] = None,
+) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """Load cached multi-venue Odds API events and fetched_utc from disk if strictly live."""
+    sp = str(sport or "").upper()
+    path = cache_dir / f"venue_odds_{sp.lower()}.json"
+    if not path.exists():
+        return [], None
+    try:
+        blob = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], None
+    if not isinstance(blob, dict):
+        return [], None
+    fetched_str = str(blob.get("fetched_utc") or "").strip() or None
+    fetched = parse_utc(fetched_str)
+    now = now_dt or datetime.now(timezone.utc)
+    if fetched is None or (now - fetched).total_seconds() > max_age_seconds:
+        return [], None
+    events = blob.get("events")
+    return (events if isinstance(events, list) else []), fetched_str
+
+
 def load_cached_venue_odds(
     sport: str,
     cache_dir: pathlib.Path,
     *,
-    max_age_seconds: int = 3600,
+    max_age_seconds: int = 900,
     now_dt: Optional[datetime] = None,
 ) -> List[Dict[str, Any]]:
     """Load cached multi-venue Odds API events from disk if fresh."""
-    sp = str(sport or "").upper()
-    path = cache_dir / f"venue_odds_{sp.lower()}.json"
-    if not path.exists():
-        return []
-    try:
-        blob = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    if not isinstance(blob, dict):
-        return []
-    fetched = parse_utc(blob.get("fetched_utc"))
-    now = now_dt or datetime.now(timezone.utc)
-    if fetched is None or (now - fetched).total_seconds() > max_age_seconds:
-        return []
-    events = blob.get("events")
-    return events if isinstance(events, list) else []
+    events, _ = load_cached_venue_odds_meta(sport, cache_dir, max_age_seconds=max_age_seconds, now_dt=now_dt)
+    return events
 
 
 def fetch_live_venue_odds_cached(
@@ -344,6 +357,8 @@ def evaluate_5_venues_for_side(
     pm_ask: Optional[float],
     matched_event: Optional[Dict[str, Any]],
     pm_updated_utc: Optional[str] = None,
+    now_dt: Optional[datetime] = None,
+    max_book_age_seconds: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     """Compare Polymarket (API Taker), Kalshi (Taker), DraftKings, FanDuel & BetMGM for one side."""
     if model_prob is None or not (0.005 < float(model_prob) < 0.995):
@@ -410,6 +425,10 @@ def evaluate_5_venues_for_side(
                 continue
             lbl, sh = VENUE_META[bkey]
             b_upd = bm.get("last_update")
+            if now_dt is not None and max_book_age_seconds is not None:
+                upd_dt = parse_utc(b_upd)
+                if upd_dt is not None and (now_dt - upd_dt).total_seconds() > max_book_age_seconds:
+                    continue
             mkt_obj = next(
                 (m for m in (bm.get("markets") or []) if isinstance(m, dict) and str(m.get("key") or "") == oa_mkt_key),
                 None,
@@ -563,9 +582,9 @@ def enrich_paper_plays_with_venues(
         and str(p.get("sport") or "").upper() in SPORT_TO_ODDS_API_KEY
     }
     for sp in sorted(needed_sports):
-        evs = load_cached_venue_odds(sp, cache_dir, max_age_seconds=3600, now_dt=now)
+        evs = load_cached_venue_odds(sp, cache_dir, max_age_seconds=900, now_dt=now)
         if not evs and allow_live_fetch_on_miss:
-            evs, _ = fetch_live_venue_odds_cached(sp, cache_dir)
+            evs, _ = fetch_live_venue_odds_cached(sp, cache_dir, ttl_seconds=180)
         events_by_sport[sp] = evs
 
     out: List[Dict[str, Any]] = []
@@ -619,6 +638,8 @@ def enrich_paper_plays_with_venues(
             pm_ask=pm_ask,
             matched_event=matched_ev,
             pm_updated_utc=pm_ts or None,
+            now_dt=now,
+            max_book_age_seconds=1200,
         )
         if not comp:
             out.append(p)

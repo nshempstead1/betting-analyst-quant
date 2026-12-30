@@ -37,7 +37,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v28", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v29", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
@@ -389,6 +389,51 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertEqual(enriched[0]["best_venue"]["venue"], "betmgm")
             self.assertEqual(len(enriched[0]["venue_quotes"]), 5)
             self.assertNotIn("best_venue", enriched[1])
+
+    def test_stale_bookmaker_lines_are_rejected_for_live_display(self) -> None:
+        from betting_analyst.venue_shopping import evaluate_5_venues_for_side
+
+        now = datetime(2026, 12, 30, 19, 15, 0, tzinfo=timezone.utc)
+        ev = {
+            "away_team": "Boston Celtics",
+            "home_team": "Chicago Bulls",
+            "bookmakers": [
+                {
+                    "key": "draftkings",
+                    "last_update": "2026-12-30T19:12:00Z",  # 3 min old (LIVE)
+                    "markets": [{"key": "spreads", "outcomes": [
+                        {"name": "Chicago Bulls", "point": 12.5, "price": 1.95},
+                        {"name": "Boston Celtics", "point": -12.5, "price": 1.87},
+                    ]}],
+                },
+                {
+                    "key": "fanduel",
+                    "last_update": "2026-12-30T18:30:00Z",  # 45 min old (STALE -> must be excluded!)
+                    "markets": [{"key": "spreads", "outcomes": [
+                        {"name": "Chicago Bulls", "point": 13.5, "price": 2.00},
+                        {"name": "Boston Celtics", "point": -13.5, "price": 1.83},
+                    ]}],
+                },
+            ],
+        }
+        res = evaluate_5_venues_for_side(
+            sport="NBA",
+            market_type="SPREAD",
+            side="NO",
+            line=-12.5,
+            model_prob=0.57,
+            pm_ask=0.52,
+            matched_event=ev,
+            pm_updated_utc="2026-12-30T19:14:30Z",
+            now_dt=now,
+            max_book_age_seconds=1200,
+        )
+        self.assertIsNotNone(res)
+        venues = [v["venue"] for v in res["venues"]]
+        self.assertIn("draftkings", venues)
+        self.assertIn("polymarket", venues)
+        self.assertNotIn("fanduel", venues)
+        self.assertEqual(res["best_venue"]["venue"], "draftkings")
 
 
 if __name__ == "__main__":

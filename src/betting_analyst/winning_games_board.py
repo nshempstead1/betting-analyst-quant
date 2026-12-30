@@ -236,14 +236,25 @@ def build_winning_games_board(
     from betting_analyst.venue_shopping import (
         SPORT_TO_ODDS_API_KEY,
         evaluate_5_venues_for_side,
-        load_cached_venue_odds,
+        fetch_live_venue_odds_cached,
+        load_cached_venue_odds_meta,
         match_venue_odds_event,
     )
 
-    venue_events_by_sport: Dict[str, List[Dict[str, Any]]] = {
-        sp: load_cached_venue_odds(sp, cache_dir, max_age_seconds=3600, now_dt=now)
-        for sp in SPORT_TO_ODDS_API_KEY
-    }
+    venue_events_by_sport: Dict[str, List[Dict[str, Any]]] = {}
+    venue_fetched_times: List[str] = []
+    for sp in SPORT_TO_ODDS_API_KEY:
+        evs_v, f_utc = load_cached_venue_odds_meta(sp, cache_dir, max_age_seconds=900, now_dt=now)
+        if not evs_v and f_utc is None:
+            try:
+                evs_v, _ = fetch_live_venue_odds_cached(sp, cache_dir, ttl_seconds=180)
+                _, f_utc = load_cached_venue_odds_meta(sp, cache_dir, max_age_seconds=900, now_dt=now)
+            except Exception:
+                evs_v = []
+        venue_events_by_sport[sp] = evs_v
+        if f_utc:
+            venue_fetched_times.append(f_utc)
+    venue_odds_utc = max(venue_fetched_times) if venue_fetched_times else None
 
     pin_cmaps: Dict[str, Tuple[Dict[Tuple[str, str], Dict[str, Any]], Optional[str]]] = {}
     try:
@@ -488,6 +499,8 @@ def build_winning_games_board(
                     pm_ask=yes_ask,
                     matched_event=matched_venue_ev,
                     pm_updated_utc=str(raw_g.get("checked") or "") or None,
+                    now_dt=now,
+                    max_book_age_seconds=1200,
                 )
                 c_no = evaluate_5_venues_for_side(
                     sport=sport,
@@ -498,6 +511,8 @@ def build_winning_games_board(
                     pm_ask=no_ask,
                     matched_event=matched_venue_ev,
                     pm_updated_utc=str(raw_g.get("checked") or "") or None,
+                    now_dt=now,
+                    max_book_age_seconds=1200,
                 )
                 if c_yes or c_no:
                     venue_shop = {"YES": c_yes, "NO": c_no}
@@ -538,6 +553,7 @@ def build_winning_games_board(
         "games": out_games,
         "errors": [],
         "generated": snap.get("generated") or now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "venue_odds_utc": venue_odds_utc,
         "active_models": dict(ACTIVE_WINNING_MODEL_BY_SPORT),
         "mode": "single_winning_model",
     }

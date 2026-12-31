@@ -170,9 +170,22 @@ def build_comparison(
 ) -> dict[str, Any]:
     slugs = TEAM_PM_SLUGS.get(team.strip().lower(), {})
     keys = discover_futures(fetch_sports)
-    fetch_outrights = fetch_outrights or (
-        lambda sk: _cached(f"odds:{sk}", lambda: _http_get(f"/sports/{sk}/odds", {"regions": "us,us2", "markets": "outrights", "oddsFormat": "american"}))
-    )
+    def _default_outrights(sk: str) -> Any:
+        last: Exception | None = None
+        for regions in ("us,us2,eu,uk", "us,us2", "us"):
+            try:
+                return _cached(
+                    f"odds:{sk}:{regions}",
+                    lambda r=regions: _http_get(f"/sports/{sk}/odds", {"regions": r, "markets": "outrights", "oddsFormat": "american"}),
+                )
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+                code = getattr(getattr(exc, "response", None), "status_code", None)
+                if code not in (400, 404, 422):
+                    break
+        raise last if last else RuntimeError("no regions tried")
+
+    fetch_outrights = fetch_outrights or _default_outrights
     legs: dict[str, Any] = {}
     for kind, slug in slugs.items():
         pmb = pm_books.get(slug) or {}
@@ -183,8 +196,14 @@ def build_comparison(
         if sk:
             try:
                 rows = parse_outrights(fetch_outrights(sk), team)
-            except Exception as exc:  # noqa: BLE001 - report, never raise key material
-                rows, leg["books_error"] = [], type(exc).__name__
+            except Exception as exc:  # noqa: BLE001 - report status only, never key material
+                code = getattr(getattr(exc, "response", None), "status_code", None)
+                body = ""
+                try:
+                    body = str(getattr(getattr(exc, "response", None), "text", ""))[:160].replace(os.getenv("THE_ODDS_API_KEY", "\u0000"), "***")
+                except Exception:  # noqa: BLE001
+                    body = ""
+                rows, leg["books_error"] = [], f"{type(exc).__name__} status={code} {body}".strip()
             leg["odds_api_key"] = sk
             leg["books"] = sorted(rows, key=lambda r: -r["american"])
             leg["books_summary"] = summarize_books(rows)

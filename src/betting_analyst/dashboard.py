@@ -1984,7 +1984,7 @@ def load_historical_backtest_view(
     }
 
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v33';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v34';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2313,6 +2313,12 @@ def make_handler(
                                 and str(r.get("current_status") or "").upper() != "WITHDRAWN"
                             ]
                         payload["codex_ledger"] = []
+                        # Separate prospective comparison, never part of the order or primary grade feed.
+                        try:
+                            pair_file = Path("/var/lib/edge-kp-pair/dashboard.json")
+                            payload["kenpom_pair"] = json.loads(pair_file.read_text(encoding="utf-8"))
+                        except (OSError, ValueError):
+                            payload["kenpom_pair"] = None
                         if isinstance(payload.get("plays"), list):
                             try:
                                 from betting_analyst.venue_shopping import enrich_paper_plays_with_venues

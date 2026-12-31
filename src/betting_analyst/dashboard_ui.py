@@ -313,6 +313,14 @@ DASHBOARD_HTML = r"""<!doctype html>
     .mob-nav button { height: 56px; background: none; border: 0; color: var(--muted); font-size: 12px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
     .mob-nav button[aria-selected="true"] { color: var(--mint); background: rgba(45,212,168,0.08); }
   }
+.kp-grid{display:grid;grid-template-columns:1fr 1fr}
+.kp-side,.kp-note,.kp-row{padding:12px 15px;line-height:1.6;font-size:13px}
+.kp-side+.kp-side{border-left:1px solid var(--rule)}
+.kp-side b{font-size:15px}.kp-val{font-size:22px;font-weight:800}
+.kp-val small{font-size:12px;font-weight:500}
+.kp-note,.kp-row{border-top:1px solid var(--rule)}
+.kp-row{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
+@media(max-width:520px){.kp-side{padding:10px;font-size:12px}.kp-side .head-sub{font-size:11px}.kp-val{font-size:18px}}
 </style>
 </head>
 <body>
@@ -370,6 +378,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         <div id="plays-board" class="board" style="margin-top:12px;">
           <div class="empty-state"><strong>Loading plays…</strong>Fetching live forecasts across all five sports.</div>
         </div>
+        <div id="kp-plays" class="board" style="margin-top:16px"></div>
       </section>
 
       <!-- TAB 2: GAMES -->
@@ -421,6 +430,7 @@ DASHBOARD_HTML = r"""<!doctype html>
           </div>
         </div>
 
+        <div id="kp-records" class="board" style="margin:14px 0"></div>
         <div id="rec-kpis" class="kpi-grid" style="margin-top:14px;"></div>
 
         <div class="board" style="margin-top:16px;">
@@ -821,11 +831,59 @@ function getActivePlays(upcomingOnly = false) {
   });
 }
 
+function renderKenPomPair() {
+  const p=state.paper?.kenpom_pair;
+  for (const tab of ['plays','records']) {
+    const el=document.getElementById('kp-'+tab);
+    if(!p){el.textContent='KenPom spread comparison unavailable';continue}
+    const stats=p.stats||{}, all=p.plays||[], open=all.filter(r=>!r.result);
+    const stale=!p.utc||Date.now()-Date.parse(p.utc)>600000;
+    const money=n=>(n<0?'−':'')+'$'+Math.abs(n).toFixed(2);
+    const label=k=>k==='D0'?'Same day':'Prior day';
+    const cards=['D0','D1'].map(k=>{
+      const entries=all.filter(r=>r.tag===k), done=entries.filter(r=>r.result);
+      const count=result=>entries.filter(r=>r.result===result).length;
+      const net=done.reduce((s,r)=>s+r.pnl,0);
+      const cost=done.reduce((s,r)=>s+(['WON','LOST'].includes(r.result)?r.cost:0),0);
+      const roi=cost?(100*net/cost).toFixed(1)+'%':'—';
+      return `<div class="kp-side"><b>${label(k)}</b>
+        <div class="head-sub">Ratings · ${esc(p.models?.[k]?.snapshot||'Pending')}</div>
+        <div class="kp-val ${net>0?'pos':net<0?'neg':''}">${cost?money(net):'—'} <small>net</small></div>
+        <div>ROI <b>${roi}</b></div><div>${entries.length} issued · ${entries.length-done.length} open</div>
+        <div class="head-sub">${count('WON')}W · ${count('LOST')}L · ${count('PUSH')}P · ${count('VOID')}V</div></div>`;
+    }).join('');
+    const display=tab==='plays'?open:all;
+    const flags=[stale?'Stale scan':'',stats.failed?'Scan failed':'',stats.awaiting_fit?'Awaiting both fits':'',stats.limited?'Rate limited':'',stats.errors?'Partial scan':''].filter(Boolean).join(' · ');
+    const detail=display.map(r=>`<div class="kp-row"><div><b>${label(r.tag)} · ${esc(r.team)} ${r.line>0?'+':''}${r.line}</b>
+      <div class="head-sub">${esc(r.matchup)} · ${esc(new Date(r.start).toLocaleString())}</div></div>
+      <div>${r.qty} × ${fmtCents(r.ask)} · fee ${money(r.fee)}
+      <div class="head-sub">${(100*r.prob).toFixed(1)}% model · +${(100*r.edge).toFixed(1)}¢ net edge</div></div>
+      <div><b>${esc(r.result||'OPEN')} ${r.result?money(r.pnl):''}</b><div class="head-sub">Issued ${esc(new Date(r.issued).toLocaleString())}</div></div></div>`).join('');
+    const wasOpen=!!el.querySelector('details[open]');
+    const board=(p.board||[]).map(r=>`<tr>
+      <td>${esc(r.matchup)}<div class="head-sub">${esc(r.away)} ${r.line>0?'+':''}${r.line} · ${esc(new Date(r.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}</div></td>
+      <td>${(r.D0*100).toFixed(1)}%</td><td>${(r.D1*100).toFixed(1)}%</td>
+      <td>${fmtCents(r.ask)}</td><td>${esc(r.status)}</td></tr>`).join('');
+    const compare=board?`<details ${wasOpen?'open':''}><summary class="kp-note" style="cursor:pointer">Compare ${p.board.length} spreads · away team cover probability</summary>
+      <div class="tbl-wrap"><table><thead><tr><th>Game · local time</th><th>Same day</th><th>Prior day</th><th>Away ask</th><th>Screen</th></tr></thead><tbody>${board}</tbody></table></div>
+      <div class="kp-note">Indicative prices at scan time. Only issued plays have confirmed depth and fees.</div></details>`:'';
+    el.innerHTML=`<div class="day-hdr"><span>NCAAB · KenPom spreads</span><span>Paper only · All time</span></div>
+      <div class="kp-grid num">${cards}</div>
+      <div class="kp-note"><b>${esc(flags||'Last scan')} · ${esc(fmtAge(p.utc))}</b>
+      <div>${stats.forecast_pairs||0} matched forecasts today · ${stats.in_window||0} spreads inside 6h · ${stats.paired||0} with opening quotes</div>
+      <div>5¢ minimum after fees · $10 cap · one play per game per model</div>
+      ${stats.stale||stats.depth_blocked||stats.limited?'<div>Some prices could not be verified. No plays issued on those quotes.</div>':''}</div>
+      ${detail||'<div class="kp-note">'+(tab==='plays'?'No open paper plays.':'No recommendations issued yet.')+'</div>'}
+      ${compare}`;
+  }
+}
+
 async function loadPaper() {
   try {
     const r = await fetch('/api/paper-tracking', { cache: 'no-store' });
     if (r.ok) {
       state.paper = await r.json();
+      renderKenPomPair();
       const up = getActivePlays(true);
       document.getElementById('nav-plays-cnt').textContent = String(up.length);
       if (state.tab === 'plays') renderPlays();

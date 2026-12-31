@@ -1,0 +1,18 @@
+[Unit]
+Description=Matched live NCAAB spread paper recommendations and grades
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/edge-kp-pair/scan.py
+Environment=POLYMARKET_LIVE_TRADING=0
+StateDirectory=edge-kp-pair
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/edge-kp-pair
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+InaccessiblePaths=/opt/quant-lab-v2
+MemoryMax=180M
+TimeoutStartSec=285
+UMask=0077

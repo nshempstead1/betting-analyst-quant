@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily KenPom comparison after the morning capture with retries
+[Timer]
+OnCalendar=*-*-* 13..23:20:00 UTC
+Persistent=yes
+[Install]
+WantedBy=timers.target

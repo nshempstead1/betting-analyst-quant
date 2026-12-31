@@ -1,0 +1,7 @@
+[Unit]
+Description=Scan both KenPom variants every five minutes
+[Timer]
+OnCalendar=*-*-* *:01/5:45
+Persistent=yes
+[Install]
+WantedBy=timers.target

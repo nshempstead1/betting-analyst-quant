@@ -1,0 +1,20 @@
+[Unit]
+Description=Isolated Antigravity matched KenPom paper forecast fits
+[Service]
+Type=oneshot
+ExecStart=/opt/quant-lab-v2/venv/bin/python -IBu /usr/local/lib/edge-kp-pair/fit.py
+StateDirectory=edge-kp-pair
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/edge-kp-pair
+Environment=POLYMARKET_LIVE_TRADING=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+PrivateNetwork=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=/opt/quant-lab-v2/prospective_holdout /opt/quant-lab-v2/data/holdout
+CPUQuota=120%
+MemoryMax=2800M
+Nice=15
+TimeoutStartSec=20min
+UMask=0077

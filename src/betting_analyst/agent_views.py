@@ -260,6 +260,7 @@ def build_six_category_records(
     quarantined_plays: List[Dict[str, Any]] = []
     quarantine_reason_counts: Counter[str] = Counter()
 
+    _ACTIVE_6YR = {"nba_6yr", "ncaab_6yr", "nfl_6yr", "nhl_6yr", "ncaaf_6yr"}
     for r in all_plays:
         flags = list(r.get("flags") or r.get("exclusion_reasons") or [])
         tier = str(r.get("qualification_tier") or r.get("qualification_status") or "").upper()
@@ -273,12 +274,26 @@ def build_six_category_records(
             for fl in row_copy["exclusion_reasons"]:
                 quarantine_reason_counts[str(fl)] += 1
             quarantined_plays.append(row_copy)
+        elif mv in _ACTIVE_6YR:
+            row_copy["qualification_status"] = "QUALIFIED_PREGAME"
+            qualified_plays.append(row_copy)
         elif "EXPERIMENTAL" in tier or "CHALLENGER" in tier or "v3.2" in mv or "v6" in mv:
             row_copy["qualification_status"] = "EXPERIMENTAL_PROSPECTIVE"
             experimental_plays.append(row_copy)
         else:
             row_copy["qualification_status"] = "QUALIFIED_PREGAME"
             qualified_plays.append(row_copy)
+
+    def _sort_newest(rows_in: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return sorted(
+            rows_in,
+            key=lambda x: str(x.get("scheduled_start_utc") or x.get("issue_utc") or ""),
+            reverse=True,
+        )
+
+    qualified_plays = _sort_newest(qualified_plays)
+    experimental_plays = _sort_newest(experimental_plays)
+    quarantined_plays = _sort_newest(quarantined_plays)
 
     # Actual user bets — strictly read-only counts from local audit JSONL (never mixed with model PnL)
     oa_path = data_root / "paper_trades" / "pm_us_order_audit.jsonl"
@@ -302,7 +317,7 @@ def build_six_category_records(
         "agent_filter": af,
         "qualified_paper_plays": {
             "summary": _summarize_play_slice(qualified_plays),
-            "sample": qualified_plays[:250],
+            "sample": qualified_plays[:500],
             "note": "Strictly pregame-valid qualifying plays; every qualifying play is graded regardless of personal bets.",
         },
         "prospective_predictions": {
@@ -313,7 +328,7 @@ def build_six_category_records(
             "summary": _summarize_play_slice(experimental_plays),
             "frozen_challengers": frozen_specs,
             "prospective_challengers": list(paper_payload.get("prospective_challengers") or []),
-            "sample": experimental_plays[:250],
+            "sample": experimental_plays[:500],
             "note": "Experimental challengers (including frozen claude_nhl_players_v3.2 NHL Totals 24h) tracked separately from qualified plays.",
         },
         "historical_backtests": {
@@ -329,7 +344,7 @@ def build_six_category_records(
             "summary": _summarize_play_slice(quarantined_plays),
             "exclusion_reason_counts": dict(quarantine_reason_counts),
             "live_scan_quarantined_count": len(qp_rows),
-            "sample": quarantined_plays[:250],
+            "sample": quarantined_plays[:500],
             "note": "Original records preserved immutably with explicit exclusion reasons (late, stale, duplicate, chronology, unpriced).",
         },
     }

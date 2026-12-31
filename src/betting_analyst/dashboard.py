@@ -1984,7 +1984,7 @@ def load_historical_backtest_view(
     }
 
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v35';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v36';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2344,6 +2344,70 @@ def make_handler(
                             except Exception:
                                 pass
                     self._send_json(200, payload)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/paper-tracking.csv":
+                try:
+                    import csv as _csv
+                    import io as _io
+                    qs = parse_qs(parsed.query)
+                    agent_filter = (qs.get("agent") or ["all"])[0].strip().lower()
+                    data_root = Path(__file__).resolve().parents[2] / "data"
+                    pt_dir = data_root / "paper_tracking"
+                    sb_file = pt_dir / "scoreboard_latest.json"
+                    plays_rows: list[dict[str, Any]] = []
+                    if sb_file.exists():
+                        sb_obj = json.loads(sb_file.read_text(encoding="utf-8"))
+                        plays_rows = list(sb_obj.get("plays") or [])
+                    if agent_filter in ("antigravity", "claude", "codex"):
+                        plays_rows = [
+                            r for r in plays_rows
+                            if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
+                        ]
+                    plays_rows.sort(
+                        key=lambda r: str(r.get("scheduled_start_utc") or r.get("issue_utc") or ""),
+                        reverse=True,
+                    )
+                    buf = _io.StringIO()
+                    cols = [
+                        "scheduled_start_utc", "issue_utc", "quote_utc", "provider", "sport",
+                        "model_version", "matchup", "market", "selection", "line",
+                        "probability", "displayed_price", "fee", "edge", "clv_cents",
+                        "current_status", "units_pnl", "pregame_valid", "qualification_status", "flags",
+                    ]
+                    w = _csv.DictWriter(buf, fieldnames=cols)
+                    w.writeheader()
+                    for r in plays_rows:
+                        w.writerow({
+                            "scheduled_start_utc": r.get("scheduled_start_utc") or "",
+                            "issue_utc": r.get("issue_utc") or "",
+                            "quote_utc": r.get("quote_utc") or "",
+                            "provider": r.get("provider") or r.get("agent") or "",
+                            "sport": r.get("sport") or "",
+                            "model_version": r.get("model_version") or "",
+                            "matchup": r.get("matchup") or "",
+                            "market": r.get("market") or "",
+                            "selection": r.get("selection") or "",
+                            "line": r.get("line") if r.get("line") is not None else "",
+                            "probability": r.get("probability") if r.get("probability") is not None else "",
+                            "displayed_price": r.get("displayed_price") if r.get("displayed_price") is not None else "",
+                            "fee": r.get("fee") if r.get("fee") is not None else "",
+                            "edge": r.get("edge") if r.get("edge") is not None else "",
+                            "clv_cents": r.get("clv_cents") if r.get("clv_cents") is not None else "",
+                            "current_status": r.get("current_status") or "OPEN",
+                            "units_pnl": r.get("units_pnl") if r.get("units_pnl") is not None else "",
+                            "pregame_valid": r.get("pregame_valid"),
+                            "qualification_status": r.get("qualification_status") or "",
+                            "flags": ";".join(r.get("flags") or []),
+                        })
+                    raw = buf.getvalue().encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/csv; charset=utf-8")
+                    self.send_header("Content-Disposition", f'attachment; filename="live_forward_picks_{agent_filter}.csv"')
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/historical-backtest":

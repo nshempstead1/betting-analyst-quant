@@ -479,10 +479,16 @@ DASHBOARD_HTML = r"""<!doctype html>
 
         <div class="toolbar" style="margin-top:18px;">
           <div id="rec-sports" class="pill-bar"></div>
-          <div id="rec-status-seg" class="seg">
-            <button aria-pressed="true" onclick="setRecStatus('ALL')">All live plays</button>
-            <button aria-pressed="false" onclick="setRecStatus('OPEN')">Open</button>
-            <button aria-pressed="false" onclick="setRecStatus('SETTLED')">Settled</button>
+          <div class="toolbar-right">
+            <select id="rec-model" class="ctrl-select" onchange="setRecModel(this.value)" aria-label="Filter by model version">
+              <option value="ALL">All model versions</option>
+            </select>
+            <div id="rec-status-seg" class="seg">
+              <button aria-pressed="true" onclick="setRecStatus('ALL')">All live plays</button>
+              <button aria-pressed="false" onclick="setRecStatus('OPEN')">Open</button>
+              <button aria-pressed="false" onclick="setRecStatus('SETTLED')">Settled</button>
+            </div>
+            <a id="btn-live-csv" class="pill-btn" href="/api/paper-tracking.csv?agent=antigravity" download="live_forward_picks.csv" style="text-decoration:none;display:inline-flex;align-items:center;">Download CSV</a>
           </div>
         </div>
 
@@ -509,7 +515,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         </div>
 
         <!-- VERIFIED 6-YEAR HISTORICAL BACKTEST (2021-2026) — STRICTLY SEPARATED FROM LIVE FORWARD -->
-        <div class="head-row" style="margin-top:28px;padding-top:20px;border-top:1px solid var(--rule);">
+        <div id="hist-backtest-section" class="head-row" style="margin-top:28px;padding-top:20px;border-top:1px solid var(--rule);">
           <div>
             <h1 style="font-size:19px;">Historical backtest (2021–2026)</h1>
             <div id="hist-sub" class="head-sub">Strictly zero-leakage chronological OOS · T-6h Real Pinnacle · Flat 1u · Separate from live forward plays</div>
@@ -695,6 +701,7 @@ let state = {
   gmDetailKind: 'main',
   recWindow: 'all_time',
   recSport: 'ALL',
+  recModel: 'ALL',
   recStatus: 'ALL',
   histData: null,
   histPlays: [],
@@ -992,6 +999,10 @@ function setRecCategory(cat) {
     btn.setAttribute('aria-pressed', String(order[idx] === cat));
   });
   renderRecords();
+  if (cat === 'historical_backtests') {
+    const el = document.getElementById('hist-backtest-section');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 async function loadPaper() {
@@ -1443,6 +1454,7 @@ function setRecWindow(w) {
   renderRecords();
 }
 function setRecSport(s) { state.recSport = s; renderRecords(); }
+function setRecModel(m) { state.recModel = String(m || 'ALL'); renderRecords(); }
 function setRecStatus(st) {
   state.recStatus = st;
   document.querySelectorAll('#rec-status-seg button').forEach((b, i) => {
@@ -1492,6 +1504,12 @@ function renderRecords() {
   const six = state.paper?.six_categories || null;
   const cat = state.recCategory || 'qualified_paper_plays';
   const banner = document.getElementById('rec-cat-banner');
+  const csvLink = document.getElementById('btn-live-csv');
+  if (csvLink) {
+    const ag = state.agentView || 'all';
+    csvLink.href = '/api/paper-tracking.csv?agent=' + encodeURIComponent(ag);
+    csvLink.download = `live_forward_picks_${ag}.csv`;
+  }
   let allActive = [];
   if (six && six[cat]) {
     const info = six[cat];
@@ -1508,7 +1526,7 @@ function renderRecords() {
       if (banner) banner.textContent = `Prospective Predictions (append-only pregame forecasts): ${info.total_forecasts_recorded || 0} recorded across Antigravity, Claude, and Codex.`;
     } else if (cat === 'historical_backtests') {
       allActive = [];
-      if (banner) banner.textContent = `Historical Backtests (${info.evidence_status || 'DEVELOPMENT_EVIDENCE'}): Scroll below to the separated 2021–2026 Historical Backtest table.`;
+      if (banner) banner.textContent = `Historical Backtests (${info.evidence_status || 'DEVELOPMENT_EVIDENCE'}): Showing the separated 2021–2026 Historical Backtest table below (2,778 picks + CSV export).`;
     } else if (cat === 'actual_bets') {
       allActive = [];
       const actStr = Object.entries(info.audit_log_actions || {}).map(([k, v]) => `${k}: ${v}`).join(' · ') || 'No local orders logged';
@@ -1534,13 +1552,13 @@ function renderRecords() {
     <div class="kpi"><div class="kpi-l">Average CLV</div><div class="kpi-v">${sum.clv == null ? '—' : (sum.clv >= 0 ? '+' : '') + sum.clv.toFixed(2) + '¢'}</div><div class="kpi-s">${sum.clvN} closing quotes</div></div>
   `;
 
-  // 5-sport active models table
+  // 5-sport active models table (clickable to filter picks below!)
   document.getElementById('rec-models-body').innerHTML = SPORT_ORDER.map(sp => {
     const info = MODELS[sp];
     const spPlays = scoped.filter(p => p.sport === sp);
     const s = summarizePlays(spPlays);
     const cls = s.unitsPnl > 0 ? 'pos' : s.unitsPnl < 0 ? 'neg' : '';
-    return `<tr>
+    return `<tr style="cursor:pointer;" onclick="setRecSport('${sp}')" title="Click to filter live picks to ${sp}">
       <td><b class="sp-${sp}">${sp}</b></td>
       <td><span class="mv-badge">${info.ver}</span></td>
       <td class="muted">${esc(info.label)}</td>
@@ -1552,13 +1570,30 @@ function renderRecords() {
     </tr>`;
   }).join('');
 
-  // Sport filter pills for ledger
+  // Sport filter pills & model version dropdown for ledger
   document.getElementById('rec-sports').innerHTML =
     `<button class="f-pill" aria-pressed="${state.recSport === 'ALL'}" onclick="setRecSport('ALL')">All sports</button>` +
     SPORT_ORDER.map(s => `<button class="f-pill" aria-pressed="${state.recSport === s}" onclick="setRecSport('${s}')">${s}</button>`).join('');
 
+  const csvBtn = document.getElementById('btn-live-csv');
+  if (csvBtn) {
+    const ag = state.agentView || 'antigravity';
+    const qAg = ag === 'combined' ? 'all' : ag;
+    csvBtn.href = '/api/paper-tracking.csv?agent=' + encodeURIComponent(qAg);
+    csvBtn.download = 'live_forward_picks_' + qAg + '.csv';
+  }
+  const mSel = document.getElementById('rec-model');
+  if (mSel) {
+    const mvers = [...new Set(scoped.map(p => String(p.model_version || '')).filter(Boolean))].sort();
+    const curM = state.recModel || 'ALL';
+    mSel.innerHTML = '<option value="ALL">All model versions</option>' +
+      mvers.map(mv => `<option value="${esc(mv)}"${mv === curM ? ' selected' : ''}>${esc(mv)}</option>`).join('');
+    if (curM !== 'ALL' && !mvers.includes(curM)) state.recModel = 'ALL';
+  }
+
   const rows = scoped.filter(p => {
     if (state.recSport !== 'ALL' && p.sport !== state.recSport) return false;
+    if (state.recModel && state.recModel !== 'ALL' && String(p.model_version || '') !== state.recModel) return false;
     const res = playStatus(p);
     const isSettled = isSettledStatus(res);
     if (state.recStatus === 'OPEN' && isSettled) return false;
@@ -1569,32 +1604,32 @@ function renderRecords() {
   const body = document.getElementById('rec-plays-body');
   if (!rows.length) {
     body.innerHTML = '<tr><td colspan="10" class="muted" style="text-align:center;padding:24px;">No plays recorded for this filter yet.</td></tr>';
-    return;
+  } else {
+    body.innerHTML = rows.slice(0, 300).map(p => {
+      const res = playStatus(p);
+      const isSettled = isSettledStatus(res);
+      const bCls = res === 'WON' ? 'b-win' : res === 'LOST' ? 'b-loss' : res === 'OPEN' ? 'b-open' : 'b-push';
+      const upnl = (isSettled && p.units_pnl != null) ? Number(p.units_pnl) : null;
+      const uStr = upnl == null ? '—' : `${upnl >= 0 ? '+' : ''}${upnl.toFixed(2)}u`;
+      const clv = p.clv_cents != null ? `${Number(p.clv_cents) >= 0 ? '+' : ''}${Number(p.clv_cents).toFixed(1)}¢` : '—';
+      const qStat = p.qualification_status || (p.pregame_valid === false ? 'QUARANTINED' : 'QUALIFIED_PREGAME');
+      const predTs = p.prediction_utc || p.prediction_created_utc || p.issue_utc || '';
+      const qTs = p.quote_utc || p.market_quote_utc || '';
+      const exTxt = Array.isArray(p.exclusion_reasons) && p.exclusion_reasons.length ? ` · Excluded: ${p.exclusion_reasons.join(', ')}` : '';
+      return `<tr>
+        <td>${esc(fmtLocalShort(p.scheduled_start_utc))}</td>
+        <td><b class="sp-${esc(p.sport)}">${esc(p.sport)}</b> <span class="muted">${esc(p.model_version)}</span></td>
+        <td>${esc(p.matchup || p.game_id)}</td>
+        <td><b>${esc(p.selection)}</b><div class="muted" style="font-size:10px;margin-top:2px;">${esc(qStat)}${predTs ? ' · Pred ' + esc(fmtLocalShort(predTs)) : ''}${qTs ? ' · Mkt ' + esc(fmtLocalShort(qTs)) : ''}${esc(exTxt)}</div></td>
+        <td class="r">${fmtPct(p.probability)}</td>
+        <td class="r">${fmtCents(p.best_ask ?? p.displayed_price)}</td>
+        <td class="r pos">+${((Number(p.edge) || 0) * 100).toFixed(1)}%</td>
+        <td class="r">${clv}</td>
+        <td class="r"><span class="badge ${bCls}">${esc(res)}</span></td>
+        <td class="r ${upnl > 0 ? 'pos' : upnl < 0 ? 'neg' : ''}">${uStr}</td>
+      </tr>`;
+    }).join('');
   }
-  body.innerHTML = rows.slice(0, 200).map(p => {
-    const res = playStatus(p);
-    const isSettled = isSettledStatus(res);
-    const bCls = res === 'WON' ? 'b-win' : res === 'LOST' ? 'b-loss' : res === 'OPEN' ? 'b-open' : 'b-push';
-    const upnl = (isSettled && p.units_pnl != null) ? Number(p.units_pnl) : null;
-    const uStr = upnl == null ? '—' : `${upnl >= 0 ? '+' : ''}${upnl.toFixed(2)}u`;
-    const clv = p.clv_cents != null ? `${Number(p.clv_cents) >= 0 ? '+' : ''}${Number(p.clv_cents).toFixed(1)}¢` : '—';
-    const qStat = p.qualification_status || (p.pregame_valid === false ? 'QUARANTINED' : 'QUALIFIED_PREGAME');
-    const predTs = p.prediction_utc || p.prediction_created_utc || p.issue_utc || '';
-    const qTs = p.quote_utc || p.market_quote_utc || '';
-    const exTxt = Array.isArray(p.exclusion_reasons) && p.exclusion_reasons.length ? ` · Excluded: ${p.exclusion_reasons.join(', ')}` : '';
-    return `<tr>
-      <td>${esc(fmtLocalShort(p.scheduled_start_utc))}</td>
-      <td><b class="sp-${esc(p.sport)}">${esc(p.sport)}</b> <span class="muted">${esc(p.model_version)}</span></td>
-      <td>${esc(p.matchup || p.game_id)}</td>
-      <td><b>${esc(p.selection)}</b><div class="muted" style="font-size:10px;margin-top:2px;">${esc(qStat)}${predTs ? ' · Pred ' + esc(fmtLocalShort(predTs)) : ''}${qTs ? ' · Mkt ' + esc(fmtLocalShort(qTs)) : ''}${esc(exTxt)}</div></td>
-      <td class="r">${fmtPct(p.probability)}</td>
-      <td class="r">${fmtCents(p.best_ask ?? p.displayed_price)}</td>
-      <td class="r pos">+${((Number(p.edge) || 0) * 100).toFixed(1)}%</td>
-      <td class="r">${clv}</td>
-      <td class="r"><span class="badge ${bCls}">${esc(res)}</span></td>
-      <td class="r ${upnl > 0 ? 'pos' : upnl < 0 ? 'neg' : ''}">${uStr}</td>
-    </tr>`;
-  }).join('');
 
   if (!state.histData && !state.histBusy && !window.__STATIC_OVERVIEW__) {
     loadHistoricalBacktest(true);

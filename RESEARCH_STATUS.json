@@ -1,7 +1,7 @@
 {
   "study": "Codex STAT6-01",
   "branch": "research/openai/rebuild-2526-cx",
-  "checkpoint_utc": "2026-12-31T20:03:02Z",
+  "checkpoint_utc": "2026-12-31T20:04:40Z",
   "assignment": "Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.",
   "start_utc": "2026-12-31T19:39:54Z",
   "start_basis": "First observed host check for STAT6",
@@ -118,9 +118,9 @@
   ],
   "preliminary": "NFL spreads were positive in each development year but the pooled date-clustered interval includes losses. The 92 later same-line matches returned 2.35% at original quotes. Personnel added no statistically clear improvement. NFL moneylines and NBA spreads lost money. NCAAF spread returns turned negative under a 1% stake cost.",
   "compute": {
-    "host_load_1m": 3.65,
+    "host_load_1m": 3.13,
     "logical_cpus": 4,
-    "available_MiB": 2197,
+    "available_MiB": 4241,
     "total_MiB": 7751,
     "workers": {
       "STAT5": true,
@@ -152,5 +152,27 @@
     "NFL historical injury modification clocks incomplete. Only three qualifying NBA six-hour news matches.",
     "Exchange fills, depth and actual per-fill charges unmatched. One polling cycle failed and later collection resumed."
   ],
-  "eta": "Historical work finished. Next reporting target within 25 minutes while active. Forward validation has no defensible finish date until games settle and sufficient independent samples accumulate."
+  "eta": "Historical work finished. Next reporting target within 25 minutes while active. Forward validation has no defensible finish date until games settle and sufficient independent samples accumulate.",
+  "weekly_bootstrap": {
+    "NBA SPREAD": {
+      "active_weeks": 23,
+      "low": -0.64201,
+      "high": 0.00175
+    },
+    "NCAAF SPREAD": {
+      "active_weeks": 48,
+      "low": -0.09964,
+      "high": 0.12499
+    },
+    "NFL ML": {
+      "active_weeks": 44,
+      "low": -0.46488,
+      "high": 0.02564
+    },
+    "NFL SPREAD": {
+      "active_weeks": 47,
+      "low": -0.07752,
+      "high": 0.24167
+    }
+  }
 }

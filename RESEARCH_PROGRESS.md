@@ -1,6 +1,6 @@
 # Codex research progress · STAT6-01
 
-Updated 2026-12-31T20:05:07Z · Current assignment started 2026-12-31 19:39:54 UTC at first host check. Independent statistical audit began around 18:58 UTC.
+Updated 2026-12-31T20:33:37Z · Current assignment started 2026-12-31 19:39:54 UTC at first host check. Independent statistical audit began around 18:58 UTC.
 
 Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.
 
@@ -29,9 +29,9 @@ Verified 404 warehouse objects and 78,443,429 rows in raw_v2_20261231T123042Z_82
 
 ## Prospective collection
 
-Latest forecast 2026-12-31T20:05:06.343633Z. STAT6 recorded 46 snapshots across 11 games and 12 game-markets through 2026-12-31T20:05:06.343633Z. The separate STAT5 ledger contains 583 rows through 2026-12-31T19:56:48.117930Z. Repeated snapshots are correlated. No individual forecasts are published.
+Latest forecast 2026-12-31T20:32:12.436275Z. STAT6 recorded 95 snapshots across 11 games and 12 game-markets through 2026-12-31T20:32:12.436275Z. The separate STAT5 ledger contains 703 rows through 2026-12-31T20:27:05.566034Z. Repeated snapshots are correlated. No individual forecasts are published.
 
-Running workers at check time — STAT5, STAT6. Host load averaged 3.63 over one minute on 4 logical CPUs. Available memory was 2907 of 7751 MiB. These are host measurements.
+Running workers at check time — STAT5, STAT6. Host load averaged 1.42 over one minute on 4 logical CPUs. Available memory was 3370 of 7751 MiB. These are host measurements.
 
 ## Completed
 

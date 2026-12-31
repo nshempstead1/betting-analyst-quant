@@ -2278,6 +2278,27 @@ def make_handler(
                     self._send_json(200 if res.get("ok") else 400, res)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/futures/compare":
+                qs = parse_qs(parsed.query)
+                team = (qs.get("team") or ["Chicago Bears"])[0].strip() or "Chicago Bears"
+                try:
+                    from decimal import Decimal
+
+                    from betting_analyst.futures_compare import TEAM_PM_SLUGS, build_comparison
+                    from betting_analyst.pm_us_trade import compute_gross_fee_usd
+
+                    slugs = TEAM_PM_SLUGS.get(team.lower(), {})
+                    if not slugs:
+                        self._send_json(400, {"ok": False, "error": f"No Polymarket US futures slugs configured for '{team}'."})
+                        return
+                    pm_books = {sl: _fetch_live_pm_us_book(sl) for sl in slugs.values()}
+
+                    def _fee(ask: float) -> float:
+                        return float(compute_gross_fee_usd(100, Decimal(str(ask)))) / 100.0
+
+                    self._send_json(200, build_comparison(team, pm_books, fee_per_contract=_fee))
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": type(exc).__name__ + ": " + str(exc)[:200]})
             elif parsed.path == "/api/market/reset_watch":
                 qs = parse_qs(parsed.query)
                 raw_slugs = (qs.get("slugs") or [""])[0]

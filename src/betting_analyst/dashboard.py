@@ -2325,7 +2325,7 @@ def make_handler(
                         )
                         payload["ledger_accounting"] = payload["six_categories"].get("ledger_accounting") or ledger_status
                         payload["ledger_complete"] = bool(ledger_status.get("ledger_complete", False))
-                        if agent_filter in ("antigravity", "claude", "codex"):
+                        if agent_filter in ("antigravity", "claude", "codex", "combined"):
                             scoped_rows = [
                                 r for r in full_rows
                                 if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
@@ -2334,11 +2334,15 @@ def make_handler(
                                 r for r in (payload.get("recently_graded") or [])
                                 if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
                             ]
-                        elif agent_filter == "combined":
-                            scoped_rows = []
-                            payload["recently_graded"] = []
                         else:
-                            scoped_rows = full_rows
+                            scoped_rows = [
+                                r for r in full_rows
+                                if str(r.get("provider") or r.get("agent") or "").lower() != "combined"
+                            ]
+                            payload["recently_graded"] = [
+                                r for r in (payload.get("recently_graded") or [])
+                                if str(r.get("provider") or r.get("agent") or "").lower() != "combined"
+                            ]
                         scoped_rows.sort(
                             key=lambda r: str(r.get("scheduled_start_utc") or r.get("issue_utc") or ""),
                             reverse=True,
@@ -2370,81 +2374,28 @@ def make_handler(
                     self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/paper-tracking.csv":
                 try:
-                    import csv as _csv
-                    import io as _io
-                    from betting_analyst.agent_views import load_full_enriched_plays_with_status
+                    from betting_analyst.agent_views import export_paper_tracking_csv
                     qs = parse_qs(parsed.query)
                     agent_filter = (qs.get("agent") or ["all"])[0].strip().lower()
                     data_root = Path(__file__).resolve().parents[2] / "data"
                     pt_dir = data_root / "paper_tracking"
                     sb_file = pt_dir / "scoreboard_latest.json"
                     sb_obj = json.loads(sb_file.read_text(encoding="utf-8")) if sb_file.exists() else {}
-                    plays_rows, ledger_status = load_full_enriched_plays_with_status(
+                    http_status, raw, err_body, ledger_status = export_paper_tracking_csv(
                         data_root=data_root,
+                        agent_filter=agent_filter,
                         paper_payload=sb_obj,
                     )
-                    if (not ledger_status.get("ledger_complete")) and ("issued_plays.jsonl" in (ledger_status.get("missing_ledger_files") or [])):
-                        self._send_json(
-                            503,
-                            {
-                                "ok": False,
-                                "error": "Immutable paper ledger file(s) missing; refusing to export incomplete all-time CSV as complete.",
-                                "ledger_accounting": ledger_status,
-                            },
-                        )
+                    if http_status != 200 or raw is None:
+                        self._send_json(http_status, err_body or {"ok": False, "error": "Ledger incomplete"})
                         return
-                    if agent_filter in ("antigravity", "claude", "codex"):
-                        plays_rows = [
-                            r for r in plays_rows
-                            if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
-                        ]
-                    elif agent_filter == "combined":
-                        plays_rows = []
-                    plays_rows.sort(
-                        key=lambda r: str(r.get("scheduled_start_utc") or r.get("issue_utc") or ""),
-                        reverse=True,
-                    )
-                    buf = _io.StringIO()
-                    cols = [
-                        "scheduled_start_utc", "issue_utc", "durable_write_utc", "quote_utc", "provider", "sport",
-                        "model_version", "matchup", "market", "selection", "line",
-                        "probability", "displayed_price", "fee", "edge", "clv_cents",
-                        "current_status", "units_pnl", "pregame_valid", "qualification_status", "flags",
-                    ]
-                    w = _csv.DictWriter(buf, fieldnames=cols)
-                    w.writeheader()
-                    for r in plays_rows:
-                        w.writerow({
-                            "scheduled_start_utc": r.get("scheduled_start_utc") or "",
-                            "issue_utc": r.get("issue_utc") or "",
-                            "durable_write_utc": r.get("durable_write_utc") or r.get("first_persisted_utc") or "",
-                            "quote_utc": r.get("quote_utc") or "",
-                            "provider": r.get("provider") or r.get("agent") or "",
-                            "sport": r.get("sport") or "",
-                            "model_version": r.get("model_version") or "",
-                            "matchup": r.get("matchup") or "",
-                            "market": r.get("market") or "",
-                            "selection": r.get("selection") or "",
-                            "line": r.get("line") if r.get("line") is not None else "",
-                            "probability": r.get("probability") if r.get("probability") is not None else "",
-                            "displayed_price": r.get("displayed_price") if r.get("displayed_price") is not None else "",
-                            "fee": r.get("fee") if r.get("fee") is not None else "",
-                            "edge": r.get("edge") if r.get("edge") is not None else "",
-                            "clv_cents": r.get("clv_cents") if r.get("clv_cents") is not None else "",
-                            "current_status": r.get("current_status") or "OPEN",
-                            "units_pnl": r.get("units_pnl") if r.get("units_pnl") is not None else "",
-                            "pregame_valid": r.get("pregame_valid"),
-                            "qualification_status": r.get("qualification_status") or "",
-                            "flags": ";".join(r.get("flags") or []),
-                        })
-                    raw = buf.getvalue().encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "text/csv; charset=utf-8")
                     self.send_header("Content-Disposition", f'attachment; filename="live_forward_picks_{agent_filter}.csv"')
-                    self.send_header("X-Ledger-Complete", "true" if ledger_status.get("ledger_complete") else "false")
+                    self.send_header("X-Ledger-Complete", "true")
                     self.send_header("X-Ledger-Status", str(ledger_status.get("completeness_status") or ""))
-                    self.send_header("X-Ledger-Total-Rows", str(len(plays_rows)))
-                    self.send_header("X-Ledger-Missing-Files", ",".join(ledger_status.get("missing_ledger_files") or []))
+                    self.send_header("X-Ledger-Total-Rows", str(ledger_status.get("exported_row_count", 0)))
+                    self.send_header("X-Ledger-Missing-Files", "")
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("Content-Length", str(len(raw)))
                     self.end_headers()

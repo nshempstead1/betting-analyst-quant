@@ -579,47 +579,79 @@ def build_six_category_records(
         paper_payload=paper_payload,
     )
     ledger_source = str(ledger_status.get("source") or "unknown")
+    combined_only_plays = [
+        r for r in full_plays
+        if str(r.get("provider") or r.get("agent") or "").lower() == "combined"
+    ]
+    individual_agent_plays = [
+        r for r in full_plays
+        if str(r.get("provider") or r.get("agent") or "").lower() != "combined"
+    ]
     if af in ("antigravity", "claude", "codex"):
-        all_plays = [r for r in full_plays if str(r.get("provider") or r.get("agent") or "").lower() == af]
+        all_plays = [r for r in individual_agent_plays if str(r.get("provider") or r.get("agent") or "").lower() == af]
     elif af == "combined":
-        all_plays = []  # Combined plays are only defined on strict 3-of-3 matched markets
+        # Strictly Combined's own independent equal-third prospective records (NEVER aggregated individual agents!)
+        all_plays = combined_only_plays
     else:
-        all_plays = full_plays
+        # "all" aggregates individual agents ONLY so Combined equal-third is never double-counted with individual agents.
+        all_plays = individual_agent_plays
 
-    qualified_plays: List[Dict[str, Any]] = []
-    frozen_6yr_plays: List[Dict[str, Any]] = []
-    strict_move_challenger_plays: List[Dict[str, Any]] = []
-    experimental_plays: List[Dict[str, Any]] = []
-    quarantined_plays: List[Dict[str, Any]] = []
-    quarantine_reason_counts: Counter[str] = Counter()
-    lifecycle_counts: Counter[str] = Counter()
+    def _classify_rows(rows_in: List[Dict[str, Any]]) -> Tuple[
+        List[Dict[str, Any]],
+        List[Dict[str, Any]],
+        List[Dict[str, Any]],
+        List[Dict[str, Any]],
+        List[Dict[str, Any]],
+        Counter[str],
+        Counter[str],
+    ]:
+        q_out: List[Dict[str, Any]] = []
+        f6_out: List[Dict[str, Any]] = []
+        sm_out: List[Dict[str, Any]] = []
+        e_out: List[Dict[str, Any]] = []
+        x_out: List[Dict[str, Any]] = []
+        q_reasons: Counter[str] = Counter()
+        lc_counts: Counter[str] = Counter()
+        for r in rows_in:
+            row_copy = dict(r)
+            row_copy.setdefault("prediction_utc", r.get("prediction_created_utc") or r.get("issue_utc"))
+            row_copy.setdefault("quote_utc", r.get("market_quote_utc"))
 
-    for r in all_plays:
-        row_copy = dict(r)
-        row_copy.setdefault("prediction_utc", r.get("prediction_created_utc") or r.get("issue_utc"))
-        row_copy.setdefault("quote_utc", r.get("market_quote_utc"))
+            bucket, q_status, excl_reasons, reg_meta = classify_play_record(row_copy)
+            row_copy["qualification_status"] = q_status
+            row_copy["exclusion_reasons"] = excl_reasons
+            row_copy["registry_lifecycle_status"] = reg_meta["lifecycle_status"]
+            row_copy["registry_validation_status"] = reg_meta["validation_status"]
+            row_copy["registry_qualified"] = reg_meta["qualified_for_production"]
+            row_copy["frozen_for_prospective"] = reg_meta["frozen_for_prospective"]
+            lc_counts[reg_meta["lifecycle_status"]] += 1
 
-        bucket, q_status, excl_reasons, reg_meta = classify_play_record(row_copy)
-        row_copy["qualification_status"] = q_status
-        row_copy["exclusion_reasons"] = excl_reasons
-        row_copy["registry_lifecycle_status"] = reg_meta["lifecycle_status"]
-        row_copy["registry_validation_status"] = reg_meta["validation_status"]
-        row_copy["registry_qualified"] = reg_meta["qualified_for_production"]
-        row_copy["frozen_for_prospective"] = reg_meta["frozen_for_prospective"]
-        lifecycle_counts[reg_meta["lifecycle_status"]] += 1
+            if bucket == "quarantined_predictions":
+                for fl in excl_reasons:
+                    q_reasons[str(fl)] += 1
+                x_out.append(row_copy)
+            elif bucket == "qualified_paper_plays":
+                q_out.append(row_copy)
+                if reg_meta["frozen_for_prospective"] and reg_meta["lifecycle_status"] == "CURRENT_PRODUCTION_FROZEN":
+                    f6_out.append(row_copy)
+            else:
+                e_out.append(row_copy)
+                if str(row_copy.get("model_version") or "").lower().endswith("_strict_move"):
+                    sm_out.append(row_copy)
+        return q_out, f6_out, sm_out, e_out, x_out, q_reasons, lc_counts
 
-        if bucket == "quarantined_predictions":
-            for fl in excl_reasons:
-                quarantine_reason_counts[str(fl)] += 1
-            quarantined_plays.append(row_copy)
-        elif bucket == "qualified_paper_plays":
-            qualified_plays.append(row_copy)
-            if reg_meta["frozen_for_prospective"] and reg_meta["lifecycle_status"] == "CURRENT_PRODUCTION_FROZEN":
-                frozen_6yr_plays.append(row_copy)
-        else:
-            experimental_plays.append(row_copy)
-            if str(row_copy.get("model_version") or "").lower().endswith("_strict_move"):
-                strict_move_challenger_plays.append(row_copy)
+    (
+        qualified_plays,
+        frozen_6yr_plays,
+        strict_move_challenger_plays,
+        experimental_plays,
+        quarantined_plays,
+        quarantine_reason_counts,
+        lifecycle_counts,
+    ) = _classify_rows(all_plays)
+
+    # Always compute independent Combined (1/3+1/3+1/3) prospective metrics separately from individual-agent aggregates
+    comb_q, _, _, comb_e, comb_x, _, _ = _classify_rows(combined_only_plays)
 
     def _sort_newest(rows_in: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return sorted(
@@ -690,6 +722,24 @@ def build_six_category_records(
     ]
 
     qual_summary = _summarize_play_slice(qualified_plays)
+    combined_independent_report = {
+        "model_version": "combined_equal_1_3_strict",
+        "weighting_rule": "STRICT_EQUAL_1_3_NO_REDISTRIBUTION",
+        "isolated_from_individual_agents": True,
+        "total_records": len(combined_only_plays),
+        "qualified_summary": _summarize_play_slice(comb_q),
+        "one_per_model_event_market_chrono": _summarize_play_slice(
+            dedup_chronological_first(comb_q, mode="model_event_market")
+        ),
+        "one_per_game_chrono": _summarize_play_slice(dedup_chronological_first(comb_q, mode="game")),
+        "experimental_summary": _summarize_play_slice(comb_e),
+        "quarantined_summary": _summarize_play_slice(comb_x),
+        "note": (
+            "Independently tracked strict 1/3+1/3+1/3 Combined prospective performance; "
+            "strictly separated from aggregated individual-agent (Antigravity/Claude/Codex) totals."
+        ),
+    }
+
     return {
         "agent_filter": af,
         "ledger_accounting": {
@@ -702,10 +752,12 @@ def build_six_category_records(
             "total_issued_rows_on_disk": int(ledger_status.get("total_issued_rows_on_disk") or 0),
             "total_event_rows_on_disk": int(ledger_status.get("total_event_rows_on_disk") or 0),
             "total_records_evaluated": len(all_plays),
+            "combined_records_tracked_separately": len(combined_only_plays),
             "truncated": ledger_status.get("truncated"),
             "display_pagination": {"offset": off, "limit": lim},
         },
         "fee_schedule": pm_us_fee_schedule_metadata(),
+        "combined_equal_third_prospective": combined_independent_report,
         "registry_policy": {
             "require_explicit_pregame_valid_true": True,
             "require_complete_pregame_timestamps": True,
@@ -779,3 +831,94 @@ def build_six_category_records(
             "note": "Original records preserved immutably with explicit exclusion reasons. Reconstructed fee revalidation never auto-qualifies records.",
         },
     }
+
+
+def export_paper_tracking_csv(
+    *,
+    data_root: pathlib.Path,
+    agent_filter: str = "all",
+    paper_payload: Optional[Dict[str, Any]] = None,
+) -> Tuple[int, Optional[bytes], Optional[Dict[str, Any]], Dict[str, Any]]:
+    """Fail-closed CSV exporter for `/api/paper-tracking.csv`.
+
+    Returns `(http_status, csv_bytes_or_None, error_json_or_None, ledger_status)`:
+      - Returns HTTP `503` (and `csv_bytes = None`) for ANY incomplete ledger:
+        missing `issued_plays.jsonl`, missing `play_events.jsonl`, unreadable file / I/O error,
+        or ANY corrupt JSONL line. Never exports a partial or unsettled CSV with HTTP 200.
+      - Keeps `agent=combined` strictly isolated to Combined's own equal-third records, and
+        `agent=all` strictly scoped to the 3 individual agents (`antigravity`, `claude`, `codex`).
+    """
+    import csv as _csv
+    import io as _io
+
+    af = str(agent_filter or "all").strip().lower()
+    plays_rows, ledger_status = load_full_enriched_plays_with_status(
+        data_root=data_root,
+        paper_payload=paper_payload,
+    )
+    if not ledger_status.get("ledger_complete"):
+        return (
+            503,
+            None,
+            {
+                "ok": False,
+                "error": (
+                    "Immutable paper ledger is incomplete (missing file, unreadable file, or corrupt JSONL); "
+                    "refusing to export incomplete CSV."
+                ),
+                "ledger_accounting": ledger_status,
+            },
+            ledger_status,
+        )
+
+    if af in ("antigravity", "claude", "codex", "combined"):
+        scoped = [
+            r for r in plays_rows
+            if str(r.get("provider") or r.get("agent") or "").lower() == af
+        ]
+    else:
+        scoped = [
+            r for r in plays_rows
+            if str(r.get("provider") or r.get("agent") or "").lower() != "combined"
+        ]
+
+    scoped.sort(
+        key=lambda r: str(r.get("scheduled_start_utc") or r.get("issue_utc") or ""),
+        reverse=True,
+    )
+    buf = _io.StringIO()
+    cols = [
+        "scheduled_start_utc", "issue_utc", "durable_write_utc", "quote_utc", "provider", "sport",
+        "model_version", "matchup", "market", "selection", "line",
+        "probability", "displayed_price", "fee", "edge", "clv_cents",
+        "current_status", "units_pnl", "pregame_valid", "qualification_status", "flags",
+    ]
+    w = _csv.DictWriter(buf, fieldnames=cols)
+    w.writeheader()
+    for r in scoped:
+        w.writerow({
+            "scheduled_start_utc": r.get("scheduled_start_utc") or "",
+            "issue_utc": r.get("issue_utc") or "",
+            "durable_write_utc": r.get("durable_write_utc") or r.get("first_persisted_utc") or "",
+            "quote_utc": r.get("quote_utc") or "",
+            "provider": r.get("provider") or r.get("agent") or "",
+            "sport": r.get("sport") or "",
+            "model_version": r.get("model_version") or "",
+            "matchup": r.get("matchup") or "",
+            "market": r.get("market") or "",
+            "selection": r.get("selection") or "",
+            "line": r.get("line") if r.get("line") is not None else "",
+            "probability": r.get("probability") if r.get("probability") is not None else "",
+            "displayed_price": r.get("displayed_price") if r.get("displayed_price") is not None else "",
+            "fee": r.get("fee") if r.get("fee") is not None else "",
+            "edge": r.get("edge") if r.get("edge") is not None else "",
+            "clv_cents": r.get("clv_cents") if r.get("clv_cents") is not None else "",
+            "current_status": r.get("current_status") or "OPEN",
+            "units_pnl": r.get("units_pnl") if r.get("units_pnl") is not None else "",
+            "pregame_valid": r.get("pregame_valid"),
+            "qualification_status": r.get("qualification_status") or "",
+            "flags": ";".join(r.get("flags") or []),
+        })
+    out_status = dict(ledger_status)
+    out_status["exported_row_count"] = len(scoped)
+    return (200, buf.getvalue().encode("utf-8"), None, out_status)

@@ -503,6 +503,316 @@ class TestStagingInfrastructureFixes(unittest.TestCase):
             self.assertFalse(st_d["truncated"])
             self.assertEqual(st_d["completeness_status"], "COMPLETE_FULL_IMMUTABLE_LEDGER")
 
+    def test_09_csv_export_fails_closed_on_every_incomplete_ledger_condition(self) -> None:
+        from betting_analyst.agent_views import export_paper_tracking_csv
+
+        sample_play = {
+            "issuance_id": "p-csv-1",
+            "provider": "antigravity",
+            "model_version": "nba_6yr",
+            "sport": "NBA",
+            "event_slug": "nba-a-b-2026-12-31",
+            "market": "ML",
+            "side": "YES",
+            "selection": "A ML",
+            "displayed_price": 0.50,
+            "best_ask": 0.50,
+            "fee": 0.0174,
+            "probability": 0.58,
+            "edge": 0.0626,
+            "quote_utc": "2026-12-31T17:00:00Z",
+            "issue_utc": "2026-12-31T17:00:05Z",
+            "durable_write_utc": "2026-12-31T17:00:10Z",
+            "scheduled_start_utc": "2026-12-31T23:00:00Z",
+            "pregame_valid": True,
+            "flags": [],
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            pt = root / "paper_tracking"
+            pt.mkdir(parents=True, exist_ok=True)
+
+            # 1. Missing both issued_plays.jsonl and play_events.jsonl -> HTTP 503
+            st1, raw1, err1, ls1 = export_paper_tracking_csv(data_root=root, agent_filter="all")
+            self.assertEqual(st1, 503)
+            self.assertIsNone(raw1)
+            self.assertFalse(err1["ok"])
+            self.assertFalse(ls1["ledger_complete"])
+
+            # 2. Missing play_events.jsonl ONLY (issued_plays.jsonl exists!) -> MUST STILL fail closed with HTTP 503
+            (pt / "issued_plays.jsonl").write_text(json.dumps(sample_play) + "\n", encoding="utf-8")
+            st2, raw2, err2, ls2 = export_paper_tracking_csv(data_root=root, agent_filter="all")
+            self.assertEqual(st2, 503)
+            self.assertIsNone(raw2)
+            self.assertEqual(ls2["missing_ledger_files"], ["play_events.jsonl"])
+
+            # 3. Corrupt JSONL record in play_events.jsonl -> MUST fail closed with HTTP 503
+            (pt / "play_events.jsonl").write_text("{BROKEN_EVENT_JSON\n", encoding="utf-8")
+            st3, raw3, err3, ls3 = export_paper_tracking_csv(data_root=root, agent_filter="all")
+            self.assertEqual(st3, 503)
+            self.assertIsNone(raw3)
+            self.assertEqual(ls3["corrupt_jsonl_lines"], 1)
+
+            # 4. Corrupt JSONL record in issued_plays.jsonl -> MUST fail closed with HTTP 503
+            (pt / "play_events.jsonl").write_text("", encoding="utf-8")
+            with (pt / "issued_plays.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write("NOT_JSON\n")
+            st4, raw4, err4, ls4 = export_paper_tracking_csv(data_root=root, agent_filter="all")
+            self.assertEqual(st4, 503)
+            self.assertIsNone(raw4)
+            self.assertEqual(ls4["corrupt_jsonl_lines"], 1)
+
+            # 5. Unreadable play_events.jsonl (directory instead of file -> OSError) -> MUST fail closed with HTTP 503
+            (pt / "issued_plays.jsonl").write_text(json.dumps(sample_play) + "\n", encoding="utf-8")
+            (pt / "play_events.jsonl").unlink()
+            (pt / "play_events.jsonl").mkdir()
+            st5, raw5, err5, ls5 = export_paper_tracking_csv(data_root=root, agent_filter="all")
+            self.assertEqual(st5, 503)
+            self.assertIsNone(raw5)
+            self.assertTrue(len(ls5["io_errors"]) >= 1)
+            (pt / "play_events.jsonl").rmdir()
+
+            # 6. Clean complete ledger -> HTTP 200 with valid CSV containing the play
+            (pt / "play_events.jsonl").write_text("", encoding="utf-8")
+            st6, raw6, err6, ls6 = export_paper_tracking_csv(data_root=root, agent_filter="all")
+            self.assertEqual(st6, 200)
+            self.assertIsNone(err6)
+            self.assertTrue(ls6["ledger_complete"])
+            self.assertEqual(ls6["exported_row_count"], 1)
+            csv_txt = raw6.decode("utf-8")
+            self.assertIn("nba_6yr", csv_txt)
+            self.assertIn("durable_write_utc", csv_txt.splitlines()[0])
+
+    def test_10_dashboard_ui_ledger_complete_warning_and_kpi_suppression(self) -> None:
+        import shutil
+        import subprocess
+        from betting_analyst.dashboard_ui import DASHBOARD_HTML
+
+        self.assertIn('id="rec-ledger-warning"', DASHBOARD_HTML)
+        self.assertIn("ledger_complete", DASHBOARD_HTML)
+        if not shutil.which("node"):
+            return
+
+        # Extract renderRecords() and run directly in Node against a minimal DOM harness
+        start = DASHBOARD_HTML.index("function renderRecords()")
+        end = DASHBOARD_HTML.index("function setHistYear(", start)
+        render_src = DASHBOARD_HTML[start:end]
+
+        harness = r"""
+const assert = require('node:assert/strict');
+const els = {};
+function mkEl(id) {
+  const attrs = {};
+  return {
+    id, innerHTML: '', textContent: '', href: '', download: '', title: '',
+    style: {},
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k]; },
+    removeAttribute(k) { delete attrs[k]; },
+  };
+}
+for (const id of ['rec-cat-banner','rec-ledger-warning','btn-live-csv','rec-kpis','rec-models-body','rec-sports','rec-model','rec-plays-body']) {
+  els[id] = mkEl(id);
+}
+const document = { getElementById(id) { return els[id] || null; } };
+const window = { __STATIC_OVERVIEW__: true };
+const SPORT_ORDER = ['NBA', 'NCAAB', 'NFL'];
+const MODELS = {
+  NBA: { ver: 'nba_6yr', label: 'NBA 6yr', bt: '+9.6%' },
+  NCAAB: { ver: 'ncaab_6yr', label: 'NCAAB 6yr', bt: '+15.1%' },
+  NFL: { ver: 'nfl_6yr', label: 'NFL 6yr', bt: '+9.7%' },
+};
+function esc(s) { return String(s ?? ''); }
+function filterByWindow(rows) { return rows || []; }
+function getActivePlays() { return []; }
+function summarizePlays(rows) { return { w: 0, l: 0, push: 0, open: (rows||[]).length, unitsPnl: 0, unitsStaked: 0, roi: null, clv: null, clvN: 0 }; }
+function playStatus(p) { return p.current_status || 'OPEN'; }
+function isSettledStatus(s) { return ['WON','LOST','PUSH','VOID'].includes(s); }
+function fmtLocalShort(s) { return String(s || ''); }
+function fmtPct(x) { return String(x ?? ''); }
+function fmtCents(x) { return String(x ?? ''); }
+function renderHistoricalBacktest() {}
+function loadHistoricalBacktest() {}
+
+""" + render_src + r"""
+
+// Case 1: Incomplete ledger -> prominent warning shown, all-time profitability SUPPRESSED, CSV disabled
+let state = {
+  agentView: 'antigravity',
+  recCategory: 'qualified_paper_plays',
+  recWindow: 'all_time',
+  recSport: 'ALL',
+  recModel: 'ALL',
+  recStatus: 'ALL',
+  paper: {
+    ledger_complete: false,
+    six_categories: {
+      ledger_accounting: {
+        ledger_complete: false,
+        completeness_status: 'INCOMPLETE_MISSING_LEDGER_FILES',
+        missing_ledger_files: ['play_events.jsonl'],
+        corrupt_jsonl_lines: 0,
+        io_errors: [],
+      },
+      qualified_paper_plays: {
+        summary: { total: 12, wins: 10, losses: 2, pushes: 0, open: 0, units_pnl: 8.5, roi_pct: 70.8, avg_clv_cents: 1.2, clv_n: 12 },
+        sample: [],
+      },
+    },
+  },
+};
+renderRecords();
+assert.equal(els['rec-ledger-warning'].style.display, 'block');
+assert.ok(els['rec-ledger-warning'].textContent.includes('INCOMPLETE_MISSING_LEDGER_FILES'));
+assert.ok(els['rec-ledger-warning'].textContent.includes('play_events.jsonl'));
+assert.ok(els['rec-kpis'].innerHTML.includes('SUPPRESSED'));
+assert.ok(els['rec-kpis'].innerHTML.includes('UNAVAILABLE'));
+assert.ok(!els['rec-kpis'].innerHTML.includes('+8.50u'));
+assert.ok(!els['rec-kpis'].innerHTML.includes('+70.8%'));
+assert.equal(els['btn-live-csv'].getAttribute('aria-disabled'), 'true');
+assert.equal(els['btn-live-csv'].href, '#');
+
+// Case 2: Complete ledger on Combined view -> warning hidden, full summary rendered, CSV uses agent=combined (NOT agent=all)
+state.agentView = 'combined';
+state.paper.ledger_complete = true;
+state.paper.six_categories.ledger_accounting.ledger_complete = true;
+state.paper.six_categories.ledger_accounting.completeness_status = 'COMPLETE_FULL_IMMUTABLE_LEDGER';
+state.paper.six_categories.ledger_accounting.missing_ledger_files = [];
+renderRecords();
+assert.equal(els['rec-ledger-warning'].style.display, 'none');
+assert.ok(els['rec-kpis'].innerHTML.includes('+8.50u'));
+assert.ok(els['rec-kpis'].innerHTML.includes('+70.8%'));
+assert.equal(els['btn-live-csv'].href, '/api/paper-tracking.csv?agent=combined');
+assert.equal(els['btn-live-csv'].getAttribute('aria-disabled'), undefined);
+"""
+        proc = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, f"Node UI verification failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
+
+    def test_11_combined_equal_third_prospective_tracking_and_independent_reporting(self) -> None:
+        from betting_analyst.agent_views import export_paper_tracking_csv
+        from betting_analyst.paper_tracking import collect_combined_equal_third_plays
+
+        mock_board = {
+            "games": [
+                {
+                    "sport": "NBA",
+                    "slug": "nba-bos-lal-2027-01-10",
+                    "away": "BOS",
+                    "home": "LAL",
+                    "start": "2027-01-11T00:00:00Z",
+                    "checked": "2027-01-10T18:00:00Z",
+                    "model_updated": "2027-01-10T17:55:00Z",
+                    "versions": {"antigravity": "nba_6yr", "claude": "claude_v2", "codex": "codex_nba_informed_paper_v4.1"},
+                    "markets": [
+                        {
+                            "market_type": "ML",
+                            "slug": "nba-bos-lal-ml",
+                            "line": None,
+                            "ask": 0.52,
+                            "bid": 0.50,
+                            "combined_available": True,
+                            "probabilities": {"antigravity": 0.60, "claude": 0.57, "codex": 0.63, "combined": 0.60},
+                            "quote_utc": "2027-01-10T18:00:00Z",
+                        },
+                        {
+                            "market_type": "SPREAD",
+                            "slug": "nba-bos-lal-sp",
+                            "line": -3.5,
+                            "ask": 0.51,
+                            "bid": 0.49,
+                            "combined_available": False,  # Codex missing -> MUST NOT emit!
+                            "probabilities": {"antigravity": 0.62, "claude": 0.60, "codex": None, "combined": None},
+                            "quote_utc": "2027-01-10T18:00:00Z",
+                        },
+                    ],
+                }
+            ]
+        }
+        c_plays, c_fc, c_meta = collect_combined_equal_third_plays(
+            combined_board=mock_board,
+            now_iso="2027-01-10T18:00:05Z",
+        )
+        self.assertEqual(c_meta["combined_3of3_markets"], 1)
+        self.assertEqual(c_meta["combined_unavailable_markets"], 1)
+        self.assertEqual(len(c_plays), 1)
+        self.assertEqual(len(c_fc), 1)
+        cp = c_plays[0]
+        self.assertEqual(cp["provider"], "combined")
+        self.assertEqual(cp["model_version"], "combined_equal_1_3_strict")
+        self.assertAlmostEqual(cp["probability"], 0.60, places=6)
+        self.assertAlmostEqual(cp["fee"], pm_us_taker_fee_per_contract(0.52), places=6)
+        self.assertEqual(cp["component_weights"], {"antigravity": 1.0 / 3.0, "claude": 1.0 / 3.0, "codex": 1.0 / 3.0})
+
+        # Persist Combined play alongside individual-agent plays and verify strict separation in API & CSV
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            pt = root / "paper_tracking"
+            pt.mkdir(parents=True)
+            ag_play = {
+                "issuance_id": "ag-1",
+                "provider": "antigravity",
+                "model_version": "nba_6yr",
+                "sport": "NBA",
+                "event_slug": "nba-bos-lal-2027-01-10",
+                "market": "ML",
+                "side": "YES",
+                "displayed_price": 0.52,
+                "best_ask": 0.52,
+                "fee": pm_us_taker_fee_per_contract(0.52),
+                "probability": 0.60,
+                "edge": 0.0627,
+                "quote_utc": "2027-01-10T18:00:00Z",
+                "issue_utc": "2027-01-10T18:00:05Z",
+                "durable_write_utc": "2027-01-10T18:00:10Z",
+                "scheduled_start_utc": "2027-01-11T00:00:00Z",
+                "pregame_valid": True,
+                "flags": [],
+            }
+            cx_play = dict(ag_play, issuance_id="cx-1", provider="codex", model_version="codex_nba_informed_paper_v4.1")
+            cb_play = dict(cp, issuance_id="cb-1", durable_write_utc="2027-01-10T18:00:10Z", pregame_valid=True, flags=[])
+            (pt / "issued_plays.jsonl").write_text(
+                "\n".join(json.dumps(x) for x in (ag_play, cx_play, cb_play)) + "\n",
+                encoding="utf-8",
+            )
+            events = [
+                {"issuance_id": "ag-1", "event_type": "SETTLED", "result": "WON", "units_pnl": 0.86, "event_utc": "2027-01-11T03:00:00Z"},
+                {"issuance_id": "cx-1", "event_type": "SETTLED", "result": "LOST", "units_pnl": -1.0, "event_utc": "2027-01-11T03:00:00Z"},
+                {"issuance_id": "cb-1", "event_type": "SETTLED", "result": "WON", "units_pnl": 0.86, "event_utc": "2027-01-11T03:00:00Z"},
+            ]
+            (pt / "play_events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+
+            # Combined view reports ONLY Combined's independent 1-0 (+0.86u) record
+            rec_comb = build_six_category_records(paper_payload={}, data_root=root, agent_filter="combined")
+            self.assertTrue(rec_comb["ledger_accounting"]["ledger_complete"])
+            self.assertEqual(rec_comb["ledger_accounting"]["total_records_evaluated"], 1)
+            self.assertEqual(rec_comb["seven_slice_evaluation"]["1_every_qualifying_prediction"]["wins"], 1)
+            self.assertAlmostEqual(rec_comb["seven_slice_evaluation"]["1_every_qualifying_prediction"]["units_pnl"], 0.86, places=2)
+
+            # Individual-agent aggregate ("all") evaluates ONLY the 2 individual-agent rows (1-1, -0.14u)
+            # and reports Combined separately in `combined_equal_third_prospective`!
+            rec_all = build_six_category_records(paper_payload={}, data_root=root, agent_filter="all")
+            self.assertEqual(rec_all["ledger_accounting"]["total_records_evaluated"], 2)
+            self.assertEqual(rec_all["ledger_accounting"]["combined_records_tracked_separately"], 1)
+            self.assertEqual(rec_all["seven_slice_evaluation"]["1_every_qualifying_prediction"]["wins"], 1)
+            self.assertEqual(rec_all["seven_slice_evaluation"]["1_every_qualifying_prediction"]["losses"], 1)
+            self.assertAlmostEqual(rec_all["seven_slice_evaluation"]["1_every_qualifying_prediction"]["units_pnl"], -0.14, places=2)
+            comb_sep = rec_all["combined_equal_third_prospective"]
+            self.assertTrue(comb_sep["isolated_from_individual_agents"])
+            self.assertEqual(comb_sep["total_records"], 1)
+            self.assertEqual(comb_sep["qualified_summary"]["wins"], 1)
+            self.assertAlmostEqual(comb_sep["qualified_summary"]["units_pnl"], 0.86, places=2)
+
+            # CSV exports preserve identical strict separation
+            st_c, raw_c, _, ls_c = export_paper_tracking_csv(data_root=root, agent_filter="combined")
+            st_a, raw_a, _, ls_a = export_paper_tracking_csv(data_root=root, agent_filter="all")
+            self.assertEqual(st_c, 200)
+            self.assertEqual(ls_c["exported_row_count"], 1)
+            self.assertIn("combined_equal_1_3_strict", raw_c.decode("utf-8"))
+            self.assertEqual(st_a, 200)
+            self.assertEqual(ls_a["exported_row_count"], 2)
+            self.assertNotIn("combined_equal_1_3_strict", raw_a.decode("utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -449,6 +449,7 @@ DASHBOARD_HTML = r"""<!doctype html>
             <button class="f-pill" aria-pressed="false" onclick="setRecCategory('quarantined_predictions')">Quarantined Predictions</button>
           </div>
         </div>
+        <div id="rec-ledger-warning" class="note-box" style="display:none;margin-top:10px;border:1.5px solid #dc2626;background:rgba(220,38,38,0.12);color:#fecaca;font-size:12.5px;font-weight:600;" role="alert"></div>
         <div id="rec-cat-banner" class="note-box" style="margin-top:10px;font-size:12px;"></div>
         <div id="kp-records" class="board" style="margin:14px 0"></div>
         <div id="rec-kpis" class="kpi-grid" style="margin-top:14px;"></div>
@@ -1504,15 +1505,62 @@ function renderRecords() {
   const six = state.paper?.six_categories || null;
   const cat = state.recCategory || 'qualified_paper_plays';
   const banner = document.getElementById('rec-cat-banner');
+  const warnEl = document.getElementById('rec-ledger-warning');
   const csvLink = document.getElementById('btn-live-csv');
-  if (csvLink) {
-    const ag = state.agentView || 'all';
-    csvLink.href = '/api/paper-tracking.csv?agent=' + encodeURIComponent(ag);
-    csvLink.download = `live_forward_picks_${ag}.csv`;
+  const ag = state.agentView || 'antigravity';
+
+  // Fail-closed ledger completeness check: MUST be explicitly true when paper payload is loaded.
+  const ledgerAcct = six?.ledger_accounting || state.paper?.ledger_accounting || null;
+  const hasPaper = Boolean(state.paper);
+  const ledgerComplete = !hasPaper ? true : (
+    state.paper?.ledger_complete === true
+    && (ledgerAcct ? ledgerAcct.ledger_complete === true : false)
+  );
+  const ledgerIncomplete = hasPaper && !ledgerComplete;
+
+  if (warnEl) {
+    if (ledgerIncomplete) {
+      const cStatus = ledgerAcct?.completeness_status || 'INCOMPLETE_LEDGER';
+      const miss = Array.isArray(ledgerAcct?.missing_ledger_files) && ledgerAcct.missing_ledger_files.length
+        ? `Missing files: ${ledgerAcct.missing_ledger_files.join(', ')}`
+        : '';
+      const corrupt = Number(ledgerAcct?.corrupt_jsonl_lines || 0) > 0
+        ? `Corrupt JSONL lines: ${ledgerAcct.corrupt_jsonl_lines}`
+        : '';
+      const ioErr = Array.isArray(ledgerAcct?.io_errors) && ledgerAcct.io_errors.length
+        ? `I/O errors: ${ledgerAcct.io_errors.join('; ')}`
+        : '';
+      const details = [cStatus, miss, corrupt, ioErr].filter(Boolean).join(' · ');
+      warnEl.style.display = 'block';
+      warnEl.textContent = `WARNING: Immutable ledger is incomplete (${details}). All-time profitability statistics and CSV exports are suppressed to prevent misleading performance reporting.`;
+    } else {
+      warnEl.style.display = 'none';
+      warnEl.textContent = '';
+    }
   }
+
+  if (csvLink) {
+    if (ledgerIncomplete) {
+      csvLink.href = '#';
+      csvLink.setAttribute('aria-disabled', 'true');
+      csvLink.style.pointerEvents = 'none';
+      csvLink.style.opacity = '0.45';
+      csvLink.title = 'CSV export disabled: immutable paper ledger is incomplete';
+    } else {
+      csvLink.href = '/api/paper-tracking.csv?agent=' + encodeURIComponent(ag);
+      csvLink.download = `live_forward_picks_${ag}.csv`;
+      csvLink.removeAttribute('aria-disabled');
+      csvLink.style.pointerEvents = '';
+      csvLink.style.opacity = '';
+      csvLink.title = '';
+    }
+  }
+
   let allActive = [];
+  let serverSummary = null;
   if (six && six[cat]) {
     const info = six[cat];
+    serverSummary = info.summary || null;
     if (cat === 'quarantined_predictions') {
       allActive = info.sample || [];
       const rStr = Object.entries(info.exclusion_reason_counts || {}).map(([k, v]) => `${k}: ${v}`).join(' · ') || 'None';
@@ -1533,39 +1581,76 @@ function renderRecords() {
       if (banner) banner.textContent = `Actual Bets (personal manual orders isolated from model paper PnL): ${actStr}`;
     } else {
       allActive = info.sample || getActivePlays(false);
-      if (banner) banner.textContent = info.note || 'Strictly pregame-valid qualifying plays; every qualifying play is graded regardless of personal bets.';
+      const combNote = ag === 'combined'
+        ? 'Combined (strict 1/3 + 1/3 + 1/3 equal-third model): independently tracked prospective performance, separated from individual-agent totals.'
+        : (info.note || 'Strictly pregame-valid qualifying plays; every qualifying play is graded regardless of personal bets.');
+      if (banner) banner.textContent = combNote;
     }
   } else {
     allActive = getActivePlays(false);
-    if (banner) banner.textContent = 'Strictly pregame-valid qualifying plays; every qualifying play is graded regardless of personal bets.';
+    if (banner) banner.textContent = ag === 'combined'
+      ? 'Combined (strict 1/3 + 1/3 + 1/3 equal-third model): independently tracked prospective performance, separated from individual-agent totals.'
+      : 'Strictly pregame-valid qualifying plays; every qualifying play is graded regardless of personal bets.';
   }
+
   const scoped = filterByWindow(allActive, state.recWindow);
-  const sum = summarizePlays(scoped);
-  const pnlCls = sum.unitsPnl > 0 ? 'pos' : sum.unitsPnl < 0 ? 'neg' : '';
-  const roiCls = sum.roi != null ? (sum.roi > 0 ? 'pos' : sum.roi < 0 ? 'neg' : '') : '';
+  let sum = summarizePlays(scoped);
+  // On all_time window with verified complete ledger, use full-ledger server summary (never truncated to 500 display rows).
+  if (ledgerComplete && state.recWindow === 'all_time' && serverSummary && typeof serverSummary.total === 'number') {
+    const sw = Number(serverSummary.wins || 0);
+    const sl = Number(serverSummary.losses || 0);
+    const sp = Number(serverSummary.pushes || 0);
+    sum = {
+      w: sw,
+      l: sl,
+      push: sp,
+      open: Number(serverSummary.open || 0),
+      unitsPnl: Number(serverSummary.units_pnl || 0),
+      unitsStaked: sw + sl,
+      roi: serverSummary.roi_pct != null ? Number(serverSummary.roi_pct) : null,
+      clv: serverSummary.avg_clv_cents != null ? Number(serverSummary.avg_clv_cents) : null,
+      clvN: Number(serverSummary.clv_n || 0),
+    };
+  }
 
-  document.getElementById('rec-kpis').innerHTML = `
-    <div class="kpi"><div class="kpi-l">Graded record</div><div class="kpi-v">${sum.w}–${sum.l}${sum.push ? '–' + sum.push : ''}</div><div class="kpi-s">${sum.w + sum.l > 0 ? ((sum.w / (sum.w + sum.l)) * 100).toFixed(1) + '% win rate' : 'Awaiting first settlement'}</div></div>
-    <div class="kpi"><div class="kpi-l">Open plays</div><div class="kpi-v">${sum.open}</div><div class="kpi-s">Active across 5 models</div></div>
-    <div class="kpi"><div class="kpi-l">Net units</div><div class="kpi-v ${pnlCls}">${sum.unitsPnl >= 0 ? '+' : ''}${sum.unitsPnl.toFixed(2)}u</div><div class="kpi-s">${sum.unitsStaked.toFixed(1)}u risked</div></div>
-    <div class="kpi"><div class="kpi-l">Live ROI</div><div class="kpi-v ${roiCls}">${sum.roi == null ? '—' : (sum.roi >= 0 ? '+' : '') + sum.roi.toFixed(1) + '%'}</div><div class="kpi-s">After Polymarket taker fee</div></div>
-    <div class="kpi"><div class="kpi-l">Average CLV</div><div class="kpi-v">${sum.clv == null ? '—' : (sum.clv >= 0 ? '+' : '') + sum.clv.toFixed(2) + '¢'}</div><div class="kpi-s">${sum.clvN} closing quotes</div></div>
-  `;
+  if (ledgerIncomplete) {
+    document.getElementById('rec-kpis').innerHTML = `
+      <div class="kpi"><div class="kpi-l">Graded record</div><div class="kpi-v muted">SUPPRESSED</div><div class="kpi-s">Ledger incomplete</div></div>
+      <div class="kpi"><div class="kpi-l">Open plays</div><div class="kpi-v muted">—</div><div class="kpi-s">Ledger incomplete</div></div>
+      <div class="kpi"><div class="kpi-l">Net units</div><div class="kpi-v muted">UNAVAILABLE</div><div class="kpi-s">All-time stats suppressed</div></div>
+      <div class="kpi"><div class="kpi-l">Live ROI</div><div class="kpi-v muted">UNAVAILABLE</div><div class="kpi-s">All-time stats suppressed</div></div>
+      <div class="kpi"><div class="kpi-l">Average CLV</div><div class="kpi-v muted">—</div><div class="kpi-s">Ledger incomplete</div></div>
+    `;
+  } else {
+    const pnlCls = sum.unitsPnl > 0 ? 'pos' : sum.unitsPnl < 0 ? 'neg' : '';
+    const roiCls = sum.roi != null ? (sum.roi > 0 ? 'pos' : sum.roi < 0 ? 'neg' : '') : '';
+    document.getElementById('rec-kpis').innerHTML = `
+      <div class="kpi"><div class="kpi-l">Graded record</div><div class="kpi-v">${sum.w}–${sum.l}${sum.push ? '–' + sum.push : ''}</div><div class="kpi-s">${sum.w + sum.l > 0 ? ((sum.w / (sum.w + sum.l)) * 100).toFixed(1) + '% win rate' : 'Awaiting first settlement'}</div></div>
+      <div class="kpi"><div class="kpi-l">Open plays</div><div class="kpi-v">${sum.open}</div><div class="kpi-s">${ag === 'combined' ? 'Combined 1/3 each' : 'Full immutable ledger'}</div></div>
+      <div class="kpi"><div class="kpi-l">Net units</div><div class="kpi-v ${pnlCls}">${sum.unitsPnl >= 0 ? '+' : ''}${sum.unitsPnl.toFixed(2)}u</div><div class="kpi-s">${sum.unitsStaked.toFixed(1)}u risked</div></div>
+      <div class="kpi"><div class="kpi-l">Live ROI</div><div class="kpi-v ${roiCls}">${sum.roi == null ? '—' : (sum.roi >= 0 ? '+' : '') + sum.roi.toFixed(1) + '%'}</div><div class="kpi-s">After Polymarket taker fee</div></div>
+      <div class="kpi"><div class="kpi-l">Average CLV</div><div class="kpi-v">${sum.clv == null ? '—' : (sum.clv >= 0 ? '+' : '') + sum.clv.toFixed(2) + '¢'}</div><div class="kpi-s">${sum.clvN} closing quotes</div></div>
+    `;
+  }
 
-  // 5-sport active models table (clickable to filter picks below!)
+  // 5-sport active models table (suppresses all-time profitability when ledger is incomplete)
   document.getElementById('rec-models-body').innerHTML = SPORT_ORDER.map(sp => {
     const info = MODELS[sp];
     const spPlays = scoped.filter(p => p.sport === sp);
     const s = summarizePlays(spPlays);
     const cls = s.unitsPnl > 0 ? 'pos' : s.unitsPnl < 0 ? 'neg' : '';
+    const recCell = ledgerIncomplete ? '<span class="muted">SUPPRESSED</span>' : `${s.w}–${s.l}${s.push ? '–' + s.push : ''}`;
+    const openCell = ledgerIncomplete ? '—' : `${s.open}`;
+    const uCell = ledgerIncomplete ? '<span class="muted">—</span>' : `${s.unitsPnl >= 0 ? '+' : ''}${s.unitsPnl.toFixed(2)}u`;
+    const rCell = ledgerIncomplete ? '<span class="muted">—</span>' : `${s.roi == null ? '—' : (s.roi >= 0 ? '+' : '') + s.roi.toFixed(1) + '%'}`;
     return `<tr style="cursor:pointer;" onclick="setRecSport('${sp}')" title="Click to filter live picks to ${sp}">
       <td><b class="sp-${sp}">${sp}</b></td>
-      <td><span class="mv-badge">${info.ver}</span></td>
-      <td class="muted">${esc(info.label)}</td>
-      <td class="r">${s.w}–${s.l}${s.push ? '–' + s.push : ''}</td>
-      <td class="r">${s.open}</td>
-      <td class="r ${cls}">${s.unitsPnl >= 0 ? '+' : ''}${s.unitsPnl.toFixed(2)}u</td>
-      <td class="r ${cls}">${s.roi == null ? '—' : (s.roi >= 0 ? '+' : '') + s.roi.toFixed(1) + '%'}</td>
+      <td><span class="mv-badge">${ag === 'combined' ? 'combined_equal_1_3_strict' : info.ver}</span></td>
+      <td class="muted">${esc(ag === 'combined' ? 'Strict 1/3 Antigravity + 1/3 Claude + 1/3 Codex' : info.label)}</td>
+      <td class="r">${recCell}</td>
+      <td class="r">${openCell}</td>
+      <td class="r ${ledgerIncomplete ? '' : cls}">${uCell}</td>
+      <td class="r ${ledgerIncomplete ? '' : cls}">${rCell}</td>
       <td class="r muted">${esc(info.bt)}</td>
     </tr>`;
   }).join('');
@@ -1575,13 +1660,6 @@ function renderRecords() {
     `<button class="f-pill" aria-pressed="${state.recSport === 'ALL'}" onclick="setRecSport('ALL')">All sports</button>` +
     SPORT_ORDER.map(s => `<button class="f-pill" aria-pressed="${state.recSport === s}" onclick="setRecSport('${s}')">${s}</button>`).join('');
 
-  const csvBtn = document.getElementById('btn-live-csv');
-  if (csvBtn) {
-    const ag = state.agentView || 'antigravity';
-    const qAg = ag === 'combined' ? 'all' : ag;
-    csvBtn.href = '/api/paper-tracking.csv?agent=' + encodeURIComponent(qAg);
-    csvBtn.download = 'live_forward_picks_' + qAg + '.csv';
-  }
   const mSel = document.getElementById('rec-model');
   if (mSel) {
     const mvers = [...new Set(scoped.map(p => String(p.model_version || '')).filter(Boolean))].sort();

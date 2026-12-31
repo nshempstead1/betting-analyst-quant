@@ -6684,6 +6684,211 @@ def sync_codex_results(
     return {"events": len(events), "errors": errors}
 
 
+def collect_combined_equal_third_plays(
+    *,
+    prod_data_dir: pathlib.Path = DEFAULT_PROD_DATA_DIR,
+    existing_ids: Optional[set[str]] = None,
+    existing_event_markets: Optional[set[Tuple[str, str, str]]] = None,
+    now_iso: Optional[str] = None,
+    min_net_edge: float = 0.02,
+    combined_board: Optional[Dict[str, Any]] = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    """Independently generate prospective plays for the strict equal-third Combined model.
+
+    Rules:
+      - Requires ALL 3 agents (Antigravity, Claude, Codex) on the exact same line.
+      - Probability is strictly `(p_antigravity + p_claude + p_codex) / 3.0` (`combined_available === True`).
+      - If ANY agent is missing, the market is UNAVAILABLE and emits NO play (never redistributes weights).
+      - Uses canonical Polymarket US API taker fee (`pm_taker_fee`, Theta=0.0695) and strict pregame checks.
+      - Persists under `provider="combined"`, `model_version="combined_equal_1_3_strict"` so Combined
+        performance is tracked and graded independently from aggregated individual-agent totals.
+    """
+    now_str = now_iso or now_utc_iso()
+    now_dt = parse_utc(now_str)
+    ex_ids = set(existing_ids or set())
+    locked_em: set[Tuple[str, str, str]] = set(existing_event_markets or set())
+    mv = "combined_equal_1_3_strict"
+
+    board = combined_board
+    if board is None:
+        try:
+            from betting_analyst.agent_views import build_agent_comparison_payload
+            board = build_agent_comparison_payload(data_root=prod_data_dir, agent_view="combined")
+        except Exception as exc:
+            return [], [], {"status": f"board_unavailable:{exc}", "combined_3of3_markets": 0, "combined_plays": 0}
+
+    games = list((board or {}).get("games") or [])
+    plays: List[Dict[str, Any]] = []
+    forecasts: List[Dict[str, Any]] = []
+    avail_mkts = 0
+    unavail_mkts = 0
+
+    for g in games:
+        if not isinstance(g, dict):
+            continue
+        sport = str(g.get("sport") or "").strip().upper()
+        ev_slug = str(g.get("slug") or g.get("event_slug") or g.get("id") or "").strip()
+        start_iso = str(g.get("start") or g.get("scheduled_start_utc") or "").strip()
+        start_dt = parse_utc(start_iso)
+        if not sport or not ev_slug or start_dt is None or (now_dt is not None and now_dt >= start_dt):
+            continue
+        quote_iso = str(g.get("quote_utc") or g.get("checked") or "").strip()
+        q_dt = parse_utc(quote_iso)
+        if q_dt is None or q_dt >= start_dt:
+            continue
+        pred_iso = str(g.get("prediction_utc") or g.get("model_updated") or quote_iso).strip()
+        away_t = str(g.get("away") or "").strip()
+        home_t = str(g.get("home") or "").strip()
+        matchup = f"{away_t} @ {home_t}".strip(" @") or ev_slug
+        vers = dict(g.get("versions") or {})
+
+        for m in (g.get("markets") or []):
+            if not isinstance(m, dict):
+                continue
+            probs = m.get("probabilities") or {}
+            p_ag = _float_or_none(probs.get("antigravity"))
+            p_cl = _float_or_none(probs.get("claude"))
+            p_cx = _float_or_none(probs.get("codex"))
+            # Strictly enforce all 3 agents present (NEVER redistribute weights!)
+            if (
+                m.get("combined_available") is not True
+                or p_ag is None or p_cl is None or p_cx is None
+                or not (0.0 < p_ag < 1.0 and 0.0 < p_cl < 1.0 and 0.0 < p_cx < 1.0)
+            ):
+                unavail_mkts += 1
+                continue
+
+            avail_mkts += 1
+            p_yes = round((p_ag + p_cl + p_cx) / 3.0, 6)
+            p_no = round(1.0 - p_yes, 6)
+            mtype = _normalize_market_type(m.get("market_type") or m.get("market") or "")
+            if mtype not in ("ML", "SPREAD", "TOTAL"):
+                continue
+            mslug = str(m.get("slug") or m.get("market_slug") or f"{ev_slug}-{mtype.lower()}").strip()
+            line_v = _float_or_none(m.get("line"))
+            m_quote_iso = str(m.get("quote_utc") or quote_iso).strip()
+            mq_dt = parse_utc(m_quote_iso)
+            if mq_dt is None or mq_dt >= start_dt:
+                continue
+
+            forecasts.append({
+                "provider": "combined",
+                "model_version": mv,
+                "sport": sport,
+                "event_id": ev_slug,
+                "event_slug": ev_slug,
+                "market": mtype,
+                "market_slug": mslug,
+                "line": line_v,
+                "probability_yes": p_yes,
+                "probability_no": p_no,
+                "component_probabilities": {
+                    "antigravity": round(p_ag, 6),
+                    "claude": round(p_cl, 6),
+                    "codex": round(p_cx, 6),
+                },
+                "component_weights": {"antigravity": 1.0 / 3.0, "claude": 1.0 / 3.0, "codex": 1.0 / 3.0},
+                "prediction_utc": pred_iso,
+                "quote_utc": m_quote_iso,
+                "scheduled_start_utc": start_iso,
+            })
+
+            ask_yes = _float_or_none(m.get("ask"))
+            bid_yes = _float_or_none(m.get("bid"))
+            ask_no = round(1.0 - bid_yes, 4) if (bid_yes is not None and 0.0 < bid_yes < 1.0) else None
+            bid_no = round(1.0 - ask_yes, 4) if (ask_yes is not None and 0.0 < ask_yes < 1.0) else None
+
+            best_cand: Optional[Dict[str, Any]] = None
+            for side, prob_s, ask_s, bid_s in (
+                ("YES", p_yes, ask_yes, bid_yes),
+                ("NO", p_no, ask_no, bid_no),
+            ):
+                if ask_s is None or not (0.05 <= ask_s <= 0.95):
+                    continue
+                fee_s = pm_taker_fee(ask_s)
+                edge_s = round(prob_s - ask_s - fee_s, 6)
+                if edge_s < min_net_edge or edge_s > 0.30:
+                    continue
+                if mtype == "ML":
+                    sel = f"{away_t} ML (YES)" if side == "YES" else f"{home_t} ML (NO)"
+                elif mtype == "TOTAL" and line_v is not None:
+                    sel = f"Over {line_v:g} (YES)" if side == "YES" else f"Under {line_v:g} (NO)"
+                elif line_v is not None:
+                    sel = f"{away_t} {line_v:+.1f} (YES)" if side == "YES" else f"{home_t} {-line_v:+.1f} (NO)"
+                else:
+                    sel = f"{side}"
+                cand = {
+                    "provider": "combined",
+                    "model_version": mv,
+                    "model_family": "combined_equal_1_3_strict",
+                    "qualification_tier": "COMBINED_EQUAL_THIRD_PROSPECTIVE",
+                    "sport": sport,
+                    "event_id": ev_slug,
+                    "event_slug": ev_slug,
+                    "game_id": ev_slug,
+                    "game_date": start_iso[:10],
+                    "home_team": home_t,
+                    "away_team": away_t,
+                    "matchup": matchup,
+                    "market": mtype,
+                    "market_slug": mslug,
+                    "side": side,
+                    "selection": sel,
+                    "line": line_v,
+                    "source": "polymarket_us_public",
+                    "quote_source": "combined_equal_1_3_strict",
+                    "displayed_price": round(ask_s, 4),
+                    "price_type": "bestAsk" if side == "YES" else "1-bestBid",
+                    "best_ask": round(ask_s, 4),
+                    "best_bid": round(bid_s, 4) if bid_s is not None else None,
+                    "fee": fee_s,
+                    "probability": prob_s,
+                    "edge": edge_s,
+                    "recommended_units": 1.0,
+                    "component_probabilities": {
+                        "antigravity": round(p_ag if side == "YES" else 1.0 - p_ag, 6),
+                        "claude": round(p_cl if side == "YES" else 1.0 - p_cl, 6),
+                        "codex": round(p_cx if side == "YES" else 1.0 - p_cx, 6),
+                    },
+                    "component_weights": {"antigravity": 1.0 / 3.0, "claude": 1.0 / 3.0, "codex": 1.0 / 3.0},
+                    "component_model_versions": {
+                        "antigravity": vers.get("antigravity"),
+                        "claude": vers.get("claude"),
+                        "codex": vers.get("codex"),
+                    },
+                    "quote_utc": m_quote_iso,
+                    "prediction_utc": pred_iso,
+                    "issue_utc": now_str,
+                    "scheduled_start_utc": start_iso,
+                }
+                if best_cand is None or edge_s > float(best_cand["edge"]):
+                    best_cand = cand
+
+            if best_cand is None:
+                continue
+            cand_iid = compute_stable_issuance_id(
+                provider="combined",
+                model_version=mv,
+                sport=sport,
+                event_key=ev_slug,
+                market_slug=mslug,
+                side=str(best_cand["side"]),
+                line=line_v,
+            )
+            if (mv, ev_slug, mtype) in locked_em and cand_iid not in ex_ids:
+                continue
+            locked_em.add((mv, ev_slug, mtype))
+            plays.append(best_cand)
+
+    return plays, forecasts, {
+        "status": "ok",
+        "combined_3of3_markets": avail_mkts,
+        "combined_unavailable_markets": unavail_mkts,
+        "combined_plays": len(plays),
+        "combined_forecasts": len(forecasts),
+    }
+
+
 def run_paper_tracking_tick(
     *,
     paper_dir: pathlib.Path = DEFAULT_PAPER_DIR,
@@ -6738,6 +6943,7 @@ def run_paper_tracking_tick(
     if winning_models_only:
         codex_plays, codex_fc, codex_meta = [], [], {"status": "retired_winning_models_only"}
         claude_plays, claude_fc, claude_meta = [], [], {"status": "retired_winning_models_only"}
+        combined_plays, combined_fc, combined_meta = [], [], {"status": "retired_winning_models_only"}
     else:
         codex_plays, codex_fc, codex_meta = collect_codex_paper_records(
             codex_paper_dir,
@@ -6751,6 +6957,12 @@ def run_paper_tracking_tick(
             refresh_live_books=refresh_live_books,
             now_iso=now_utc_iso(),
         )
+        combined_plays, combined_fc, combined_meta = collect_combined_equal_third_plays(
+            prod_data_dir=prod_data_dir,
+            existing_ids=existing_ids,
+            existing_event_markets=existing_event_markets,
+            now_iso=now_utc_iso(),
+        )
     ag_plays, ag_fc, ag_meta = collect_antigravity_live_records(
         prod_data_dir=prod_data_dir,
         antigravity_v4_dir=antigravity_v4_dir,
@@ -6762,8 +6974,8 @@ def run_paper_tracking_tick(
         winning_models_only=winning_models_only,
     )
 
-    all_plays = codex_plays + claude_plays + ag_plays
-    all_forecasts = codex_fc + claude_fc + ag_fc
+    all_plays = codex_plays + claude_plays + ag_plays + combined_plays
+    all_forecasts = codex_fc + claude_fc + ag_fc + combined_fc
 
     # Persist durably BEFORE display using ACTUAL persistence timestamp!
     write_stats = record_durable_issues(
@@ -6870,6 +7082,7 @@ def run_paper_tracking_tick(
             "codex": codex_meta,
             "claude": claude_meta,
             "antigravity": ag_meta,
+            "combined": combined_meta,
         },
         "forecasts_in_scan": len(all_forecasts),
         "issued_plays_in_scan": len(all_plays),

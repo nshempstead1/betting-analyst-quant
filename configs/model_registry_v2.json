@@ -696,6 +696,18 @@
       "model_role": "HISTORICAL_BACKTEST_ONLY",
       "qualified_for_production": false,
       "validation_status": "HISTORICAL_RESEARCH_ARTIFACT"
+    },
+    {
+      "model_id": "combined:ALL:combined_equal_1_3_strict",
+      "agent": "combined",
+      "sport": "ALL",
+      "model_version": "combined_equal_1_3_strict",
+      "lifecycle_status": "COMBINED_EQUAL_THIRD_PROSPECTIVE",
+      "model_role": "COMBINED_EQUAL_THIRD",
+      "qualified_for_production": true,
+      "validation_status": "STRICT_1_3_EQUAL_WEIGHT_PROSPECTIVE",
+      "markets": ["ML", "SPREAD", "TOTAL"],
+      "notes": "Strict arithmetic average (1/3 Antigravity + 1/3 Claude + 1/3 Codex) on exact matched lines; UNAVAILABLE whenever any agent is missing. Independently persisted and graded separately from individual-agent aggregates."
     }
   ]
 }

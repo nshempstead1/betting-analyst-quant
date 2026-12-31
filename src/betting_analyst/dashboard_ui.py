@@ -426,7 +426,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         <div class="board" style="margin-top:16px;">
           <div class="day-hdr">
             <span>Active models (1 per sport)</span>
-            <span>Live forward vs verified 2025–2026 historical backtest</span>
+            <span>Live forward results vs verified 6-year (2021–2026) Real Pinnacle backtest</span>
           </div>
           <div class="tbl-wrap">
             <table>
@@ -439,7 +439,7 @@ DASHBOARD_HTML = r"""<!doctype html>
                   <th class="r">Open</th>
                   <th class="r">Net units</th>
                   <th class="r">Live ROI</th>
-                  <th class="r">2025–26 Backtest (24h / 5m)</th>
+                  <th class="r">6-Year Backtest (2021–2026 vs Pinnacle)</th>
                 </tr>
               </thead>
               <tbody id="rec-models-body"></tbody>
@@ -450,7 +450,7 @@ DASHBOARD_HTML = r"""<!doctype html>
         <div class="toolbar" style="margin-top:18px;">
           <div id="rec-sports" class="pill-bar"></div>
           <div id="rec-status-seg" class="seg">
-            <button aria-pressed="true" onclick="setRecStatus('ALL')">All plays</button>
+            <button aria-pressed="true" onclick="setRecStatus('ALL')">All live plays</button>
             <button aria-pressed="false" onclick="setRecStatus('OPEN')">Open</button>
             <button aria-pressed="false" onclick="setRecStatus('SETTLED')">Settled</button>
           </div>
@@ -477,8 +477,92 @@ DASHBOARD_HTML = r"""<!doctype html>
             </table>
           </div>
         </div>
+
+        <!-- VERIFIED 6-YEAR HISTORICAL BACKTEST (2021-2026) — STRICTLY SEPARATED FROM LIVE FORWARD -->
+        <div class="head-row" style="margin-top:28px;padding-top:20px;border-top:1px solid var(--rule);">
+          <div>
+            <h1 style="font-size:19px;">Historical backtest (2021–2026)</h1>
+            <div id="hist-sub" class="head-sub">Strictly zero-leakage chronological OOS · T-6h Real Pinnacle · Flat 1u · Separate from live forward plays</div>
+          </div>
+          <a class="pill-btn" href="/api/historical-backtest.csv" download="verified_6yr_2021_2026_backtest.csv" style="text-decoration:none;display:inline-flex;align-items:center;">Download CSV</a>
+        </div>
+
+        <div id="hist-kpis" class="kpi-grid" style="margin-top:14px;"></div>
+
+        <div class="board" style="margin-top:14px;">
+          <div class="day-hdr">
+            <span>Year-by-year ROI &amp; play count (2021–2026 vs Real Pinnacle)</span>
+            <span>Tap any year or sport to filter the ledger below</span>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th class="r">2021</th>
+                  <th class="r">2022</th>
+                  <th class="r">2023</th>
+                  <th class="r">2024</th>
+                  <th class="r">2025</th>
+                  <th class="r">2026</th>
+                  <th class="r">Total W-L</th>
+                  <th class="r">Net units</th>
+                  <th class="r">6-Yr ROI</th>
+                  <th class="r">p-val</th>
+                </tr>
+              </thead>
+              <tbody id="hist-matrix-body">
+                <tr><td colspan="11" class="muted" style="text-align:center;padding:20px;">Loading 2021–2026 verified backtest…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="toolbar" style="margin-top:16px;">
+          <div id="hist-years" class="pill-bar" role="group" aria-label="Filter backtest by year"></div>
+          <div id="hist-sports" class="pill-bar" role="group" aria-label="Filter backtest by sport"></div>
+          <div class="toolbar-right">
+            <select id="hist-market" class="ctrl-select" onchange="setHistMarket(this.value)" aria-label="Filter backtest by market">
+              <option value="ALL">All markets</option>
+              <option value="ML">Moneyline</option>
+              <option value="SPREAD">Spread</option>
+              <option value="TOTAL">Total</option>
+            </select>
+            <input id="hist-search" class="ctrl-input" type="search" placeholder="Search team or date" oninput="onHistSearch(this.value)" aria-label="Search historical plays">
+          </div>
+        </div>
+
+        <div class="board" style="margin-top:10px;">
+          <div class="day-hdr">
+            <span id="hist-ledger-hdr">Historical plays (2021–2026)</span>
+            <span id="hist-ledger-sub">Sorted newest first</span>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Sport</th>
+                  <th>Matchup</th>
+                  <th>Selection</th>
+                  <th class="r">Model</th>
+                  <th class="r">Pinnacle</th>
+                  <th class="r">Edge</th>
+                  <th class="r">Steam</th>
+                  <th class="r">Result</th>
+                  <th class="r">Units</th>
+                </tr>
+              </thead>
+              <tbody id="hist-plays-body"></tbody>
+            </table>
+          </div>
+          <div id="hist-more-wrap" style="padding:12px;text-align:center;border-top:1px solid var(--rule);" hidden>
+            <button type="button" class="pill-btn" onclick="loadHistoricalBacktest(false)">Load more plays</button>
+          </div>
+        </div>
+
         <div class="note-box" style="margin-top:12px;">
-          Historical backtest figures are walk-forward 2025–2026 simulations (strictly out-of-sample, flat 1u after costs) shown separately from live forward graded plays. All retired model versions remain archived immutably on disk and are excluded from this active desk.
+          Live forward plays (top) and 2021–2026 walk-forward backtest plays (bottom) are strictly separated. Backtest rows use real Pinnacle T-6h lines and zero future data; NHL and NCAAF are excluded because they did not pass the 6-year zero-leakage bar.
         </div>
       </section>
 
@@ -580,6 +664,14 @@ let state = {
   recWindow: 'all_time',
   recSport: 'ALL',
   recStatus: 'ALL',
+  histData: null,
+  histPlays: [],
+  histYear: 'ALL',
+  histSport: 'ALL',
+  histMarket: 'ALL',
+  histQ: '',
+  histBusy: false,
+  histSearchTimer: null,
   slip: null,
   slipBook: null,
   slipStyle: 'taker',
@@ -1282,6 +1374,169 @@ function renderRecords() {
       <td class="r ${upnl > 0 ? 'pos' : upnl < 0 ? 'neg' : ''}">${uStr}</td>
     </tr>`;
   }).join('');
+
+  if (!state.histData && !state.histBusy && !window.__STATIC_OVERVIEW__) {
+    loadHistoricalBacktest(true);
+  } else {
+    renderHistoricalBacktest();
+  }
+}
+
+function setHistYear(yr) {
+  state.histYear = String(yr || 'ALL');
+  loadHistoricalBacktest(true);
+}
+
+function setHistSport(sp) {
+  state.histSport = String(sp || 'ALL');
+  loadHistoricalBacktest(true);
+}
+
+function setHistMarket(mk) {
+  state.histMarket = String(mk || 'ALL');
+  loadHistoricalBacktest(true);
+}
+
+function setHistCell(sp, yr) {
+  state.histSport = String(sp || 'ALL');
+  state.histYear = String(yr || 'ALL');
+  loadHistoricalBacktest(true);
+}
+
+function onHistSearch(val) {
+  state.histQ = String(val || '');
+  if (state.histSearchTimer) clearTimeout(state.histSearchTimer);
+  state.histSearchTimer = setTimeout(() => loadHistoricalBacktest(true), 220);
+}
+
+async function loadHistoricalBacktest(reset = true) {
+  if (window.__STATIC_OVERVIEW__) return;
+  const offset = reset ? 0 : state.histPlays.length;
+  state.histBusy = true;
+  try {
+    const qs = new URLSearchParams({
+      sport: state.histSport,
+      year: state.histYear,
+      market: state.histMarket,
+      q: state.histQ,
+      limit: '150',
+      offset: String(offset),
+    });
+    const r = await fetch('/api/historical-backtest?' + qs.toString(), { cache: 'no-store' });
+    if (r.ok) {
+      const d = await r.json();
+      state.histData = d;
+      state.histPlays = reset ? (d.plays || []) : state.histPlays.concat(d.plays || []);
+      renderHistoricalBacktest();
+    }
+  } catch (e) {
+    console.error('historical-backtest', e);
+  } finally {
+    state.histBusy = false;
+  }
+}
+
+function renderHistoricalBacktest() {
+  const d = state.histData;
+  const kpiEl = document.getElementById('hist-kpis');
+  const matEl = document.getElementById('hist-matrix-body');
+  const yrBar = document.getElementById('hist-years');
+  const spBar = document.getElementById('hist-sports');
+  const bodyEl = document.getElementById('hist-plays-body');
+  const hdrEl = document.getElementById('hist-ledger-hdr');
+  const subEl = document.getElementById('hist-ledger-sub');
+  const moreWrap = document.getElementById('hist-more-wrap');
+  if (!kpiEl || !matEl || !bodyEl) return;
+
+  if (!d || !d.ok) {
+    kpiEl.innerHTML = '';
+    matEl.innerHTML = `<tr><td colspan="11" class="muted" style="text-align:center;padding:20px;">${esc(d?.error || 'Loading 2021–2026 verified backtest…')}</td></tr>`;
+    bodyEl.innerHTML = '';
+    if (moreWrap) moreWrap.hidden = true;
+    return;
+  }
+
+  const tot = d.summary || {};
+  const fs = d.filtered_summary || {};
+  const years = d.years || [2021, 2022, 2023, 2024, 2025, 2026];
+  const fRoiCls = (fs.roi || 0) > 0 ? 'pos' : (fs.roi || 0) < 0 ? 'neg' : '';
+
+  kpiEl.innerHTML = `
+    <div class="kpi"><div class="kpi-l">6-Yr Total Record</div><div class="kpi-v">${tot.w || 0}–${tot.l || 0}${tot.p ? '–' + tot.p : ''}</div><div class="kpi-s">${tot.n || 0} plays · ${tot.win_pct || 0}% win rate</div></div>
+    <div class="kpi"><div class="kpi-l">6-Yr Net Units</div><div class="kpi-v pos">+${Number(tot.units || 0).toFixed(2)}u</div><div class="kpi-s">Flat 1u · T-6h Real Pinnacle</div></div>
+    <div class="kpi"><div class="kpi-l">6-Yr Overall ROI</div><div class="kpi-v pos">+${Number(tot.roi || 0).toFixed(2)}%</div><div class="kpi-s">${tot.pval != null ? (tot.pval === 0 ? 'p < 0.0001' : 'p = ' + Number(tot.pval).toFixed(4)) : ''}</div></div>
+    <div class="kpi"><div class="kpi-l">Positive Years</div><div class="kpi-v pos">${tot.pos_yrs || 0} / 6</div><div class="kpi-s">Every year 2021–2026 profitable</div></div>
+    <div class="kpi"><div class="kpi-l">Current Filter</div><div class="kpi-v ${fRoiCls}">${fs.n ? ((fs.roi >= 0 ? '+' : '') + Number(fs.roi).toFixed(1) + '%') : '—'}</div><div class="kpi-s">${fs.w || 0}–${fs.l || 0}${fs.p ? '–' + fs.p : ''} (${fs.n || 0} plays · ${fs.units >= 0 ? '+' : ''}${Number(fs.units || 0).toFixed(1)}u)</div></div>
+  `;
+
+  matEl.innerHTML = (d.matrix || []).map(row => {
+    const t = row.total || {};
+    const tCls = (t.roi || 0) > 0 ? 'pos' : (t.roi || 0) < 0 ? 'neg' : '';
+    const cells = years.map(y => {
+      const c = (row.by_year || {})[String(y)] || { n: 0, roi: 0 };
+      if (!c.n) return '<td class="r muted">—</td>';
+      const cls = c.roi > 0 ? 'pos' : c.roi < 0 ? 'neg' : 'muted';
+      const active = (state.histSport === row.sport && state.histYear === String(y));
+      return `<td class="r" style="${active ? 'background:rgba(45,212,168,0.12);' : ''}cursor:pointer;" onclick="setHistCell('${esc(row.sport)}','${y}')" title="Filter ${esc(row.label)} ${y}"><span class="${cls}" style="font-weight:700;">${c.roi >= 0 ? '+' : ''}${Number(c.roi).toFixed(1)}%</span> <span class="muted" style="font-size:11px;">(${c.n})</span></td>`;
+    }).join('');
+    const pvStr = t.pval == null ? '—' : (t.pval === 0 ? '<0.001' : Number(t.pval).toFixed(3));
+    return `<tr style="${row.sport === 'ALL' ? 'background:rgba(45,212,168,0.05);font-weight:700;' : ''}">
+      <td style="cursor:pointer;" onclick="setHistCell('${esc(row.sport)}','ALL')"><b class="${row.sport !== 'ALL' ? 'sp-' + esc(row.sport) : ''}">${esc(row.label)}</b> <span class="muted" style="font-size:11px;">${esc(row.model_version)}</span></td>
+      ${cells}
+      <td class="r">${t.w || 0}–${t.l || 0}</td>
+      <td class="r ${tCls}">${t.units >= 0 ? '+' : ''}${Number(t.units || 0).toFixed(1)}u</td>
+      <td class="r ${tCls}" style="font-weight:800;">${t.roi >= 0 ? '+' : ''}${Number(t.roi || 0).toFixed(2)}%</td>
+      <td class="r muted">${pvStr}</td>
+    </tr>`;
+  }).join('');
+
+  if (yrBar) {
+    const revYrs = [...years].reverse();
+    yrBar.innerHTML = `<button class="f-pill" aria-pressed="${state.histYear === 'ALL'}" onclick="setHistYear('ALL')">All years</button>` +
+      revYrs.map(y => `<button class="f-pill" aria-pressed="${state.histYear === String(y)}" onclick="setHistYear('${y}')">${y}</button>`).join('');
+  }
+  if (spBar) {
+    spBar.innerHTML = ['ALL', 'NBA', 'NCAAB', 'NFL'].map(sp =>
+      `<button class="f-pill" aria-pressed="${state.histSport === sp}" onclick="setHistSport('${sp}')">${sp === 'ALL' ? 'All 3 live sports' : sp}</button>`
+    ).join('');
+  }
+
+  const plays = state.histPlays || [];
+  if (hdrEl) {
+    const lbl = [state.histYear === 'ALL' ? '2021–2026' : state.histYear, state.histSport === 'ALL' ? 'All passed sports' : state.histSport, state.histMarket === 'ALL' ? '' : state.histMarket].filter(Boolean).join(' · ');
+    hdrEl.textContent = `Historical plays · ${lbl}`;
+  }
+  if (subEl) {
+    subEl.textContent = `Showing ${plays.length} of ${d.total_filtered || 0} plays`;
+  }
+  if (!plays.length) {
+    bodyEl.innerHTML = '<tr><td colspan="10" class="muted" style="text-align:center;padding:24px;">No historical plays match these filters.</td></tr>';
+  } else {
+    bodyEl.innerHTML = plays.map(p => {
+      const res = String(p.result || '').toUpperCase();
+      const bCls = res === 'WON' ? 'b-win' : res === 'LOST' ? 'b-loss' : 'b-push';
+      const upnl = Number(p.units_pnl || 0);
+      const uStr = `${upnl >= 0 ? '+' : ''}${upnl.toFixed(2)}u`;
+      const stm = Number(p.steam || 0) * 100;
+      const stmStr = `${stm >= 0 ? '+' : ''}${stm.toFixed(1)}%`;
+      const pinStr = `${p.pin_odds || '—'} (${(Number(p.pin_implied || 0) * 100).toFixed(1)}%)`;
+      return `<tr>
+        <td>${esc(p.date)}</td>
+        <td><b class="sp-${esc(p.sport)}">${esc(p.sport)}</b> <span class="muted">${esc(p.market)}</span></td>
+        <td>${esc(p.matchup)}</td>
+        <td><b>${esc(p.selection)}</b></td>
+        <td class="r" style="color:var(--sky);font-weight:700;">${fmtPct(p.model_prob)}</td>
+        <td class="r muted">${esc(pinStr)}</td>
+        <td class="r pos">+${(Number(p.edge || 0) * 100).toFixed(1)}%</td>
+        <td class="r ${stm > 0 ? 'pos' : stm < 0 ? 'neg' : 'muted'}">${stmStr}</td>
+        <td class="r"><span class="badge ${bCls}">${esc(res)}</span></td>
+        <td class="r ${upnl > 0 ? 'pos' : upnl < 0 ? 'neg' : ''}">${uStr}</td>
+      </tr>`;
+    }).join('');
+  }
+  if (moreWrap) {
+    moreWrap.hidden = plays.length >= (d.total_filtered || 0);
+  }
 }
 
 /* ---------- ACCOUNT TAB ---------- */

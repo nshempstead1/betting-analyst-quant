@@ -1905,7 +1905,86 @@ PWA_MANIFEST_JSON = json.dumps(
     }
 )
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v32';
+_HIST_6YR_CACHE: dict[str, Any] = {"mtime": 0.0, "path": "", "data": None}
+
+
+def load_historical_backtest_view(
+    cache_dir: Path,
+    *,
+    sport: str = "ALL",
+    year: str = "ALL",
+    market: str = "ALL",
+    q: str = "",
+    limit: int = 150,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Read-only filter & slice view over cached verified 2021-2026 historical backtest plays."""
+    path = cache_dir / "historical_6yr_backtest.json"
+    if not path.exists():
+        return {"ok": False, "error": "Historical 6-year backtest cache not found.", "years": [], "matrix": [], "plays": [], "filtered_summary": {"n": 0, "w": 0, "l": 0, "p": 0, "units": 0.0, "roi": 0.0, "win_pct": 0.0}, "total_filtered": 0}
+    st = path.stat()
+    if _HIST_6YR_CACHE.get("data") is None or _HIST_6YR_CACHE.get("mtime") != st.st_mtime or _HIST_6YR_CACHE.get("path") != str(path):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        _HIST_6YR_CACHE.update({"mtime": st.st_mtime, "path": str(path), "data": raw})
+    data = _HIST_6YR_CACHE["data"]
+
+    sp_f = str(sport or "ALL").strip().upper()
+    yr_f = str(year or "ALL").strip().upper()
+    mk_f = str(market or "ALL").strip().upper()
+    q_f = str(q or "").strip().lower()
+    lim = max(1, min(500, int(limit or 150)))
+    off = max(0, int(offset or 0))
+
+    plays_all = data.get("plays") or []
+    filtered: list[dict[str, Any]] = []
+    w_n = l_n = p_n = 0
+    units_sum = 0.0
+    for r in plays_all:
+        if sp_f != "ALL" and str(r.get("sport") or "").upper() != sp_f:
+            continue
+        if yr_f != "ALL" and str(r.get("year") or "") != yr_f:
+            continue
+        if mk_f != "ALL" and str(r.get("market") or "").upper() != mk_f:
+            continue
+        if q_f and q_f not in f"{r.get('matchup', '')} {r.get('selection', '')} {r.get('date', '')}".lower():
+            continue
+        filtered.append(r)
+        res = str(r.get("result") or "").upper()
+        if res == "WON":
+            w_n += 1
+        elif res == "LOST":
+            l_n += 1
+        elif res == "PUSH":
+            p_n += 1
+        units_sum += float(r.get("units_pnl") or 0.0)
+
+    n_f = len(filtered)
+    roi_f = round((units_sum / n_f) * 100.0, 2) if n_f > 0 else 0.0
+    wp_f = round((100.0 * w_n / (w_n + l_n)), 1) if (w_n + l_n) > 0 else 0.0
+    return {
+        "ok": True,
+        "generated_utc": data.get("generated_utc"),
+        "benchmark": data.get("benchmark"),
+        "years": data.get("years") or [2021, 2022, 2023, 2024, 2025, 2026],
+        "summary": data.get("summary") or {},
+        "matrix": data.get("matrix") or [],
+        "filtered_summary": {
+            "n": n_f,
+            "w": w_n,
+            "l": l_n,
+            "p": p_n,
+            "units": round(units_sum, 2),
+            "roi": roi_f,
+            "win_pct": wp_f,
+        },
+        "total_filtered": n_f,
+        "offset": off,
+        "limit": lim,
+        "plays": filtered[off : off + lim],
+    }
+
+
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v33';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2248,6 +2327,37 @@ def make_handler(
                             except Exception:
                                 pass
                     self._send_json(200, payload)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/historical-backtest":
+                try:
+                    qs = parse_qs(parsed.query)
+                    cache_dir = Path(__file__).resolve().parents[2] / "data" / "cache"
+                    res = load_historical_backtest_view(
+                        cache_dir,
+                        sport=(qs.get("sport") or ["ALL"])[0],
+                        year=(qs.get("year") or ["ALL"])[0],
+                        market=(qs.get("market") or ["ALL"])[0],
+                        q=(qs.get("q") or [""])[0],
+                        limit=int((qs.get("limit") or ["150"])[0] or 150),
+                        offset=int((qs.get("offset") or ["0"])[0] or 0),
+                    )
+                    self._send_json(200, res)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+            elif parsed.path == "/api/historical-backtest.csv":
+                try:
+                    csv_path = Path(__file__).resolve().parents[2] / "data" / "cache" / "historical_6yr_backtest.csv"
+                    if not csv_path.exists():
+                        self._send_json(404, {"ok": False, "error": "Historical CSV not found."})
+                        return
+                    raw = csv_path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/csv; charset=utf-8")
+                    self.send_header("Content-Disposition", 'attachment; filename="verified_6yr_2021_2026_backtest.csv"')
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/market/search":

@@ -37,7 +37,7 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v32", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v33", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
@@ -625,6 +625,39 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertEqual(plays[0]["market"], "SPREAD")
             self.assertEqual(plays[0]["side"], "YES")
             self.assertGreater(plays[0]["edge"], 0.03)
+
+    def test_historical_6yr_backtest_view_filtering_and_summary(self) -> None:
+        from betting_analyst.dashboard import load_historical_backtest_view
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = pathlib.Path(tmp)
+            sample = {
+                "generated_utc": "2026-12-31T15:28:00Z",
+                "benchmark": "Real Pinnacle T-6h",
+                "years": [2021, 2022, 2023, 2024, 2025, 2026],
+                "summary": {"n": 3, "w": 2, "l": 1, "p": 0, "units": 0.91, "roi": 30.33, "win_pct": 66.7, "pval": 0.01, "pos_yrs": 2},
+                "matrix": [],
+                "plays": [
+                    {"year": 2026, "date": "2026-12-20", "sport": "NFL", "model_version": "nfl_6yr", "market": "SPREAD", "matchup": "BAL @ CIN", "selection": "BAL +10.5", "model_prob": 0.56, "pin_implied": 0.51, "pin_odds": "-104", "edge": 0.05, "steam": 0.01, "result": "WON", "units_pnl": 0.96},
+                    {"year": 2026, "date": "2026-12-18", "sport": "NBA", "model_version": "nba_6yr", "market": "ML", "matchup": "BOS @ CHI", "selection": "CHI ML", "model_prob": 0.45, "pin_implied": 0.40, "pin_odds": "+150", "edge": 0.05, "steam": 0.02, "result": "LOST", "units_pnl": -1.0},
+                    {"year": 2024, "date": "2024-03-10", "sport": "NCAAB", "model_version": "ncaab_6yr", "market": "SPREAD", "matchup": "Duke @ UNC", "selection": "Duke -3.5", "model_prob": 0.58, "pin_implied": 0.51, "pin_odds": "-105", "edge": 0.07, "steam": 0.01, "result": "WON", "units_pnl": 0.95},
+                ],
+            }
+            (cdir / "historical_6yr_backtest.json").write_text(json.dumps(sample), encoding="utf-8")
+
+            all_v = load_historical_backtest_view(cdir)
+            self.assertTrue(all_v["ok"])
+            self.assertEqual(all_v["total_filtered"], 3)
+            self.assertEqual(all_v["filtered_summary"]["w"], 2)
+            self.assertEqual(all_v["filtered_summary"]["l"], 1)
+
+            y26 = load_historical_backtest_view(cdir, year="2026", sport="NFL")
+            self.assertEqual(y26["total_filtered"], 1)
+            self.assertEqual(y26["plays"][0]["selection"], "BAL +10.5")
+
+            q_v = load_historical_backtest_view(cdir, q="duke")
+            self.assertEqual(q_v["total_filtered"], 1)
+            self.assertEqual(q_v["plays"][0]["year"], 2024)
 
 
 if __name__ == "__main__":

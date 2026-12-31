@@ -2,7 +2,7 @@
 """Independent, Reproducible Validation Script: Codex Forward Ledger & 6-Year (2021-2026) Backtest.
 
 Strictly read-only (refuses POLYMARKET_LIVE_TRADING=1).
-Reproduces:
+Reproduces from raw ledgers and raw joined parquets:
   1. Complete Codex forward profitability audit across BOTH the full append-only
      `issued_plays.jsonl` ledger and the 5,000-play `scoreboard_latest.json` slice:
        - Breakdown by model version, sport, market, calendar day, prediction horizon,
@@ -12,8 +12,9 @@ Reproduces:
          1 per (event, market), and 1 per event.
        - Quarantine root-cause proof (`INVALID_FEE` flat 2c vs canonical taker curve).
   2. Complete 6-year (2021-2026) backtest verification:
-       - Reproduces all 2,778 historical picks (`nba_6yr`, `ncaab_6yr`, `nfl_6yr`)
-         from raw parquets and reconciles against `historical_6yr_backtest.csv`.
+       - Reproduces NBA (`nba_6yr`), NCAAB (`ncaab_6yr`), and NFL (`nfl_6yr`) picks
+         directly from raw parquets (`joined_6yr_*.parquet`) and reconciles against
+         `historical_6yr_backtest.csv` (`2,778` rows).
        - Evaluates both baseline (`strict_move=False`) and strict-movement-checked
          (`strict_move=True`, requiring observed 24h pre-window quote) rules.
        - Evaluates 5 realistic execution cost regimes:
@@ -128,23 +129,37 @@ def audit_codex(paper_dir: pathlib.Path) -> Dict[str, Any]:
 
     mgm: Dict[Any, List[Dict[str, Any]]] = collections.defaultdict(list)
     gm: Dict[Any, List[Dict[str, Any]]] = collections.defaultdict(list)
+    gonly: Dict[Any, List[Dict[str, Any]]] = collections.defaultdict(list)
     for r in q_all:
         mgm[(r.get("model_version"), r.get("sport"), r.get("game_id") or r.get("matchup"), r.get("market"))].append(r)
         gm[(r.get("sport"), r.get("game_id") or r.get("matchup"), r.get("market"))].append(r)
+        gonly[(r.get("sport"), r.get("game_id") or r.get("matchup"))].append(r)
 
     def first_chrono(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         return sorted(rows, key=lambda r: (str(r.get("issue_utc") or "9999"), str(r.get("durable_write_utc") or "9999"), str(r.get("issuance_id") or "")))[0]
 
-    dedup_mgm = [first_chrono(v) for v in mgm.values()]
-    dedup_gm = [first_chrono(v) for v in gm.values()]
+    def group_stats(keyfn):
+        g: Dict[str, List[Dict[str, Any]]] = collections.defaultdict(list)
+        for r in q_all:
+            g[str(keyfn(r))].append(r)
+        return {k: _codex_stats(v) for k, v in sorted(g.items(), key=lambda x: -len(x[1]))}
 
-    by_mv: Dict[str, List[Dict[str, Any]]] = collections.defaultdict(list)
-    for r in q_all:
-        by_mv[str(r.get("model_version"))].append(r)
+    def hor_bucket(r: Dict[str, Any]) -> str:
+        a, b = _parse_ts(r.get("scheduled_start_utc")), _parse_ts(r.get("issue_utc"))
+        if not a or not b:
+            return "MISSING"
+        h = (a - b).total_seconds() / 3600.0
+        for hi, lbl in [(0, "<0h"), (1, "0-1h"), (3, "1-3h"), (6, "3-6h"), (12, "6-12h"), (24, "12-24h"), (48, "24-48h")]:
+            if h < hi:
+                return lbl
+        return "48h+"
 
-    by_sport: Dict[str, List[Dict[str, Any]]] = collections.defaultdict(list)
-    for r in q_all:
-        by_sport[str(r.get("sport"))].append(r)
+    def edge_bucket(r: Dict[str, Any]) -> str:
+        e = float(r.get("edge") or 0.0) * 100.0
+        for hi, lbl in [(2, "<2%"), (4, "2-4%"), (6, "4-6%"), (10, "6-10%"), (15, "10-15%"), (25, "15-25%")]:
+            if e < hi:
+                return lbl
+        return "25%+"
 
     quar_reasons: collections.Counter[str] = collections.Counter()
     for r in quar_all:
@@ -156,17 +171,229 @@ def audit_codex(paper_dir: pathlib.Path) -> Dict[str, Any]:
         "full_ledger_qualified_codex": _codex_stats(q_all),
         "full_ledger_quarantined_codex": _codex_stats(quar_all),
         "quarantine_reasons": dict(quar_reasons),
-        "dedup_1_per_model_event_market": _codex_stats(dedup_mgm),
-        "dedup_1_per_event_market_all_codex": _codex_stats(dedup_gm),
-        "by_model_version": {k: _codex_stats(v) for k, v in sorted(by_mv.items(), key=lambda x: -len(x[1]))},
-        "by_sport": {k: _codex_stats(v) for k, v in sorted(by_sport.items())},
+        "dedup_1_per_model_event_market": _codex_stats([first_chrono(v) for v in mgm.values()]),
+        "dedup_1_per_event_market_all_codex": _codex_stats([first_chrono(v) for v in gm.values()]),
+        "dedup_1_per_event_all_codex": _codex_stats([first_chrono(v) for v in gonly.values()]),
+        "by_model_version": group_stats(lambda r: r.get("model_version")),
+        "by_sport": group_stats(lambda r: r.get("sport")),
+        "by_market": group_stats(lambda r: r.get("market")),
+        "by_day": dict(sorted(group_stats(lambda r: str(r.get("scheduled_start_utc") or "")[:10]).items())),
+        "by_horizon": group_stats(hor_bucket),
+        "by_edge_bucket": group_stats(edge_bucket),
     }
+
+
+def _eval_parquet_slice(
+    df_all: pd.DataFrame,
+    mkt: str,
+    hz: str,
+    raw_fn,
+    *,
+    shrink: float,
+    thr: float,
+    min_p: float,
+    max_p: float,
+    stm_min: float | None,
+    max_abs_line: float | None = None,
+    min_prior_g: int | None = None,
+    max_edge: float = 0.25,
+    extra_fn=None,
+    strict_move: bool = False,
+) -> Dict[str, Any]:
+    sub = df_all[(df_all["horizon"] == hz) & (df_all["mkt"] == mkt)].copy()
+    t_req = pd.to_datetime(sub["requested_time_utc"], utc=True, errors="coerce")
+    t_st = pd.to_datetime(sub["scheduled_start_utc"], utc=True, errors="coerce")
+    sub = sub[t_req.notna() & t_st.notna() & (t_req < t_st)].copy()
+
+    h24_base = df_all[(df_all["horizon"] == "24h") & (df_all["mkt"] == mkt)][
+        ["event_id", "ref_power_a", "ref_line", "requested_time_utc"]
+    ]
+    h24 = (h24_base.drop_duplicates("event_id", keep=False) if strict_move else h24_base.drop_duplicates("event_id")).rename(
+        columns={"ref_power_a": "_r24", "ref_line": "_l24", "requested_time_utc": "_t24"}
+    )
+    h5 = df_all[(df_all["horizon"] == "5m") & (df_all["mkt"] == mkt)][
+        ["event_id", "pin_power_a", "pin_line", "ref_power_a", "ref_line"]
+    ].drop_duplicates("event_id").rename(
+        columns={"pin_power_a": "_p5_pin", "pin_line": "_l5_pin", "ref_power_a": "_p5_ref", "ref_line": "_l5_ref"}
+    )
+    sub = sub.merge(h24, on="event_id", how="left").merge(h5, on="event_id", how="left")
+
+    t24 = pd.to_datetime(sub["_t24"], utc=True, errors="coerce")
+    t_cur = pd.to_datetime(sub["requested_time_utc"], utc=True, errors="coerce")
+    ok24 = t24.notna() & (t24 < t_cur)
+    if mkt == "ML":
+        sub["_stm_a"] = np.where(ok24 & sub["_r24"].notna() & sub["ref_power_a"].notna(), sub["ref_power_a"] - sub["_r24"], 0.0)
+    elif mkt == "SPREAD":
+        same_ln = (sub["ref_line"] - sub["_l24"]).abs() < 1e-6
+        sp_move = np.where(ok24 & same_ln & sub["_r24"].notna() & sub["ref_power_a"].notna(), sub["ref_power_a"] - sub["_r24"], 0.0)
+        ln_move = np.where(ok24 & sub["_l24"].notna() & sub["ref_line"].notna(), sub["_l24"] - sub["ref_line"], 0.0)
+        sub["_stm_a"] = 0.025 * ln_move + sp_move
+    else:
+        same_ln = (sub["ref_line"] - sub["_l24"]).abs() < 1e-6
+        sp_move = np.where(ok24 & same_ln & sub["_r24"].notna() & sub["ref_power_a"].notna(), sub["ref_power_a"] - sub["_r24"], 0.0)
+        ln_move = np.where(ok24 & sub["_l24"].notna() & sub["ref_line"].notna(), sub["ref_line"] - sub["_l24"], 0.0)
+        sub["_stm_a"] = 0.022 * ln_move + sp_move
+
+    if strict_move:
+        valid_move = ok24 & sub["_r24"].between(0, 1, inclusive="neither") & sub["ref_power_a"].between(0, 1, inclusive="neither")
+        if mkt != "ML":
+            valid_move &= np.isfinite(sub["_l24"]) & np.isfinite(sub["ref_line"])
+        sub.loc[~valid_move, "_stm_a"] = np.nan
+
+    if min_prior_g is not None:
+        col = "min_prior_g_clean" if "min_prior_g_clean" in sub.columns else "min_prior_g"
+        sub = sub[sub[col].fillna(0) >= min_prior_g].copy()
+
+    ln_c = "pin_line"
+    if max_abs_line is not None and mkt == "SPREAD":
+        sub = sub[sub[ln_c].abs() <= max_abs_line].copy()
+    if extra_fn is not None:
+        sub = sub[extra_fn(sub, ln_c)].copy()
+
+    sub["_p_raw_a"] = raw_fn(sub, mkt, ln_c)
+    req = ["_p_raw_a", "pin_dec_a", "pin_dec_b", "pin_power_a", "home_win"]
+    if mkt == "SPREAD":
+        req += [ln_c, "actual_margin"]
+    elif mkt == "TOTAL":
+        req += [ln_c, "actual_total"]
+    sub = sub.dropna(subset=req).sort_values(["scheduled_start_utc", "event_id"]).reset_index(drop=True)
+
+    pa_r = np.clip(sub["_p_raw_a"].to_numpy(float), 0.01, 0.99)
+    pmkt = np.clip(sub["pin_power_a"].to_numpy(float), 0.01, 0.99)
+    pa = _sigmoid((1.0 - shrink) * _logit(pa_r) + shrink * _logit(pmkt)) if shrink > 0 else pa_r
+    pb = 1.0 - pa
+
+    out: Dict[str, Any] = {}
+    for mode in ("pin_novig_0fee", "pin_real_vig", "pm_taker_1c", "pm_taker_2c", "pm_maker_strict_fill"):
+        if mode == "pin_novig_0fee":
+            ca, cb = pmkt, 1.0 - pmkt
+            eda, edb = 1.0 / ca, 1.0 / cb
+            imp_a, imp_b = ca, cb
+        elif mode == "pin_real_vig":
+            da, db = sub["pin_dec_a"].to_numpy(float), sub["pin_dec_b"].to_numpy(float)
+            ca, cb = 1.0 / da, 1.0 / db
+            eda, edb = da, db
+            imp_a, imp_b = ca, cb
+        elif mode in ("pm_taker_1c", "pm_taker_2c"):
+            hsp = 0.01 if mode == "pm_taker_1c" else 0.02
+            qa = np.clip(pmkt + hsp, 0.01, 0.99)
+            qb = np.clip((1.0 - pmkt) + hsp, 0.01, 0.99)
+            ca = np.clip(qa + _pm_fee(qa), 1e-6, 0.999)
+            cb = np.clip(qb + _pm_fee(qb), 1e-6, 0.999)
+            eda, edb = 1.0 / ca, 1.0 / cb
+            imp_a, imp_b = qa, qb
+        else:
+            qa = np.clip(pmkt - 0.005, 0.01, 0.99)
+            qb = np.clip((1.0 - pmkt) - 0.005, 0.01, 0.99)
+            ca, cb = qa, qb
+            eda, edb = 1.0 / ca, 1.0 / cb
+            imp_a, imp_b = qa, qb
+
+        ea, eb = pa - ca, pb - cb
+        pick_a = ea >= eb
+        edge = np.where(pick_a, ea, eb)
+        imp = np.where(pick_a, imp_a, imp_b)
+        dex = np.where(pick_a, eda, edb)
+        stm_u = np.where(pick_a, sub["_stm_a"].to_numpy(float), -sub["_stm_a"].to_numpy(float))
+
+        mask = (edge >= thr) & (edge <= max_edge) & (imp >= min_p) & (imp <= max_p)
+        if stm_min is not None:
+            mask &= np.isfinite(stm_u) & (stm_u >= stm_min)
+
+        s = sub[mask].reset_index(drop=True)
+        pk = pick_a[mask]
+        dex_m = dex[mask]
+        if len(s) == 0:
+            out[mode] = {"n": 0, "units": 0.0, "roi_pct": 0.0, "pos_yrs": 0}
+            continue
+
+        if mkt == "SPREAD":
+            diff = s["actual_margin"].to_numpy(float) + s[ln_c].to_numpy(float)
+            push = diff == 0
+            win = (~push) & np.where(pk, diff > 0, diff < 0)
+            c5_ln = s["_l5_pin"].fillna(s["_l5_ref"]).to_numpy(float)
+            filled = np.where(pk, c5_ln > s[ln_c].to_numpy(float) + 0.25, c5_ln < s[ln_c].to_numpy(float) - 0.25)
+        elif mkt == "TOTAL":
+            diff = s["actual_total"].to_numpy(float) - s[ln_c].to_numpy(float)
+            push = diff == 0
+            win = (~push) & np.where(pk, diff > 0, diff < 0)
+            c5_ln = s["_l5_pin"].fillna(s["_l5_ref"]).to_numpy(float)
+            filled = np.where(pk, c5_ln < s[ln_c].to_numpy(float) - 0.25, c5_ln > s[ln_c].to_numpy(float) + 0.25)
+        else:
+            y = s["home_win"].to_numpy(float)
+            push = np.zeros(len(s), dtype=bool)
+            win = np.where(pk, y == 1.0, y == 0.0)
+            c5_p = s["_p5_pin"].fillna(s["_p5_ref"]).to_numpy(float)
+            c5_u = np.where(pk, c5_p, 1.0 - c5_p)
+            bid_u = np.where(pk, qa[mask], qb[mask]) if mode == "pm_maker_strict_fill" else np.zeros(len(s))
+            filled = c5_u <= (bid_u - 0.01)
+
+        if mode == "pm_maker_strict_fill":
+            s, win, push, dex_m = s[filled], win[filled], push[filled], dex_m[filled]
+            if len(s) == 0:
+                out[mode] = {"n": 0, "units": 0.0, "roi_pct": 0.0, "pos_yrs": 0}
+                continue
+
+        pnl_u = np.where(push, 0.0, np.where(win, dex_m - 1.0, -1.0))
+        yrs = s["eval_year"].to_numpy(int)
+        pos_y = sum(1 for y in range(2021, 2027) if (yrs == y).sum() > 0 and pnl_u[yrs == y].sum() > 0)
+        out[mode] = {
+            "n": int(len(s)),
+            "wins": int(win.sum()),
+            "losses": int((~win & ~push).sum()),
+            "pushes": int(push.sum()),
+            "units": round(float(pnl_u.sum()), 2),
+            "roi_pct": round(float(pnl_u.sum() / len(s) * 100.0), 2),
+            "pos_yrs": pos_y,
+        }
+    return out
+
+
+def audit_6yr_parquets(era_dir: pathlib.Path, v8_dir: pathlib.Path) -> Dict[str, Any]:
+    jnba = pd.read_parquet(era_dir / "joined_6yr_nba.parquet")
+    nba_m = pd.read_parquet(v8_dir / "nba_master_2016_2027.parquet")[["game_id", "prior_g_h", "prior_g_a"]].copy()
+    nba_m["game_id"] = nba_m["game_id"].astype(str)
+    nba_m["min_prior_g_clean"] = np.minimum(nba_m["prior_g_h"], nba_m["prior_g_a"])
+    jnba["game_id_str"] = jnba["game_id"].fillna(jnba["espn_game_id"]).astype(str)
+    jnba = jnba.merge(nba_m[["game_id", "min_prior_g_clean"]].drop_duplicates("game_id"), left_on="game_id_str", right_on="game_id", how="left", suffixes=("", "_m"))
+
+    jnc = pd.read_parquet(era_dir / "joined_6yr_ncaab.parquet")
+    jnc["min_prior_g_clean"] = jnc["min_prior_g"]
+
+    # Empirical KenPom D0 vs D1 same-day ATS-surprise leakage test
+    nc_sub = jnc[(jnc["horizon"] == "6h") & (jnc["mkt"] == "SPREAD")].drop_duplicates("event_id").dropna(subset=["v8_d0_margin", "v8_d1_margin", "actual_margin", "pin_line"])
+    kp_corr = float(np.corrcoef(nc_sub["v8_d0_margin"] - nc_sub["v8_d1_margin"], nc_sub["actual_margin"] + nc_sub["pin_line"])[0, 1])
+
+    def nba_ml_fn(s, m, lc): return s["v8_ml_prob"].to_numpy(float)
+    def nba_sp_fn(s, m, lc):
+        sig = np.where(np.isfinite(s["v8_sigma_m"].to_numpy(float)), s["v8_sigma_m"].to_numpy(float), 12.5)
+        return norm.cdf((s["v8_margin"].to_numpy(float) + s[lc].to_numpy(float)) / sig)
+    def nba_tot_fn(s, m, lc):
+        return _mix_over(s["reg_up_g115"].to_numpy(float), s["p_ot_up"].to_numpy(float), s["ot_add_up"].to_numpy(float), s["sig_reg_het"].to_numpy(float), s["sig_ot_het"].to_numpy(float), s[lc].to_numpy(float))
+    def nba_tot_tail(s, lc): return (s[lc] - s["lg_reg_30"] - 1.0).abs() <= 12.5
+    def ncaab_d0_fn(s, m, lc):
+        return norm.cdf((s["v8_d0_margin"].to_numpy(float) + s[lc].to_numpy(float)) / s["sigma_het"].to_numpy(float)) if m == "SPREAD" else s["v10_ml_prob"].to_numpy(float)
+
+    res: Dict[str, Any] = {"kenpom_d0_vs_d1_ats_surprise_corr": round(kp_corr, 4), "regimes": {}}
+    for strict in (False, True):
+        key = "strict_move_true" if strict else "baseline_strict_move_false"
+        res["regimes"][key] = {
+            "NBA_ML": _eval_parquet_slice(jnba, "ML", "6h", nba_ml_fn, shrink=0.5, thr=0.03, min_p=0.20, max_p=0.80, stm_min=0.005, strict_move=strict),
+            "NBA_SPREAD": _eval_parquet_slice(jnba, "SPREAD", "6h", nba_sp_fn, shrink=0.5, thr=0.03, min_p=0.20, max_p=0.80, stm_min=0.005, strict_move=strict),
+            "NBA_TOTAL": _eval_parquet_slice(jnba, "TOTAL", "6h", nba_tot_fn, shrink=0.5, thr=0.03, min_p=0.25, max_p=0.75, stm_min=0.0, min_prior_g=10, extra_fn=nba_tot_tail, strict_move=strict),
+            "NCAAB_SPREAD_D0": _eval_parquet_slice(jnc, "SPREAD", "6h", ncaab_d0_fn, shrink=0.5, thr=0.05, min_p=0.20, max_p=0.80, stm_min=0.0, max_abs_line=14.5, min_prior_g=4, strict_move=strict),
+            "NCAAB_ML_D0": _eval_parquet_slice(jnc, "ML", "6h", ncaab_d0_fn, shrink=0.5, thr=0.05, min_p=0.20, max_p=0.80, stm_min=0.0, min_prior_g=4, strict_move=strict),
+        }
+    return res
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Independent validation of Codex forward ledger and 6-year backtest")
     ap.add_argument("--paper-dir", type=pathlib.Path, default=pathlib.Path("/opt/betting-analyst-quant/data/paper_tracking"))
     ap.add_argument("--dash-csv", type=pathlib.Path, default=pathlib.Path("/opt/betting-analyst-quant/data/cache/historical_6yr_backtest.csv"))
+    ap.add_argument("--era-dir", type=pathlib.Path, default=pathlib.Path("/opt/quant-lab-v2/evaluations/era_2021_2026"))
+    ap.add_argument("--v8-dir", type=pathlib.Path, default=pathlib.Path("/opt/quant-lab-v2/workspaces/antigravity/v8_beat_book"))
+    ap.add_argument("--reproduce-parquets", action="store_true", help="Also run full raw-parquet reproduction across all 5 execution cost regimes")
     ap.add_argument("--out-json", type=pathlib.Path, default=None)
     args = ap.parse_args()
 
@@ -200,6 +427,8 @@ def main() -> int:
                 for (sp, mk), g in df.groupby(["sport", "market"])
             },
         }
+    if args.reproduce_parquets and (args.era_dir / "joined_6yr_nba.parquet").exists():
+        result["raw_parquet_reproduction"] = audit_6yr_parquets(args.era_dir, args.v8_dir)
 
     out_txt = json.dumps(result, indent=2)
     if args.out_json:

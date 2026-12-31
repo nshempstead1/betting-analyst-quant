@@ -244,35 +244,96 @@ def dedup_chronological_first(
     return [min(v, key=_chrono_sort_key) for v in groups.values()]
 
 
-def load_full_enriched_plays(
+def _read_jsonl_strict(path: pathlib.Path) -> Tuple[List[Dict[str, Any]], int, Optional[str]]:
+    """Read a JSONL file strictly, counting corrupt/unparseable lines and surfacing I/O errors."""
+    rows: List[Dict[str, Any]] = []
+    corrupt = 0
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return [], 0, f"IO_ERROR:{exc}"
+    for line in raw_text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+            if isinstance(obj, dict):
+                rows.append(obj)
+            else:
+                corrupt += 1
+        except ValueError:
+            corrupt += 1
+    return rows, corrupt, None
+
+
+def load_full_enriched_plays_with_status(
     *,
     data_root: pathlib.Path,
     paper_payload: Optional[Dict[str, Any]] = None,
-) -> Tuple[List[Dict[str, Any]], str]:
-    """Load 100% of the immutable append-only ledger (`issued_plays.jsonl` + `play_events.jsonl`).
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Load 100% of the immutable append-only ledger (`issued_plays.jsonl` + `play_events.jsonl`)
+    with explicit fail-closed completeness metadata.
 
-    Never truncates at 5,000 records. Falls back to `paper_payload["plays"]` ONLY when
-    no on-disk `issued_plays.jsonl` exists (e.g., unit tests with synthetic in-memory payloads).
+    Guarantees:
+      - Never truncates at 5,000 records.
+      - Sets `ledger_complete = True` and `truncated = False` ONLY when BOTH
+        `issued_plays.jsonl` AND `play_events.jsonl` exist on disk, are readable,
+        and contain zero corrupt JSONL lines.
+      - If either file is missing, unreadable, or corrupt, explicitly sets
+        `ledger_complete = False`, `truncated = None`, `missing_ledger_files`, and
+        `completeness_status = "INCOMPLETE_..."` so incomplete statistics can NEVER
+        silently be labeled complete.
     """
     pt_dir = data_root / "paper_tracking"
     issues_path = pt_dir / "issued_plays.jsonl"
     events_path = pt_dir / "play_events.jsonl"
-    if not issues_path.exists():
-        rows = list((paper_payload or {}).get("plays") or [])
-        return rows, "in_memory_payload"
+    missing: List[str] = []
+    io_errors: List[str] = []
+    corrupt_total = 0
 
-    raw_plays = load_jsonl_safe(issues_path)
+    if not issues_path.exists():
+        missing.append("issued_plays.jsonl")
+    if not events_path.exists():
+        missing.append("play_events.jsonl")
+
+    if "issued_plays.jsonl" in missing:
+        rows = list((paper_payload or {}).get("plays") or [])
+        status = {
+            "source": "in_memory_payload_unverified" if rows else "missing_issued_plays_jsonl",
+            "ledger_complete": False,
+            "completeness_status": "INCOMPLETE_MISSING_LEDGER_FILES",
+            "missing_ledger_files": missing,
+            "io_errors": io_errors,
+            "corrupt_jsonl_lines": 0,
+            "total_issued_rows_on_disk": 0,
+            "total_event_rows_on_disk": 0,
+            "truncated": None,
+        }
+        return rows, status
+
+    raw_plays, c_iss, err_iss = _read_jsonl_strict(issues_path)
+    corrupt_total += c_iss
+    if err_iss:
+        io_errors.append(f"issued_plays.jsonl:{err_iss}")
+
     ev_by_id: Dict[str, List[Dict[str, Any]]] = {}
-    for ev in load_jsonl_safe(events_path):
-        iid = str(ev.get("issuance_id") or "")
-        if iid:
-            ev_by_id.setdefault(iid, []).append(ev)
+    raw_events: List[Dict[str, Any]] = []
+    if "play_events.jsonl" not in missing:
+        raw_events, c_ev, err_ev = _read_jsonl_strict(events_path)
+        corrupt_total += c_ev
+        if err_ev:
+            io_errors.append(f"play_events.jsonl:{err_ev}")
+        for ev in raw_events:
+            iid = str(ev.get("issuance_id") or "")
+            if iid:
+                ev_by_id.setdefault(iid, []).append(ev)
 
     enriched: List[Dict[str, Any]] = []
     for p in raw_plays:
         r = dict(p)
         iid = str(r.get("issuance_id") or "")
-        status = str(r.get("current_status") or r.get("settlement_result") or "OPEN").upper()
+        status_s = str(r.get("current_status") or r.get("settlement_result") or "OPEN").upper()
         units_pnl = _num_or_none(r.get("units_pnl"))
         clv_cents = _num_or_none(r.get("clv_cents"))
         settled_utc = r.get("settled_utc")
@@ -280,7 +341,7 @@ def load_full_enriched_plays(
         for ev in ev_by_id.get(iid, []):
             et = str(ev.get("event_type") or "").upper()
             if et == "SETTLED":
-                status = str(ev.get("result") or ev.get("status") or status).upper()
+                status_s = str(ev.get("result") or ev.get("status") or status_s).upper()
                 u_ev = _num_or_none(ev.get("units_pnl"))
                 if u_ev is not None:
                     units_pnl = u_ev
@@ -291,13 +352,52 @@ def load_full_enriched_plays(
                     clv_cents = c_ev
             elif et == "WITHDRAWN":
                 was_withdrawn = True
-        r["current_status"] = status
+        r["current_status"] = status_s
         r["units_pnl"] = units_pnl
         r["clv_cents"] = clv_cents
         r["settled_utc"] = settled_utc
         r["was_withdrawn"] = was_withdrawn
         enriched.append(r)
-    return enriched, "full_immutable_jsonl"
+
+    complete = (not missing) and (not io_errors) and (corrupt_total == 0)
+    if complete:
+        c_status = "COMPLETE_FULL_IMMUTABLE_LEDGER"
+        src = "full_immutable_jsonl"
+    elif missing:
+        c_status = "INCOMPLETE_MISSING_LEDGER_FILES"
+        src = "incomplete_missing_events_jsonl"
+    elif io_errors:
+        c_status = "INCOMPLETE_LEDGER_IO_ERROR"
+        src = "incomplete_ledger_io_error"
+    else:
+        c_status = "INCOMPLETE_CORRUPT_LEDGER_LINES"
+        src = "incomplete_corrupt_jsonl"
+
+    status = {
+        "source": src,
+        "ledger_complete": complete,
+        "completeness_status": c_status,
+        "missing_ledger_files": missing,
+        "io_errors": io_errors,
+        "corrupt_jsonl_lines": corrupt_total,
+        "total_issued_rows_on_disk": len(raw_plays),
+        "total_event_rows_on_disk": len(raw_events),
+        "truncated": (False if complete else None),
+    }
+    return enriched, status
+
+
+def load_full_enriched_plays(
+    *,
+    data_root: pathlib.Path,
+    paper_payload: Optional[Dict[str, Any]] = None,
+) -> Tuple[List[Dict[str, Any]], str]:
+    """Backwards-compatible wrapper returning `(enriched_rows, ledger_source)`."""
+    rows, status = load_full_enriched_plays_with_status(
+        data_root=data_root,
+        paper_payload=paper_payload,
+    )
+    return rows, str(status["source"])
 
 
 def _game_clustered_roi_ci95(
@@ -474,10 +574,11 @@ def build_six_category_records(
     off = max(0, int(offset or 0))
     lim = max(1, min(2000, int(limit or 500)))
 
-    full_plays, ledger_source = load_full_enriched_plays(
+    full_plays, ledger_status = load_full_enriched_plays_with_status(
         data_root=data_root,
         paper_payload=paper_payload,
     )
+    ledger_source = str(ledger_status.get("source") or "unknown")
     if af in ("antigravity", "claude", "codex"):
         all_plays = [r for r in full_plays if str(r.get("provider") or r.get("agent") or "").lower() == af]
     elif af == "combined":
@@ -593,8 +694,15 @@ def build_six_category_records(
         "agent_filter": af,
         "ledger_accounting": {
             "source": ledger_source,
+            "ledger_complete": bool(ledger_status.get("ledger_complete", False)),
+            "completeness_status": str(ledger_status.get("completeness_status") or "UNKNOWN"),
+            "missing_ledger_files": list(ledger_status.get("missing_ledger_files") or []),
+            "io_errors": list(ledger_status.get("io_errors") or []),
+            "corrupt_jsonl_lines": int(ledger_status.get("corrupt_jsonl_lines") or 0),
+            "total_issued_rows_on_disk": int(ledger_status.get("total_issued_rows_on_disk") or 0),
+            "total_event_rows_on_disk": int(ledger_status.get("total_event_rows_on_disk") or 0),
             "total_records_evaluated": len(all_plays),
-            "truncated": False,
+            "truncated": ledger_status.get("truncated"),
             "display_pagination": {"offset": off, "limit": lim},
         },
         "fee_schedule": pm_us_fee_schedule_metadata(),

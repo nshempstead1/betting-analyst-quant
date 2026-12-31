@@ -319,6 +319,190 @@ class TestStagingInfrastructureFixes(unittest.TestCase):
         self.assertEqual(sm_meta["strict_move_challengers_emitted"], 1)
         self.assertEqual(sm_meta["strict_move_skip_reasons"].get("MISSING_EARLY_24H_QUOTE"), 1)
 
+    def test_07_strict_24h_horizon_rejects_7h_quote_and_enforces_exact_window(self) -> None:
+        from betting_analyst.strict_movement import (
+            STRICT_24H_HORIZON_CONTRACT,
+            select_24h_reference_quote,
+            validate_24h_horizon_timestamps,
+        )
+        from betting_analyst.paper_tracking import _derive_strict_movement_challenger_plays
+
+        # Exact user-reported failure case: early quote only 7h before start (16:00Z vs 23:00Z)
+        ctrl_repro = {
+            "issuance_id": "repro-nba-ml-7h",
+            "provider": "antigravity",
+            "sport": "NBA",
+            "model_version": "nba_6yr",
+            "market": "ML",
+            "side": "YES",
+            "scheduled_start_utc": "2026-12-31T23:00:00Z",
+        }
+        chal_7h, reason_7h = evaluate_strict_movement_challenger_play(
+            ctrl_repro,
+            early_prob_a=0.45,
+            now_prob_a=0.48,
+            early_quote_utc="2026-12-31T16:00:00Z",  # 7h before start -> MUST FAIL!
+            now_quote_utc="2026-12-31T17:00:00Z",    # 6h before start
+        )
+        self.assertIsNone(chal_7h)
+        self.assertTrue(reason_7h.startswith("EARLY_QUOTE_OUTSIDE_24H_HORIZON"), reason_7h)
+        self.assertEqual(ctrl_repro["model_version"], "nba_6yr")
+
+        # Direct compute_strict_observed_movement also rejects 7h quote
+        stm_7h, ok_7h, r_stm_7h = compute_strict_observed_movement(
+            market="ML",
+            side_is_a=True,
+            early_prob_a=0.45,
+            now_prob_a=0.48,
+            early_quote_utc="2026-12-31T16:00:00Z",
+            now_quote_utc="2026-12-31T17:00:00Z",
+            scheduled_start_utc="2026-12-31T23:00:00Z",
+        )
+        self.assertIsNone(stm_7h)
+        self.assertFalse(ok_7h)
+        self.assertTrue(r_stm_7h.startswith("EARLY_QUOTE_OUTSIDE_24H_HORIZON"), r_stm_7h)
+
+        # Boundary checks: 17.9h rejected, 30.1h rejected, 18.0h accepted, 24.0h accepted, 30.0h accepted
+        ok_179, r_179, _ = validate_24h_horizon_timestamps(
+            early_quote_utc="2026-12-31T05:06:00Z",  # 17.9h before 23:00Z
+            now_quote_utc="2026-12-31T17:00:00Z",
+            scheduled_start_utc="2026-12-31T23:00:00Z",
+        )
+        self.assertFalse(ok_179)
+        self.assertTrue(r_179.startswith("EARLY_QUOTE_OUTSIDE_24H_HORIZON"))
+
+        ok_301, r_301, _ = validate_24h_horizon_timestamps(
+            early_quote_utc="2026-12-30T16:54:00Z",  # 30.1h before 23:00Z
+            now_quote_utc="2026-12-31T17:00:00Z",
+            scheduled_start_utc="2026-12-31T23:00:00Z",
+        )
+        self.assertFalse(ok_301)
+        self.assertTrue(r_301.startswith("EARLY_QUOTE_OUTSIDE_24H_HORIZON"))
+
+        # Current quote outside execution window (>8h before start) rejected
+        ok_cur_late, r_cur_late, _ = validate_24h_horizon_timestamps(
+            early_quote_utc="2026-12-30T23:00:00Z",  # 24.0h before
+            now_quote_utc="2026-12-31T14:00:00Z",    # 9.0h before (>8.0h max)
+            scheduled_start_utc="2026-12-31T23:00:00Z",
+        )
+        self.assertFalse(ok_cur_late)
+        self.assertTrue(r_cur_late.startswith("CURRENT_QUOTE_OUTSIDE_EXECUTION_WINDOW"))
+
+        # Valid 24h->6h pair qualifies cleanly with full horizon audit metadata
+        chal_24h, reason_24h = evaluate_strict_movement_challenger_play(
+            ctrl_repro,
+            early_prob_a=0.45,
+            now_prob_a=0.48,
+            early_quote_utc="2026-12-30T23:00:00Z",  # exactly 24h before start
+            now_quote_utc="2026-12-31T17:00:00Z",    # exactly 6h before start
+        )
+        self.assertIsNotNone(chal_24h)
+        self.assertEqual(reason_24h, "QUALIFIED_STRICT_MOVEMENT_CHALLENGER")
+        self.assertEqual(chal_24h["strict_movement_horizon_contract"], STRICT_24H_HORIZON_CONTRACT.contract_version)
+        self.assertAlmostEqual(chal_24h["strict_movement_early_lead_hours"], 24.0, places=2)
+        self.assertAlmostEqual(chal_24h["strict_movement_current_lead_hours"], 6.0, places=2)
+        self.assertAlmostEqual(chal_24h["strict_movement_elapsed_hours"], 18.0, places=2)
+
+        # Quote-selection rule picks closest-to-24h inside [18h, 30h] and ignores 7h & 35h
+        chosen = select_24h_reference_quote(
+            [
+                {"quote_utc": "2026-12-31T16:00:00Z", "p": 0.45},  # 7h -> excluded
+                {"quote_utc": "2026-12-30T12:00:00Z", "p": 0.41},  # 35h -> excluded
+                {"quote_utc": "2026-12-31T03:00:00Z", "p": 0.44},  # 20h -> valid (dist 4h)
+                {"quote_utc": "2026-12-30T23:30:00Z", "p": 0.43},  # 23.5h -> closest (dist 0.5h)
+            ],
+            scheduled_start_utc="2026-12-31T23:00:00Z",
+        )
+        self.assertIsNotNone(chosen)
+        self.assertEqual(chosen["quote_utc"], "2026-12-30T23:30:00Z")
+
+        # Collector helper rejects open_ledger containing ONLY a 7h-before-start quote!
+        ctrl_7h_live = {
+            "provider": "antigravity",
+            "model_version": "nba_6yr",
+            "sport": "NBA",
+            "event_slug": "nba-7h-only-2026-12-31",
+            "market": "ML",
+            "market_slug": "nba-7h-only-ml",
+            "side": "YES",
+            "quote_utc": "2026-12-31T17:00:00Z",
+            "scheduled_start_utc": "2026-12-31T23:00:00Z",
+            "_strict_p_mkt_no": 0.52,  # P(YES) = 0.48
+        }
+        open_ledger_7h = {
+            "NBA|nba-7h-only-2026-12-31|ML": {
+                "first_seen_utc": "2026-12-31T16:00:00Z",  # 7h before start!
+                "open_p_mkt_no": 0.55,                     # P(YES) = 0.45
+                "open_line": None,
+            }
+        }
+        chals_7h, meta_7h = _derive_strict_movement_challenger_plays(
+            control_plays=[ctrl_7h_live],
+            open_ledger=open_ledger_7h,
+            sport="NBA",
+            now_str="2026-12-31T17:00:05Z",
+            existing_ids=set(),
+            locked_event_markets=set(),
+        )
+        self.assertEqual(len(chals_7h), 0)
+        self.assertEqual(meta_7h["strict_move_skip_reasons"].get("EARLY_QUOTE_OUTSIDE_24H_HORIZON"), 1)
+        self.assertEqual(ctrl_7h_live["model_version"], "nba_6yr")
+
+    def test_08_missing_or_corrupt_ledger_files_fail_closed_never_labeled_complete(self) -> None:
+        from betting_analyst.agent_views import load_full_enriched_plays_with_status
+        from betting_analyst.paper_tracking import compute_paper_scoreboard
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            pt = root / "paper_tracking"
+            pt.mkdir(parents=True, exist_ok=True)
+
+            # Case A: Both files missing -> MUST report ledger_complete=False, truncated=None
+            rows_a, st_a = load_full_enriched_plays_with_status(data_root=root, paper_payload={"plays": []})
+            self.assertEqual(rows_a, [])
+            self.assertFalse(st_a["ledger_complete"])
+            self.assertIsNone(st_a["truncated"])
+            self.assertIn("issued_plays.jsonl", st_a["missing_ledger_files"])
+            self.assertIn("play_events.jsonl", st_a["missing_ledger_files"])
+            rec_a = build_six_category_records(paper_payload={}, data_root=root, agent_filter="all")
+            self.assertFalse(rec_a["ledger_accounting"]["ledger_complete"])
+            self.assertIsNone(rec_a["ledger_accounting"]["truncated"])
+            sb_a = compute_paper_scoreboard(paper_dir=pt, prod_data_dir=root, winning_models_only=False)
+            self.assertFalse(sb_a["reconciliation_audit"]["ledger_complete"])
+            self.assertIsNone(sb_a["reconciliation_audit"]["plays_payload_truncated"])
+
+            # Case B: issued_plays.jsonl present, play_events.jsonl missing -> MUST fail closed
+            (pt / "issued_plays.jsonl").write_text(
+                json.dumps({"issuance_id": "p1", "provider": "antigravity", "model_version": "nba_6yr"}) + "\n",
+                encoding="utf-8",
+            )
+            rows_b, st_b = load_full_enriched_plays_with_status(data_root=root, paper_payload={})
+            self.assertEqual(len(rows_b), 1)
+            self.assertFalse(st_b["ledger_complete"])
+            self.assertIsNone(st_b["truncated"])
+            self.assertEqual(st_b["missing_ledger_files"], ["play_events.jsonl"])
+
+            # Case C: both present, 1 corrupt JSONL line -> MUST flag incomplete
+            (pt / "play_events.jsonl").write_text("", encoding="utf-8")
+            with (pt / "issued_plays.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write("{CORRUPT_JSON\n")
+            rows_c, st_c = load_full_enriched_plays_with_status(data_root=root, paper_payload={})
+            self.assertEqual(len(rows_c), 1)
+            self.assertFalse(st_c["ledger_complete"])
+            self.assertEqual(st_c["corrupt_jsonl_lines"], 1)
+            self.assertEqual(st_c["completeness_status"], "INCOMPLETE_CORRUPT_LEDGER_LINES")
+
+            # Case D: clean valid files -> ledger_complete=True, truncated=False
+            (pt / "issued_plays.jsonl").write_text(
+                json.dumps({"issuance_id": "p1", "provider": "antigravity", "model_version": "nba_6yr"}) + "\n",
+                encoding="utf-8",
+            )
+            rows_d, st_d = load_full_enriched_plays_with_status(data_root=root, paper_payload={})
+            self.assertEqual(len(rows_d), 1)
+            self.assertTrue(st_d["ledger_complete"])
+            self.assertFalse(st_d["truncated"])
+            self.assertEqual(st_d["completeness_status"], "COMPLETE_FULL_IMMUTABLE_LEDGER")
+
 
 if __name__ == "__main__":
     unittest.main()

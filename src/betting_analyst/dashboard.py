@@ -2309,7 +2309,7 @@ def make_handler(
                         pt_limit = max(1, min(2000, int((qs_pt.get("limit") or ["500"])[0] or 500)))
                         from betting_analyst.agent_views import (
                             build_six_category_records,
-                            load_full_enriched_plays,
+                            load_full_enriched_plays_with_status,
                         )
                         payload["six_categories"] = build_six_category_records(
                             paper_payload=payload,
@@ -2319,7 +2319,12 @@ def make_handler(
                             limit=pt_limit,
                         )
                         payload["agent_filter"] = agent_filter
-                        full_rows, _ = load_full_enriched_plays(data_root=data_root, paper_payload=payload)
+                        full_rows, ledger_status = load_full_enriched_plays_with_status(
+                            data_root=data_root,
+                            paper_payload=payload,
+                        )
+                        payload["ledger_accounting"] = payload["six_categories"].get("ledger_accounting") or ledger_status
+                        payload["ledger_complete"] = bool(ledger_status.get("ledger_complete", False))
                         if agent_filter in ("antigravity", "claude", "codex"):
                             scoped_rows = [
                                 r for r in full_rows
@@ -2367,14 +2372,27 @@ def make_handler(
                 try:
                     import csv as _csv
                     import io as _io
-                    from betting_analyst.agent_views import load_full_enriched_plays
+                    from betting_analyst.agent_views import load_full_enriched_plays_with_status
                     qs = parse_qs(parsed.query)
                     agent_filter = (qs.get("agent") or ["all"])[0].strip().lower()
                     data_root = Path(__file__).resolve().parents[2] / "data"
                     pt_dir = data_root / "paper_tracking"
                     sb_file = pt_dir / "scoreboard_latest.json"
                     sb_obj = json.loads(sb_file.read_text(encoding="utf-8")) if sb_file.exists() else {}
-                    plays_rows, _ = load_full_enriched_plays(data_root=data_root, paper_payload=sb_obj)
+                    plays_rows, ledger_status = load_full_enriched_plays_with_status(
+                        data_root=data_root,
+                        paper_payload=sb_obj,
+                    )
+                    if (not ledger_status.get("ledger_complete")) and ("issued_plays.jsonl" in (ledger_status.get("missing_ledger_files") or [])):
+                        self._send_json(
+                            503,
+                            {
+                                "ok": False,
+                                "error": "Immutable paper ledger file(s) missing; refusing to export incomplete all-time CSV as complete.",
+                                "ledger_accounting": ledger_status,
+                            },
+                        )
+                        return
                     if agent_filter in ("antigravity", "claude", "codex"):
                         plays_rows = [
                             r for r in plays_rows
@@ -2388,7 +2406,7 @@ def make_handler(
                     )
                     buf = _io.StringIO()
                     cols = [
-                        "scheduled_start_utc", "issue_utc", "quote_utc", "provider", "sport",
+                        "scheduled_start_utc", "issue_utc", "durable_write_utc", "quote_utc", "provider", "sport",
                         "model_version", "matchup", "market", "selection", "line",
                         "probability", "displayed_price", "fee", "edge", "clv_cents",
                         "current_status", "units_pnl", "pregame_valid", "qualification_status", "flags",
@@ -2399,6 +2417,7 @@ def make_handler(
                         w.writerow({
                             "scheduled_start_utc": r.get("scheduled_start_utc") or "",
                             "issue_utc": r.get("issue_utc") or "",
+                            "durable_write_utc": r.get("durable_write_utc") or r.get("first_persisted_utc") or "",
                             "quote_utc": r.get("quote_utc") or "",
                             "provider": r.get("provider") or r.get("agent") or "",
                             "sport": r.get("sport") or "",
@@ -2422,6 +2441,10 @@ def make_handler(
                     self.send_response(200)
                     self.send_header("Content-Type", "text/csv; charset=utf-8")
                     self.send_header("Content-Disposition", f'attachment; filename="live_forward_picks_{agent_filter}.csv"')
+                    self.send_header("X-Ledger-Complete", "true" if ledger_status.get("ledger_complete") else "false")
+                    self.send_header("X-Ledger-Status", str(ledger_status.get("completeness_status") or ""))
+                    self.send_header("X-Ledger-Total-Rows", str(len(plays_rows)))
+                    self.send_header("X-Ledger-Missing-Files", ",".join(ledger_status.get("missing_ledger_files") or []))
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("Content-Length", str(len(raw)))
                     self.end_headers()

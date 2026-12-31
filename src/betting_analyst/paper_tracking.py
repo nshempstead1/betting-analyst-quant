@@ -3861,6 +3861,31 @@ def _evaluate_steam_circuit_breaker(
         # Late-window line not seeded early -> compare against true early base_key open
         rec = ledger[base_key]
 
+    # Maintain dedicated 24h-horizon reference anchor (`[18h, 30h]` before start, closest to 24h)
+    # strictly for `*_6yr_strict_move` challengers without altering frozen control `open_p_mkt_no`.
+    from betting_analyst.strict_movement import (
+        STRICT_24H_HORIZON_CONTRACT,
+        select_24h_reference_quote,
+    )
+    if (
+        start_dt is not None
+        and STRICT_24H_HORIZON_CONTRACT.early_min_lead_hours <= hrs_to_start <= STRICT_24H_HORIZON_CONTRACT.early_max_lead_hours
+    ):
+        cand_24h = {
+            "quote_utc": now_str,
+            "p_mkt_no": round(float(p_mkt_no), 6),
+            "line": (round(float(line), 2) if line is not None else None),
+        }
+        start_iso = start_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        for target_rec in (ledger.get(base_key), ledger.get(line_key)):
+            if not isinstance(target_rec, dict):
+                continue
+            prev_24h = target_rec.get("ref_24h")
+            pool = [cand_24h] + ([prev_24h] if isinstance(prev_24h, dict) else [])
+            best_24h = select_24h_reference_quote(pool, scheduled_start_utc=start_iso)
+            if best_24h is not None:
+                target_rec["ref_24h"] = best_24h
+
     open_p = _float_or_none(rec.get("open_p_mkt_no"))
     open_l = _float_or_none(rec.get("open_line"))
     first = parse_utc(rec.get("first_seen_utc"))
@@ -3912,13 +3937,16 @@ def _derive_strict_movement_challenger_plays(
     """Emit separately versioned `*_6yr_strict_move` challengers alongside frozen 6yr controls.
 
     - Leaves every frozen control play (`nba_6yr`, `ncaab_6yr`, `nfl_6yr`) untouched.
-    - Requires a genuinely observed pre-window opening quote in `open_ledger`
-      (`first_seen_utc` strictly before `scheduled_start_utc - late_window_hours`
-      and strictly prior to current `quote_utc`). Missing quotes NEVER become 0.0.
+    - Enforces `STRICT_24H_HORIZON_CONTRACT` identically to historical backtesting:
+      requires a genuinely observed 24h-horizon reference quote inside `[18.0h, 30.0h]`
+      before `scheduled_start_utc` (closest to 24.0h), current quote inside `(0.0h, 8.0h]`,
+      and `>= 10.0h` elapsed observation gap. A 7h-before-start quote CANNOT qualify.
     """
     from betting_analyst.strict_movement import (
+        STRICT_24H_HORIZON_CONTRACT,
         STRICT_MOVEMENT_CHALLENGER_MAP,
         evaluate_strict_movement_challenger_play,
+        select_24h_reference_quote,
     )
 
     challengers: List[Dict[str, Any]] = []
@@ -3956,19 +3984,38 @@ def _derive_strict_movement_challenger_plays(
             if (cur_line is not None and mtype in ("SPREAD", "TOTAL"))
             else base_key
         )
-        rec = open_ledger.get(line_key) or open_ledger.get(base_key)
-        if not isinstance(rec, dict):
+        # Gather candidate early observations (preferring same-line ref_24h, then base_key ref_24h,
+        # and allowing first_seen ONLY if it itself satisfies the [18h, 30h] 24h horizon window).
+        cand_obs: List[Dict[str, Any]] = []
+        for rk in (line_key, base_key):
+            rec = open_ledger.get(rk)
+            if not isinstance(rec, dict):
+                continue
+            r24 = rec.get("ref_24h")
+            if isinstance(r24, dict):
+                cand_obs.append(r24)
+            if rec.get("first_seen_utc") and rec.get("open_p_mkt_no") is not None:
+                cand_obs.append({
+                    "quote_utc": rec.get("first_seen_utc"),
+                    "p_mkt_no": rec.get("open_p_mkt_no"),
+                    "line": rec.get("open_line"),
+                })
+
+        if not cand_obs:
             skip_reasons["MISSING_EARLY_24H_QUOTE"] = skip_reasons.get("MISSING_EARLY_24H_QUOTE", 0) + 1
             continue
 
-        early_ts = parse_utc(rec.get("first_seen_utc"))
-        start_dt = parse_utc(ctrl.get("scheduled_start_utc"))
-        if early_ts is None or start_dt is None or (start_dt - early_ts).total_seconds() <= late_window_hours * 3600.0:
-            skip_reasons["EARLY_QUOTE_NOT_PREWINDOW"] = skip_reasons.get("EARLY_QUOTE_NOT_PREWINDOW", 0) + 1
+        chosen_24h = select_24h_reference_quote(
+            cand_obs,
+            scheduled_start_utc=ctrl.get("scheduled_start_utc"),
+            contract=STRICT_24H_HORIZON_CONTRACT,
+        )
+        if chosen_24h is None:
+            skip_reasons["EARLY_QUOTE_OUTSIDE_24H_HORIZON"] = skip_reasons.get("EARLY_QUOTE_OUTSIDE_24H_HORIZON", 0) + 1
             continue
 
-        open_p_no = _float_or_none(rec.get("open_p_mkt_no"))
-        open_line = _float_or_none(rec.get("open_line"))
+        open_p_no = _float_or_none(chosen_24h.get("p_mkt_no"))
+        open_line = _float_or_none(chosen_24h.get("line"))
         early_prob_yes = (1.0 - open_p_no) if (open_p_no is not None and 0.0 < open_p_no < 1.0) else None
         now_prob_yes = (1.0 - cur_p_mkt_no) if (cur_p_mkt_no is not None and 0.0 < cur_p_mkt_no < 1.0) else None
 
@@ -3976,10 +4023,11 @@ def _derive_strict_movement_challenger_plays(
             ctrl,
             early_prob_a=early_prob_yes,
             now_prob_a=now_prob_yes,
-            early_quote_utc=rec.get("first_seen_utc"),
+            early_quote_utc=chosen_24h.get("quote_utc"),
             now_quote_utc=str(ctrl.get("quote_utc") or now_str),
             early_line=open_line,
             now_line=cur_line,
+            contract=STRICT_24H_HORIZON_CONTRACT,
         )
         if chal is None:
             skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
@@ -6030,8 +6078,17 @@ def compute_paper_scoreboard(
     month_ago = now_dt - timedelta(days=30)
     today_date = (now_dt - timedelta(hours=5)).strftime("%Y-%m-%d")  # US Eastern slate date
 
-    issues = _load_jsonl(paper_dir / "issued_plays.jsonl")
-    events = _load_jsonl(paper_dir / "play_events.jsonl")
+    issues_path = paper_dir / "issued_plays.jsonl"
+    events_path = paper_dir / "play_events.jsonl"
+    missing_ledger_files: List[str] = []
+    if not issues_path.exists():
+        missing_ledger_files.append("issued_plays.jsonl")
+    if not events_path.exists():
+        missing_ledger_files.append("play_events.jsonl")
+    ledger_complete = len(missing_ledger_files) == 0
+
+    issues = _load_jsonl(issues_path)
+    events = _load_jsonl(events_path)
     forecasts = _load_jsonl(paper_dir / "forecasts.jsonl")
     receipts = _load_jsonl(paper_dir / "scan_receipts.jsonl")
 
@@ -6402,7 +6459,10 @@ def compute_paper_scoreboard(
         "tracking_start_utc": DEC_011_CUTOVER_UTC,
         "tracking_start_label": tracking_label,
         "default_window": "all_time",
-        "plays_payload_truncated": len(dec011_plays) > len(recent_plays),
+        "ledger_complete": ledger_complete,
+        "completeness_status": ("COMPLETE_FULL_IMMUTABLE_LEDGER" if ledger_complete else "INCOMPLETE_MISSING_LEDGER_FILES"),
+        "missing_ledger_files": missing_ledger_files,
+        "plays_payload_truncated": ((len(dec011_plays) > len(recent_plays)) if ledger_complete else None),
         "plays_payload_count": len(recent_plays),
         "window_counts": {
             "daily_24h": {

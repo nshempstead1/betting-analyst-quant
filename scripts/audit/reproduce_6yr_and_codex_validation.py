@@ -174,17 +174,39 @@ def _eval_parquet_slice(
     extra_fn=None,
     strict_move: bool = False,
 ) -> Dict[str, Any]:
+    from betting_analyst.strict_movement import STRICT_24H_HORIZON_CONTRACT
+
     sub = df_all[(df_all["horizon"] == hz) & (df_all["mkt"] == mkt)].copy()
     t_req = pd.to_datetime(sub["requested_time_utc"], utc=True, errors="coerce")
     t_st = pd.to_datetime(sub["scheduled_start_utc"], utc=True, errors="coerce")
     sub = sub[t_req.notna() & t_st.notna() & (t_req < t_st)].copy()
 
     h24_base = df_all[(df_all["horizon"] == "24h") & (df_all["mkt"] == mkt)][
-        ["event_id", "ref_power_a", "ref_line", "requested_time_utc"]
-    ]
-    h24 = (h24_base.drop_duplicates("event_id", keep=False) if strict_move else h24_base.drop_duplicates("event_id")).rename(
-        columns={"ref_power_a": "_r24", "ref_line": "_l24", "requested_time_utc": "_t24"}
-    )
+        ["event_id", "ref_power_a", "ref_line", "requested_time_utc", "scheduled_start_utc"]
+    ].copy()
+    if strict_move:
+        # Identical quote-selection rule to live prospective strict_movement:
+        # Filter to [18h, 30h] before scheduled_start_utc and pick closest to 24.0h (tie: earliest).
+        t24_b = pd.to_datetime(h24_base["requested_time_utc"], utc=True, errors="coerce")
+        tst_b = pd.to_datetime(h24_base["scheduled_start_utc"], utc=True, errors="coerce")
+        lead24_b = (tst_b - t24_b).dt.total_seconds() / 3600.0
+        in_win = (
+            lead24_b.notna()
+            & (lead24_b >= STRICT_24H_HORIZON_CONTRACT.early_min_lead_hours)
+            & (lead24_b <= STRICT_24H_HORIZON_CONTRACT.early_max_lead_hours)
+        )
+        h24_base = h24_base[in_win].copy()
+        h24_base["_dist24"] = (lead24_b[in_win] - STRICT_24H_HORIZON_CONTRACT.early_target_lead_hours).abs()
+        h24_base["_t24_ns"] = t24_b[in_win].astype("int64")
+        h24 = (
+            h24_base.sort_values(["event_id", "_dist24", "_t24_ns"])
+            .drop_duplicates("event_id", keep="first")[["event_id", "ref_power_a", "ref_line", "requested_time_utc"]]
+            .rename(columns={"ref_power_a": "_r24", "ref_line": "_l24", "requested_time_utc": "_t24"})
+        )
+    else:
+        h24 = h24_base[["event_id", "ref_power_a", "ref_line", "requested_time_utc"]].drop_duplicates("event_id").rename(
+            columns={"ref_power_a": "_r24", "ref_line": "_l24", "requested_time_utc": "_t24"}
+        )
     h5 = df_all[(df_all["horizon"] == "5m") & (df_all["mkt"] == mkt)][
         ["event_id", "pin_power_a", "pin_line", "ref_power_a", "ref_line"]
     ].drop_duplicates("event_id").rename(
@@ -194,6 +216,7 @@ def _eval_parquet_slice(
 
     t24 = pd.to_datetime(sub["_t24"], utc=True, errors="coerce")
     t_cur = pd.to_datetime(sub["requested_time_utc"], utc=True, errors="coerce")
+    t_start_sub = pd.to_datetime(sub["scheduled_start_utc"], utc=True, errors="coerce")
     ok24 = t24.notna() & (t24 < t_cur)
     if mkt == "ML":
         sub["_stm_a"] = np.where(ok24 & sub["_r24"].notna() & sub["ref_power_a"].notna(), sub["ref_power_a"] - sub["_r24"], 0.0)
@@ -201,15 +224,25 @@ def _eval_parquet_slice(
         same_ln = (sub["ref_line"] - sub["_l24"]).abs() < 1e-6
         sp_move = np.where(ok24 & same_ln & sub["_r24"].notna() & sub["ref_power_a"].notna(), sub["ref_power_a"] - sub["_r24"], 0.0)
         ln_move = np.where(ok24 & sub["_l24"].notna() & sub["ref_line"].notna(), sub["_l24"] - sub["ref_line"], 0.0)
-        sub["_stm_a"] = 0.025 * ln_move + sp_move
+        sub["_stm_a"] = STRICT_24H_HORIZON_CONTRACT.spread_line_prob_slope * ln_move + sp_move
     else:
         same_ln = (sub["ref_line"] - sub["_l24"]).abs() < 1e-6
         sp_move = np.where(ok24 & same_ln & sub["_r24"].notna() & sub["ref_power_a"].notna(), sub["ref_power_a"] - sub["_r24"], 0.0)
         ln_move = np.where(ok24 & sub["_l24"].notna() & sub["ref_line"].notna(), sub["ref_line"] - sub["_l24"], 0.0)
-        sub["_stm_a"] = 0.022 * ln_move + sp_move
+        sub["_stm_a"] = STRICT_24H_HORIZON_CONTRACT.total_line_prob_slope * ln_move + sp_move
 
     if strict_move:
-        valid_move = ok24 & sub["_r24"].between(0, 1, inclusive="neither") & sub["ref_power_a"].between(0, 1, inclusive="neither")
+        early_lead_h = (t_start_sub - t24).dt.total_seconds() / 3600.0
+        cur_lead_h = (t_start_sub - t_cur).dt.total_seconds() / 3600.0
+        elapsed_h = (t_cur - t24).dt.total_seconds() / 3600.0
+        valid_horizon = (
+            ok24
+            & early_lead_h.between(STRICT_24H_HORIZON_CONTRACT.early_min_lead_hours, STRICT_24H_HORIZON_CONTRACT.early_max_lead_hours, inclusive="both")
+            & (cur_lead_h > STRICT_24H_HORIZON_CONTRACT.current_min_lead_hours)
+            & (cur_lead_h <= STRICT_24H_HORIZON_CONTRACT.current_max_lead_hours)
+            & (elapsed_h >= STRICT_24H_HORIZON_CONTRACT.min_elapsed_hours)
+        )
+        valid_move = valid_horizon & sub["_r24"].between(0, 1, inclusive="neither") & sub["ref_power_a"].between(0, 1, inclusive="neither")
         if mkt != "ML":
             valid_move &= np.isfinite(sub["_l24"]) & np.isfinite(sub["ref_line"])
         sub.loc[~valid_move, "_stm_a"] = np.nan

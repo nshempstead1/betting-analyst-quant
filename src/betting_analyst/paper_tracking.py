@@ -226,18 +226,117 @@ def evaluate_record_integrity(
     return sorted(set(flags)), quote_age_s
 
 
-def _load_jsonl(path: pathlib.Path) -> List[Dict[str, Any]]:
+import threading as _pt_threading
+
+_PT_EVENTS_CACHE_LOCK = _pt_threading.Lock()
+_PT_EVENTS_STATE_CACHE: Dict[str, Tuple[Tuple[int, int], Dict[str, str], Dict[str, Optional[float]], Dict[str, Optional[float]]]] = {}
+_PT_NON_REVISED_CACHE: Dict[str, Tuple[Tuple[int, int], List[Dict[str, Any]]]] = {}
+
+
+def _iter_jsonl(path: pathlib.Path):
     if not path.exists():
+        return
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    yield json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+    except OSError:
+        return
+
+
+def _load_jsonl(path: pathlib.Path) -> List[Dict[str, Any]]:
+    return list(_iter_jsonl(path))
+
+
+def _load_non_revised_events(path: pathlib.Path) -> List[Dict[str, Any]]:
+    """Stream `play_events.jsonl` skipping historical REVISED flood lines, cached by (mtime_ns, size)."""
+    if not path.exists() or not path.is_file():
         return []
+    try:
+        st = path.stat()
+        key = str(path.resolve())
+        sig = (st.st_mtime_ns, st.st_size)
+        with _PT_EVENTS_CACHE_LOCK:
+            hit = _PT_NON_REVISED_CACHE.get(key)
+            if hit is not None and hit[0] == sig:
+                return list(hit[1])
+    except OSError:
+        key, sig = "", None
+
     out: List[Dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.strip():
-            continue
-        try:
-            out.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"REVISED"' in line and '"event_type": "REVISED"' in line or '"event_type":"REVISED"' in line:
+                    continue
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    ev = json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(ev, dict) and str(ev.get("event_type") or "").upper() != "REVISED":
+                    out.append(ev)
+    except OSError:
+        return []
+    if sig is not None:
+        with _PT_EVENTS_CACHE_LOCK:
+            _PT_NON_REVISED_CACHE[key] = (sig, list(out))
     return out
+
+
+def _load_event_state_cached(
+    path: pathlib.Path,
+) -> Tuple[Dict[str, str], Dict[str, Optional[float]], Dict[str, Optional[float]]]:
+    """Stream `play_events.jsonl` into per-id latest event/price/prob maps, cached by (mtime_ns, size)."""
+    if not path.exists() or not path.is_file():
+        return {}, {}, {}
+    try:
+        st = path.stat()
+        key = str(path.resolve())
+        sig = (st.st_mtime_ns, st.st_size)
+        with _PT_EVENTS_CACHE_LOCK:
+            hit = _PT_EVENTS_STATE_CACHE.get(key)
+            if hit is not None and hit[0] == sig:
+                return dict(hit[1]), dict(hit[2]), dict(hit[3])
+    except OSError:
+        key, sig = "", None
+
+    latest_event_by_id: Dict[str, str] = {}
+    last_price_by_id: Dict[str, Optional[float]] = {}
+    last_prob_by_id: Dict[str, Optional[float]] = {}
+    for ev in _iter_jsonl(path):
+        if not isinstance(ev, dict):
+            continue
+        iid = str(ev.get("issuance_id") or "")
+        if not iid:
+            continue
+        et = str(ev.get("event_type") or "")
+        latest_event_by_id[iid] = et
+        if et == "ISSUED":
+            last_price_by_id[iid] = _float_or_none(ev.get("displayed_price"))
+            last_prob_by_id[iid] = _float_or_none(ev.get("probability"))
+        elif et == "REVISED":
+            if ev.get("new_displayed_price") is not None:
+                last_price_by_id[iid] = _float_or_none(ev.get("new_displayed_price"))
+            if ev.get("new_probability") is not None:
+                last_prob_by_id[iid] = _float_or_none(ev.get("new_probability"))
+    if sig is not None:
+        with _PT_EVENTS_CACHE_LOCK:
+            _PT_EVENTS_STATE_CACHE[key] = (
+                sig,
+                dict(latest_event_by_id),
+                dict(last_price_by_id),
+                dict(last_prob_by_id),
+            )
+    return latest_event_by_id, last_price_by_id, last_prob_by_id
 
 
 def _append_jsonl(path: pathlib.Path, rows: Sequence[Dict[str, Any]]) -> None:
@@ -569,24 +668,7 @@ def record_durable_issues(
     existing_by_id: Dict[str, Dict[str, Any]] = {
         str(r["issuance_id"]): r for r in existing_issues if r.get("issuance_id")
     }
-    existing_events = _load_jsonl(events_path)
-    latest_event_by_id: Dict[str, str] = {}
-    last_price_by_id: Dict[str, Optional[float]] = {}
-    last_prob_by_id: Dict[str, Optional[float]] = {}
-    for ev in existing_events:
-        iid = str(ev.get("issuance_id") or "")
-        if not iid:
-            continue
-        et = str(ev.get("event_type") or "")
-        latest_event_by_id[iid] = et
-        if et == "ISSUED":
-            last_price_by_id[iid] = _float_or_none(ev.get("displayed_price"))
-            last_prob_by_id[iid] = _float_or_none(ev.get("probability"))
-        elif et == "REVISED":
-            if ev.get("new_displayed_price") is not None:
-                last_price_by_id[iid] = _float_or_none(ev.get("new_displayed_price"))
-            if ev.get("new_probability") is not None:
-                last_prob_by_id[iid] = _float_or_none(ev.get("new_probability"))
+    latest_event_by_id, last_price_by_id, last_prob_by_id = _load_event_state_cached(events_path)
 
     existing_fc_keys = set()
     for fc in _load_jsonl(forecasts_path):
@@ -1345,7 +1427,7 @@ def capture_clv_and_settle(
     now = now_dt or datetime.now(timezone.utc)
     now_iso = fmt_utc(now)
     issues = _load_jsonl(paper_dir / "issued_plays.jsonl")
-    events = _load_jsonl(paper_dir / "play_events.jsonl")
+    events = _load_non_revised_events(paper_dir / "play_events.jsonl")
 
     settled_ids: set[str] = set()
     clv_captured_ids: set[str] = set()
@@ -6088,7 +6170,7 @@ def compute_paper_scoreboard(
     ledger_complete = len(missing_ledger_files) == 0
 
     issues = _load_jsonl(issues_path)
-    events = _load_jsonl(events_path)
+    events = _load_non_revised_events(events_path)
     forecasts = _load_jsonl(paper_dir / "forecasts.jsonl")
     receipts = _load_jsonl(paper_dir / "scan_receipts.jsonl")
 
@@ -6620,7 +6702,7 @@ def sync_codex_results(
 ) -> Dict[str, int]:
     """Append verified Codex grade and withdrawal events without rewriting first issues."""
     path = paper_dir / "play_events.jsonl"
-    seen = {(e.get("issuance_id"), e.get("event_type")) for e in _load_jsonl(path)}
+    seen = {(e.get("issuance_id"), e.get("event_type")) for e in _load_non_revised_events(path)}
     events = []
     errors = 0
     data = (codex_dir / data_subdir) if data_subdir else codex_dir

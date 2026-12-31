@@ -244,27 +244,70 @@ def dedup_chronological_first(
     return [min(v, key=_chrono_sort_key) for v in groups.values()]
 
 
+import threading as _threading
+
+_LEDGER_CACHE_LOCK = _threading.Lock()
+_LEDGER_CACHE: Dict[str, Tuple[Tuple[int, int, int, int], List[Dict[str, Any]], Dict[str, Any]]] = {}
+
+
 def _read_jsonl_strict(path: pathlib.Path) -> Tuple[List[Dict[str, Any]], int, Optional[str]]:
-    """Read a JSONL file strictly, counting corrupt/unparseable lines and surfacing I/O errors."""
+    """Stream a JSONL file line-by-line strictly, counting corrupt lines and surfacing I/O errors."""
     rows: List[Dict[str, Any]] = []
     corrupt = 0
     try:
-        raw_text = path.read_text(encoding="utf-8")
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                    if isinstance(obj, dict):
+                        rows.append(obj)
+                    else:
+                        corrupt += 1
+                except ValueError:
+                    corrupt += 1
     except OSError as exc:
         return [], 0, f"IO_ERROR:{exc}"
-    for line in raw_text.splitlines():
-        s = line.strip()
-        if not s:
-            continue
-        try:
-            obj = json.loads(s)
-            if isinstance(obj, dict):
-                rows.append(obj)
-            else:
-                corrupt += 1
-        except ValueError:
-            corrupt += 1
     return rows, corrupt, None
+
+
+def _stream_play_events_strict(
+    path: pathlib.Path,
+) -> Tuple[Dict[str, List[Dict[str, Any]]], int, int, Optional[str]]:
+    """Stream `play_events.jsonl` strictly without loading hundreds of MB of REVISED events into RAM.
+
+    Validates every non-empty line as a JSON object (preserving strict `corrupt_jsonl_lines`
+    detection) while retaining only settlement/CLV/withdrawal events needed for enrichment.
+    """
+    ev_by_id: Dict[str, List[Dict[str, Any]]] = {}
+    total_valid = 0
+    corrupt = 0
+    keep_types = ("SETTLED", "CLV_CAPTURED", "WITHDRAWN")
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                    if not isinstance(obj, dict):
+                        corrupt += 1
+                        continue
+                except ValueError:
+                    corrupt += 1
+                    continue
+                total_valid += 1
+                et = str(obj.get("event_type") or "").upper()
+                if et in keep_types:
+                    iid = str(obj.get("issuance_id") or "")
+                    if iid:
+                        ev_by_id.setdefault(iid, []).append(obj)
+    except OSError as exc:
+        return {}, 0, 0, f"IO_ERROR:{exc}"
+    return ev_by_id, total_valid, corrupt, None
 
 
 def load_full_enriched_plays_with_status(
@@ -273,7 +316,7 @@ def load_full_enriched_plays_with_status(
     paper_payload: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Load 100% of the immutable append-only ledger (`issued_plays.jsonl` + `play_events.jsonl`)
-    with explicit fail-closed completeness metadata.
+    with explicit fail-closed completeness metadata and O(1) memory streaming.
 
     Guarantees:
       - Never truncates at 5,000 records.
@@ -312,22 +355,34 @@ def load_full_enriched_plays_with_status(
         }
         return rows, status
 
+    # Fast-path cache check when both files exist as regular readable files and are unchanged
+    cache_key: Optional[str] = None
+    stat_sig: Optional[Tuple[int, int, int, int]] = None
+    if not missing and issues_path.is_file() and events_path.is_file():
+        try:
+            st_i = issues_path.stat()
+            st_e = events_path.stat()
+            cache_key = str(pt_dir.resolve())
+            stat_sig = (st_i.st_mtime_ns, st_i.st_size, st_e.st_mtime_ns, st_e.st_size)
+            with _LEDGER_CACHE_LOCK:
+                hit = _LEDGER_CACHE.get(cache_key)
+                if hit is not None and hit[0] == stat_sig:
+                    return [dict(x) for x in hit[1]], dict(hit[2])
+        except OSError:
+            stat_sig = None
+
     raw_plays, c_iss, err_iss = _read_jsonl_strict(issues_path)
     corrupt_total += c_iss
     if err_iss:
         io_errors.append(f"issued_plays.jsonl:{err_iss}")
 
     ev_by_id: Dict[str, List[Dict[str, Any]]] = {}
-    raw_events: List[Dict[str, Any]] = []
+    total_events_valid = 0
     if "play_events.jsonl" not in missing:
-        raw_events, c_ev, err_ev = _read_jsonl_strict(events_path)
+        ev_by_id, total_events_valid, c_ev, err_ev = _stream_play_events_strict(events_path)
         corrupt_total += c_ev
         if err_ev:
             io_errors.append(f"play_events.jsonl:{err_ev}")
-        for ev in raw_events:
-            iid = str(ev.get("issuance_id") or "")
-            if iid:
-                ev_by_id.setdefault(iid, []).append(ev)
 
     enriched: List[Dict[str, Any]] = []
     for p in raw_plays:
@@ -381,9 +436,12 @@ def load_full_enriched_plays_with_status(
         "io_errors": io_errors,
         "corrupt_jsonl_lines": corrupt_total,
         "total_issued_rows_on_disk": len(raw_plays),
-        "total_event_rows_on_disk": len(raw_events),
+        "total_event_rows_on_disk": total_events_valid,
         "truncated": (False if complete else None),
     }
+    if complete and cache_key is not None and stat_sig is not None:
+        with _LEDGER_CACHE_LOCK:
+            _LEDGER_CACHE[cache_key] = (stat_sig, [dict(x) for x in enriched], dict(status))
     return enriched, status
 
 

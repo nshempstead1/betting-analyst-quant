@@ -1,0 +1,9 @@
+[Unit]
+Description=Public pregame book capture every five minutes
+[Timer]
+OnBootSec=45s
+OnCalendar=*-*-* *:02/5:05
+AccuracySec=2s
+Persistent=yes
+[Install]
+WantedBy=timers.target

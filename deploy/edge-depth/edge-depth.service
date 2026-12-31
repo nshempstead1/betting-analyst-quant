@@ -1,0 +1,21 @@
+[Unit]
+Description=Record public pregame full order books for independent replay
+After=network-online.target
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=edge-depth
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/edge-depth
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/edge-depth/collect.py
+Environment=POLYMARKET_LIVE_TRADING=0
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+InaccessiblePaths=/opt
+MemoryMax=128M
+CPUQuota=30%
+TimeoutStartSec=290
+Nice=15
+UMask=0077

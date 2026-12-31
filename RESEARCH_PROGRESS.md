@@ -1,6 +1,6 @@
 # Codex research progress · STAT6-01
 
-Updated 2026-12-31T21:02:19Z · Current assignment started 2026-12-31 19:39:54 UTC at first host check. Independent statistical audit began around 18:58 UTC.
+Updated 2026-12-31T21:22:34Z · Current assignment started 2026-12-31 19:39:54 UTC at first host check. Independent statistical audit began around 18:58 UTC.
 
 Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.
 
@@ -29,9 +29,9 @@ Verified 404 warehouse objects and 78,443,429 rows in raw_v2_20261231T123042Z_82
 
 ## Prospective collection
 
-Latest forecast 2026-12-31T21:01:53.579948Z. STAT6 recorded 152 snapshots across 11 games and 12 game-markets through 2026-12-31T21:01:53.579948Z. The separate STAT5 ledger contains 826 rows through 2026-12-31T20:57:19.879439Z. Repeated snapshots are correlated. No individual forecasts are published.
+Latest forecast 2026-12-31T21:18:46.891976Z. STAT6 recorded 180 snapshots across 11 games and 12 game-markets through 2026-12-31T21:18:46.891976Z. The separate STAT5 ledger contains 826 rows through 2026-12-31T20:57:19.879439Z. Repeated snapshots are correlated. No individual forecasts are published.
 
-Running workers at check time — STAT5, STAT6. Host load averaged 1.48 over one minute on 4 logical CPUs. Available memory was 4064 of 7751 MiB. These are host measurements.
+Running workers at check time — STAT5, STAT6. Host load averaged 1.32 over one minute on 4 logical CPUs. Available memory was 4260 of 7751 MiB. These are host measurements.
 
 ## Completed
 
@@ -110,7 +110,7 @@ STAT7 tests whether early independent team ratings add information after account
 
 11 comparisons had no observed improvement. Results are exploratory.
 
-Connector scheduling trial, slot 2. The active session must stay available.
+Connector scheduling trial, slot 3. The active session must stay available.
 
 ### NHL settlement correction and five-sport validation
 
@@ -118,7 +118,7 @@ The old hockey cache omitted the shootout winner in 415 games. The new NHL repla
 
 In 2026 the combined model scored 0.65357 average log loss across 15 markets, compared with 0.65295 for movement alone and 0.65296 for consensus. The same-book, same-line check had 7,455 observations across 15 cells. Seven showed lower loss with team data. No primary comparison cleared Holm adjustment.
 
-Prospective STAT7 capture recorded 57 early quote snapshots across 6 events. There are 0 forecasts and 0 settled evaluations. Early quotes alone are ineligible as forecasts.
+Prospective STAT7 capture recorded 128 early quote snapshots across 7 events. There are 0 forecasts and 0 settled evaluations. Early quotes alone are ineligible as forecasts.
 
 ## STAT7 utilization and further tests
 
@@ -141,3 +141,9 @@ The broad movement study uses prior-only annual refits. The restricted compariso
 ### Generalization check
 
 The 3,361 additional 2026 games outside the matched-moneyline cohort included 378 NBA, 2,596 NCAAB, 386 NHL, one NCAAF and zero NFL games. Power normalization helped NBA and NCAAB and hurt NHL. Across the original five-sport sample the 100,000 whole-week resamples gave a 95% loss-change interval of −0.002405 to +0.000521. This is exploratory evidence only.
+
+### STAT7-NFL-C1 • Prospective confirmation
+
+Registered 2026-12-31T21:04:30.232282+00:00 with SHA-256 `9687db8a77c6541ccc4408a90d025a3868c9f735c9aa0cfd0951c73e05c85d61`. Across 470 matched historical games the earlier STAT6 combined model returned +15.27% on 102 selections at common-book quotes. The weekly bootstrap interval spans −4.24% to +33.67%. Movement alone returned −6.25% on 46 selections. The portfolios differ. This was a retrospective filter discovered in development. Neither result establishes executable profitability.
+
+Forward evaluation requires at least two of the same books with the identical home line near 24 and six hours. The 3% expected-return screen is fixed. No retrospective additions. The registered observation minimum is 100 settled qualifying picks over 30 NFL weeks. There are 0 pairs, 0 qualified and 0 qualified settlements.

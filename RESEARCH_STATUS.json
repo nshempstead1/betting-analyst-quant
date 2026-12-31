@@ -1,7 +1,7 @@
 {
   "study": "Codex STAT6-01",
   "branch": "research/openai/rebuild-2526-cx",
-  "checkpoint_utc": "2026-12-31T21:02:19Z",
+  "checkpoint_utc": "2026-12-31T21:22:34Z",
   "assignment": "Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.",
   "start_utc": "2026-12-31T19:39:54Z",
   "start_basis": "First observed host check for STAT6",
@@ -112,12 +112,14 @@
     "Tested equal-book, identical-line samples on 7455 paired 2026 decisions.",
     "M02 adaptive versus static weights tested on 6863 observations.",
     "M03 compared five margin-removal methods on 3753 paired 2026 moneylines.",
-    "Replayed 270 historical decisions through the forward inference function with exact agreement within 1e-10."
+    "Replayed 270 historical decisions through the forward inference function with exact agreement within 1e-10.",
+    "Reconciled STAT6 NFL spreads with STAT7 common books. The weekly confidence interval includes zero."
   ],
   "running": [
     "STAT5",
     "STAT6",
-    "STAT7 early quote capture"
+    "STAT7 early quote capture",
+    "STAT7-NFL-C1 paired-book confirmation"
   ],
   "queued": [
     "Accumulate independent six-hour decisions and settled outcomes. Keep first observations separate.",
@@ -127,9 +129,9 @@
   ],
   "preliminary": "NFL spreads were positive in each development year but the pooled date-clustered interval includes losses. The 92 later same-line matches returned 2.35% at original quotes. Personnel added no statistically clear improvement. NFL moneylines and NBA spreads lost money. NCAAF spread returns turned negative under a 1% stake cost.",
   "compute": {
-    "host_load_1m": 1.48,
+    "host_load_1m": 1.32,
     "logical_cpus": 4,
-    "available_MiB": 4064,
+    "available_MiB": 4260,
     "total_MiB": 7751,
     "workers": {
       "STAT5": true,
@@ -137,13 +139,13 @@
     }
   },
   "prospective": {
-    "STAT6_snapshots": 152,
+    "STAT6_snapshots": 180,
     "STAT6_games": 11,
     "STAT6_game_markets": 12,
-    "STAT6_latest_utc": "2026-12-31T21:01:53.579948Z",
+    "STAT6_latest_utc": "2026-12-31T21:18:46.891976Z",
     "STAT5_rows": 826,
     "STAT5_latest_utc": "2026-12-31T20:57:19.879439Z",
-    "latest_utc": "2026-12-31T21:01:53.579948Z",
+    "latest_utc": "2026-12-31T21:18:46.891976Z",
     "signals_by_cohort": {
       "6h": {
         "evaluations": 12,
@@ -238,9 +240,10 @@
     "Movement plus team data scored 0.65357 versus 0.65295 for movement alone. No Holm-adjusted win in the primary comparison.",
     "Adaptive trust lost 35.11% at best quoted payouts over 91 hypothetical selections. No statistically reliable improvement.",
     "Power normalization improved 2026 average moneyline log loss in all five sports, but none passed Holm. No power-only selections reached 3%.",
-    "Power adjustment on 3361 unmatched moneylines helped NBA and NCAAB, worsened NHL and had too few additional football games. Calendar-week interval for the five-sport change in loss crossed zero."
+    "Power adjustment on 3361 unmatched moneylines helped NBA and NCAAB, worsened NHL and had too few additional football games. Calendar-week interval for the five-sport change in loss crossed zero.",
+    "Movement-only forecasts returned -6.25% across 46 NFL spread selections at common books."
   ],
-  "current_research": "Assess live three-book coverage and test whether a different treatment of bookmaker margin removes extreme longshot signals. No new live selections authorized by these experiments.",
+  "current_research": "STAT7-NFL-C1 early-price coverage test. Preserve all earlier forecasts and record only new decisions after registration. Further matched-book collection across all five sports.",
   "STAT7_paired_2026": {
     "NHL": {
       "ML": [
@@ -344,13 +347,13 @@
     }
   },
   "publication_test": {
-    "scheduled_slot": 2,
+    "scheduled_slot": 3,
     "mode": "active-session connector timer",
-    "prior_readbacks": 1
+    "prior_readbacks": 2
   },
   "stat7_forward": {
-    "early_snapshots": 57,
-    "early_events": 6,
+    "early_snapshots": 128,
+    "early_events": 7,
     "forecasts": 0,
     "settlements": 0
   },
@@ -396,5 +399,14 @@
       "three_book_games": 2171,
       "training_rows": 7583
     }
+  },
+  "NFL_confirmation": {
+    "registration_sha256": "9687db8a77c6541ccc4408a90d025a3868c9f735c9aa0cfd0951c73e05c85d61",
+    "start_utc": "2026-12-31T21:04:30.232282+00:00",
+    "paired": 0,
+    "qualified": 0,
+    "settled_qualified": 0,
+    "min_picks": 100,
+    "min_weeks": 30
   }
 }

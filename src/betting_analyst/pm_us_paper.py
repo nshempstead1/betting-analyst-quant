@@ -609,6 +609,9 @@ def fetch_live_pm_us_events(
             break
 
     out: list[dict[str, Any]] = []
+    quarantined_events: list[dict[str, Any]] = []
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     client = PolymarketUS()  # Keyless public client only
 
     for ev in raw_events:
@@ -625,12 +628,68 @@ def fetch_live_pm_us_events(
         ev_date = _extract_event_date(ev)
         if dates_filter and ev_date not in dates_filter:
             continue
+        # STRICT PREGAME CHECK: Polymarket US leaves active=true, closed=false during live play.
+        ev_start_raw = ev.get("startTime") or ev.get("startDate")
+        ev_start_dt = _parse_utc_iso(ev_start_raw)
+        if ev_start_dt is None:
+            quarantined_events.append({
+                "sport": s,
+                "event_slug": slug,
+                "checked_utc": now_iso,
+                "start_time": ev_start_raw,
+                "exclusion_reasons": ["MISSING_START_TIME"],
+                "source": "fetch_live_pm_us_events",
+            })
+            continue
+        if now_dt >= ev_start_dt:
+            quarantined_events.append({
+                "sport": s,
+                "event_slug": slug,
+                "checked_utc": now_iso,
+                "start_time": ev_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "exclusion_reasons": ["POST_START_MARKET"],
+                "source": "fetch_live_pm_us_events",
+            })
+            continue
         teams = _extract_event_teams(ev)
         if not teams:
             continue
         full = client.events.retrieve_by_slug(slug).get("event", {})
         if full and full.get("markets"):
+            # Re-verify authoritative startTime from full event payload before accepting.
+            full_start_dt = _parse_utc_iso(full.get("startTime") or full.get("startDate"))
+            check_now_dt = datetime.now(timezone.utc)
+            if full_start_dt is None:
+                quarantined_events.append({
+                    "sport": s,
+                    "event_slug": slug,
+                    "checked_utc": check_now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "start_time": full.get("startTime"),
+                    "exclusion_reasons": ["MISSING_START_TIME"],
+                    "source": "fetch_live_pm_us_events_detail",
+                })
+                continue
+            if check_now_dt >= full_start_dt:
+                quarantined_events.append({
+                    "sport": s,
+                    "event_slug": slug,
+                    "checked_utc": check_now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "start_time": full_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "exclusion_reasons": ["POST_START_MARKET"],
+                    "source": "fetch_live_pm_us_events_detail",
+                })
+                continue
             out.append(full)
+
+    if quarantined_events:
+        try:
+            q_path = DEFAULT_LEDGER_DIR / "quarantined_predictions.jsonl"
+            q_path.parent.mkdir(parents=True, exist_ok=True)
+            with q_path.open("a", encoding="utf-8") as qf:
+                for qrec in quarantined_events:
+                    qf.write(json.dumps(qrec, sort_keys=True) + "\n")
+        except Exception:
+            pass
     return out
 
 
@@ -2587,38 +2646,40 @@ def run_paper_snapshot(
         c["paper_contracts"] = round(stake / c["effective_cost"], 2) if (stake > 0 and c["effective_cost"] > 0) else 0.0
         c["maker_contracts"] = round(stake / c["maker_bid_price"], 2) if (stake > 0 and c["maker_bid_price"] > 0) else 0.0
 
-    # Persist into per-sport paper ledger (deduplicating on trade_id & refreshing live book fields on PENDING rows)
+    # Enforce strict pregame check immediately before append & never mutate original persisted records.
     existing = _load_ledger(ldg_path)
     existing_idx = {r["trade_id"]: idx for idx, r in enumerate(existing) if r.get("trade_id")}
     added = 0
-    _book_refresh_keys = (
-        "top3_book_depth_usd",
-        "top3_bid_depth_usd",
-        "top_ask_usd",
-        "top_bid_usd",
-        "queue_ahead_usd",
-        "side_bid",
-        "book_obi",
-        "shares_traded",
-        "market_volume_usd",
-        "open_interest_shares",
-        "open_interest_usd",
-        "last_trade_utc",
-    )
+    quarantined_late: list[dict[str, Any]] = []
+    persist_now_dt = datetime.now(timezone.utc)
+    persist_now_iso = persist_now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     for c in verified:
+        st_dt = _parse_utc_iso(c.get("start_time"))
+        if st_dt is None or persist_now_dt >= st_dt:
+            q_copy = dict(c)
+            q_copy["first_persisted_utc"] = persist_now_iso
+            q_copy["qualification_status"] = "QUARANTINED"
+            q_copy["exclusion_reasons"] = ["MISSING_START_TIME" if st_dt is None else "LATE_PERSISTENCE"]
+            quarantined_late.append(q_copy)
+            continue
         tid = c["trade_id"]
         if tid not in existing_idx:
+            c.setdefault("first_persisted_utc", persist_now_iso)
+            c.setdefault("qualification_status", "QUALIFIED_PREGAME")
             existing.append(c)
             existing_idx[tid] = len(existing) - 1
             added += 1
-        else:
-            prev_rec = existing[existing_idx[tid]]
-            if str(prev_rec.get("status") or "").upper() == "PENDING":
-                for bk_k in _book_refresh_keys:
-                    if c.get(bk_k) is not None:
-                        prev_rec[bk_k] = c[bk_k]
+    if quarantined_late:
+        try:
+            q_path = ldg_path.parent / "quarantined_predictions.jsonl"
+            q_path.parent.mkdir(parents=True, exist_ok=True)
+            with q_path.open("a", encoding="utf-8") as qf:
+                for qrec in quarantined_late:
+                    qf.write(json.dumps(qrec, sort_keys=True) + "\n")
+        except Exception:
+            pass
     _save_ledger(ldg_path, existing)
-    print(f"[Paper Ledger] Logged {added} new {s} paper trades (total in ledger: {len(existing)}) -> {ldg_path}\n")
+    print(f"[Paper Ledger] Logged {added} new {s} paper trades (quarantined {len(quarantined_late)} late; total in ledger: {len(existing)}) -> {ldg_path}\n")
     print(format_paper_card(verified, top_n=top_n))
     return verified
 
@@ -2960,14 +3021,23 @@ def diagnose_paper_ledger(
     if not records:
         return f"No paper trades logged yet ({label_hdr})."
 
-    settled = [r for r in records if r.get("status") in {"WON", "LOST"}]
+    settled_all = [r for r in records if r.get("status") in {"WON", "LOST"}]
+    quarantined_post_start = [
+        r for r in settled_all
+        if (
+            (_parse_utc_iso(r.get("snapshot_utc")) is None)
+            or (_parse_utc_iso(r.get("start_time")) is None)
+            or (_parse_utc_iso(r.get("snapshot_utc")) >= _parse_utc_iso(r.get("start_time")))
+        )
+    ]
+    settled = [r for r in settled_all if r not in quarantined_post_start]
     pending = [r for r in records if r.get("status") == "PENDING"]
     with_clv = [r for r in records if r.get("clv_cents") is not None]
 
     lines = [
         f"\nPOLYMARKET US PAPER-TRADING DIAGNOSIS ({label_hdr})",
         "=" * 96,
-        f"Total logged: {len(records)} | Pending: {len(pending)} | Settled (W/L): {len(settled)} | With CLV: {len(with_clv)}",
+        f"Total logged: {len(records)} | Pending: {len(pending)} | Settled Pregame (W/L): {len(settled)} | Quarantined Post-Start/Missing-TS: {len(quarantined_post_start)} | With CLV: {len(with_clv)}",
     ]
     if with_clv:
         avg_clv = statistics.mean(float(r["clv_cents"]) for r in with_clv)

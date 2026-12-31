@@ -349,6 +349,15 @@ DASHBOARD_HTML = r"""<!doctype html>
 </header>
 
 <main class="wrap">
+  <div class="toolbar" style="margin-bottom:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+    <div id="agent-view-seg" class="seg" role="group" aria-label="Agent view selector">
+      <button aria-pressed="true" onclick="setAgentView('antigravity')">Antigravity</button>
+      <button aria-pressed="false" onclick="setAgentView('claude')">Claude</button>
+      <button aria-pressed="false" onclick="setAgentView('codex')">Codex</button>
+      <button aria-pressed="false" onclick="setAgentView('combined')">Combined (1/3 each)</button>
+    </div>
+    <div id="agent-view-status" class="muted" style="font-size:12px;">Showing Antigravity · strict pregame timestamps &amp; fees verified</div>
+  </div>
   <div id="desk-grid" class="desk">
     <div class="main-col">
 
@@ -430,6 +439,17 @@ DASHBOARD_HTML = r"""<!doctype html>
           </div>
         </div>
 
+        <div class="toolbar" style="margin-top:12px;">
+          <div id="rec-cat-bar" class="pill-bar" role="group" aria-label="Record category separation">
+            <button class="f-pill" aria-pressed="true" onclick="setRecCategory('qualified_paper_plays')">Qualified Paper Plays</button>
+            <button class="f-pill" aria-pressed="false" onclick="setRecCategory('prospective_predictions')">Prospective Predictions</button>
+            <button class="f-pill" aria-pressed="false" onclick="setRecCategory('experimental_models')">Experimental Models</button>
+            <button class="f-pill" aria-pressed="false" onclick="setRecCategory('historical_backtests')">Historical Backtests</button>
+            <button class="f-pill" aria-pressed="false" onclick="setRecCategory('actual_bets')">Actual Bets</button>
+            <button class="f-pill" aria-pressed="false" onclick="setRecCategory('quarantined_predictions')">Quarantined Predictions</button>
+          </div>
+        </div>
+        <div id="rec-cat-banner" class="note-box" style="margin-top:10px;font-size:12px;"></div>
         <div id="kp-records" class="board" style="margin:14px 0"></div>
         <div id="rec-kpis" class="kpi-grid" style="margin-top:14px;"></div>
 
@@ -662,6 +682,8 @@ const SPORT_ORDER = ['NBA', 'NCAAB', 'NFL', 'NHL', 'NCAAF'];
 
 let state = {
   tab: 'plays',
+  agentView: 'antigravity',
+  recCategory: 'qualified_paper_plays',
   paper: null,
   games: null,
   overview: null,
@@ -815,9 +837,74 @@ function isSettledStatus(st) {
 }
 const PLAY_WINDOW_MS_BY_SPORT = { NBA: 6 * 3600000, NHL: 6 * 3600000, NCAAB: 6 * 3600000, NCAAF: 6 * 3600000, NFL: 6 * 3600000 };
 function getActivePlays(upcomingOnly = false) {
+  const view = state.agentView || 'antigravity';
+  if (view === 'combined') {
+    if (!upcomingOnly) return [];
+    const nowMs = Date.now();
+    const derived = [];
+    (state.games?.games || []).forEach(g => {
+      if (!(Date.parse(g.start) > nowMs)) return;
+      (g.markets || []).forEach(m => {
+        if (!m.main || !m.combined_available) return;
+        const pYes = m.probabilities?.combined;
+        if (!Number.isFinite(pYes) || pYes <= 0 || pYes >= 1) return;
+        if (m.ask == null || m.bid == null) return;
+        const yesAsk = Number(m.ask);
+        const noAsk = 1 - Number(m.bid);
+        const isTot = m.market_type === 'TOTAL';
+        const isMl = m.market_type === 'ML';
+        const sides = [
+          { side: 'YES', p: pYes, ask: yesAsk, sel: isMl ? `${g.away} ML` : isTot ? `Over ${m.line}` : `${g.away} ${m.line > 0 ? '+' : ''}${m.line}` },
+          { side: 'NO', p: 1 - pYes, ask: noAsk, sel: isMl ? `${g.home} ML` : isTot ? `Under ${m.line}` : `${g.home} ${-m.line > 0 ? '+' : ''}${-m.line}` },
+        ];
+        sides.forEach(sc => {
+          if (sc.ask <= 0 || sc.ask >= 1) return;
+          const fee = pmFee(sc.ask);
+          const edge = sc.p - sc.ask - fee;
+          if (edge >= 0.02) {
+            derived.push({
+              provider: 'combined',
+              agent: 'combined',
+              sport: g.sport,
+              game_id: g.slug,
+              matchup: `${g.away} @ ${g.home}`,
+              market: m.market_type,
+              market_slug: m.slug,
+              side: sc.side,
+              selection: sc.sel,
+              model_version: 'combined_equal_1_3_strict',
+              qualification_status: 'COMBINED_3_OF_3',
+              probability: sc.p,
+              best_ask: sc.ask,
+              displayed_price: sc.ask,
+              edge,
+              scheduled_start_utc: g.start,
+              prediction_utc: m.prediction_utc || g.prediction_utc || g.model_updated,
+              quote_utc: m.quote_utc || g.quote_utc || g.checked,
+              issue_utc: m.quote_utc || g.checked,
+              pregame_valid: true,
+              recommended_units: 1,
+            });
+          }
+        });
+      });
+    });
+    return derived;
+  }
   const all = (state.paper?.plays || []).filter(p => {
-    if (!ACTIVE_VERSIONS.has(p.model_version)) return false;
-    if (p.was_withdrawn === true || playStatus(p) === 'WITHDRAWN') return false;
+    if (p.pregame_valid === false || p.qualification_status === 'QUARANTINED') return false;
+    const prov = String(p.provider || p.agent || '').toLowerCase();
+    if (view === 'antigravity') {
+      if (upcomingOnly) {
+        if (!ACTIVE_VERSIONS.has(p.model_version)) return false;
+        if (p.was_withdrawn === true || playStatus(p) === 'WITHDRAWN') return false;
+      } else if (prov && prov !== 'antigravity') {
+        return false;
+      }
+    } else {
+      if (prov !== view) return false;
+      if (upcomingOnly && (p.was_withdrawn === true || playStatus(p) === 'WITHDRAWN')) return false;
+    }
     return true;
   });
   if (!upcomingOnly) return all;
@@ -835,6 +922,7 @@ function renderKenPomPair() {
   const p=state.paper?.kenpom_pair;
   for (const tab of ['plays','records']) {
     const el=document.getElementById('kp-'+tab);
+    if(!el) continue;
     if(!p){el.textContent='KenPom spread comparison unavailable';continue}
     const stats=p.stats||{}, all=p.plays||[], open=all.filter(r=>!r.result);
     const stale=!p.utc||Date.now()-Date.parse(p.utc)>600000;
@@ -878,9 +966,37 @@ function renderKenPomPair() {
   }
 }
 
+function setAgentView(view) {
+  const v = ['antigravity', 'claude', 'codex', 'combined'].includes(view) ? view : 'antigravity';
+  state.agentView = v;
+  document.querySelectorAll('#agent-view-seg button').forEach(btn => {
+    const label = btn.textContent.toLowerCase();
+    btn.setAttribute('aria-pressed', String(label.startsWith(v)));
+  });
+  const stEl = document.getElementById('agent-view-status');
+  if (stEl) {
+    if (v === 'combined') {
+      stEl.textContent = 'Combined: strict 1/3 + 1/3 + 1/3 average (UNAVAILABLE whenever any agent is missing)';
+    } else {
+      stEl.textContent = `Showing ${v.charAt(0).toUpperCase() + v.slice(1)} · strict pregame timestamps & fees verified`;
+    }
+  }
+  loadPaper();
+  loadGames();
+}
+
+function setRecCategory(cat) {
+  state.recCategory = cat;
+  const order = ['qualified_paper_plays', 'prospective_predictions', 'experimental_models', 'historical_backtests', 'actual_bets', 'quarantined_predictions'];
+  document.querySelectorAll('#rec-cat-bar button').forEach((btn, idx) => {
+    btn.setAttribute('aria-pressed', String(order[idx] === cat));
+  });
+  renderRecords();
+}
+
 async function loadPaper() {
   try {
-    const r = await fetch('/api/paper-tracking', { cache: 'no-store' });
+    const r = await fetch('/api/paper-tracking?agent=' + encodeURIComponent(state.agentView || 'antigravity'), { cache: 'no-store' });
     if (r.ok) {
       state.paper = await r.json();
       renderKenPomPair();
@@ -894,11 +1010,16 @@ async function loadPaper() {
 
 async function loadGames() {
   try {
-    const r = await fetch('/api/comparison', { cache: 'no-store' });
+    const r = await fetch('/api/comparison?agent=' + encodeURIComponent(state.agentView || 'antigravity'), { cache: 'no-store' });
     if (r.ok) {
       state.games = await r.json();
       const up = (state.games?.games || []).filter(g => Date.parse(g.start) > Date.now());
       document.getElementById('nav-games-cnt').textContent = String(up.length);
+      const stEl = document.getElementById('agent-view-status');
+      if (stEl && state.agentView === 'combined' && state.games?.combined_summary) {
+        const cs = state.games.combined_summary;
+        stEl.textContent = `Combined (1/3 each): ${cs.markets_3_of_3_available} markets 3/3 available · ${cs.markets_unavailable_missing_agent} UNAVAILABLE (missing agent)`;
+      }
       if (state.tab === 'games') renderGames();
       if (state.tab === 'plays') renderModelStrip();
     }
@@ -1096,7 +1217,7 @@ function renderPlays() {
       </div>
       <div>
         <div class="p-sel">${esc(p.selection)}</div>
-        <div class="p-sub">${esc(p.market || '')} · Issued ${esc(fmtAge(p.issue_utc))}</div>
+        <div class="p-sub">${esc(p.market || '')} · ${esc(p.qualification_status || 'QUALIFIED_PREGAME')} · Pred ${esc(fmtAge(p.prediction_utc || p.prediction_created_utc || p.issue_utc))} · Mkt ${esc(fmtAge(p.quote_utc || p.market_quote_utc || p.issue_utc))}</div>
         ${renderBestVenueStrip(p.best_venue, p.venue_quotes)}
       </div>
       <div class="num"><div class="p-prob">${fmtPct(p.probability)}</div></div>
@@ -1188,12 +1309,19 @@ function renderGameLineHtml(g, m, detail) {
     venue_quotes: vSide?.venues || null,
   }));
   const edgeCls = edge == null ? 'muted' : (edge > 0 ? 'pos' : edge < 0 ? 'neg' : 'muted');
+  const isCombUnavail = state.agentView === 'combined' && m.combined_available === false;
+  const modHtml = isCombUnavail
+    ? `<span class="gm-mod muted" title="${esc(m.combined_status || 'Unavailable (missing agent)')}">UNAVAIL</span>`
+    : `<span class="gm-mod">${fmtPct(p)}</span>`;
+  const btnHtml = isCombUnavail
+    ? `<button class="bet-btn ghost" disabled style="height:30px;padding:0 11px;font-size:12.5px;opacity:0.45;cursor:not-allowed;" title="${esc(m.combined_status || 'Unavailable')}">N/A</button>`
+    : `<button class="bet-btn ghost" style="height:30px;padding:0 11px;font-size:12.5px;" onclick="openSlipFromEncoded('${payload}')">Bet</button>`;
   return `<div class="gm-line">
     <span class="gm-mkt">${detail && !isTot ? esc(team) + ' ' : ''}${esc(lineLbl)}${m.main === 'inferred' ? '*' : ''}${bvHtml}</span>
     <span class="gm-ask">${fmtCents(ask)}</span>
-    <span class="gm-mod">${fmtPct(p)}</span>
-    <span class="gm-edge ${edgeCls}">${edge == null ? '—' : (edge > 0 ? '+' : '') + edge.toFixed(1) + '%'}</span>
-    <span><button class="bet-btn ghost" style="height:30px;padding:0 11px;font-size:12.5px;" onclick="openSlipFromEncoded('${payload}')">Bet</button></span>
+    ${modHtml}
+    <span class="gm-edge ${edgeCls}">${isCombUnavail || edge == null ? '—' : (edge > 0 ? '+' : '') + edge.toFixed(1) + '%'}</span>
+    <span>${btnHtml}</span>
   </div>`;
 }
 
@@ -1296,7 +1424,7 @@ function renderGames() {
         </span>
         <span class="gm-matchup">${esc(yes ? g.away : g.home)} <span>${yes ? '@' : 'vs'} ${esc(yes ? g.home : g.away)}</span></span>
         ${g.context ? `<span class="gm-ctx">${esc(g.context)}</span>` : ''}
-        <span class="gm-foot"><span>Quotes ${esc(fmtAge(g.checked))}</span><b>All lines ›</b></span>
+        <span class="gm-foot"><span>${esc(g.qualification_status || 'QUALIFIED_PREGAME')} · Pred ${esc(fmtAge(g.prediction_utc || g.model_updated || g.checked))} · Quotes ${esc(fmtAge(g.quote_utc || g.checked))}</span><b>All lines ›</b></span>
       </button>
       <div class="gm-lines">
         ${mains.length ? mains.map(m => renderGameLineHtml(g, m, false)).join('') : '<div class="empty-state" style="padding:14px;">No open main lines</div>'}
@@ -1361,7 +1489,38 @@ function filterByWindow(plays, win) {
 }
 
 function renderRecords() {
-  const allActive = getActivePlays(false);
+  const six = state.paper?.six_categories || null;
+  const cat = state.recCategory || 'qualified_paper_plays';
+  const banner = document.getElementById('rec-cat-banner');
+  let allActive = [];
+  if (six && six[cat]) {
+    const info = six[cat];
+    if (cat === 'quarantined_predictions') {
+      allActive = info.sample || [];
+      const rStr = Object.entries(info.exclusion_reason_counts || {}).map(([k, v]) => `${k}: ${v}`).join(' · ') || 'None';
+      if (banner) banner.textContent = `Quarantined Predictions (preserved immutably, excluded from headline ROI): ${info.summary?.total || 0} rows · Live-scan blocked: ${info.live_scan_quarantined_count || 0} · Reasons: ${rStr}`;
+    } else if (cat === 'experimental_models') {
+      allActive = info.sample || [];
+      const frz = (info.frozen_challengers || []).map(f => f.strategy_id).join(', ') || 'none';
+      if (banner) banner.textContent = `Experimental Models (separate from qualified plays): ${info.summary?.total || 0} plays · Frozen challengers: ${frz}`;
+    } else if (cat === 'prospective_predictions') {
+      allActive = getActivePlays(false);
+      if (banner) banner.textContent = `Prospective Predictions (append-only pregame forecasts): ${info.total_forecasts_recorded || 0} recorded across Antigravity, Claude, and Codex.`;
+    } else if (cat === 'historical_backtests') {
+      allActive = [];
+      if (banner) banner.textContent = `Historical Backtests (${info.evidence_status || 'DEVELOPMENT_EVIDENCE'}): Scroll below to the separated 2021–2026 Historical Backtest table.`;
+    } else if (cat === 'actual_bets') {
+      allActive = [];
+      const actStr = Object.entries(info.audit_log_actions || {}).map(([k, v]) => `${k}: ${v}`).join(' · ') || 'No local orders logged';
+      if (banner) banner.textContent = `Actual Bets (personal manual orders isolated from model paper PnL): ${actStr}`;
+    } else {
+      allActive = info.sample || getActivePlays(false);
+      if (banner) banner.textContent = info.note || 'Strictly pregame-valid qualifying plays; every qualifying play is graded regardless of personal bets.';
+    }
+  } else {
+    allActive = getActivePlays(false);
+    if (banner) banner.textContent = 'Strictly pregame-valid qualifying plays; every qualifying play is graded regardless of personal bets.';
+  }
   const scoped = filterByWindow(allActive, state.recWindow);
   const sum = summarizePlays(scoped);
   const pnlCls = sum.unitsPnl > 0 ? 'pos' : sum.unitsPnl < 0 ? 'neg' : '';
@@ -1419,11 +1578,15 @@ function renderRecords() {
     const upnl = (isSettled && p.units_pnl != null) ? Number(p.units_pnl) : null;
     const uStr = upnl == null ? '—' : `${upnl >= 0 ? '+' : ''}${upnl.toFixed(2)}u`;
     const clv = p.clv_cents != null ? `${Number(p.clv_cents) >= 0 ? '+' : ''}${Number(p.clv_cents).toFixed(1)}¢` : '—';
+    const qStat = p.qualification_status || (p.pregame_valid === false ? 'QUARANTINED' : 'QUALIFIED_PREGAME');
+    const predTs = p.prediction_utc || p.prediction_created_utc || p.issue_utc || '';
+    const qTs = p.quote_utc || p.market_quote_utc || '';
+    const exTxt = Array.isArray(p.exclusion_reasons) && p.exclusion_reasons.length ? ` · Excluded: ${p.exclusion_reasons.join(', ')}` : '';
     return `<tr>
       <td>${esc(fmtLocalShort(p.scheduled_start_utc))}</td>
       <td><b class="sp-${esc(p.sport)}">${esc(p.sport)}</b> <span class="muted">${esc(p.model_version)}</span></td>
       <td>${esc(p.matchup || p.game_id)}</td>
-      <td><b>${esc(p.selection)}</b></td>
+      <td><b>${esc(p.selection)}</b><div class="muted" style="font-size:10px;margin-top:2px;">${esc(qStat)}${predTs ? ' · Pred ' + esc(fmtLocalShort(predTs)) : ''}${qTs ? ' · Mkt ' + esc(fmtLocalShort(qTs)) : ''}${esc(exTxt)}</div></td>
       <td class="r">${fmtPct(p.probability)}</td>
       <td class="r">${fmtCents(p.best_ask ?? p.displayed_price)}</td>
       <td class="r pos">+${((Number(p.edge) || 0) * 100).toFixed(1)}%</td>

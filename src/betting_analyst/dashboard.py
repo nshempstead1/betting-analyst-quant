@@ -1984,7 +1984,7 @@ def load_historical_backtest_view(
     }
 
 
-PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v34';
+PWA_SERVICE_WORKER_JS = """const CACHE = 'edge-pwa-v35';
 const STATIC = ['/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIC)).catch(() => {}));
@@ -2238,12 +2238,17 @@ def make_handler(
                     self._send_json(200, rows)
             elif parsed.path == "/api/comparison":
                 try:
-                    from betting_analyst.winning_games_board import build_winning_games_board
+                    qs = parse_qs(parsed.query)
+                    agent_view = (qs.get("agent") or ["antigravity"])[0].strip().lower()
+                    if agent_view not in ("antigravity", "claude", "codex", "combined"):
+                        agent_view = "antigravity"
+                    from betting_analyst.agent_views import build_four_agent_games_board
                     cache_dir = Path(__file__).resolve().parents[2] / "data" / "cache"
                     snapshot = _cached_integrity_payload(
-                        "winning_games_board",
+                        f"winning_games_board_{agent_view}",
                         15.0,
-                        lambda: build_winning_games_board(
+                        lambda av=agent_view: build_four_agent_games_board(
+                            agent=av,
                             comparison_path=Path("/var/lib/edge-comparison/latest.json"),
                             cache_dir=cache_dir,
                         ),
@@ -2283,6 +2288,8 @@ def make_handler(
                     self._send_json(500, {"ok": False, "error": str(exc)})
             elif parsed.path == "/api/paper-tracking":
                 try:
+                    qs = parse_qs(parsed.query)
+                    agent_filter = (qs.get("agent") or ["all"])[0].strip().lower()
                     data_root = Path(__file__).resolve().parents[2] / "data"
                     pt_dir = data_root / "paper_tracking"
                     sb_file = pt_dir / "scoreboard_latest.json"
@@ -2293,26 +2300,30 @@ def make_handler(
                         payload = compute_paper_scoreboard(
                             paper_dir=pt_dir,
                             prod_data_dir=data_root,
-                            winning_models_only=True,
+                            winning_models_only=False,
                         )
                     if isinstance(payload, dict):
-                        active_6yr = {"nba_6yr", "ncaab_6yr", "nfl_6yr"}
                         payload = dict(payload)
-                        if isinstance(payload.get("plays"), list):
+                        from betting_analyst.agent_views import build_six_category_records
+                        payload["six_categories"] = build_six_category_records(
+                            paper_payload=payload,
+                            data_root=data_root,
+                            agent_filter=agent_filter,
+                        )
+                        payload["agent_filter"] = agent_filter
+                        # Preserve all plays (never hide quarantined or peer agents in audit views)
+                        if agent_filter in ("antigravity", "claude", "codex"):
                             payload["plays"] = [
-                                r for r in payload["plays"]
-                                if r.get("model_version") in active_6yr
-                                and not r.get("was_withdrawn")
-                                and str(r.get("current_status") or "").upper() != "WITHDRAWN"
+                                r for r in (payload.get("plays") or [])
+                                if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
                             ]
-                        if isinstance(payload.get("recently_graded"), list):
                             payload["recently_graded"] = [
-                                r for r in payload["recently_graded"]
-                                if r.get("model_version") in active_6yr
-                                and not r.get("was_withdrawn")
-                                and str(r.get("current_status") or "").upper() != "WITHDRAWN"
+                                r for r in (payload.get("recently_graded") or [])
+                                if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
                             ]
-                        payload["codex_ledger"] = []
+                        elif agent_filter == "combined":
+                            payload["plays"] = []
+                            payload["recently_graded"] = []
                         # Separate prospective comparison, never part of the order or primary grade feed.
                         try:
                             pair_file = Path("/var/lib/edge-kp-pair/dashboard.json")
@@ -2325,10 +2336,10 @@ def make_handler(
                                 with _LIVE_BBO_LOCK:
                                     live_bbo_snap = dict(_LIVE_BBO_CACHE)
                                 payload["plays"] = enrich_paper_plays_with_venues(
-                                    payload["plays"],
+                                    payload["plays"][:250],
                                     cache_dir=data_root / "cache",
                                     live_pm_quotes=live_bbo_snap,
-                                    allow_live_fetch_on_miss=True,
+                                    allow_live_fetch_on_miss=False,
                                 )
                             except Exception:
                                 pass

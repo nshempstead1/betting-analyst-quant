@@ -33,11 +33,13 @@ class TestSingleModelDashboard(unittest.TestCase):
             self.assertIn(mv, DASHBOARD_HTML)
         for old_mv in ("ncaab_v10", "nba_v12", "nhl_v11", "nfl_v7", "ncaaf_v7"):
             self.assertNotIn(old_mv, DASHBOARD_HTML, f"Old model version still present: {old_mv}")
-        for legacy in ("Codex", "Claude", "Combined", "Market Maker", "Model Arena", "Pinnacle Edge"):
+        for agent_label in ("Antigravity", "Claude", "Codex", "Combined"):
+            self.assertIn(agent_label, DASHBOARD_HTML, f"Phase 8 agent view missing: {agent_label}")
+        for legacy in ("Market Maker", "Model Arena", "Pinnacle Edge"):
             self.assertNotIn(legacy, DASHBOARD_HTML, f"Legacy UI text still present: {legacy}")
         for tab_id in ("nt-plays", "nt-games", "nt-records", "nt-account"):
             self.assertIn(tab_id, DASHBOARD_HTML)
-        self.assertIn("edge-pwa-v34", PWA_SERVICE_WORKER_JS)
+        self.assertIn("edge-pwa-v35", PWA_SERVICE_WORKER_JS)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for JS syntax check")
     def test_inline_javascript_parses_cleanly_and_grades_current_status(self) -> None:
@@ -96,9 +98,10 @@ class TestSingleModelDashboard(unittest.TestCase):
             run = subprocess.run(["node", "-e", harness, js_path], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             res = json.loads(run.stdout.strip())
+            # Phase 8: Records grades EVERY qualifying play (including withdrawn & prior versions) -> 9 total, 1W-3L, -2.1039u
             self.assertEqual(
                 {k: res[k] for k in ("upLen", "allLen", "w", "l", "open", "pnl")},
-                {"upLen": 3, "allLen": 6, "w": 1, "l": 1, "open": 4, "pnl": -0.1039},
+                {"upLen": 3, "allLen": 9, "w": 1, "l": 3, "open": 5, "pnl": -2.1039},
             )
             # Maker ($0 fee) strictly gets more contracts than Taker (0.0695 gross fee), and neither exceeds $304.65 buying power
             self.assertGreater(res["maxMaker"], res["maxTaker"])

@@ -788,11 +788,22 @@ def run_nfl_props_snapshot(
 
     client = PolymarketUS()  # Keyless public client ONLY
     events: list[dict[str, Any]] = []
+    now_check_dt = datetime.now(timezone.utc)
     if event_slugs:
         for sl in event_slugs:
             ev = client.events.retrieve_by_slug(sl).get("event", {})
-            if ev and ev.get("markets"):
-                events.append(ev)
+            if not (ev and ev.get("markets")):
+                continue
+            raw_st = ev.get("startTime") or ev.get("startDate")
+            try:
+                st_dt = datetime.fromisoformat(str(raw_st).replace("Z", "+00:00")) if raw_st else None
+                if st_dt is not None and st_dt.tzinfo is None:
+                    st_dt = st_dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                st_dt = None
+            if st_dt is None or now_check_dt >= st_dt:
+                continue
+            events.append(ev)
     else:
         events = fetch_live_pm_us_events("NFL", dates_filter=dates_filter, max_events=max_events)
 

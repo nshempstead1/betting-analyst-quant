@@ -477,6 +477,66 @@ def _normalize_play_record(raw: Dict[str, Any], durable_write_utc: str) -> Dict[
     rec["quote_age_seconds"] = quote_age_s
     rec["flags"] = flags
     rec["pregame_valid"] = len(flags) == 0
+    # Canonical Phase 3 27-field schema aliases (non-breaking addition)
+    from betting_analyst.forecast_integrity import (
+        build_append_only_forecast_record,
+        canonical_pm_taker_fee,
+    )
+    _exec_px = rec.get("displayed_price")
+    _fee = rec.get("fee")
+    _cost = round(_exec_px + _fee, 4) if (_exec_px is not None and _fee is not None) else None
+    _prob = rec.get("probability")
+    _ev = round((_prob - _cost) / _cost, 6) if (_prob is not None and _cost is not None and _cost > 0) else None
+    _canon = build_append_only_forecast_record(
+        {
+            **rec,
+            "forecast_id": rec["issuance_id"],
+            "agent": rec["provider"],
+            "code_commit": str(raw.get("code_commit") or rec.get("model_sha256") or "unknown"),
+            "training_data_cutoff_utc": raw.get("training_data_cutoff_utc") or rec.get("data_cutoff_utc"),
+            "prediction_created_utc": rec.get("prediction_utc") or rec.get("issue_utc"),
+            "first_persisted_utc": rec["durable_write_utc"],
+            "verified_actual_start_utc": raw.get("verified_actual_start_utc"),
+            "market_quote_utc": rec.get("quote_utc"),
+            "market_id": rec.get("market_slug"),
+            "model_prob": _prob,
+            "market_prob": _float_or_none(raw.get("market_prob") or raw.get("market_mid_prob")),
+            "executable_price": _exec_px,
+            "expected_execution_cost": _cost,
+            "expected_value": _ev,
+            "available_liquidity": _float_or_none(raw.get("available_liquidity") or raw.get("top3_book_depth_usd") or rec.get("ask_size")),
+            "settlement_result": raw.get("settlement_result") or raw.get("current_status"),
+            "closing_price": _float_or_none(raw.get("closing_price") or raw.get("closing_mid")),
+            "realized_paper_return": _float_or_none(raw.get("realized_paper_return")),
+            "fee": _fee if _fee is not None else (canonical_pm_taker_fee(_exec_px) if (_exec_px and 0 < _exec_px < 1) else None),
+        },
+        first_persisted_utc=rec["durable_write_utc"],
+        is_taker=True,
+        require_market_quote=True,
+    )
+    for k in (
+        "forecast_id",
+        "agent",
+        "code_commit",
+        "training_data_cutoff_utc",
+        "prediction_created_utc",
+        "first_persisted_utc",
+        "verified_actual_start_utc",
+        "market_quote_utc",
+        "market_id",
+        "model_prob",
+        "market_prob",
+        "executable_price",
+        "expected_execution_cost",
+        "expected_value",
+        "available_liquidity",
+        "qualification_status",
+        "exclusion_reasons",
+        "settlement_result",
+        "closing_price",
+        "realized_paper_return",
+    ):
+        rec[k] = _canon.get(k)
     rec["record_sha256"] = hashlib.sha256(
         json.dumps(rec, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -510,10 +570,22 @@ def record_durable_issues(
     }
     existing_events = _load_jsonl(events_path)
     latest_event_by_id: Dict[str, str] = {}
+    last_price_by_id: Dict[str, Optional[float]] = {}
+    last_prob_by_id: Dict[str, Optional[float]] = {}
     for ev in existing_events:
         iid = str(ev.get("issuance_id") or "")
-        if iid:
-            latest_event_by_id[iid] = str(ev.get("event_type") or "")
+        if not iid:
+            continue
+        et = str(ev.get("event_type") or "")
+        latest_event_by_id[iid] = et
+        if et == "ISSUED":
+            last_price_by_id[iid] = _float_or_none(ev.get("displayed_price"))
+            last_prob_by_id[iid] = _float_or_none(ev.get("probability"))
+        elif et == "REVISED":
+            if ev.get("new_displayed_price") is not None:
+                last_price_by_id[iid] = _float_or_none(ev.get("new_displayed_price"))
+            if ev.get("new_probability") is not None:
+                last_prob_by_id[iid] = _float_or_none(ev.get("new_probability"))
 
     existing_fc_keys = set()
     for fc in _load_jsonl(forecasts_path):
@@ -591,12 +663,14 @@ def record_durable_issues(
                 }
             )
             latest_event_by_id[iid] = "ISSUED"
+            last_price_by_id[iid] = _float_or_none(norm["displayed_price"])
+            last_prob_by_id[iid] = _float_or_none(norm["probability"])
         else:
             duplicate_skips += 1
             prev = existing_by_id[iid]
-            prev_p = _float_or_none(prev.get("displayed_price"))
+            prev_p = last_price_by_id.get(iid) if last_price_by_id.get(iid) is not None else _float_or_none(prev.get("displayed_price"))
             cur_p = _float_or_none(norm.get("displayed_price"))
-            prev_prob = _float_or_none(prev.get("probability"))
+            prev_prob = last_prob_by_id.get(iid) if last_prob_by_id.get(iid) is not None else _float_or_none(prev.get("probability"))
             cur_prob = _float_or_none(norm.get("probability"))
             price_changed = (prev_p is not None and cur_p is not None and abs(prev_p - cur_p) >= 0.005)
             prob_changed = (prev_prob is not None and cur_prob is not None and abs(prev_prob - cur_prob) >= 0.01)
@@ -615,6 +689,8 @@ def record_durable_issues(
                         "note": "Original issued terms preserved for grading",
                     }
                 )
+                last_price_by_id[iid] = cur_p
+                last_prob_by_id[iid] = cur_prob
                 revised_count += 1
 
     withdrawn_count = 0
@@ -2347,46 +2423,52 @@ def _collect_claude_v31_challengers(
                     else:
                         sel = f"Over {line:.1f} (YES)" if side == "YES" else f"Under {line:.1f} (NO)"
 
-                    raw_cands.append(
-                        {
-                            "provider": "claude",
-                            "model_version": mv,
-                            "model_sha256": r.get("model_sha256"),
-                            "dataset_release_id": r.get("warehouse_release"),
-                            "model_family": r.get("model_family") or "fundamental",
-                            "qualification_tier": q_tier,
-                            "sport": sp,
-                            "event_id": m["event_slug"] or str(r.get("game_id") or ""),
-                            "event_slug": m["event_slug"] or m["market_slug"],
-                            "game_id": str(r.get("game_id") or ""),
-                            "game_date": m["event_date"] or r.get("game_date"),
-                            "home_team": m["home_a"],
-                            "away_team": m["away_a"],
-                            "matchup": m["matchup"],
-                            "market": mtype,
-                            "market_slug": m["market_slug"],
-                            "side": side,
-                            "selection": sel,
-                            "line": line,
-                            "source": "polymarket_us_public",
-                            "quote_source": "model_arena_discovery",
-                            "displayed_price": est_ask,
-                            "price_type": "bestAsk",
-                            "best_ask": est_ask,
-                            "best_bid": est_bid,
-                            "fee": est_fee,
-                            "probability": round(prob, 6),
-                            "edge": round(est_edge, 6),
-                            "quote_utc": m["quote_utc"],
-                            "feature_availability_utc": feat_utc,
-                            "prediction_utc": pred_utc,
-                            "data_cutoff_utc": cutoff_utc,
-                            "issue_utc": now_str,
-                            "scheduled_start_utc": m["start_time"] or start_utc,
-                            "input_sources": ["claude_v31_raw_warehouse", str(r.get("warehouse_release") or "raw_warehouse"), "polymarket_us_public"],
-                            "fallbacks": [],
-                        }
+                    _is_frozen_nhl_tot = (
+                        mv in ("nhl_players_v3.2", "claude_nhl_players_v3.2")
+                        and sp == "NHL"
+                        and mtype == "TOTAL"
                     )
+                    _cand_rec = {
+                        "provider": "claude",
+                        "model_version": mv,
+                        "model_sha256": r.get("model_sha256"),
+                        "dataset_release_id": r.get("warehouse_release"),
+                        "model_family": r.get("model_family") or "fundamental",
+                        "qualification_tier": "PROSPECTIVE_EXPERIMENTAL" if _is_frozen_nhl_tot else q_tier,
+                        "qualification_status": "FROZEN_PROSPECTIVE_CHALLENGER" if _is_frozen_nhl_tot else None,
+                        "frozen_strategy_id": "claude_nhl_players_v3_2_totals_24h_frozen" if _is_frozen_nhl_tot else None,
+                        "sport": sp,
+                        "event_id": m["event_slug"] or str(r.get("game_id") or ""),
+                        "event_slug": m["event_slug"] or m["market_slug"],
+                        "game_id": str(r.get("game_id") or ""),
+                        "game_date": m["event_date"] or r.get("game_date"),
+                        "home_team": m["home_a"],
+                        "away_team": m["away_a"],
+                        "matchup": m["matchup"],
+                        "market": mtype,
+                        "market_slug": m["market_slug"],
+                        "side": side,
+                        "selection": sel,
+                        "line": line,
+                        "source": "polymarket_us_public",
+                        "quote_source": "model_arena_discovery",
+                        "displayed_price": est_ask,
+                        "price_type": "bestAsk",
+                        "best_ask": est_ask,
+                        "best_bid": est_bid,
+                        "fee": est_fee,
+                        "probability": round(prob, 6),
+                        "edge": round(est_edge, 6),
+                        "quote_utc": m["quote_utc"],
+                        "feature_availability_utc": feat_utc,
+                        "prediction_utc": pred_utc,
+                        "data_cutoff_utc": cutoff_utc,
+                        "issue_utc": now_str,
+                        "scheduled_start_utc": m["start_time"] or start_utc,
+                        "input_sources": ["claude_v31_raw_warehouse", str(r.get("warehouse_release") or "raw_warehouse"), "polymarket_us_public"],
+                        "fallbacks": [],
+                    }
+                    raw_cands.append(_cand_rec)
 
     best_c: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     for c in raw_cands:
@@ -6389,9 +6471,9 @@ def run_paper_tracking_tick(
     refresh_live_books: bool = True,
     run_settlement_and_clv: bool = True,
     next_run_minutes: int = 5,
-    winning_models_only: bool = True,
+    winning_models_only: bool = False,
 ) -> Dict[str, Any]:
-    """Execute one centralized evaluator pass: winning-model forecast/play capture, live quote refresh, CLV & settlement."""
+    """Execute one centralized evaluator pass: 3-agent prospective capture, live quote refresh, CLV & settlement."""
     if os.environ.get("POLYMARKET_LIVE_TRADING", "").strip() == "1":
         raise RuntimeError("REFUSED: paper_tracking cannot run with POLYMARKET_LIVE_TRADING=1")
 

@@ -1,0 +1,62 @@
+{
+  "strategy_id": "claude_nhl_players_v3_2_totals_24h_frozen",
+  "agent": "claude",
+  "sport": "NHL",
+  "market": "TOTAL",
+  "horizon": "24h",
+  "model_version": "claude_nhl_players_v3.2",
+  "qualification_status": "FROZEN_PROSPECTIVE_CHALLENGER",
+  "frozen_utc": "2026-12-31T16:00:00Z",
+  "source_code_dir": "/opt/quant-lab-v2/workspaces/claude/independent-v3/frozen/nhl_players_v3_1",
+  "prospective_predictions_dir": "/opt/quant-lab-v2/workspaces/claude/independent-v3/predictions/prospective/nhl_players_v3.2",
+  "multiple_testing_audit": {
+    "M_combinations_evaluated_in_odds_2526_01": 604,
+    "min_t_for_bonferroni_05": 3.766,
+    "harvey_liu_zhu_t_threshold": 3.0,
+    "dev_2025_wf": {
+      "n_plays": 908,
+      "wins": 463,
+      "losses": 415,
+      "pushes": 30,
+      "units_pnl": 7.55,
+      "roi_pct": 0.86,
+      "roi_slip1_pct": -1.04,
+      "roi_slip2_pct": -2.86,
+      "t_stat": 0.255,
+      "p_raw": 0.39943,
+      "p_bonf": 1.0,
+      "q_bh": 1.0
+    },
+    "dev_2026_wf": {
+      "n_plays": 655,
+      "wins": 365,
+      "losses": 272,
+      "pushes": 18,
+      "units_pnl": 63.62,
+      "roi_pct": 9.99,
+      "roi_slip1_pct": 7.91,
+      "roi_slip2_pct": 5.91,
+      "t_stat": 2.521,
+      "p_raw": 0.00585,
+      "p_bonf": 1.0,
+      "q_bh": 1.0
+    },
+    "pooled_2025_2026": {
+      "decided_bets": 1515,
+      "units_pnl": 71.17,
+      "roi_pct": 4.7,
+      "t_stat": 1.828,
+      "p_raw": 0.03374,
+      "p_bonf_604": 1.0
+    }
+  },
+  "rules": {
+    "paper_only": true,
+    "automated_trading_authorized": false,
+    "no_retrospective_modifications": true,
+    "require_pregame_cutoff_hours": 24,
+    "require_exact_line_match": true,
+    "max_quote_age_seconds": 300
+  },
+  "notes": "Frozen strictly for prospective paper tracking. Does NOT survive Bonferroni/Holm/BH-FDR correction across M=604 strategy combinations (all adjusted p/q = 1.0000); treat as unconfirmed challenger until prospective sample accumulates."
+}

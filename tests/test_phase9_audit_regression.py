@@ -359,13 +359,50 @@ class TestPhase9AuditRegression(unittest.TestCase):
                 "counts": {"total_forecasts_recorded": 42},
                 "prospective_challengers": [],
                 "plays": [
-                    {"provider": "antigravity", "model_version": "nba_6yr", "pregame_valid": True, "flags": [], "current_status": "WON", "units_pnl": 0.9},
-                    {"provider": "claude", "model_version": "nhl_players_v3.2", "qualification_tier": "PROSPECTIVE_EXPERIMENTAL", "pregame_valid": True, "flags": [], "current_status": "OPEN"},
-                    {"provider": "codex", "model_version": "codex_v1", "pregame_valid": False, "flags": ["LATE_PERSISTENCE"], "current_status": "LOST", "units_pnl": -1.0},
+                    {
+                        "provider": "antigravity",
+                        "sport": "NBA",
+                        "model_version": "nba_6yr",
+                        "pregame_valid": True,
+                        "flags": [],
+                        "scheduled_start_utc": "2026-12-31T23:00:00Z",
+                        "issue_utc": "2026-12-31T17:00:00Z",
+                        "durable_write_utc": "2026-12-31T17:00:05Z",
+                        "quote_utc": "2026-12-31T16:59:30Z",
+                        "current_status": "WON",
+                        "units_pnl": 0.9,
+                    },
+                    {
+                        "provider": "claude",
+                        "sport": "NHL",
+                        "model_version": "claude_nhl_players_v3.2",
+                        "qualification_tier": "PROSPECTIVE_EXPERIMENTAL",
+                        "pregame_valid": True,
+                        "flags": [],
+                        "scheduled_start_utc": "2026-12-31T23:00:00Z",
+                        "issue_utc": "2026-12-31T17:00:00Z",
+                        "durable_write_utc": "2026-12-31T17:00:05Z",
+                        "quote_utc": "2026-12-31T16:59:30Z",
+                        "current_status": "OPEN",
+                    },
+                    {
+                        "provider": "codex",
+                        "sport": "NBA",
+                        "model_version": "codex_v1",
+                        "pregame_valid": False,
+                        "flags": ["LATE_PERSISTENCE"],
+                        "scheduled_start_utc": "2026-12-31T23:00:00Z",
+                        "issue_utc": "2026-12-31T22:55:00Z",
+                        "durable_write_utc": "2026-12-31T23:02:00Z",
+                        "quote_utc": "2026-12-31T22:54:30Z",
+                        "current_status": "LOST",
+                        "units_pnl": -1.0,
+                    },
                 ],
             }
             six = build_six_category_records(paper_payload=payload, data_root=droot, agent_filter="all")
             self.assertEqual(six["qualified_paper_plays"]["summary"]["total"], 1)
+            self.assertEqual(six["qualified_paper_plays"]["frozen_6yr_prospective_summary"]["total"], 1)
             self.assertEqual(six["experimental_models"]["summary"]["total"], 1)
             self.assertEqual(six["quarantined_predictions"]["summary"]["total"], 1)
             self.assertEqual(

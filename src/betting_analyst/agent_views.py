@@ -29,6 +29,10 @@ from betting_analyst.forecast_integrity import (
     make_strict_combined_prob,
     parse_utc,
 )
+from betting_analyst.verified_model_registry import (
+    classify_play_record,
+    get_frozen_prospective_models,
+)
 from betting_analyst.winning_games_board import build_winning_games_board
 
 VALID_AGENT_VIEWS = ("antigravity", "claude", "codex", "combined")
@@ -256,33 +260,36 @@ def build_six_category_records(
         all_plays = []  # Combined plays are only defined on strict 3-of-3 matched markets
 
     qualified_plays: List[Dict[str, Any]] = []
+    frozen_6yr_plays: List[Dict[str, Any]] = []
     experimental_plays: List[Dict[str, Any]] = []
     quarantined_plays: List[Dict[str, Any]] = []
     quarantine_reason_counts: Counter[str] = Counter()
+    lifecycle_counts: Counter[str] = Counter()
 
-    _ACTIVE_6YR = {"nba_6yr", "ncaab_6yr", "nfl_6yr", "nhl_6yr", "ncaaf_6yr"}
     for r in all_plays:
-        flags = list(r.get("flags") or r.get("exclusion_reasons") or [])
-        tier = str(r.get("qualification_tier") or r.get("qualification_status") or "").upper()
-        mv = str(r.get("model_version") or "").lower()
         row_copy = dict(r)
         row_copy.setdefault("prediction_utc", r.get("prediction_created_utc") or r.get("issue_utc"))
         row_copy.setdefault("quote_utc", r.get("market_quote_utc"))
-        if flags or r.get("pregame_valid") is False:
-            row_copy["qualification_status"] = "QUARANTINED"
-            row_copy["exclusion_reasons"] = flags or ["INTEGRITY_FLAG"]
-            for fl in row_copy["exclusion_reasons"]:
+
+        bucket, q_status, excl_reasons, reg_meta = classify_play_record(row_copy)
+        row_copy["qualification_status"] = q_status
+        row_copy["exclusion_reasons"] = excl_reasons
+        row_copy["registry_lifecycle_status"] = reg_meta["lifecycle_status"]
+        row_copy["registry_validation_status"] = reg_meta["validation_status"]
+        row_copy["registry_qualified"] = reg_meta["qualified_for_production"]
+        row_copy["frozen_for_prospective"] = reg_meta["frozen_for_prospective"]
+        lifecycle_counts[reg_meta["lifecycle_status"]] += 1
+
+        if bucket == "quarantined_predictions":
+            for fl in excl_reasons:
                 quarantine_reason_counts[str(fl)] += 1
             quarantined_plays.append(row_copy)
-        elif mv in _ACTIVE_6YR:
-            row_copy["qualification_status"] = "QUALIFIED_PREGAME"
+        elif bucket == "qualified_paper_plays":
             qualified_plays.append(row_copy)
-        elif "EXPERIMENTAL" in tier or "CHALLENGER" in tier or "v3.2" in mv or "v6" in mv:
-            row_copy["qualification_status"] = "EXPERIMENTAL_PROSPECTIVE"
-            experimental_plays.append(row_copy)
+            if reg_meta["frozen_for_prospective"] and reg_meta["lifecycle_status"] == "CURRENT_PRODUCTION_FROZEN":
+                frozen_6yr_plays.append(row_copy)
         else:
-            row_copy["qualification_status"] = "QUALIFIED_PREGAME"
-            qualified_plays.append(row_copy)
+            experimental_plays.append(row_copy)
 
     def _sort_newest(rows_in: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return sorted(
@@ -292,6 +299,7 @@ def build_six_category_records(
         )
 
     qualified_plays = _sort_newest(qualified_plays)
+    frozen_6yr_plays = _sort_newest(frozen_6yr_plays)
     experimental_plays = _sort_newest(experimental_plays)
     quarantined_plays = _sort_newest(quarantined_plays)
 
@@ -313,12 +321,37 @@ def build_six_category_records(
         if f_obj:
             frozen_specs.append(f_obj)
 
+    frozen_prod_models = [
+        {
+            "model_id": m.get("model_id"),
+            "sport": m.get("sport"),
+            "model_version": m.get("model_version"),
+            "markets": m.get("markets"),
+            "frozen_since_utc": m.get("frozen_since_utc"),
+            "validation_status": m.get("validation_status"),
+        }
+        for m in get_frozen_prospective_models(agent="antigravity")
+    ]
+
     return {
         "agent_filter": af,
+        "registry_policy": {
+            "require_explicit_pregame_valid_true": True,
+            "require_complete_pregame_timestamps": True,
+            "no_name_based_auto_promotion": True,
+            "frozen_prospective_models": frozen_prod_models,
+            "lifecycle_counts": dict(lifecycle_counts),
+        },
         "qualified_paper_plays": {
             "summary": _summarize_play_slice(qualified_plays),
+            "frozen_6yr_prospective_summary": _summarize_play_slice(frozen_6yr_plays),
+            "frozen_6yr_prospective_sample": frozen_6yr_plays[:500],
             "sample": qualified_plays[:500],
-            "note": "Strictly pregame-valid qualifying plays; every qualifying play is graded regardless of personal bets.",
+            "note": (
+                "Strictly verified pregame-valid (pregame_valid===True + complete pre-start timestamps) plays "
+                "from explicitly qualified models in configs/model_registry_v2.json only. Unvalidated models "
+                "(including nhl_6yr and ncaaf_6yr) are excluded."
+            ),
         },
         "prospective_predictions": {
             "total_forecasts_recorded": int((paper_payload.get("counts") or {}).get("total_forecasts_recorded") or 0),
@@ -329,12 +362,16 @@ def build_six_category_records(
             "frozen_challengers": frozen_specs,
             "prospective_challengers": list(paper_payload.get("prospective_challengers") or []),
             "sample": experimental_plays[:500],
-            "note": "Experimental challengers (including frozen claude_nhl_players_v3.2 NHL Totals 24h) tracked separately from qualified plays.",
+            "note": (
+                "Non-production, experimental, previous-production, retired, unregistered, and failed-validation "
+                "models (including nhl_6yr, ncaaf_6yr, and frozen claude_nhl_players_v3.2 NHL Totals 24h) "
+                "tracked separately from qualified plays."
+            ),
         },
         "historical_backtests": {
-            "evidence_status": "DEVELOPMENT_EVIDENCE (2025 & 2026 previously examined; 2021 single-shot holdout)",
+            "evidence_status": "DEVELOPMENT_EVIDENCE (2021-2026 strategy/filter rules selected across all 6 years; true prospective OOS begins 2026-12-31)",
             "endpoint": "/api/historical-backtest",
-            "note": "Strictly separated from live prospective records. See Phase 4 remediated causal-horizon report.",
+            "note": "Strictly separated from live prospective records.",
         },
         "actual_bets": {
             "audit_log_actions": dict(oa_counts),
@@ -345,6 +382,6 @@ def build_six_category_records(
             "exclusion_reason_counts": dict(quarantine_reason_counts),
             "live_scan_quarantined_count": len(qp_rows),
             "sample": quarantined_plays[:500],
-            "note": "Original records preserved immutably with explicit exclusion reasons (late, stale, duplicate, chronology, unpriced).",
+            "note": "Original records preserved immutably with explicit exclusion reasons (missing/unverified pregame_valid, missing/late timestamps, stale quotes, invalid fee).",
         },
     }

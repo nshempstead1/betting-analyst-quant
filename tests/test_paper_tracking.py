@@ -931,6 +931,25 @@ class TestPaperTrackingDEC011(unittest.TestCase):
             )
             self.assertEqual({p["market_slug"] for p in nhl_late_plays}, {"aec-nhl-tb-car-2026-12-28"})
 
+    def test_steam_requires_independent_early_observation(self):
+        from betting_analyst.paper_tracking import _evaluate_steam_circuit_breaker, parse_utc
+        now = "2026-12-29T21:00:00Z"
+        args = dict(sport="NCAAB", event_slug="event", market_type="SPREAD", side="NO",
+                    p_mkt_no=0.50, line=3.5, now_str=now, now_dt=parse_utc(now),
+                    start_dt=parse_utc("2026-12-30T00:00:00Z"))
+        ledger = {}
+        for _ in range(2):
+            self.assertEqual(_evaluate_steam_circuit_breaker(ledger=ledger, **args)[:2], (False, None))
+        self.assertEqual(ledger, {})
+        early = "2026-12-29T12:00:00Z"
+        for stamp, price, line in [(now, .50, 3.5), ("2026-12-29T22:00:00Z", .49, 3.5),
+                                   (None, .49, 3.5), (early, None, 3.5), (early, .49, None),
+                                   ("2026-12-29T19:00:00Z", .49, 3.5), (early, float("nan"), 3.5)]:
+            ledger["NCAAB|event|SPREAD"] = dict(first_seen_utc=stamp, open_p_mkt_no=price, open_line=line)
+            self.assertEqual(_evaluate_steam_circuit_breaker(ledger=ledger, **args)[:2], (False, None))
+        ledger["NCAAB|event|SPREAD"] = dict(first_seen_utc=early, open_p_mkt_no=.50, open_line=3.5)
+        self.assertEqual(_evaluate_steam_circuit_breaker(ledger=ledger, **args)[:2], (True, 0.0))
+
     def test_steam_circuit_breaker_ml_and_spread(self) -> None:
         from betting_analyst.paper_tracking import _evaluate_steam_circuit_breaker, parse_utc
 
@@ -1113,6 +1132,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                 },
             ]
 
+            (prod / "cache" / "opening_market_quotes.json").write_text(json.dumps({
+                "NBA|nba-chi-atl-2026-12-29|TOTAL": dict(first_seen_utc="2026-12-29T12:00:00Z", open_p_mkt_no=0.515, open_line=226.5),
+            }))
             plays, fcs, meta = _collect_antigravity_v8_nba(
                 prod_data_dir=prod,
                 arena_items=arena_items,
@@ -1241,6 +1263,10 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                     "live_quote_utc": now_str,
                 },
             ]
+            (prod / "cache" / "opening_market_quotes.json").write_text(json.dumps({
+                "NCAAB|cbb-cornel-duke-2026-12-29|SPREAD": dict(first_seen_utc="2026-12-29T12:00:00Z", open_p_mkt_no=0.495, open_line=6.5),
+                "NBA|nba-nyk-mia-2026-12-29|ML": dict(first_seen_utc="2026-12-29T12:00:00Z", open_p_mkt_no=0.545, open_line=None),
+            }))
             c_plays, _, c_meta = _collect_antigravity_v8_ncaab(
                 prod_data_dir=prod, arena_items=ncaab_arena, gen_utc=now_str, now_str=now_str,
                 existing_ids=set(), book_cache={}, refresh_live_books=False,
@@ -1475,6 +1501,9 @@ class TestPaperTrackingDEC011(unittest.TestCase):
                     "live_quote_utc": now_str,
                 }
             ]
+            (prod / "cache" / "opening_market_quotes.json").write_text(json.dumps({
+                "NBA|nba-bkn-por-2026-12-29|TOTAL": dict(first_seen_utc="2026-12-29T12:00:00Z", open_p_mkt_no=0.505, open_line=221.5),
+            }))
             t1_plays, _, _ = _collect_antigravity_v8_nba(
                 prod_data_dir=prod, arena_items=tick1_arena, gen_utc=now_str, now_str=now_str,
                 existing_ids=set(), existing_event_markets=set(), book_cache={}, refresh_live_books=False,

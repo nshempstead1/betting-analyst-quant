@@ -3669,7 +3669,7 @@ def _evaluate_steam_circuit_breaker(
 
     Returns `(allowed, steam_for_us, hrs_to_start)`:
       - Always records the earliest observed `(p_mkt_no, line)` per `(sport, event_slug, market_type)`.
-      - Outside the late window (`hrs_to_start > late_window_hours` or unknown), always returns `allowed=True`.
+      - Only a valid observation before the late window can establish an opening price.
       - Inside the late window (`0 < hrs_to_start <= late_window_hours`), computes true pregame
         line movement toward the picked side (`steam_for_us`):
           * ML: `p_mkt_no - open_p_mkt_no` (for NO/home) or negated (for YES/away).
@@ -3689,6 +3689,11 @@ def _evaluate_steam_circuit_breaker(
         hrs_to_start = (start_dt - now_dt).total_seconds() / 3600.0
     in_late_window = bool(hrs_to_start is not None and 0.0 < hrs_to_start <= late_window_hours)
 
+    if (hrs_to_start is None or hrs_to_start <= 0 or not 0 < p_mkt_no < 1
+            or (market_type.upper() in ("SPREAD", "TOTAL") and (line is None or not math.isfinite(line)))):
+        return False, None, hrs_to_start
+    if in_late_window and base_key not in ledger and line_key not in ledger:
+        return False, None, hrs_to_start
     if base_key not in ledger:
         ledger[base_key] = {
             "first_seen_utc": now_str,
@@ -3710,8 +3715,13 @@ def _evaluate_steam_circuit_breaker(
 
     open_p = _float_or_none(rec.get("open_p_mkt_no"))
     open_l = _float_or_none(rec.get("open_line"))
-    if open_p is None:
-        return True, None, hrs_to_start
+    first = parse_utc(rec.get("first_seen_utc"))
+    if (open_p is None or not 0 < open_p < 1 or first is None
+            or (market_type.upper() in ("SPREAD", "TOTAL")
+                and (open_l is None or not math.isfinite(open_l)))
+            or (in_late_window and (first >= now_dt
+                or (start_dt - first).total_seconds() <= late_window_hours * 3600))):
+        return False, None, hrs_to_start
 
     cross_line = False
     if market_type.upper() == "SPREAD" and line is not None and open_l is not None:

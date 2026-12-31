@@ -1,7 +1,7 @@
 {
   "study": "Codex STAT6-01",
   "branch": "research/openai/rebuild-2526-cx",
-  "checkpoint_utc": "2026-12-31T20:04:40Z",
+  "checkpoint_utc": "2026-12-31T20:05:07Z",
   "assignment": "Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.",
   "start_utc": "2026-12-31T19:39:54Z",
   "start_basis": "First observed host check for STAT6",
@@ -118,9 +118,9 @@
   ],
   "preliminary": "NFL spreads were positive in each development year but the pooled date-clustered interval includes losses. The 92 later same-line matches returned 2.35% at original quotes. Personnel added no statistically clear improvement. NFL moneylines and NBA spreads lost money. NCAAF spread returns turned negative under a 1% stake cost.",
   "compute": {
-    "host_load_1m": 3.13,
+    "host_load_1m": 3.63,
     "logical_cpus": 4,
-    "available_MiB": 4241,
+    "available_MiB": 2907,
     "total_MiB": 7751,
     "workers": {
       "STAT5": true,
@@ -128,13 +128,13 @@
     }
   },
   "prospective": {
-    "STAT6_snapshots": 37,
+    "STAT6_snapshots": 46,
     "STAT6_games": 11,
     "STAT6_game_markets": 12,
-    "STAT6_latest_utc": "2026-12-31T20:00:50.767135Z",
+    "STAT6_latest_utc": "2026-12-31T20:05:06.343633Z",
     "STAT5_rows": 583,
     "STAT5_latest_utc": "2026-12-31T19:56:48.117930Z",
-    "latest_utc": "2026-12-31T20:00:50.767135Z",
+    "latest_utc": "2026-12-31T20:05:06.343633Z",
     "signals_by_cohort": {
       "6h": {
         "evaluations": 12,
@@ -152,7 +152,7 @@
     "NFL historical injury modification clocks incomplete. Only three qualifying NBA six-hour news matches.",
     "Exchange fills, depth and actual per-fill charges unmatched. One polling cycle failed and later collection resumed."
   ],
-  "eta": "Historical work finished. Next reporting target within 25 minutes while active. Forward validation has no defensible finish date until games settle and sufficient independent samples accumulate.",
+  "eta": "Historical work finished. Local checkpoint target every 20\u201322 minutes while active. GitHub pushes depend on write authorization. Forward validation has no defensible finish date until games settle and sufficient independent samples accumulate.",
   "weekly_bootstrap": {
     "NBA SPREAD": {
       "active_weeks": 23,
@@ -174,5 +174,10 @@
       "low": -0.07752,
       "high": 0.24167
     }
+  },
+  "reporting": {
+    "local_target_minutes": 20,
+    "push_retry_minutes": 2,
+    "remote_cadence_verified": false
   }
 }

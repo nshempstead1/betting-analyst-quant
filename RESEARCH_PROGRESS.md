@@ -1,6 +1,6 @@
 # Codex research progress · STAT6-01
 
-Updated 2026-12-31T20:04:40Z · Current assignment started 2026-12-31 19:39:54 UTC at first host check. Independent statistical audit began around 18:58 UTC.
+Updated 2026-12-31T20:05:07Z · Current assignment started 2026-12-31 19:39:54 UTC at first host check. Independent statistical audit began around 18:58 UTC.
 
 Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.
 
@@ -29,9 +29,9 @@ Verified 404 warehouse objects and 78,443,429 rows in raw_v2_20261231T123042Z_82
 
 ## Prospective collection
 
-Latest forecast 2026-12-31T20:00:50.767135Z. STAT6 recorded 37 snapshots across 11 games and 12 game-markets through 2026-12-31T20:00:50.767135Z. The separate STAT5 ledger contains 583 rows through 2026-12-31T19:56:48.117930Z. Repeated snapshots are correlated. No individual forecasts are published.
+Latest forecast 2026-12-31T20:05:06.343633Z. STAT6 recorded 46 snapshots across 11 games and 12 game-markets through 2026-12-31T20:05:06.343633Z. The separate STAT5 ledger contains 583 rows through 2026-12-31T19:56:48.117930Z. Repeated snapshots are correlated. No individual forecasts are published.
 
-Running workers at check time — STAT5, STAT6. Host load averaged 3.13 over one minute on 4 logical CPUs. Available memory was 4241 of 7751 MiB. These are host measurements.
+Running workers at check time — STAT5, STAT6. Host load averaged 3.63 over one minute on 4 logical CPUs. Available memory was 2907 of 7751 MiB. These are host measurements.
 
 ## Completed
 
@@ -51,7 +51,7 @@ Running workers at check time — STAT5, STAT6. Host load averaged 3.13 over one
 - NFL historical injury modification clocks incomplete. Only three qualifying NBA six-hour news matches.
 - Exchange fills, depth and actual per-fill charges unmatched. One polling cycle failed and later collection resumed.
 
-Historical work finished. Next reporting target within 25 minutes while active. Forward validation has no defensible finish date until games settle and sufficient independent samples accumulate.
+Historical work finished. Local checkpoint target every 20–22 minutes while active. GitHub pushes depend on write authorization. Forward validation has no defensible finish date until games settle and sufficient independent samples accumulate.
 
 
 ## Weekly sensitivity check

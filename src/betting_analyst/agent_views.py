@@ -21,7 +21,7 @@ import json
 import pathlib
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from betting_analyst.forecast_integrity import (
     _num_or_none,
@@ -207,18 +207,171 @@ def build_four_agent_games_board(
     }
 
 
-def _summarize_play_slice(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _game_key(r: Dict[str, Any]) -> Tuple[str, str, str]:
+    return (
+        str(r.get("sport") or "").upper(),
+        str(r.get("game_id") or r.get("event_id") or r.get("event_slug") or r.get("matchup") or ""),
+        str(r.get("scheduled_start_utc") or r.get("game_date") or "")[:10],
+    )
+
+
+def _chrono_sort_key(r: Dict[str, Any]) -> Tuple[str, str, str]:
+    return (
+        str(r.get("prediction_created_utc") or r.get("issue_utc") or r.get("prediction_utc") or "9999"),
+        str(r.get("first_persisted_utc") or r.get("durable_write_utc") or "9999"),
+        str(r.get("issuance_id") or r.get("forecast_id") or ""),
+    )
+
+
+def dedup_chronological_first(
+    rows: List[Dict[str, Any]],
+    *,
+    mode: str,
+) -> List[Dict[str, Any]]:
+    """Select strictly 1 earliest chronological play per key (`model_event_market`, `event_market`, or `game`)."""
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
+    for r in rows:
+        gk = _game_key(r)
+        mkt = str(r.get("market") or "").upper()
+        mv = str(r.get("model_version") or "").lower()
+        if mode == "model_event_market":
+            key: Any = (mv, gk[0], gk[1], gk[2], mkt)
+        elif mode == "event_market":
+            key = (gk[0], gk[1], gk[2], mkt)
+        else:
+            key = gk
+        groups.setdefault(key, []).append(r)
+    return [min(v, key=_chrono_sort_key) for v in groups.values()]
+
+
+def load_full_enriched_plays(
+    *,
+    data_root: pathlib.Path,
+    paper_payload: Optional[Dict[str, Any]] = None,
+) -> Tuple[List[Dict[str, Any]], str]:
+    """Load 100% of the immutable append-only ledger (`issued_plays.jsonl` + `play_events.jsonl`).
+
+    Never truncates at 5,000 records. Falls back to `paper_payload["plays"]` ONLY when
+    no on-disk `issued_plays.jsonl` exists (e.g., unit tests with synthetic in-memory payloads).
+    """
+    pt_dir = data_root / "paper_tracking"
+    issues_path = pt_dir / "issued_plays.jsonl"
+    events_path = pt_dir / "play_events.jsonl"
+    if not issues_path.exists():
+        rows = list((paper_payload or {}).get("plays") or [])
+        return rows, "in_memory_payload"
+
+    raw_plays = load_jsonl_safe(issues_path)
+    ev_by_id: Dict[str, List[Dict[str, Any]]] = {}
+    for ev in load_jsonl_safe(events_path):
+        iid = str(ev.get("issuance_id") or "")
+        if iid:
+            ev_by_id.setdefault(iid, []).append(ev)
+
+    enriched: List[Dict[str, Any]] = []
+    for p in raw_plays:
+        r = dict(p)
+        iid = str(r.get("issuance_id") or "")
+        status = str(r.get("current_status") or r.get("settlement_result") or "OPEN").upper()
+        units_pnl = _num_or_none(r.get("units_pnl"))
+        clv_cents = _num_or_none(r.get("clv_cents"))
+        settled_utc = r.get("settled_utc")
+        was_withdrawn = bool(r.get("was_withdrawn", False))
+        for ev in ev_by_id.get(iid, []):
+            et = str(ev.get("event_type") or "").upper()
+            if et == "SETTLED":
+                status = str(ev.get("result") or ev.get("status") or status).upper()
+                u_ev = _num_or_none(ev.get("units_pnl"))
+                if u_ev is not None:
+                    units_pnl = u_ev
+                settled_utc = ev.get("event_utc") or ev.get("settled_utc") or settled_utc
+            elif et == "CLV_CAPTURED":
+                c_ev = _num_or_none(ev.get("clv_cents"))
+                if c_ev is not None:
+                    clv_cents = c_ev
+            elif et == "WITHDRAWN":
+                was_withdrawn = True
+        r["current_status"] = status
+        r["units_pnl"] = units_pnl
+        r["clv_cents"] = clv_cents
+        r["settled_utc"] = settled_utc
+        r["was_withdrawn"] = was_withdrawn
+        enriched.append(r)
+    return enriched, "full_immutable_jsonl"
+
+
+def _game_clustered_roi_ci95(
+    settled_rows: List[Dict[str, Any]],
+    *,
+    n_boot: int = 400,
+    seed: int = 42,
+) -> Optional[List[float]]:
+    """Deterministic game-clustered bootstrap 95% CI for flat-unit ROI (%)."""
+    import random
+
+    if not settled_rows:
+        return None
+    by_game: Dict[Tuple[str, str, str], List[float]] = {}
+    for r in settled_rows:
+        st = str(r.get("current_status") or r.get("settlement_result") or "").upper()
+        if st not in ("WON", "LOST"):
+            continue
+        by_game.setdefault(_game_key(r), []).append(float(r.get("units_pnl") or 0.0))
+    clusters = list(by_game.values())
+    m = len(clusters)
+    if m < 2:
+        return None
+    rng = random.Random(seed)
+    c_sums = [sum(v) for v in clusters]
+    c_cnts = [len(v) for v in clusters]
+    rois: List[float] = []
+    for _ in range(n_boot):
+        s_u = 0.0
+        s_n = 0
+        for _ in range(m):
+            j = rng.randrange(m)
+            s_u += c_sums[j]
+            s_n += c_cnts[j]
+        if s_n > 0:
+            rois.append(s_u / s_n * 100.0)
+    if len(rois) < 10:
+        return None
+    rois.sort()
+    lo = rois[int(0.025 * (len(rois) - 1))]
+    hi = rois[int(0.975 * (len(rois) - 1))]
+    return [round(lo, 2), round(hi, 2)]
+
+
+def _summarize_play_slice(
+    rows: List[Dict[str, Any]],
+    *,
+    compute_ci: bool = True,
+) -> Dict[str, Any]:
+    import math
+
     w = l = p = v = op = 0
     units = 0.0
     clvs: List[float] = []
+    ugames: set[Tuple[str, str, str]] = set()
+    umkts: set[Tuple[str, str, str, str]] = set()
+    briers: List[float] = []
+    log_losses: List[float] = []
+    cal_bins: Dict[int, List[Tuple[float, float]]] = {}
+    decided_chrono: List[Dict[str, Any]] = []
+
     for r in rows:
+        gk = _game_key(r)
+        ugames.add(gk)
+        umkts.add((gk[0], gk[1], gk[2], str(r.get("market") or "").upper()))
         st = str(r.get("current_status") or r.get("settlement_result") or "").upper()
         if st == "WON":
             w += 1
             units += float(r.get("units_pnl") or 0.0)
+            decided_chrono.append(r)
         elif st == "LOST":
             l += 1
             units += float(r.get("units_pnl") or 0.0)
+            decided_chrono.append(r)
         elif st == "PUSH":
             p += 1
         elif st == "VOID":
@@ -228,7 +381,51 @@ def _summarize_play_slice(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         c = _num_or_none(r.get("clv_cents"))
         if c is not None:
             clvs.append(c)
+
+        if st in ("WON", "LOST"):
+            pr = _num_or_none(r.get("model_prob") if r.get("model_prob") is not None else r.get("probability"))
+            if pr is not None and 0.0 < pr < 1.0:
+                y = 1.0 if st == "WON" else 0.0
+                pr_c = max(1e-6, min(1.0 - 1e-6, pr))
+                briers.append((pr_c - y) ** 2)
+                log_losses.append(-(y * math.log(pr_c) + (1.0 - y) * math.log(1.0 - pr_c)))
+                bidx = min(9, max(0, int(pr_c * 10.0)))
+                cal_bins.setdefault(bidx, []).append((pr_c, y))
+
+    # Chronological peak-to-trough max drawdown in units
+    decided_chrono.sort(key=lambda r: (str(r.get("scheduled_start_utc") or r.get("issue_utc") or ""), str(r.get("issuance_id") or "")))
+    cum = 0.0
+    peak = 0.0
+    max_dd = 0.0
+    for r in decided_chrono:
+        cum += float(r.get("units_pnl") or 0.0)
+        if cum > peak:
+            peak = cum
+        dd = peak - cum
+        if dd > max_dd:
+            max_dd = dd
+
+    # Expected Calibration Error (10 equal-width probability bins)
+    ece: Optional[float] = None
+    mean_pred: Optional[float] = None
+    mean_act: Optional[float] = None
+    if briers:
+        n_cal = len(briers)
+        ece_val = 0.0
+        tot_p = 0.0
+        tot_y = 0.0
+        for pairs in cal_bins.values():
+            mp = sum(x[0] for x in pairs) / len(pairs)
+            my = sum(x[1] for x in pairs) / len(pairs)
+            ece_val += (len(pairs) / n_cal) * abs(mp - my)
+            tot_p += sum(x[0] for x in pairs)
+            tot_y += sum(x[1] for x in pairs)
+        ece = round(ece_val, 4)
+        mean_pred = round(tot_p / n_cal, 4)
+        mean_act = round(tot_y / n_cal, 4)
+
     dec = w + l
+    ci95 = _game_clustered_roi_ci95(decided_chrono) if (compute_ci and dec >= 2) else None
     return {
         "total": len(rows),
         "open": op,
@@ -240,8 +437,17 @@ def _summarize_play_slice(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "win_pct": round(w / dec * 100.0, 2) if dec else None,
         "units_pnl": round(units, 2),
         "roi_pct": round(units / dec * 100.0, 2) if dec else None,
+        "roi_ci95_game_clustered": ci95,
         "avg_clv_cents": round(sum(clvs) / len(clvs), 3) if clvs else None,
         "clv_n": len(clvs),
+        "brier": round(sum(briers) / len(briers), 5) if briers else None,
+        "log_loss": round(sum(log_losses) / len(log_losses), 5) if log_losses else None,
+        "calibration_ece": ece,
+        "mean_pred_prob": mean_pred,
+        "mean_actual_win": mean_act,
+        "max_drawdown_units": round(max_dd, 2),
+        "unique_games": len(ugames),
+        "unique_markets": len(umkts),
     }
 
 
@@ -250,17 +456,38 @@ def build_six_category_records(
     paper_payload: Dict[str, Any],
     data_root: pathlib.Path,
     agent_filter: str = "all",
+    offset: int = 0,
+    limit: int = 500,
 ) -> Dict[str, Any]:
-    """Attach strictly separated 6-category record buckets to `/api/paper-tracking`."""
+    """Attach strictly separated full-ledger record buckets & 7-slice evaluations to `/api/paper-tracking`.
+
+    All-time KPIs are ALWAYS computed over 100% of the immutable ledger (zero 5,000-record truncation).
+    `offset` and `limit` paginate display samples ONLY.
+    """
+    from betting_analyst.exchange_fees import (
+        pm_us_fee_schedule_metadata,
+        revalidate_fee_quarantined_record,
+    )
+    from betting_analyst.verified_model_registry import get_strict_movement_challengers
+
     af = str(agent_filter or "all").strip().lower()
-    all_plays = list(paper_payload.get("plays") or [])
+    off = max(0, int(offset or 0))
+    lim = max(1, min(2000, int(limit or 500)))
+
+    full_plays, ledger_source = load_full_enriched_plays(
+        data_root=data_root,
+        paper_payload=paper_payload,
+    )
     if af in ("antigravity", "claude", "codex"):
-        all_plays = [r for r in all_plays if str(r.get("provider") or r.get("agent") or "").lower() == af]
+        all_plays = [r for r in full_plays if str(r.get("provider") or r.get("agent") or "").lower() == af]
     elif af == "combined":
         all_plays = []  # Combined plays are only defined on strict 3-of-3 matched markets
+    else:
+        all_plays = full_plays
 
     qualified_plays: List[Dict[str, Any]] = []
     frozen_6yr_plays: List[Dict[str, Any]] = []
+    strict_move_challenger_plays: List[Dict[str, Any]] = []
     experimental_plays: List[Dict[str, Any]] = []
     quarantined_plays: List[Dict[str, Any]] = []
     quarantine_reason_counts: Counter[str] = Counter()
@@ -290,6 +517,8 @@ def build_six_category_records(
                 frozen_6yr_plays.append(row_copy)
         else:
             experimental_plays.append(row_copy)
+            if str(row_copy.get("model_version") or "").lower().endswith("_strict_move"):
+                strict_move_challenger_plays.append(row_copy)
 
     def _sort_newest(rows_in: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return sorted(
@@ -300,8 +529,24 @@ def build_six_category_records(
 
     qualified_plays = _sort_newest(qualified_plays)
     frozen_6yr_plays = _sort_newest(frozen_6yr_plays)
+    strict_move_challenger_plays = _sort_newest(strict_move_challenger_plays)
     experimental_plays = _sort_newest(experimental_plays)
     quarantined_plays = _sort_newest(quarantined_plays)
+
+    # Non-mutating reconstruction & strict revalidation of INVALID_FEE quarantined plays (e.g., Codex flat 2c)
+    inv_fee_rows = [r for r in quarantined_plays if "INVALID_FEE" in (r.get("exclusion_reasons") or [])]
+    inv_fee_reval = [revalidate_fee_quarantined_record(r) for r in inv_fee_rows]
+    inv_fee_passed = [x for x in inv_fee_reval if x["revalidation_passed"]]
+    inv_fee_failed_reasons: Counter[str] = Counter()
+    for x in inv_fee_reval:
+        if not x["revalidation_passed"]:
+            for reason in x["revalidation_failures"]:
+                inv_fee_failed_reasons[reason] += 1
+
+    # Deduplicated chronological evaluations across qualified plays (NEVER truncated)
+    q_1_per_model_event_mkt = dedup_chronological_first(qualified_plays, mode="model_event_market")
+    q_1_per_event_mkt = dedup_chronological_first(qualified_plays, mode="event_market")
+    q_1_per_game = dedup_chronological_first(qualified_plays, mode="game")
 
     # Actual user bets — strictly read-only counts from local audit JSONL (never mixed with model PnL)
     oa_path = data_root / "paper_trades" / "pm_us_order_audit.jsonl"
@@ -332,25 +577,54 @@ def build_six_category_records(
         }
         for m in get_frozen_prospective_models(agent="antigravity")
     ]
+    strict_move_specs = [
+        {
+            "model_id": m.get("model_id"),
+            "sport": m.get("sport"),
+            "model_version": m.get("model_version"),
+            "control_model_version": m.get("control_model_version"),
+            "markets": m.get("markets"),
+        }
+        for m in get_strict_movement_challengers(agent="antigravity")
+    ]
 
+    qual_summary = _summarize_play_slice(qualified_plays)
     return {
         "agent_filter": af,
+        "ledger_accounting": {
+            "source": ledger_source,
+            "total_records_evaluated": len(all_plays),
+            "truncated": False,
+            "display_pagination": {"offset": off, "limit": lim},
+        },
+        "fee_schedule": pm_us_fee_schedule_metadata(),
         "registry_policy": {
             "require_explicit_pregame_valid_true": True,
             "require_complete_pregame_timestamps": True,
             "no_name_based_auto_promotion": True,
             "frozen_prospective_models": frozen_prod_models,
+            "strict_movement_challengers": strict_move_specs,
             "lifecycle_counts": dict(lifecycle_counts),
         },
+        "seven_slice_evaluation": {
+            "1_every_qualifying_prediction": qual_summary,
+            "2_one_per_model_event_market_chrono": _summarize_play_slice(q_1_per_model_event_mkt),
+            "3_one_per_event_market_across_variants_chrono": _summarize_play_slice(q_1_per_event_mkt),
+            "4_one_per_game_chrono": _summarize_play_slice(q_1_per_game),
+            "5_actual_personal_bets": {"audit_log_actions": dict(oa_counts)},
+            "6_experimental_challengers": _summarize_play_slice(experimental_plays),
+            "7_quarantined_predictions": _summarize_play_slice(quarantined_plays),
+        },
         "qualified_paper_plays": {
-            "summary": _summarize_play_slice(qualified_plays),
+            "summary": qual_summary,
             "frozen_6yr_prospective_summary": _summarize_play_slice(frozen_6yr_plays),
-            "frozen_6yr_prospective_sample": frozen_6yr_plays[:500],
-            "sample": qualified_plays[:500],
+            "frozen_6yr_prospective_sample": frozen_6yr_plays[off : off + lim],
+            "total_available": len(qualified_plays),
+            "sample": qualified_plays[off : off + lim],
             "note": (
-                "Strictly verified pregame-valid (pregame_valid===True + complete pre-start timestamps) plays "
-                "from explicitly qualified models in configs/model_registry_v2.json only. Unvalidated models "
-                "(including nhl_6yr and ncaaf_6yr) are excluded."
+                "Full immutable ledger (zero 5,000-record truncation). Strictly verified pregame-valid "
+                "(pregame_valid===True + complete pre-start timestamps) plays from explicitly qualified "
+                "models in configs/model_registry_v2.json only."
             ),
         },
         "prospective_predictions": {
@@ -359,19 +633,22 @@ def build_six_category_records(
         },
         "experimental_models": {
             "summary": _summarize_play_slice(experimental_plays),
+            "strict_movement_challengers_summary": _summarize_play_slice(strict_move_challenger_plays),
+            "strict_movement_challengers_specs": strict_move_specs,
             "frozen_challengers": frozen_specs,
             "prospective_challengers": list(paper_payload.get("prospective_challengers") or []),
-            "sample": experimental_plays[:500],
+            "total_available": len(experimental_plays),
+            "sample": experimental_plays[off : off + lim],
             "note": (
-                "Non-production, experimental, previous-production, retired, unregistered, and failed-validation "
-                "models (including nhl_6yr, ncaaf_6yr, and frozen claude_nhl_players_v3.2 NHL Totals 24h) "
-                "tracked separately from qualified plays."
+                "Non-production, experimental, strict-movement challengers (*_6yr_strict_move), "
+                "previous-production, retired, unregistered, and failed-validation models "
+                "(including nhl_6yr, ncaaf_6yr, and frozen claude_nhl_players_v3.2) tracked separately."
             ),
         },
         "historical_backtests": {
             "evidence_status": "DEVELOPMENT_EVIDENCE (2021-2026 strategy/filter rules selected across all 6 years; true prospective OOS begins 2026-12-31)",
             "endpoint": "/api/historical-backtest",
-            "note": "Strictly separated from live prospective records.",
+            "note": "Strictly separated from live prospective records. Synthetic PM simulations are clearly distinguished from real historical Polymarket quotes.",
         },
         "actual_bets": {
             "audit_log_actions": dict(oa_counts),
@@ -380,8 +657,17 @@ def build_six_category_records(
         "quarantined_predictions": {
             "summary": _summarize_play_slice(quarantined_plays),
             "exclusion_reason_counts": dict(quarantine_reason_counts),
+            "invalid_fee_revalidation_audit": {
+                "total_invalid_fee_records": len(inv_fee_rows),
+                "would_pass_all_conditions_under_authoritative_0695_fee": len(inv_fee_passed),
+                "still_rejected_under_revalidation": len(inv_fee_rows) - len(inv_fee_passed),
+                "rejection_reasons_after_fee_fix": dict(inv_fee_failed_reasons),
+                "original_records_preserved_immutable": True,
+                "auto_qualified": False,
+            },
             "live_scan_quarantined_count": len(qp_rows),
-            "sample": quarantined_plays[:500],
-            "note": "Original records preserved immutably with explicit exclusion reasons (missing/unverified pregame_valid, missing/late timestamps, stale quotes, invalid fee).",
+            "total_available": len(quarantined_plays),
+            "sample": quarantined_plays[off : off + lim],
+            "note": "Original records preserved immutably with explicit exclusion reasons. Reconstructed fee revalidation never auto-qualifies records.",
         },
     }

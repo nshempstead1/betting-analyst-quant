@@ -2304,17 +2304,25 @@ def make_handler(
                         )
                     if isinstance(payload, dict):
                         payload = dict(payload)
-                        from betting_analyst.agent_views import build_six_category_records
+                        qs_pt = parse_qs(parsed.query)
+                        pt_offset = max(0, int((qs_pt.get("offset") or ["0"])[0] or 0))
+                        pt_limit = max(1, min(2000, int((qs_pt.get("limit") or ["500"])[0] or 500)))
+                        from betting_analyst.agent_views import (
+                            build_six_category_records,
+                            load_full_enriched_plays,
+                        )
                         payload["six_categories"] = build_six_category_records(
                             paper_payload=payload,
                             data_root=data_root,
                             agent_filter=agent_filter,
+                            offset=pt_offset,
+                            limit=pt_limit,
                         )
                         payload["agent_filter"] = agent_filter
-                        # Preserve all plays (never hide quarantined or peer agents in audit views)
+                        full_rows, _ = load_full_enriched_plays(data_root=data_root, paper_payload=payload)
                         if agent_filter in ("antigravity", "claude", "codex"):
-                            payload["plays"] = [
-                                r for r in (payload.get("plays") or [])
+                            scoped_rows = [
+                                r for r in full_rows
                                 if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
                             ]
                             payload["recently_graded"] = [
@@ -2322,8 +2330,17 @@ def make_handler(
                                 if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
                             ]
                         elif agent_filter == "combined":
-                            payload["plays"] = []
+                            scoped_rows = []
                             payload["recently_graded"] = []
+                        else:
+                            scoped_rows = full_rows
+                        scoped_rows.sort(
+                            key=lambda r: str(r.get("scheduled_start_utc") or r.get("issue_utc") or ""),
+                            reverse=True,
+                        )
+                        payload["plays_total_available"] = len(scoped_rows)
+                        payload["plays_pagination"] = {"offset": pt_offset, "limit": pt_limit}
+                        payload["plays"] = scoped_rows[pt_offset : pt_offset + pt_limit]
                         # Separate prospective comparison, never part of the order or primary grade feed.
                         try:
                             pair_file = Path("/var/lib/edge-kp-pair/dashboard.json")
@@ -2336,7 +2353,7 @@ def make_handler(
                                 with _LIVE_BBO_LOCK:
                                     live_bbo_snap = dict(_LIVE_BBO_CACHE)
                                 payload["plays"] = enrich_paper_plays_with_venues(
-                                    payload["plays"][:250],
+                                    payload["plays"],
                                     cache_dir=data_root / "cache",
                                     live_pm_quotes=live_bbo_snap,
                                     allow_live_fetch_on_miss=False,
@@ -2350,20 +2367,21 @@ def make_handler(
                 try:
                     import csv as _csv
                     import io as _io
+                    from betting_analyst.agent_views import load_full_enriched_plays
                     qs = parse_qs(parsed.query)
                     agent_filter = (qs.get("agent") or ["all"])[0].strip().lower()
                     data_root = Path(__file__).resolve().parents[2] / "data"
                     pt_dir = data_root / "paper_tracking"
                     sb_file = pt_dir / "scoreboard_latest.json"
-                    plays_rows: list[dict[str, Any]] = []
-                    if sb_file.exists():
-                        sb_obj = json.loads(sb_file.read_text(encoding="utf-8"))
-                        plays_rows = list(sb_obj.get("plays") or [])
+                    sb_obj = json.loads(sb_file.read_text(encoding="utf-8")) if sb_file.exists() else {}
+                    plays_rows, _ = load_full_enriched_plays(data_root=data_root, paper_payload=sb_obj)
                     if agent_filter in ("antigravity", "claude", "codex"):
                         plays_rows = [
                             r for r in plays_rows
                             if str(r.get("provider") or r.get("agent") or "").lower() == agent_filter
                         ]
+                    elif agent_filter == "combined":
+                        plays_rows = []
                     plays_rows.sort(
                         key=lambda r: str(r.get("scheduled_start_utc") or r.get("issue_utc") or ""),
                         reverse=True,

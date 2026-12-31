@@ -97,9 +97,10 @@ def _num_or_none(v: Any) -> Optional[float]:
 
 
 def canonical_pm_taker_fee(price: float, theta: float = 0.0695) -> float:
-    """Polymarket US taker fee curve rounded to 4 decimals: round(theta * p * (1 - p), 4)."""
-    p = max(0.0, min(1.0, float(price)))
-    return round(float(theta) * p * (1.0 - p), 4)
+    """Authoritative Polymarket US API taker fee per contract via exchange_fees.py."""
+    from betting_analyst.exchange_fees import pm_us_taker_fee_per_contract
+
+    return pm_us_taker_fee_per_contract(price, theta=theta)
 
 
 def compute_forecast_id(

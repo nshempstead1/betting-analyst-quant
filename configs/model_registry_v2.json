@@ -71,6 +71,54 @@
       "notes": "Frozen for prospective forward validation starting 2026-12-31. 2021-2026 backtest (131 plays, +24.01u, +18.33% ROI vs T-6h Pinnacle, 6/6 yrs) is small-sample (~22/yr), steam-filter sensitive (NoStm +1.31%, 60m -6.96%), and uses historical starting-QB/game-time weather fields."
     },
     {
+      "model_id": "antigravity:NBA:nba_6yr_strict_move",
+      "agent": "antigravity",
+      "sport": "NBA",
+      "model_version": "nba_6yr_strict_move",
+      "display_name": "NBA 6-Year Strict-Movement Challenger (Observed 24h Quote Required)",
+      "lifecycle_status": "EXPERIMENTAL",
+      "model_role": "PROSPECTIVE_CHALLENGER_STRICT_MOVEMENT",
+      "control_model_version": "nba_6yr",
+      "qualified_for_production": false,
+      "frozen_for_prospective": true,
+      "frozen_since_utc": "2026-12-31T00:00:00Z",
+      "validation_status": "PROSPECTIVE_CHALLENGER_RUNNING_ALONGSIDE_CONTROL",
+      "markets": ["ML", "SPREAD", "TOTAL"],
+      "notes": "Runs simultaneously alongside frozen nba_6yr control. Rejects missing/invalid 24h quotes (never defaults missing movement to 0.0)."
+    },
+    {
+      "model_id": "antigravity:NCAAB:ncaab_6yr_strict_move",
+      "agent": "antigravity",
+      "sport": "NCAAB",
+      "model_version": "ncaab_6yr_strict_move",
+      "display_name": "NCAAB 6-Year Strict-Movement Challenger (Observed 24h Quote Required)",
+      "lifecycle_status": "EXPERIMENTAL",
+      "model_role": "PROSPECTIVE_CHALLENGER_STRICT_MOVEMENT",
+      "control_model_version": "ncaab_6yr",
+      "qualified_for_production": false,
+      "frozen_for_prospective": true,
+      "frozen_since_utc": "2026-12-31T00:00:00Z",
+      "validation_status": "PROSPECTIVE_CHALLENGER_RUNNING_ALONGSIDE_CONTROL",
+      "markets": ["SPREAD", "ML"],
+      "notes": "Runs simultaneously alongside frozen ncaab_6yr control. Rejects missing/invalid 24h quotes (never defaults missing movement to 0.0)."
+    },
+    {
+      "model_id": "antigravity:NFL:nfl_6yr_strict_move",
+      "agent": "antigravity",
+      "sport": "NFL",
+      "model_version": "nfl_6yr_strict_move",
+      "display_name": "NFL 6-Year Strict-Movement Challenger (Observed 24h Quote Required)",
+      "lifecycle_status": "EXPERIMENTAL",
+      "model_role": "PROSPECTIVE_CHALLENGER_STRICT_MOVEMENT",
+      "control_model_version": "nfl_6yr",
+      "qualified_for_production": false,
+      "frozen_for_prospective": true,
+      "frozen_since_utc": "2026-12-31T00:00:00Z",
+      "validation_status": "PROSPECTIVE_CHALLENGER_RUNNING_ALONGSIDE_CONTROL",
+      "markets": ["SPREAD"],
+      "notes": "Runs simultaneously alongside frozen nfl_6yr control. Rejects missing/invalid 24h quotes (never defaults missing movement to 0.0)."
+    },
+    {
       "model_id": "antigravity:NHL:nhl_6yr",
       "agent": "antigravity",
       "sport": "NHL",
@@ -287,20 +335,20 @@
       "agent": "antigravity",
       "sport": "ALL",
       "model_version": "ag_v6_fundamental_v6.0",
-      "lifecycle_status": "EXPERIMENTAL",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "lifecycle_status": "RETIRED",
+      "model_role": "LEGACY_ARCHIVE",
       "qualified_for_production": false,
-      "validation_status": "EXPERIMENTAL_RESEARCH"
+      "validation_status": "RETIRED_LEGACY_RESEARCH"
     },
     {
       "model_id": "antigravity:ALL:ag_v6_enhanced_v6.0",
       "agent": "antigravity",
       "sport": "ALL",
       "model_version": "ag_v6_enhanced_v6.0",
-      "lifecycle_status": "EXPERIMENTAL",
-      "model_role": "PROSPECTIVE_EXPERIMENTAL",
+      "lifecycle_status": "RETIRED",
+      "model_role": "LEGACY_ARCHIVE",
       "qualified_for_production": false,
-      "validation_status": "EXPERIMENTAL_RESEARCH"
+      "validation_status": "RETIRED_LEGACY_RESEARCH"
     },
     {
       "model_id": "claude:NBA:claude_v2",

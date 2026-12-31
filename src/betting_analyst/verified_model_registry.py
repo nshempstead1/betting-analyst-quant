@@ -109,6 +109,91 @@ def get_frozen_prospective_models(
     return out
 
 
+def get_qualified_production_versions(
+    *,
+    agent: Optional[str] = "antigravity",
+    registry_path: pathlib.Path = DEFAULT_REGISTRY_PATH,
+) -> frozenset[str]:
+    """Return the exact set of verified qualified production model_version names from registry."""
+    reg = load_verified_registry(str(registry_path))
+    ag = str(agent or "").strip().lower() if agent else ""
+    out = set()
+    for entry in reg.get("models") or []:
+        if not isinstance(entry, dict):
+            continue
+        if ag and str(entry.get("agent") or "").strip().lower() != ag:
+            continue
+        if entry.get("qualified_for_production") is True:
+            mv = str(entry.get("model_version") or "").strip()
+            if mv:
+                out.add(mv)
+    return frozenset(out)
+
+
+def get_active_production_by_sport(
+    *,
+    agent: str = "antigravity",
+    include_experimental_slots: bool = False,
+    registry_path: pathlib.Path = DEFAULT_REGISTRY_PATH,
+) -> Dict[str, str]:
+    """Return `{SPORT: model_version}` dynamically from the verified registry (never hardcoded)."""
+    reg = load_verified_registry(str(registry_path))
+    ag = str(agent or "").strip().lower()
+    out: Dict[str, str] = {}
+    for entry in reg.get("models") or []:
+        if not isinstance(entry, dict):
+            continue
+        if str(entry.get("agent") or "").strip().lower() != ag:
+            continue
+        sp = str(entry.get("sport") or "").strip().upper()
+        mv = str(entry.get("model_version") or "").strip()
+        if not sp or sp == "ALL" or not mv:
+            continue
+        if entry.get("qualified_for_production") is True:
+            out[sp] = mv
+        elif include_experimental_slots and sp not in out and entry.get("model_role") == "PROSPECTIVE_EXPERIMENTAL":
+            out[sp] = mv
+    return out
+
+
+def get_strict_movement_challengers(
+    *,
+    agent: str = "antigravity",
+    registry_path: pathlib.Path = DEFAULT_REGISTRY_PATH,
+) -> List[Dict[str, Any]]:
+    """Return separately versioned strict-movement prospective challengers."""
+    reg = load_verified_registry(str(registry_path))
+    ag = str(agent or "").strip().lower()
+    out: List[Dict[str, Any]] = []
+    for entry in reg.get("models") or []:
+        if not isinstance(entry, dict):
+            continue
+        if ag and str(entry.get("agent") or "").strip().lower() != ag:
+            continue
+        if entry.get("model_role") == "PROSPECTIVE_CHALLENGER_STRICT_MOVEMENT":
+            out.append(dict(entry))
+    return out
+
+
+def is_retired_model(
+    *,
+    agent: Optional[str],
+    sport: Optional[str],
+    model_version: Optional[str],
+    registry_path: pathlib.Path = DEFAULT_REGISTRY_PATH,
+) -> bool:
+    """Return True if the model is explicitly marked RETIRED or HISTORICAL_ONLY in registry."""
+    entry = lookup_registered_model(
+        agent=agent,
+        sport=sport,
+        model_version=model_version,
+        registry_path=registry_path,
+    )
+    if entry is None:
+        return False
+    return str(entry.get("lifecycle_status") or "").upper() in ("RETIRED", "HISTORICAL_ONLY")
+
+
 def verify_strict_pregame_eligibility(
     record: Dict[str, Any],
     *,

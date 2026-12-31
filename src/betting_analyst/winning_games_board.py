@@ -39,13 +39,20 @@ from betting_analyst.paper_tracking import (
     parse_utc,
 )
 
-ACTIVE_WINNING_MODEL_BY_SPORT: Dict[str, str] = {
-    "NCAAB": "ncaab_6yr",
-    "NBA": "nba_6yr",
-    "NHL": "nhl_6yr",
-    "NFL": "nfl_6yr",
-    "NCAAF": "ncaaf_6yr",
-}
+from betting_analyst.verified_model_registry import (
+    get_active_production_by_sport,
+)
+
+# Populated dynamically from configs/model_registry_v2.json (zero hardcoded active lists).
+# Qualified production sports: NBA, NCAAB, NFL; experimental/unvalidated slots marked separately.
+ACTIVE_WINNING_MODEL_BY_SPORT: Dict[str, str] = get_active_production_by_sport(
+    agent="antigravity",
+    include_experimental_slots=True,
+)
+QUALIFIED_PRODUCTION_MODEL_BY_SPORT: Dict[str, str] = get_active_production_by_sport(
+    agent="antigravity",
+    include_experimental_slots=False,
+)
 
 
 def _load_json(path: pathlib.Path) -> Optional[Dict[str, Any]]:

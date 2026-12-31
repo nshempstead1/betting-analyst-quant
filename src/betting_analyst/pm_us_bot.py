@@ -66,9 +66,10 @@ def gross_taker_fee_usd(
     price_paid: Decimal,
     theta: Decimal = DEFAULT_TAKER_FEE_THETA,
 ) -> Decimal:
-    """Worst-case gross Polymarket US taker fee rounded UP to the cent (`theta * C * p * (1 - p)`)."""
-    raw = theta * Decimal(str(contracts)) * price_paid * (Decimal("1") - price_paid)
-    return raw.quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+    """Worst-case gross Polymarket US taker fee rounded UP to the cent via exchange_fees.py."""
+    from betting_analyst.exchange_fees import pm_us_taker_fee_usd
+
+    return pm_us_taker_fee_usd(contracts, price_paid, theta=theta, round_up_cent=True)
 
 
 def max_order_cost_usd(

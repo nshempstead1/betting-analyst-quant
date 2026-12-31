@@ -114,9 +114,10 @@ def _float_or_none(v: Any) -> Optional[float]:
 
 
 def pm_taker_fee(price: float) -> float:
-    """Polymarket US taker fee curve (~0.0695 * p * (1 - p), rounded to 4 decimals)."""
-    p = max(0.0, min(1.0, float(price)))
-    return round(0.0695 * p * (1.0 - p), 4)
+    """Authoritative Polymarket US API taker fee per contract (Theta=0.0695, 4 decimals)."""
+    from betting_analyst.exchange_fees import pm_us_taker_fee_per_contract
+
+    return pm_us_taker_fee_per_contract(price)
 
 
 def compute_stable_issuance_id(
@@ -625,6 +626,13 @@ def record_durable_issues(
     actual_write_iso = durable_write_utc or now_utc_iso()
     now_dt = parse_utc(actual_write_iso) or datetime.now(timezone.utc)
 
+    from betting_analyst.verified_model_registry import is_retired_model
+
+    retired_issues_path = paper_dir / "retired_research_plays.jsonl"
+    existing_retired_ids = {
+        str(r.get("issuance_id")) for r in _load_jsonl(retired_issues_path) if r.get("issuance_id")
+    }
+    new_retired_issues: List[Dict[str, Any]] = []
     new_issues: List[Dict[str, Any]] = []
     new_events: List[Dict[str, Any]] = []
     seen_ids_in_scan: set[str] = set()
@@ -637,6 +645,16 @@ def record_durable_issues(
     for raw in plays:
         norm = _normalize_play_record(raw, actual_write_iso)
         iid = norm["issuance_id"]
+        if is_retired_model(
+            agent=norm.get("provider"),
+            sport=norm.get("sport"),
+            model_version=norm.get("model_version"),
+        ):
+            if iid not in existing_by_id and iid not in existing_retired_ids:
+                norm["routed_ledger"] = "retired_research_plays"
+                new_retired_issues.append(norm)
+                existing_retired_ids.add(iid)
+            continue
         seen_ids_in_scan.add(iid)
         fl = norm["flags"]
         if "LATE_ISSUE" in fl or "LATE_PERSISTENCE" in fl or "CHRONOLOGY_VIOLATION" in fl:
@@ -722,11 +740,14 @@ def record_durable_issues(
 
     _append_jsonl(issues_path, new_issues)
     _append_jsonl(events_path, new_events)
+    if new_retired_issues:
+        _append_jsonl(retired_issues_path, new_retired_issues)
 
     return {
         "durable_write_utc": actual_write_iso,
         "new_forecasts_written": len(new_forecasts),
         "new_unique_writes": len(new_issues),
+        "retired_research_routed": len(new_retired_issues),
         "duplicate_skips": duplicate_skips,
         "revised_events": revised_count,
         "withdrawn_events": withdrawn_count,
@@ -1641,6 +1662,19 @@ def collect_codex_paper_records(
                     meta["u02_issues"] += 1
                     if sp_val and sp_val not in meta["u02_sports"]:
                         meta["u02_sports"].append(sp_val)
+                _cx_px = _float_or_none(r.get("price") if r.get("price") is not None else r.get("bestAsk"))
+                _cx_prob = _float_or_none(r.get("probability"))
+                _cx_raw_fee = _float_or_none(r.get("fee"))
+                _cx_canon_fee = (
+                    pm_taker_fee(_cx_px)
+                    if (_cx_px is not None and 0.0 < _cx_px < 1.0)
+                    else _cx_raw_fee
+                )
+                _cx_recalc_edge = (
+                    round(_cx_prob - _cx_px - _cx_canon_fee, 6)
+                    if (_cx_prob is not None and _cx_px is not None and _cx_canon_fee is not None)
+                    else r.get("edge")
+                )
                 plays.append(
                     {
                         "issuance_id": r.get("issuance_id"),
@@ -1662,15 +1696,17 @@ def collect_codex_paper_records(
                         "line": r.get("line"),
                         "source": r.get("source") or "polymarket_us_public",
                         "quote_source": r.get("source") or "polymarket_us_public",
-                        "displayed_price": r.get("price") if r.get("price") is not None else r.get("bestAsk"),
+                        "displayed_price": _cx_px,
                         "price_type": r.get("price_type") or "bestAsk",
                         "best_ask": r.get("bestAsk"),
                         "best_bid": r.get("bestBid"),
                         "ask_size": r.get("ask_size"),
                         "bid_size": r.get("bid_size"),
-                        "fee": r.get("fee"),
-                        "probability": r.get("probability"),
-                        "edge": r.get("edge"),
+                        "raw_reported_fee": _cx_raw_fee,
+                        "fee": _cx_canon_fee,
+                        "probability": _cx_prob,
+                        "raw_reported_edge": _float_or_none(r.get("edge")),
+                        "edge": _cx_recalc_edge,
                         "quote_utc": r.get("quote_utc") or r.get("observed_utc"),
                         "feature_availability_utc": r.get("data_cutoff_utc"),
                         "prediction_utc": r.get("prediction_utc") or r.get("forecast_saved_utc"),
@@ -2122,7 +2158,12 @@ def collect_claude_live_records(
 _QUAL_TIER_ROLE_CACHE: Optional[Dict[Tuple[str, str], str]] = None
 
 
-_ACTIVE_WINNING_MODEL_VERSIONS = frozenset({"nba_6yr", "nhl_6yr", "ncaab_6yr", "nfl_6yr", "ncaaf_6yr"})
+from betting_analyst.verified_model_registry import (
+    get_qualified_production_versions as _get_qualified_production_versions,
+)
+
+# Populated dynamically from configs/model_registry_v2.json (zero hardcoded active lists).
+_ACTIVE_WINNING_MODEL_VERSIONS = _get_qualified_production_versions(agent="antigravity")
 
 # Unified official play issuance window (hours before scheduled start):
 # Owner-approved <=6h pregame window across all 5 sports (liquid books, confirmed NHL goalies,
@@ -2167,8 +2208,8 @@ def classify_qualification_tier(provider: Optional[str], model_version: Optional
     if _QUAL_TIER_ROLE_CACHE is None:
         role_map: Dict[Tuple[str, str], str] = {}
         try:
-            from betting_analyst.model_registry_v2 import load_raw_registry
-            reg = load_raw_registry()
+            from betting_analyst.verified_model_registry import load_verified_registry
+            reg = load_verified_registry()
             for m in reg.get("models") or []:
                 role_map[(str(m.get("agent") or "").lower(), str(m.get("model_version") or ""))] = str(
                     m.get("model_role") or ""
@@ -2945,6 +2986,31 @@ def collect_antigravity_live_records(
     meta.update(nfl6_meta)
     if nfl6_meta.get("nfl_6yr_forecasts", 0) > 0 and "NFL" not in meta["sports_found"]:
         meta["sports_found"].append("NFL")
+
+    # Track 8 (PROSPECTIVE CHALLENGER — STRICT OBSERVED 24H MOVEMENT):
+    # Runs simultaneously alongside untouched frozen nba_6yr / ncaab_6yr / nfl_6yr controls.
+    open_ledger_t8 = _load_opening_quotes_ledger(prod_data_dir)
+    t8_locked = set(ex_em)
+    t8_chals: List[Dict[str, Any]] = []
+    t8_skip_totals: Dict[str, int] = {}
+    for sp_t8, ctrl_list in (("NCAAB", v8_plays), ("NBA", v8_nba_plays), ("NFL", nfl6_plays)):
+        if not ctrl_list:
+            continue
+        ch_list, ch_meta = _derive_strict_movement_challenger_plays(
+            control_plays=ctrl_list,
+            open_ledger=open_ledger_t8,
+            sport=sp_t8,
+            now_str=now_str,
+            existing_ids=ex_ids,
+            locked_event_markets=t8_locked,
+            late_window_hours=6.0,
+        )
+        t8_chals.extend(ch_list)
+        for rk, rv in (ch_meta.get("strict_move_skip_reasons") or {}).items():
+            t8_skip_totals[rk] = t8_skip_totals.get(rk, 0) + int(rv)
+    plays.extend(t8_chals)
+    meta["strict_move_challengers_emitted"] = len(t8_chals)
+    meta["strict_move_skip_reasons"] = t8_skip_totals
 
     return plays, forecasts, meta
 
@@ -3833,6 +3899,102 @@ def _evaluate_steam_circuit_breaker(
     return True, round(steam_for_us, 6), (round(hrs_to_start, 3) if hrs_to_start is not None else None)
 
 
+def _derive_strict_movement_challenger_plays(
+    *,
+    control_plays: List[Dict[str, Any]],
+    open_ledger: Dict[str, Dict[str, Any]],
+    sport: str,
+    now_str: str,
+    existing_ids: set[str],
+    locked_event_markets: set[Tuple[str, str, str]],
+    late_window_hours: float = 6.0,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Emit separately versioned `*_6yr_strict_move` challengers alongside frozen 6yr controls.
+
+    - Leaves every frozen control play (`nba_6yr`, `ncaab_6yr`, `nfl_6yr`) untouched.
+    - Requires a genuinely observed pre-window opening quote in `open_ledger`
+      (`first_seen_utc` strictly before `scheduled_start_utc - late_window_hours`
+      and strictly prior to current `quote_utc`). Missing quotes NEVER become 0.0.
+    """
+    from betting_analyst.strict_movement import (
+        STRICT_MOVEMENT_CHALLENGER_MAP,
+        evaluate_strict_movement_challenger_play,
+    )
+
+    challengers: List[Dict[str, Any]] = []
+    skip_reasons: Dict[str, int] = {}
+    sport_u = str(sport or "").strip().upper()
+
+    for ctrl in control_plays:
+        cur_p_mkt_no = _float_or_none(ctrl.pop("_strict_p_mkt_no", None))
+        ctrl_mv = str(ctrl.get("model_version") or "").strip().lower()
+        chal_mv = STRICT_MOVEMENT_CHALLENGER_MAP.get(ctrl_mv)
+        if not chal_mv:
+            continue
+
+        ev_slug = str(ctrl.get("event_slug") or ctrl.get("event_id") or "")
+        mtype = str(ctrl.get("market") or "").strip().upper()
+        cur_line = _float_or_none(ctrl.get("line"))
+        if (chal_mv, ev_slug, mtype) in locked_event_markets:
+            # Allow existing challenger issuance passthrough; block duplicate alt-lines
+            cand_iid = compute_stable_issuance_id(
+                provider="antigravity",
+                model_version=chal_mv,
+                sport=sport_u,
+                event_key=ev_slug,
+                market_slug=str(ctrl.get("market_slug") or ""),
+                side=str(ctrl.get("side") or ""),
+                line=cur_line,
+            )
+            if cand_iid not in existing_ids:
+                skip_reasons["ALREADY_LOCKED_EVENT_MARKET"] = skip_reasons.get("ALREADY_LOCKED_EVENT_MARKET", 0) + 1
+                continue
+
+        base_key = f"{sport_u}|{ev_slug}|{mtype}"
+        line_key = (
+            f"{base_key}|L={round(float(cur_line), 2)}"
+            if (cur_line is not None and mtype in ("SPREAD", "TOTAL"))
+            else base_key
+        )
+        rec = open_ledger.get(line_key) or open_ledger.get(base_key)
+        if not isinstance(rec, dict):
+            skip_reasons["MISSING_EARLY_24H_QUOTE"] = skip_reasons.get("MISSING_EARLY_24H_QUOTE", 0) + 1
+            continue
+
+        early_ts = parse_utc(rec.get("first_seen_utc"))
+        start_dt = parse_utc(ctrl.get("scheduled_start_utc"))
+        if early_ts is None or start_dt is None or (start_dt - early_ts).total_seconds() <= late_window_hours * 3600.0:
+            skip_reasons["EARLY_QUOTE_NOT_PREWINDOW"] = skip_reasons.get("EARLY_QUOTE_NOT_PREWINDOW", 0) + 1
+            continue
+
+        open_p_no = _float_or_none(rec.get("open_p_mkt_no"))
+        open_line = _float_or_none(rec.get("open_line"))
+        early_prob_yes = (1.0 - open_p_no) if (open_p_no is not None and 0.0 < open_p_no < 1.0) else None
+        now_prob_yes = (1.0 - cur_p_mkt_no) if (cur_p_mkt_no is not None and 0.0 < cur_p_mkt_no < 1.0) else None
+
+        chal, reason = evaluate_strict_movement_challenger_play(
+            ctrl,
+            early_prob_a=early_prob_yes,
+            now_prob_a=now_prob_yes,
+            early_quote_utc=rec.get("first_seen_utc"),
+            now_quote_utc=str(ctrl.get("quote_utc") or now_str),
+            early_line=open_line,
+            now_line=cur_line,
+        )
+        if chal is None:
+            skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+            continue
+
+        chal.pop("issuance_id", None)
+        locked_event_markets.add((chal_mv, ev_slug, mtype))
+        challengers.append(chal)
+
+    return challengers, {
+        "strict_move_challengers_emitted": len(challengers),
+        "strict_move_skip_reasons": skip_reasons,
+    }
+
+
 def _v8_logit(p: float) -> float:
     pc = max(0.02, min(0.98, float(p)))
     return math.log(pc / (1.0 - pc))
@@ -4333,6 +4495,7 @@ def _collect_antigravity_v8_ncaab(
                         "fallbacks": [] if g.get("has_kenpom") else ["m1_raw_no_kenpom"],
                         "_req_min_edge": req_min_edge,
                         "_raw_side_prob": raw_side_prob,
+                        "_strict_p_mkt_no": round(float(p_mkt_home), 6),
                     }
                 )
 
@@ -4972,6 +5135,7 @@ def _collect_antigravity_v8_nba(
                         "fallbacks": [],
                         "_req_min_edge": req_min_edge,
                         "_raw_side_prob": raw_side_prob,
+                        "_strict_p_mkt_no": round(float(p_mkt_home), 6),
                     }
                 )
 
@@ -5584,6 +5748,7 @@ def _collect_antigravity_nfl_6yr(
                         "fallbacks": [],
                         "_req_min_edge": req_min_edge,
                         "_raw_side_prob": raw_side_prob,
+                        "_strict_p_mkt_no": round(float(p_mkt_home), 6),
                     }
                 )
 
@@ -6217,7 +6382,8 @@ def compute_paper_scoreboard(
                 }
             )
 
-    recent_plays = sorted(dec011_plays, key=lambda r: str(r.get("issue_utc") or ""), reverse=True)[:5000]
+    # Full immutable ledger (NO 5,000-record truncation — pagination applies to UI display only).
+    recent_plays = sorted(dec011_plays, key=lambda r: str(r.get("issue_utc") or ""), reverse=True)
     recently_graded = sorted(
         [r for r in dec011_plays if r.get("current_status") in ("WON", "LOST", "PUSH", "VOID")],
         key=lambda r: str(r.get("settled_utc") or ""),

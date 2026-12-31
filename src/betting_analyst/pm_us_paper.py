@@ -92,7 +92,7 @@ DEFAULT_LEDGER_DIR = PROJECT_ROOT / "data" / "paper_trades"
 GATEWAY_BASE = "https://gateway.polymarket.us"
 
 # Official Polymarket US API taker fee coefficient from https://docs.polymarket.us/fees.md
-DEFAULT_TAKER_FEE_THETA = 0.0695
+from betting_analyst.exchange_fees import PM_US_API_TAKER_THETA as DEFAULT_TAKER_FEE_THETA
 
 SUPPORTED_SPORTS: tuple[str, ...] = ("NFL", "NBA", "NHL", "NCAAB", "NCAAF")
 

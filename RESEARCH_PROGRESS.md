@@ -1,6 +1,6 @@
 # Codex research progress · STAT6-01
 
-Updated 2026-12-31T20:33:37Z · Current assignment started 2026-12-31 19:39:54 UTC at first host check. Independent statistical audit began around 18:58 UTC.
+Updated 2026-12-31T20:42:04Z · Current assignment started 2026-12-31 19:39:54 UTC at first host check. Independent statistical audit began around 18:58 UTC.
 
 Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.
 
@@ -29,9 +29,9 @@ Verified 404 warehouse objects and 78,443,429 rows in raw_v2_20261231T123042Z_82
 
 ## Prospective collection
 
-Latest forecast 2026-12-31T20:32:12.436275Z. STAT6 recorded 95 snapshots across 11 games and 12 game-markets through 2026-12-31T20:32:12.436275Z. The separate STAT5 ledger contains 703 rows through 2026-12-31T20:27:05.566034Z. Repeated snapshots are correlated. No individual forecasts are published.
+Latest forecast 2026-12-31T20:40:38.666619Z. STAT6 recorded 113 snapshots across 11 games and 12 game-markets through 2026-12-31T20:40:38.666619Z. The separate STAT5 ledger contains 703 rows through 2026-12-31T20:27:05.566034Z. Repeated snapshots are correlated. No individual forecasts are published.
 
-Running workers at check time — STAT5, STAT6. Host load averaged 1.42 over one minute on 4 logical CPUs. Available memory was 3370 of 7751 MiB. These are host measurements.
+Running workers at check time — STAT5, STAT6. Host load averaged 1.92 over one minute on 4 logical CPUs. Available memory was 2718 of 7751 MiB. These are host measurements.
 
 ## Completed
 
@@ -69,3 +69,21 @@ Resampling active Wednesday–Tuesday weeks 10,000 times gives the following 95%
 - first cohort across all methods, 48 decisions with 0 above threshold and 0 qualified grades.
 
 The cohorts overlap. Execution remains unverified.
+
+## Five-sport program · STAT5 and STAT7
+
+Warehouse inputs include ESPN schedules and team box scores, NFL play records, college football drives and MoneyPuck shot coordinates. Counts below are games and scored game-market-horizon rows. Forward snapshots are repeated observations, not independent plays.
+
+|Sport|History games|Final training games|Scored games|Scored rows|Forward games|Forecast rows|
+|---|---:|---:|---:|---:|---:|---:|
+|NHL|5783|5590|3466|25390|4|76|
+|NCAAB|67309|60495|14157|100623|24|365|
+|NBA|14531|14083|3691|28394|8|206|
+|NFL|2969|2792|754|5949|1|27|
+|NCAAF|9537|8049|2200|18397|2|29|
+
+STAT5 compared 45 selected forecasts across 15 markets. None cleared Holm adjustment. Hierarchical pooling scored 0.71191 vs 0.65360 consensus log loss.
+
+STAT7 tests whether early independent team ratings add information after accounting for matched market movement. Chronological development evidence only.
+
+Connector scheduling trial, slot 1. The active session must stay available.

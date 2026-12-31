@@ -1,7 +1,7 @@
 {
   "study": "Codex STAT6-01",
   "branch": "research/openai/rebuild-2526-cx",
-  "checkpoint_utc": "2026-12-31T20:33:37Z",
+  "checkpoint_utc": "2026-12-31T20:42:04Z",
   "assignment": "Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.",
   "start_utc": "2026-12-31T19:39:54Z",
   "start_basis": "First observed host check for STAT6",
@@ -105,7 +105,8 @@
   "completed": [
     "Rebuilt and verified personnel features from prior participation.",
     "Compared ratings, personnel and the combined adjustment with consensus and earlier fundamentals. Completed 48 fit records including final refits.",
-    "Replayed delayed prices, price selection, stake-cost sensitivity and injury timing. Tested grading and duplicate protection in isolation."
+    "Replayed delayed prices, price selection, stake-cost sensitivity and injury timing. Tested grading and duplicate protection in isolation.",
+    "STAT5 compared 45 selected forecasts to consensus in 15 markets. No Holm-adjusted improvement survived. The four-day score perturbation control passed for all five sports."
   ],
   "running": [
     "STAT5",
@@ -118,9 +119,9 @@
   ],
   "preliminary": "NFL spreads were positive in each development year but the pooled date-clustered interval includes losses. The 92 later same-line matches returned 2.35% at original quotes. Personnel added no statistically clear improvement. NFL moneylines and NBA spreads lost money. NCAAF spread returns turned negative under a 1% stake cost.",
   "compute": {
-    "host_load_1m": 1.42,
+    "host_load_1m": 1.92,
     "logical_cpus": 4,
-    "available_MiB": 3370,
+    "available_MiB": 2718,
     "total_MiB": 7751,
     "workers": {
       "STAT5": true,
@@ -128,13 +129,13 @@
     }
   },
   "prospective": {
-    "STAT6_snapshots": 95,
+    "STAT6_snapshots": 113,
     "STAT6_games": 11,
     "STAT6_game_markets": 12,
-    "STAT6_latest_utc": "2026-12-31T20:32:12.436275Z",
+    "STAT6_latest_utc": "2026-12-31T20:40:38.666619Z",
     "STAT5_rows": 703,
     "STAT5_latest_utc": "2026-12-31T20:27:05.566034Z",
-    "latest_utc": "2026-12-31T20:32:12.436275Z",
+    "latest_utc": "2026-12-31T20:40:38.666619Z",
     "signals_by_cohort": {
       "6h": {
         "evaluations": 12,
@@ -179,5 +180,57 @@
     "local_target_minutes": 20,
     "push_retry_minutes": 2,
     "remote_cadence_verified": false
+  },
+  "five_sport_counts": {
+    "NHL": {
+      "processed_games": 5783,
+      "train_games": 5590,
+      "scored_games": 3466,
+      "graded_predictions": 25390,
+      "forward_games": 4,
+      "forecast_rows": 76
+    },
+    "NCAAB": {
+      "processed_games": 67309,
+      "train_games": 60495,
+      "scored_games": 14157,
+      "graded_predictions": 100623,
+      "forward_games": 24,
+      "forecast_rows": 365
+    },
+    "NBA": {
+      "processed_games": 14531,
+      "train_games": 14083,
+      "scored_games": 3691,
+      "graded_predictions": 28394,
+      "forward_games": 8,
+      "forecast_rows": 206
+    },
+    "NFL": {
+      "processed_games": 2969,
+      "train_games": 2792,
+      "scored_games": 754,
+      "graded_predictions": 5949,
+      "forward_games": 1,
+      "forecast_rows": 27
+    },
+    "NCAAF": {
+      "processed_games": 9537,
+      "train_games": 8049,
+      "scored_games": 2200,
+      "graded_predictions": 18397,
+      "forward_games": 2,
+      "forecast_rows": 29
+    }
+  },
+  "failed_experiments": [
+    "STAT5 hierarchical pooling loss was 0.71191 versus 0.65360 for consensus.",
+    "STAT6 NBA spreads and NFL moneylines returned losses. None of four personnel additions excluded zero by date-clustered interval."
+  ],
+  "current_research": "STAT7 tests whether early independent team ratings add information after accounting for matched market movement. Chronological development evidence only.",
+  "publication_test": {
+    "scheduled_slot": 1,
+    "mode": "active-session connector timer",
+    "prior_readbacks": 0
   }
 }

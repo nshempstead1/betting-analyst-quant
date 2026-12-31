@@ -813,6 +813,81 @@ assert.equal(els['btn-live-csv'].getAttribute('aria-disabled'), undefined);
             self.assertEqual(ls_a["exported_row_count"], 2)
             self.assertNotIn("combined_equal_1_3_strict", raw_a.decode("utf-8"))
 
+    def test_combined_default_board_import_and_main_line_selection(self):
+        """collect_combined_equal_third_plays must import build_four_agent_games_board cleanly
+        when combined_board=None and select ONLY the main balanced line for SPREAD/TOTAL (never extreme alt lines)."""
+        from unittest.mock import patch
+        from betting_analyst.paper_tracking import collect_combined_equal_third_plays
+
+        fake_board = {
+            "games": [
+                {
+                    "sport": "NFL",
+                    "slug": "nfl-bal-cin-2027-01-10",
+                    "away": "BAL",
+                    "home": "CIN",
+                    "start": "2027-01-11T01:15:00Z",
+                    "quote_utc": "2027-01-10T20:00:00Z",
+                    "prediction_utc": "2027-01-10T19:55:00Z",
+                    "versions": {"antigravity": "nfl_6yr", "claude": "nfl_v3.1", "codex": "codex_nfl_v4.1"},
+                    "markets": [
+                        # Extreme alt-line TOTAL 33.5 (94c/93.5c) with huge synthetic edge on NO (6.5c) -> MUST BE IGNORED
+                        {
+                            "market_type": "TOTAL",
+                            "slug": "atc-nfl-bal-cin-33pt5",
+                            "line": 33.5,
+                            "ask": 0.94,
+                            "bid": 0.935,
+                            "combined_available": True,
+                            "probabilities": {"antigravity": 0.58, "claude": 0.92, "codex": 0.58},
+                        },
+                        # Main balanced TOTAL 51.5 (51c/50.5c) with no edge -> MUST BE SELECTED over alt-line
+                        {
+                            "market_type": "TOTAL",
+                            "slug": "atc-nfl-bal-cin-51pt5",
+                            "line": 51.5,
+                            "ask": 0.51,
+                            "bid": 0.505,
+                            "combined_available": True,
+                            "probabilities": {"antigravity": 0.49, "claude": 0.50, "codex": 0.49},
+                        },
+                        # Main balanced SPREAD +10.5 (49.5c/49c) with genuine +4.7% edge -> MUST BE EMITTED
+                        {
+                            "market_type": "SPREAD",
+                            "slug": "asc-nfl-bal-cin-10pt5",
+                            "line": 10.5,
+                            "ask": 0.495,
+                            "bid": 0.49,
+                            "combined_available": True,
+                            "probabilities": {"antigravity": 0.55, "claude": 0.58, "codex": 0.55},
+                        },
+                    ],
+                }
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            with patch(
+                "betting_analyst.agent_views.build_four_agent_games_board",
+                return_value=fake_board,
+            ) as mock_board:
+                plays, fcs, meta = collect_combined_equal_third_plays(
+                    prod_data_dir=root,
+                    now_iso="2027-01-10T20:05:00Z",
+                    combined_board=None,
+                )
+            mock_board.assert_called_once_with(agent="combined", cache_dir=root / "cache")
+            self.assertEqual(meta["status"], "ok")
+            self.assertEqual(meta["combined_3of3_markets"], 2)  # 1 main TOTAL + 1 main SPREAD
+            self.assertEqual(len(fcs), 2)
+            # Only the main SPREAD +10.5 qualifies; extreme alt-line TOTAL 33.5 MUST NOT be emitted!
+            self.assertEqual(len(plays), 1)
+            self.assertEqual(plays[0]["market"], "SPREAD")
+            self.assertEqual(plays[0]["line"], 10.5)
+            self.assertEqual(plays[0]["provider"], "combined")
+            self.assertEqual(plays[0]["model_version"], "combined_equal_1_3_strict")
+
 
 if __name__ == "__main__":
     unittest.main()

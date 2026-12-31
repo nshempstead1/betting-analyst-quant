@@ -6794,8 +6794,11 @@ def collect_combined_equal_third_plays(
     board = combined_board
     if board is None:
         try:
-            from betting_analyst.agent_views import build_agent_comparison_payload
-            board = build_agent_comparison_payload(data_root=prod_data_dir, agent_view="combined")
+            from betting_analyst.agent_views import build_four_agent_games_board
+            board = build_four_agent_games_board(
+                agent="combined",
+                cache_dir=prod_data_dir / "cache",
+            )
         except Exception as exc:
             return [], [], {"status": f"board_unavailable:{exc}", "combined_3of3_markets": 0, "combined_plays": 0}
 
@@ -6824,9 +6827,38 @@ def collect_combined_equal_third_plays(
         matchup = f"{away_t} @ {home_t}".strip(" @") or ev_slug
         vers = dict(g.get("versions") or {})
 
+        # Group by market_type and pick ONLY the single main/featured line per (game, market_type):
+        # for SPREAD/TOTAL, closest mid-price to 0.50 within [0.35, 0.65] (never extreme alt lines).
+        by_mtype: Dict[str, List[Tuple[float, Optional[float], Dict[str, Any]]]] = {}
         for m in (g.get("markets") or []):
             if not isinstance(m, dict):
                 continue
+            mt = _normalize_market_type(m.get("market_type") or m.get("market") or "")
+            if mt not in ("ML", "SPREAD", "TOTAL"):
+                continue
+            ask_y = _float_or_none(m.get("ask"))
+            bid_y = _float_or_none(m.get("bid"))
+            if ask_y is not None and bid_y is not None:
+                mid_y: Optional[float] = 0.5 * (ask_y + bid_y)
+            elif ask_y is not None:
+                mid_y = ask_y
+            else:
+                mid_y = None
+            dist = abs(mid_y - 0.5) if mid_y is not None else 9.0
+            by_mtype.setdefault(mt, []).append((dist, mid_y, m))
+
+        selected_main_markets: List[Tuple[str, Dict[str, Any]]] = []
+        for mt in ("ML", "SPREAD", "TOTAL"):
+            cands = by_mtype.get(mt)
+            if not cands:
+                continue
+            cands.sort(key=lambda x: x[0])
+            _, mid_y, main_m = cands[0]
+            if mt in ("SPREAD", "TOTAL") and (mid_y is None or not (0.35 <= mid_y <= 0.65)):
+                continue
+            selected_main_markets.append((mt, main_m))
+
+        for mtype, m in selected_main_markets:
             probs = m.get("probabilities") or {}
             p_ag = _float_or_none(probs.get("antigravity"))
             p_cl = _float_or_none(probs.get("claude"))
@@ -6843,9 +6875,6 @@ def collect_combined_equal_third_plays(
             avail_mkts += 1
             p_yes = round((p_ag + p_cl + p_cx) / 3.0, 6)
             p_no = round(1.0 - p_yes, 6)
-            mtype = _normalize_market_type(m.get("market_type") or m.get("market") or "")
-            if mtype not in ("ML", "SPREAD", "TOTAL"):
-                continue
             mslug = str(m.get("slug") or m.get("market_slug") or f"{ev_slug}-{mtype.lower()}").strip()
             line_v = _float_or_none(m.get("line"))
             m_quote_iso = str(m.get("quote_utc") or quote_iso).strip()

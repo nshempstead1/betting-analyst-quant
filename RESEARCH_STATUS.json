@@ -1,0 +1,156 @@
+{
+  "study": "Codex STAT6-01",
+  "branch": "research/openai/rebuild-2526-cx",
+  "checkpoint_utc": "2026-12-31T20:03:02Z",
+  "assignment": "Test incremental personnel and team-strength information for NFL moneylines and NFL, NBA and NCAAF spreads against matched multi-book prices.",
+  "start_utc": "2026-12-31T19:39:54Z",
+  "start_basis": "First observed host check for STAT6",
+  "program_start_approx_utc": "2026-12-31T18:58:48Z",
+  "phase": "Historical development replay complete. Prospective comparison and grading under observation.",
+  "warehouse": {
+    "release": "raw_v2_20261231T123042Z_821943",
+    "datasets_verified": 404,
+    "rows_inspected": 78443429,
+    "processed": {
+      "NBA": {
+        "historical_games": 14531,
+        "two_team_coverage": 14447,
+        "player_game_aggregate_rows": 311594
+      },
+      "NFL": {
+        "historical_games": 2969,
+        "two_team_coverage": 2842,
+        "player_game_aggregate_rows": 224959
+      },
+      "NCAAF": {
+        "historical_games": 9537,
+        "two_team_coverage": 8240,
+        "player_game_aggregate_rows": 30545
+      }
+    }
+  },
+  "inputs": [
+    "NBA ESPN player boxes",
+    "NFL nflverse passing and snap counts",
+    "NCAAF ESPN passing participation",
+    "Prior team states and matched sportsbook quotes",
+    "Exploratory NBA outage transitions and NFL injury reports"
+  ],
+  "evaluation": {
+    "games": 5394,
+    "observations": 6027,
+    "columns": [
+      "sport",
+      "market",
+      "final_training_rows",
+      "evaluated",
+      "qualifying",
+      "delta_logloss",
+      "quoted_roi",
+      "ci_low",
+      "ci_high",
+      "stress_3pct"
+    ],
+    "rows": [
+      [
+        "NBA",
+        "SPREAD",
+        6303,
+        2983,
+        29,
+        0.00105,
+        -0.333068,
+        -0.677523,
+        0.011388,
+        -0.363068
+      ],
+      [
+        "NCAAF",
+        "SPREAD",
+        2881,
+        1659,
+        315,
+        -0.000329,
+        0.008781,
+        -0.101652,
+        0.119213,
+        -0.021219
+      ],
+      [
+        "NFL",
+        "ML",
+        1555,
+        752,
+        92,
+        0.001127,
+        -0.234326,
+        -0.474628,
+        0.005976,
+        -0.264326
+      ],
+      [
+        "NFL",
+        "SPREAD",
+        1294,
+        633,
+        139,
+        -0.002786,
+        0.080771,
+        -0.083456,
+        0.244998,
+        0.050771
+      ]
+    ]
+  },
+  "completed": [
+    "Rebuilt and verified personnel features from prior participation.",
+    "Compared ratings, personnel and the combined adjustment with consensus and earlier fundamentals. Completed 48 fit records including final refits.",
+    "Replayed delayed prices, price selection, stake-cost sensitivity and injury timing. Tested grading and duplicate protection in isolation."
+  ],
+  "running": [
+    "STAT5",
+    "STAT6"
+  ],
+  "queued": [
+    "Accumulate independent six-hour decisions and settled outcomes. Keep first observations separate.",
+    "Check incremental value of confirmed starters when timestamp coverage permits.",
+    "Reconcile observed fills, available depth and fees before making execution claims."
+  ],
+  "preliminary": "NFL spreads were positive in each development year but the pooled date-clustered interval includes losses. The 92 later same-line matches returned 2.35% at original quotes. Personnel added no statistically clear improvement. NFL moneylines and NBA spreads lost money. NCAAF spread returns turned negative under a 1% stake cost.",
+  "compute": {
+    "host_load_1m": 3.65,
+    "logical_cpus": 4,
+    "available_MiB": 2197,
+    "total_MiB": 7751,
+    "workers": {
+      "STAT5": true,
+      "STAT6": true
+    }
+  },
+  "prospective": {
+    "STAT6_snapshots": 37,
+    "STAT6_games": 11,
+    "STAT6_game_markets": 12,
+    "STAT6_latest_utc": "2026-12-31T20:00:50.767135Z",
+    "STAT5_rows": 583,
+    "STAT5_latest_utc": "2026-12-31T19:56:48.117930Z",
+    "latest_utc": "2026-12-31T20:00:50.767135Z",
+    "signals_by_cohort": {
+      "6h": {
+        "evaluations": 12,
+        "qualified": 0
+      },
+      "first": {
+        "evaluations": 48,
+        "qualified": 0
+      }
+    },
+    "grades_by_cohort": {}
+  },
+  "blockers": [
+    "College depth charts empty and injury reports stale. NBA and NFL depth charts do not confirm starters.",
+    "NFL historical injury modification clocks incomplete. Only three qualifying NBA six-hour news matches.",
+    "Exchange fills, depth and actual per-fill charges unmatched. One polling cycle failed and later collection resumed."
+  ],
+  "eta": "Historical work finished. Next reporting target within 25 minutes while active. Forward validation has no defensible finish date until games settle and sufficient independent samples accumulate."
+}

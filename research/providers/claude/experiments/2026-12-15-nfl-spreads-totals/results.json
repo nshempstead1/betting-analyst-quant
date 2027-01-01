@@ -1,0 +1,75 @@
+{
+  "data_sha256": "2d29f481d78bb724f8b409b4a42a1f739d7eb627bc57878ad677b9a7042fc0c2",
+  "config_sha256": "bd8150fad42f219850afe8a1e601a89dff3010b15ebae8e773f0f457cf208eb4",
+  "mc_sims": 8000,
+  "dates": [
+    "2023-09-17",
+    "2026-12-14"
+  ],
+  "spread": {
+    "games_with_line": 1046,
+    "pushes": 25,
+    "model_mae": 9.9242,
+    "line_mae_same_games": 9.6998,
+    "line_mae_as_lab_reports_it": 9.9373,
+    "mae_model_minus_line": {
+      "n": 1046,
+      "clusters": 80,
+      "delta": 0.224341,
+      "ci95": [
+        0.06433,
+        0.379241
+      ],
+      "p_better": 0.0035
+    },
+    "cover_log_loss": 0.69335,
+    "coin_flip_log_loss": 0.69315,
+    "cover_log_loss_minus_coin_flip": {
+      "n": 1021,
+      "clusters": 80,
+      "delta": 0.000203,
+      "ci95": [
+        -0.003675,
+        0.004111
+      ],
+      "p_better": 0.4618
+    },
+    "calibration": {
+      "slope": 0.4385,
+      "intercept": 0.0238
+    }
+  },
+  "total": {
+    "games_with_line": 1046,
+    "pushes": 7,
+    "model_mae": 10.567,
+    "line_mae_same_games": 10.239,
+    "line_mae_as_lab_reports_it": 10.308,
+    "mae_model_minus_line": {
+      "n": 1046,
+      "clusters": 80,
+      "delta": 0.327967,
+      "ci95": [
+        0.180556,
+        0.472784
+      ],
+      "p_better": 0.0
+    },
+    "cover_log_loss": 0.69457,
+    "coin_flip_log_loss": 0.69315,
+    "cover_log_loss_minus_coin_flip": {
+      "n": 1039,
+      "clusters": 79,
+      "delta": 0.001426,
+      "ci95": [
+        -0.000748,
+        0.003576
+      ],
+      "p_better": 0.0975
+    },
+    "calibration": {
+      "slope": -0.9818,
+      "intercept": 0.1042
+    }
+  }
+}

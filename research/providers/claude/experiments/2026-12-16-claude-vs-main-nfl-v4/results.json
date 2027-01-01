@@ -1,0 +1,126 @@
+{
+  "games": 1046,
+  "log_loss": {
+    "main": 0.61815,
+    "claude": 0.61622,
+    "closing_line": 0.60598
+  },
+  "brier": {
+    "main": 0.21475,
+    "claude": 0.21383
+  },
+  "claude_minus_main": {
+    "n": 1046,
+    "clusters": 80,
+    "delta": -0.00193,
+    "ci95": [
+      -0.006478,
+      0.002878
+    ],
+    "p_better": 0.7973
+  },
+  "main_vs_line": {
+    "log_loss": {
+      "n": 1046,
+      "clusters": 80,
+      "delta": 0.012175,
+      "ci95": [
+        0.002191,
+        0.022061
+      ],
+      "p_better": 0.0076
+    },
+    "add_value": {
+      "weight_full_sample": 0.1092,
+      "weight_ci95": [
+        -0.2077,
+        0.4425
+      ],
+      "walk_forward_vs_market": {
+        "n": 732,
+        "clusters": 56,
+        "delta": 0.001456,
+        "ci95": [
+          3.3e-05,
+          0.003206
+        ],
+        "p_better": 0.0222
+      }
+    },
+    "margin_mae": 9.924,
+    "total_mae": 10.567
+  },
+  "claude_vs_line": {
+    "log_loss": {
+      "n": 1046,
+      "clusters": 80,
+      "delta": 0.010246,
+      "ci95": [
+        0.001647,
+        0.018928
+      ],
+      "p_better": 0.0094
+    },
+    "add_value": {
+      "weight_full_sample": 0.0794,
+      "weight_ci95": [
+        -0.274,
+        0.4636
+      ],
+      "walk_forward_vs_market": {
+        "n": 732,
+        "clusters": 56,
+        "delta": 0.001371,
+        "ci95": [
+          7.3e-05,
+          0.003092
+        ],
+        "p_better": 0.0179
+      }
+    },
+    "margin_mae": 9.915,
+    "total_mae": 10.429
+  },
+  "line_margin_mae": 9.7,
+  "line_total_mae": 10.239,
+  "claude_minus_main_pred_margin_home_error": {
+    "n": 1046,
+    "clusters": 80,
+    "delta": -0.009226,
+    "ci95": [
+      -0.097218,
+      0.081316
+    ],
+    "p_better": 0.5847
+  },
+  "claude_minus_main_pred_total_error": {
+    "n": 1046,
+    "clusters": 80,
+    "delta": -0.137498,
+    "ci95": [
+      -0.245707,
+      -0.028613
+    ],
+    "p_better": 0.993
+  },
+  "claude_minus_line_pred_margin_home_error": {
+    "n": 1046,
+    "clusters": 80,
+    "delta": 0.215116,
+    "ci95": [
+      0.078653,
+      0.357422
+    ],
+    "p_better": 0.0012
+  },
+  "claude_minus_line_pred_total_error": {
+    "n": 1046,
+    "clusters": 80,
+    "delta": 0.190469,
+    "ci95": [
+      0.073984,
+      0.309716
+    ],
+    "p_better": 0.0008
+  }
+}

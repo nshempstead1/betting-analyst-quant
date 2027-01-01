@@ -1,0 +1,16 @@
+NBA 2074 in use 0.59413 line 0.58263
+   train only on lines 0.59405 change -8e-05 [-0.00052, 0.00035] sd vs line 2.81
+   ratings + roster only 0.59543 change 0.0013 [-0.00136, 0.00406] sd vs line 2.91
+   no short-form/streak inputs 0.59423 change 0.0001 [-6e-05, 0.00026] sd vs line 2.82
+NFL 842 in use 0.61282 line 0.59448
+   train only on lines 0.61266 change -0.00016 [-0.00117, 0.00089] sd vs line 2.32
+   ratings + roster only 0.615 change 0.00218 [-0.00014, 0.00459] sd vs line 2.48
+   no short-form/streak inputs 0.61282 change 0.0 [0.0, 0.0] sd vs line 2.33
+NHL 2238 in use 0.65701 line 0.65509
+   train only on lines 0.6576 change 0.00059 [5e-05, 0.00112] sd vs line 0.19
+   ratings + roster only 0.65798 change 0.00097 [0.0003, 0.00162] sd vs line 0.2
+   no short-form/streak inputs 0.65747 change 0.00046 [0.0002, 0.00073] sd vs line 0.2
+NCAAB 3173 in use 0.55235 line 0.54723
+   train only on lines 0.55268 change 0.00034 [-0.00024, 0.00104] sd vs line 1.58
+   ratings + roster only 0.55494 change 0.0026 [0.00013, 0.00512] sd vs line 1.66
+   no short-form/streak inputs 0.55251 change 0.00016 [-9e-05, 0.00042] sd vs line 1.58

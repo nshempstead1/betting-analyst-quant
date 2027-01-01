@@ -1,0 +1,350 @@
+{
+  "NBA": {
+    "scored_games": 2918,
+    "books": {
+      "ESPN BET": 1605,
+      "Draft Kings": 1313
+    },
+    "moneyline": {
+      "n": 2918,
+      "log_loss": {
+        "claude_v1": 0.59727,
+        "current": 0.60108,
+        "closing_line": 0.57669
+      },
+      "PRIMARY_claude_minus_close": {
+        "n": 2918,
+        "clusters": 61,
+        "delta": 0.020582,
+        "ci95": [
+          0.012017,
+          0.029115
+        ],
+        "p_better": 0.0
+      },
+      "current_minus_close": {
+        "n": 2918,
+        "clusters": 61,
+        "delta": 0.024386,
+        "ci95": [
+          0.015655,
+          0.033408
+        ],
+        "p_better": 0.0
+      },
+      "add_value_to_close": {
+        "weight_full_sample": 0.0465,
+        "weight_ci95": [
+          -0.1508,
+          0.2272
+        ],
+        "walk_forward_vs_market": {
+          "n": 2593,
+          "clusters": 54,
+          "delta": 0.000562,
+          "ci95": [
+            -0.000649,
+            0.001707
+          ],
+          "p_better": 0.1774
+        }
+      }
+    },
+    "vs_open": {
+      "n": 2917,
+      "open_log_loss": 0.58943,
+      "claude_minus_open": {
+        "n": 2917,
+        "clusters": 61,
+        "delta": 0.007941,
+        "ci95": [
+          -5.3e-05,
+          0.016238
+        ],
+        "p_better": 0.0258
+      },
+      "add_value_to_open": {
+        "weight_full_sample": 0.3147,
+        "weight_ci95": [
+          0.112,
+          0.5055
+        ],
+        "walk_forward_vs_market": {
+          "n": 2592,
+          "clusters": 54,
+          "delta": -0.000321,
+          "ci95": [
+            -0.004143,
+            0.003387
+          ],
+          "p_better": 0.5682
+        }
+      }
+    },
+    "margin": {
+      "n": 2917,
+      "claude_v1": 11.086,
+      "closing_line": 10.706,
+      "claude_minus_close": {
+        "n": 2917,
+        "clusters": 61,
+        "delta": 0.37985,
+        "ci95": [
+          0.24161,
+          0.523398
+        ],
+        "p_better": 0.0
+      }
+    },
+    "total": {
+      "n": 2918,
+      "claude_v1": 14.843,
+      "closing_line": 14.34,
+      "claude_minus_close": {
+        "n": 2918,
+        "clusters": 61,
+        "delta": 0.503554,
+        "ci95": [
+          0.3505,
+          0.65834
+        ],
+        "p_better": 0.0
+      }
+    },
+    "bets_at_open_3pct": {
+      "n": 1894,
+      "roi_pct": -0.2,
+      "ci95_pct": [
+        -7.43,
+        6.95
+      ]
+    }
+  },
+  "NHL": {
+    "scored_games": 3166,
+    "books": {
+      "ESPN BET": 1729,
+      "Draft Kings": 1437
+    },
+    "moneyline": {
+      "n": 3166,
+      "log_loss": {
+        "claude_v1": 0.66821,
+        "current": 0.6692,
+        "closing_line": 0.6663
+      },
+      "PRIMARY_claude_minus_close": {
+        "n": 3166,
+        "clusters": 67,
+        "delta": 0.001913,
+        "ci95": [
+          -0.000764,
+          0.004677
+        ],
+        "p_better": 0.0826
+      },
+      "current_minus_close": {
+        "n": 3166,
+        "clusters": 67,
+        "delta": 0.002906,
+        "ci95": [
+          -0.000129,
+          0.006017
+        ],
+        "p_better": 0.0297
+      },
+      "add_value_to_close": {
+        "weight_full_sample": 0.3028,
+        "weight_ci95": [
+          0.0089,
+          0.5768
+        ],
+        "walk_forward_vs_market": {
+          "n": 2827,
+          "clusters": 58,
+          "delta": 0.000158,
+          "ci95": [
+            -0.001665,
+            0.002015
+          ],
+          "p_better": 0.4307
+        }
+      }
+    },
+    "vs_open": {
+      "n": 3166,
+      "open_log_loss": 0.66963,
+      "claude_minus_open": {
+        "n": 3166,
+        "clusters": 67,
+        "delta": -0.001422,
+        "ci95": [
+          -0.004258,
+          0.001441
+        ],
+        "p_better": 0.83
+      },
+      "add_value_to_open": {
+        "weight_full_sample": 0.6376,
+        "weight_ci95": [
+          0.3654,
+          0.9028
+        ],
+        "walk_forward_vs_market": {
+          "n": 2827,
+          "clusters": 58,
+          "delta": -0.001795,
+          "ci95": [
+            -0.004271,
+            0.000764
+          ],
+          "p_better": 0.912
+        }
+      }
+    },
+    "total": {
+      "n": 3166,
+      "claude_v1": 1.854,
+      "closing_line": 1.875,
+      "claude_minus_close": {
+        "n": 3166,
+        "clusters": 67,
+        "delta": -0.02018,
+        "ci95": [
+          -0.033235,
+          -0.007586
+        ],
+        "p_better": 0.9989
+      }
+    },
+    "bets_at_open_3pct": {
+      "n": 1418,
+      "roi_pct": 3.73,
+      "ci95_pct": [
+        -1.17,
+        8.4
+      ]
+    }
+  },
+  "NCAAB": {
+    "scored_games": 7353,
+    "books": {
+      "Draft Kings": 6338,
+      "ESPN BET": 976
+    },
+    "moneyline": {
+      "n": 7043,
+      "log_loss": {
+        "claude_v1": 0.53881,
+        "current": 0.54946,
+        "closing_line": 0.5231
+      },
+      "PRIMARY_claude_minus_close": {
+        "n": 7043,
+        "clusters": 31,
+        "delta": 0.015708,
+        "ci95": [
+          0.010603,
+          0.021393
+        ],
+        "p_better": 0.0
+      },
+      "current_minus_close": {
+        "n": 7043,
+        "clusters": 31,
+        "delta": 0.026362,
+        "ci95": [
+          0.018347,
+          0.035166
+        ],
+        "p_better": 0.0
+      },
+      "add_value_to_close": {
+        "weight_full_sample": -0.1334,
+        "weight_ci95": [
+          -0.2709,
+          -0.0021
+        ],
+        "walk_forward_vs_market": {
+          "n": 6468,
+          "clusters": 28,
+          "delta": 2.7e-05,
+          "ci95": [
+            -0.000525,
+            0.000613
+          ],
+          "p_better": 0.4797
+        }
+      }
+    },
+    "vs_open": {
+      "n": 7054,
+      "open_log_loss": 0.52602,
+      "claude_minus_open": {
+        "n": 7054,
+        "clusters": 31,
+        "delta": 0.01196,
+        "ci95": [
+          0.006952,
+          0.017257
+        ],
+        "p_better": 0.0
+      },
+      "add_value_to_open": {
+        "weight_full_sample": -0.0002,
+        "weight_ci95": [
+          -0.1771,
+          0.1914
+        ],
+        "walk_forward_vs_market": {
+          "n": 6748,
+          "clusters": 29,
+          "delta": 0.000459,
+          "ci95": [
+            0.00015,
+            0.000916
+          ],
+          "p_better": 0.0
+        }
+      }
+    },
+    "margin": {
+      "n": 7311,
+      "claude_v1": 9.244,
+      "closing_line": 8.996,
+      "claude_minus_close": {
+        "n": 7311,
+        "clusters": 31,
+        "delta": 0.248474,
+        "ci95": [
+          0.137998,
+          0.386002
+        ],
+        "p_better": 0.0
+      }
+    },
+    "total": {
+      "n": 7313,
+      "claude_v1": 13.677,
+      "closing_line": 13.298,
+      "claude_minus_close": {
+        "n": 7313,
+        "clusters": 31,
+        "delta": 0.379042,
+        "ci95": [
+          0.273593,
+          0.483723
+        ],
+        "p_better": 0.0
+      }
+    },
+    "bets_at_open_3pct": {
+      "n": 3318,
+      "roi_pct": -5.6,
+      "ci95_pct": [
+        -10.59,
+        -0.65
+      ]
+    }
+  }
+}

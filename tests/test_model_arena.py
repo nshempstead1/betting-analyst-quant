@@ -103,6 +103,11 @@ class TestModelArena(unittest.TestCase):
                     "model_prob": 0.65,
                     "entry_market_mid": 0.50,
                     "closing_market_prob": 0.53,
+                    # a trustworthy close: captured 30 min BEFORE the start, from a tight two-sided quote
+                    "start_time": "2026-01-01T23:00:00Z",
+                    "closing_captured_utc": "2026-01-01T22:30:00Z",
+                    "closing_yes_bid": 0.52,
+                    "closing_yes_ask": 0.54,
                     "clv_cents": 3.0,
                     "paper_stake_usd": 25.0,
                     "paper_pnl_usd": 23.0,

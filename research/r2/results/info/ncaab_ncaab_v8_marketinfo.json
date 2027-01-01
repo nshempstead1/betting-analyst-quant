@@ -1,0 +1,269 @@
+{
+ "sport": "NCAAB",
+ "model": "ncaab_v8",
+ "market_join": {
+  "coverage_pct": 96.1,
+  "sources": {
+   "close": 12937,
+   "top": 2
+  }
+ },
+ "summary": {
+  "model_version": "ncaab_v8",
+  "oos_games": 7353,
+  "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+  "n_features": 78,
+  "ml_log_loss": 0.52797,
+  "ml_brier": 0.17987,
+  "ml_ece": 0.02105,
+  "margin_mae": 9.51,
+  "total_mae": 13.809,
+  "spread_ats_ll": 0.69414,
+  "total_ou_ll": 0.69387,
+  "brier_skill_vs_market": -0.01278,
+  "market": {
+   "vegas_ml_log_loss": 0.52438,
+   "vegas_ml_brier": 0.1776,
+   "model_vs_vegas_ll_gap": 0.00359,
+   "spread_ats_n": 7041,
+   "vegas_spread_mae": 8.958,
+   "total_ou_n": 7041,
+   "vegas_total_mae": 13.291
+  },
+  "margin_pi50_cov_pct": 51.3,
+  "margin_pi90_cov_pct": 90.6,
+  "total_pi50_cov_pct": 50.1,
+  "total_pi90_cov_pct": 89.9,
+  "seconds": null
+ },
+ "report": {
+  "oos_games": 7353,
+  "blend": {
+   "n": 7041,
+   "n_first": 3520,
+   "n_second": 3521,
+   "a_selected_first_half": 0.0,
+   "first_half_ll_close_only": 0.52077,
+   "first_half_ll_model_only": 0.55116,
+   "first_half_ll_best_blend": 0.52077,
+   "heldout_ll_close_only": 0.528,
+   "heldout_ll_model_only": 0.54683,
+   "heldout_ll_blend": 0.528,
+   "heldout_blend_minus_close": {
+    "mean": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ],
+    "p_neg": 0.0
+   },
+   "heldout_model_minus_close": {
+    "mean": 0.01883,
+    "ci95": [
+     0.01296,
+     0.02449
+    ],
+    "p_neg": 0.0
+   }
+  },
+  "scale": {
+   "margin": {
+    "n": 7041,
+    "k_first_half": -0.1134,
+    "heldout_mae_close": 9.001,
+    "heldout_mae_adjusted": 9.001,
+    "heldout_mae_model_only": 9.421,
+    "heldout_adjusted_minus_close": {
+     "mean": -0.00023,
+     "ci95": [
+      -0.01303,
+      0.01283
+     ],
+     "p_neg": 0.516
+    }
+   },
+   "total": {
+    "n": 7041,
+    "k_first_half": 0.0533,
+    "heldout_mae_close": 13.178,
+    "heldout_mae_adjusted": 13.176,
+    "heldout_mae_model_only": 13.645,
+    "heldout_adjusted_minus_close": {
+     "mean": -0.00178,
+     "ci95": [
+      -0.00942,
+      0.00587
+     ],
+     "p_neg": 0.68
+    }
+   }
+  },
+  "segments": [
+   {
+    "segment": "favourite strength",
+    "bucket": "moderate",
+    "n": 2350,
+    "mean_gap_ll": 0.02543,
+    "ci95": [
+     0.0176,
+     0.03337
+    ],
+    "significant": true
+   },
+   {
+    "segment": "favourite strength",
+    "bucket": "strong favourite",
+    "n": 2327,
+    "mean_gap_ll": 0.02413,
+    "ci95": [
+     0.01803,
+     0.0303
+    ],
+    "significant": true
+   },
+   {
+    "segment": "favourite strength",
+    "bucket": "toss-up",
+    "n": 2364,
+    "mean_gap_ll": 0.02428,
+    "ci95": [
+     0.01535,
+     0.03272
+    ],
+    "significant": true
+   },
+   {
+    "segment": "home side",
+    "bucket": "home favoured",
+    "n": 5016,
+    "mean_gap_ll": 0.02146,
+    "ci95": [
+     0.01658,
+     0.02617
+    ],
+    "significant": true
+   },
+   {
+    "segment": "home side",
+    "bucket": "home underdog",
+    "n": 2025,
+    "mean_gap_ll": 0.03242,
+    "ci95": [
+     0.02274,
+     0.04179
+    ],
+    "significant": true
+   },
+   {
+    "segment": "history length (min prior games in dataset)",
+    "bucket": "long (>58)",
+    "n": 2238,
+    "mean_gap_ll": 0.02603,
+    "ci95": [
+     0.0184,
+     0.03358
+    ],
+    "significant": true
+   },
+   {
+    "segment": "history length (min prior games in dataset)",
+    "bucket": "medium (<=58)",
+    "n": 2345,
+    "mean_gap_ll": 0.00758,
+    "ci95": [
+     0.00141,
+     0.01377
+    ],
+    "significant": true
+   },
+   {
+    "segment": "history length (min prior games in dataset)",
+    "bucket": "short (<=45)",
+    "n": 2458,
+    "mean_gap_ll": 0.03957,
+    "ci95": [
+     0.03123,
+     0.04855
+    ],
+    "significant": true
+   },
+   {
+    "segment": "back-to-back",
+    "bucket": "either team on a back-to-back",
+    "n": 463,
+    "mean_gap_ll": 0.02644,
+    "ci95": [
+     0.0077,
+     0.04598
+    ],
+    "significant": true
+   },
+   {
+    "segment": "back-to-back",
+    "bucket": "neither",
+    "n": 6578,
+    "mean_gap_ll": 0.02448,
+    "ci95": [
+     0.01984,
+     0.02898
+    ],
+    "significant": true
+   },
+   {
+    "segment": "total line",
+    "bucket": "high total",
+    "n": 2215,
+    "mean_gap_ll": 0.02482,
+    "ci95": [
+     0.01683,
+     0.03289
+    ],
+    "significant": true
+   },
+   {
+    "segment": "total line",
+    "bucket": "low total",
+    "n": 2580,
+    "mean_gap_ll": 0.0223,
+    "ci95": [
+     0.0149,
+     0.02957
+    ],
+    "significant": true
+   },
+   {
+    "segment": "total line",
+    "bucket": "mid total",
+    "n": 2246,
+    "mean_gap_ll": 0.02707,
+    "ci95": [
+     0.01928,
+     0.03509
+    ],
+    "significant": true
+   },
+   {
+    "segment": "neutral site",
+    "bucket": "home venue",
+    "n": 6045,
+    "mean_gap_ll": 0.02263,
+    "ci95": [
+     0.01803,
+     0.02748
+    ],
+    "significant": true
+   },
+   {
+    "segment": "neutral site",
+    "bucket": "neutral",
+    "n": 996,
+    "mean_gap_ll": 0.03665,
+    "ci95": [
+     0.02303,
+     0.05144
+    ],
+    "significant": true
+   }
+  ]
+ }
+}

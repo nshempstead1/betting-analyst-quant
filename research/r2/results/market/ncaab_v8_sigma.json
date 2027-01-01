@@ -1,0 +1,115 @@
+{
+ "sport": "NCAAB",
+ "base": "ncaab_v8",
+ "market_join": {
+  "games": 13471,
+  "with_closing_line": 12939,
+  "coverage_pct": 96.1,
+  "raw_spread_vs_margin_corr": -0.6261,
+  "spread_sign_applied": 1.0,
+  "books": {
+   "ESPN BET": 6600,
+   "Draft Kings": 6339
+  },
+  "sources": {
+   "close": 12937,
+   "top": 2
+  },
+  "spread_vs_margin_corr_after": -0.6261,
+  "fair_prob_vs_homewin_corr": 0.4891
+ },
+ "base_summary": {
+  "model_version": "ncaab_v8",
+  "oos_games": 7353,
+  "oos_range": "2025-11-09 00:00:00 -> 2026-12-14 00:00:00",
+  "n_features": 78,
+  "ml_log_loss": 0.52797,
+  "ml_brier": 0.17987,
+  "ml_ece": 0.02105,
+  "margin_mae": 9.51,
+  "total_mae": 13.809,
+  "spread_ats_ll": 0.69414,
+  "total_ou_ll": 0.69387,
+  "brier_skill_vs_market": -0.01278,
+  "market": {
+   "vegas_ml_log_loss": 0.52438,
+   "vegas_ml_brier": 0.1776,
+   "model_vs_vegas_ll_gap": 0.00359,
+   "spread_ats_n": 7041,
+   "vegas_spread_mae": 8.958,
+   "total_ou_n": 7041,
+   "vegas_total_mae": 13.291
+  },
+  "margin_pi50_cov_pct": 51.3,
+  "margin_pi90_cov_pct": 90.6,
+  "total_pi50_cov_pct": 50.1,
+  "total_pi90_cov_pct": 89.9,
+  "seconds": null
+ },
+ "sigma_scaling": {
+  "oos_games": 7353,
+  "gammas": [
+   0.0,
+   0.5,
+   1.0,
+   1.5
+  ],
+  "ml_win": {
+   "n_first": 3664,
+   "n_second": 3661,
+   "first_half_ll_by_gamma": {
+    "0.0": 0.53161,
+    "0.5": 0.53239,
+    "1.0": 0.5344,
+    "1.5": 0.53763
+   },
+   "gamma_selected": 0.0,
+   "heldout_ll_baseline": 0.52641,
+   "heldout_ll_scaled": 0.52641,
+   "heldout_d_ll": 0.0,
+   "heldout_d_ll_ci95": [
+    0.0,
+    0.0
+   ],
+   "p_better": 0.0
+  },
+  "spread_cover": {
+   "n_first": 3518,
+   "n_second": 3511,
+   "first_half_ll_by_gamma": {
+    "0.0": 0.71984,
+    "0.5": 0.71913,
+    "1.0": 0.71896,
+    "1.5": 0.71932
+   },
+   "gamma_selected": 1.0,
+   "heldout_ll_baseline": 0.72348,
+   "heldout_ll_scaled": 0.7275,
+   "heldout_d_ll": 0.00402,
+   "heldout_d_ll_ci95": [
+    0.00205,
+    0.00622
+   ],
+   "p_better": 0.0
+  },
+  "total_over": {
+   "n_first": 3518,
+   "n_second": 3514,
+   "first_half_ll_by_gamma": {
+    "0.0": 0.7152,
+    "0.5": 0.71575,
+    "1.0": 0.71701,
+    "1.5": 0.71912
+   },
+   "gamma_selected": 0.0,
+   "heldout_ll_baseline": 0.71156,
+   "heldout_ll_scaled": 0.71156,
+   "heldout_d_ll": 0.0,
+   "heldout_d_ll_ci95": [
+    0.0,
+    0.0
+   ],
+   "p_better": 0.0
+  }
+ }
+}

@@ -1,0 +1,280 @@
+{
+ "sport": "NBA",
+ "model": "nba_v4",
+ "market_join": {
+  "coverage_pct": 100.0,
+  "sources": {
+   "close": 4073,
+   "top": 1230
+  }
+ },
+ "summary": {
+  "model_version": "nba_v4",
+  "oos_games": 2918,
+  "oos_range": "2024-04-05 00:00:00 -> 2026-12-14 00:00:00",
+  "n_features": 54,
+  "ml_log_loss": 0.60102,
+  "ml_brier": 0.20718,
+  "ml_ece": 0.0191,
+  "margin_mae": 11.161,
+  "total_mae": 14.998,
+  "spread_ats_ll": 0.69441,
+  "total_ou_ll": 0.69537,
+  "brier_skill_vs_market": -0.0497,
+  "market": {
+   "vegas_ml_log_loss": 0.57715,
+   "vegas_ml_brier": 0.19737,
+   "model_vs_vegas_ll_gap": 0.02387,
+   "spread_ats_n": 2917,
+   "vegas_spread_mae": 10.705,
+   "total_ou_n": 2917,
+   "vegas_total_mae": 14.333
+  },
+  "margin_pi50_cov_pct": 51.1,
+  "margin_pi90_cov_pct": 89.1,
+  "total_pi50_cov_pct": 50.3,
+  "total_pi90_cov_pct": 90.1,
+  "seconds": null
+ },
+ "report": {
+  "oos_games": 2918,
+  "blend": {
+   "n": 2917,
+   "n_first": 1458,
+   "n_second": 1459,
+   "a_selected_first_half": 0.0,
+   "first_half_ll_close_only": 0.57683,
+   "first_half_ll_model_only": 0.59901,
+   "first_half_ll_best_blend": 0.57683,
+   "heldout_ll_close_only": 0.57747,
+   "heldout_ll_model_only": 0.60252,
+   "heldout_ll_blend": 0.57747,
+   "heldout_blend_minus_close": {
+    "mean": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ],
+    "p_neg": 0.0
+   },
+   "heldout_model_minus_close": {
+    "mean": 0.02506,
+    "ci95": [
+     0.01551,
+     0.03495
+    ],
+    "p_neg": 0.0
+   }
+  },
+  "scale": {
+   "margin": {
+    "n": 2917,
+    "k_first_half": -0.014,
+    "heldout_mae_close": 10.912,
+    "heldout_mae_adjusted": 10.912,
+    "heldout_mae_model_only": 11.344,
+    "heldout_adjusted_minus_close": {
+     "mean": -0.00033,
+     "ci95": [
+      -0.00299,
+      0.00226
+     ],
+     "p_neg": 0.611
+    }
+   },
+   "total": {
+    "n": 2917,
+    "k_first_half": -0.0664,
+    "heldout_mae_close": 14.481,
+    "heldout_mae_adjusted": 14.468,
+    "heldout_mae_model_only": 15.175,
+    "heldout_adjusted_minus_close": {
+     "mean": -0.0131,
+     "ci95": [
+      -0.02943,
+      0.00363
+     ],
+     "p_neg": 0.941
+    }
+   }
+  },
+  "segments": [
+   {
+    "segment": "favourite strength",
+    "bucket": "moderate",
+    "n": 963,
+    "mean_gap_ll": 0.02477,
+    "ci95": [
+     0.01236,
+     0.03694
+    ],
+    "significant": true
+   },
+   {
+    "segment": "favourite strength",
+    "bucket": "strong favourite",
+    "n": 964,
+    "mean_gap_ll": 0.02625,
+    "ci95": [
+     0.01311,
+     0.0388
+    ],
+    "significant": true
+   },
+   {
+    "segment": "favourite strength",
+    "bucket": "toss-up",
+    "n": 990,
+    "mean_gap_ll": 0.01995,
+    "ci95": [
+     0.00881,
+     0.03235
+    ],
+    "significant": true
+   },
+   {
+    "segment": "home side",
+    "bucket": "home favoured",
+    "n": 1723,
+    "mean_gap_ll": 0.02213,
+    "ci95": [
+     0.01348,
+     0.03053
+    ],
+    "significant": true
+   },
+   {
+    "segment": "home side",
+    "bucket": "home underdog",
+    "n": 1194,
+    "mean_gap_ll": 0.02577,
+    "ci95": [
+     0.01379,
+     0.03794
+    ],
+    "significant": true
+   },
+   {
+    "segment": "history length (min prior games in dataset)",
+    "bucket": "long (>288)",
+    "n": 958,
+    "mean_gap_ll": 0.03319,
+    "ci95": [
+     0.02219,
+     0.04495
+    ],
+    "significant": true
+   },
+   {
+    "segment": "history length (min prior games in dataset)",
+    "bucket": "medium (<=288)",
+    "n": 980,
+    "mean_gap_ll": 0.0187,
+    "ci95": [
+     0.00487,
+     0.03147
+    ],
+    "significant": true
+   },
+   {
+    "segment": "history length (min prior games in dataset)",
+    "bucket": "short (<=223)",
+    "n": 979,
+    "mean_gap_ll": 0.01919,
+    "ci95": [
+     0.00686,
+     0.03106
+    ],
+    "significant": true
+   },
+   {
+    "segment": "back-to-back",
+    "bucket": "either team on a back-to-back",
+    "n": 871,
+    "mean_gap_ll": 0.02214,
+    "ci95": [
+     0.0076,
+     0.0358
+    ],
+    "significant": true
+   },
+   {
+    "segment": "back-to-back",
+    "bucket": "neither",
+    "n": 2046,
+    "mean_gap_ll": 0.02425,
+    "ci95": [
+     0.01559,
+     0.0326
+    ],
+    "significant": true
+   },
+   {
+    "segment": "missing-player impact (rotation proxy)",
+    "bucket": "high",
+    "n": 972,
+    "mean_gap_ll": 0.02794,
+    "ci95": [
+     0.01439,
+     0.04126
+    ],
+    "significant": true
+   },
+   {
+    "segment": "missing-player impact (rotation proxy)",
+    "bucket": "low",
+    "n": 973,
+    "mean_gap_ll": 0.01789,
+    "ci95": [
+     0.00637,
+     0.02868
+    ],
+    "significant": true
+   },
+   {
+    "segment": "missing-player impact (rotation proxy)",
+    "bucket": "medium",
+    "n": 972,
+    "mean_gap_ll": 0.02504,
+    "ci95": [
+     0.01239,
+     0.03783
+    ],
+    "significant": true
+   },
+   {
+    "segment": "total line",
+    "bucket": "high total",
+    "n": 890,
+    "mean_gap_ll": 0.02692,
+    "ci95": [
+     0.01487,
+     0.03859
+    ],
+    "significant": true
+   },
+   {
+    "segment": "total line",
+    "bucket": "low total",
+    "n": 1018,
+    "mean_gap_ll": 0.02878,
+    "ci95": [
+     0.01652,
+     0.04197
+    ],
+    "significant": true
+   },
+   {
+    "segment": "total line",
+    "bucket": "mid total",
+    "n": 1009,
+    "mean_gap_ll": 0.01551,
+    "ci95": [
+     0.00284,
+     0.02873
+    ],
+    "significant": true
+   }
+  ]
+ }
+}

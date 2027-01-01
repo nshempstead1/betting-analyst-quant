@@ -19,6 +19,7 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 
+from betting_analyst.clv_quality import is_valid_close, should_capture_close
 from betting_analyst.best_value import compute_projection_vs_line, is_upcoming_play
 from betting_analyst.model_lab import ConfigurableEnsemble, load_model_config
 from betting_analyst.pm_us_paper import (
@@ -335,7 +336,8 @@ def summarize_arena_bucket(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
         brier_skill_vs_mkt = round(1.0 - (sum(mod_briers_paired) / sum(mkt_briers)), 4)
 
     # CLV (closing side price minus entry price paid, in cents)
-    clvs = [float(r["clv_cents"]) for r in records if r.get("clv_cents") is not None]
+    # only closes captured before the start count (later captures were in-play / post-game quotes)
+    clvs = [float(r["clv_cents"]) for r in records if r.get("clv_cents") is not None and is_valid_close(r)]
     mean_clv = round(float(sum(clvs) / len(clvs)), 2) if clvs else None
     beat_close_pct = round(100.0 * sum(1 for c in clvs if c > 0.0) / len(clvs), 1) if clvs else None
 
@@ -904,6 +906,8 @@ def capture_arena_clv(
     now_utc = _utc_now()
     updated = 0
     for r in pending:
+        if not should_capture_close(r):
+            continue  # game already started: never overwrite the pre-start close with an in-play quote
         slug = str(r.get("market_slug") or "")
         ws = (ws_live_books or {}).get(slug)
         if not isinstance(ws, dict):
@@ -920,6 +924,7 @@ def capture_arena_clv(
         r["closing_captured_utc"] = str(ws.get("received_utc") or now_utc)
         r["closing_market_prob"] = mid_side
         r["clv_cents"] = round((c_side - float(r.get("price_paid") or c_side)) * 100.0, 2)
+        r["closing_phase"] = "PRE_START"
         updated += 1
 
     if updated > 0:

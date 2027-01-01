@@ -1,0 +1,210 @@
+{
+ "sport": "NBA",
+ "dev": "/opt/quant-lab-v2/data/immutable/snapshot_2026-12-15",
+ "mc_sims": 500,
+ "rows": 5304,
+ "runs": {
+  "base": {
+   "summary": {
+    "model_version": "nba_v4",
+    "oos_games": 2918,
+    "oos_range": "2024-04-05 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 54,
+    "ml_log_loss": 0.60102,
+    "ml_brier": 0.20718,
+    "ml_ece": 0.0191,
+    "margin_mae": 11.161,
+    "total_mae": 14.998,
+    "spread_ats_ll": null,
+    "total_ou_ll": null,
+    "brier_skill_vs_market": null,
+    "margin_pi50_cov_pct": 51.1,
+    "margin_pi90_cov_pct": 89.1,
+    "total_pi50_cov_pct": 50.3,
+    "total_pi90_cov_pct": 90.1,
+    "seconds": 28.3
+   }
+  },
+  "ctrl": {
+   "summary": {
+    "model_version": "nba_r2_ctrl_v1",
+    "oos_games": 2918,
+    "oos_range": "2024-04-05 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 54,
+    "ml_log_loss": 0.60102,
+    "ml_brier": 0.20718,
+    "ml_ece": 0.0191,
+    "margin_mae": 11.161,
+    "total_mae": 14.998,
+    "spread_ats_ll": null,
+    "total_ou_ll": null,
+    "brier_skill_vs_market": null,
+    "margin_pi50_cov_pct": 51.1,
+    "margin_pi90_cov_pct": 89.1,
+    "total_pi50_cov_pct": 50.3,
+    "total_pi90_cov_pct": 90.1,
+    "seconds": 28.5
+   },
+   "paired_vs_base": {
+    "n": 2918,
+    "d_logloss": 0.0,
+    "d_logloss_ci95": [
+     0.0,
+     0.0
+    ],
+    "p_logloss_better": 0.0,
+    "d_brier": 0.0,
+    "d_brier_ci95": [
+     0.0,
+     0.0
+    ],
+    "p_brier_better": 0.0
+   },
+   "families": [],
+   "columns": [],
+   "top_features": [
+    [
+     "elo_diff_home",
+     0.1839
+    ],
+    [
+     "rot_continuity_diff_home",
+     0.1302
+    ],
+    [
+     "rot_top2_diff_home",
+     0.1225
+    ],
+    [
+     "home_rot_continuity_pre",
+     0.1185
+    ],
+    [
+     "elo_prob_home",
+     0.1036
+    ],
+    [
+     "away_opp_3p_pct_ewma",
+     -0.0913
+    ],
+    [
+     "away_net_rtg_short",
+     -0.0865
+    ],
+    [
+     "three_pt_luck_diff",
+     0.0863
+    ]
+   ]
+  },
+  "all": {
+   "summary": {
+    "model_version": "nba_r2_all_v1",
+    "oos_games": 2918,
+    "oos_range": "2024-04-05 00:00:00 -> 2026-12-14 00:00:00",
+    "n_features": 84,
+    "ml_log_loss": 0.60161,
+    "ml_brier": 0.20738,
+    "ml_ece": 0.02053,
+    "margin_mae": 11.183,
+    "total_mae": 14.996,
+    "spread_ats_ll": null,
+    "total_ou_ll": null,
+    "brier_skill_vs_market": null,
+    "margin_pi50_cov_pct": 51.2,
+    "margin_pi90_cov_pct": 89.2,
+    "total_pi50_cov_pct": 50.4,
+    "total_pi90_cov_pct": 90.0,
+    "seconds": 37.3
+   },
+   "paired_vs_base": {
+    "n": 2918,
+    "d_logloss": 0.00059,
+    "d_logloss_ci95": [
+     -0.00032,
+     0.00146
+    ],
+    "p_logloss_better": 0.102,
+    "d_brier": 0.0002,
+    "d_brier_ci95": [
+     -0.0002,
+     0.00059
+    ],
+    "p_brier_better": 0.165
+   },
+   "families": [
+    "V",
+    "P",
+    "F",
+    "D",
+    "T"
+   ],
+   "columns": [
+    "r2_home_tot_std",
+    "r2_away_tot_std",
+    "r2_home_mar_std",
+    "r2_away_mar_std",
+    "r2_home_venue_tot_std",
+    "r2_away_venue_tot_std",
+    "r2_sigma_margin_hat",
+    "r2_sigma_total_hat",
+    "r2_margin_z_home",
+    "r2_home_ortg_std",
+    "r2_away_ortg_std",
+    "r2_pace_x_ortg_std",
+    "r2_ortg_std_gap",
+    "r2_three_x_defefg_home",
+    "r2_three_x_defefg_away",
+    "r2_three_x_defefg_diff",
+    "r2_three_x_defefg_sum",
+    "r2_rest_decay_home",
+    "r2_rest_decay_away",
+    "r2_fatigue_pace_edge",
+    "r2_games7_home",
+    "r2_games7_away",
+    "r2_density_pace_edge",
+    "r2_density_pace_sum",
+    "r2_road_streak_away",
+    "r2_home_stand_home",
+    "r2_travel_pace_away",
+    "r2_pace_gap_abs",
+    "r2_pace_min",
+    "r2_pace_gap_x_ortg"
+   ],
+   "top_features": [
+    [
+     "elo_diff_home",
+     0.1315
+    ],
+    [
+     "rot_top2_diff_home",
+     0.1112
+    ],
+    [
+     "rot_continuity_diff_home",
+     0.1098
+    ],
+    [
+     "elo_prob_home",
+     0.1011
+    ],
+    [
+     "home_rot_continuity_pre",
+     0.0956
+    ],
+    [
+     "r2_away_tot_std",
+     -0.0899
+    ],
+    [
+     "three_pt_luck_diff",
+     0.0771
+    ],
+    [
+     "away_opp_3p_pct_ewma",
+     -0.0758
+    ]
+   ]
+  }
+ }
+}
